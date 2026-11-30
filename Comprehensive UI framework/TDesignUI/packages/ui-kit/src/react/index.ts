@@ -3,3 +3,5 @@ export { PageHero, type PageHeroProps } from './PageHero';
 export { StatBar, type StatBarProps } from './StatBar';
 export { TagPicker, type TagPickerProps } from './TagPicker';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
+export { ErrorState, type ErrorStateReactProps } from './ErrorState';
+export { ErrorBoundary, type ErrorBoundaryReactProps } from './ErrorBoundary';

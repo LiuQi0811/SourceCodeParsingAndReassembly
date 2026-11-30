@@ -18,6 +18,9 @@
       "default": "./src/contract.ts"
     }
   },
+  "dependencies": {
+    "@tdesignui/shared": "*"
+  },
   "peerDependencies": {
     "react": "*",
     "tdesign-react": "*",

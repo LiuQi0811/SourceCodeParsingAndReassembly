@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { applyTheme, themeLabel, themeStore } from '@tdesignui/shared';
+import { ErrorBoundary } from '@tdesignui/ui-kit/vue';
 import { ROUTES } from './router';
 
 // 主题状态来自 shared 的共享单例，切一次全站生效（含 TDesign 组件）
@@ -31,7 +32,10 @@ function onThemeChange(value: boolean) {
     </header>
 
     <main class="tds-main">
-      <router-view />
+      <!-- 页面抛错不会白屏：边界换成 ErrorState；未匹配的路径由 router 的兜底路由接管 -->
+      <ErrorBoundary>
+        <router-view />
+      </ErrorBoundary>
     </main>
 
     <footer class="tds-footer">

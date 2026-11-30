@@ -198,6 +198,64 @@
   padding: var(--tds-space-page) 0;
 }
 
+/* ---------- 出错兜底（ErrorState / ErrorBoundary / 404 共用） ---------- */
+.tds-error {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 56px 24px 40px;
+  text-align: center;
+}
+
+.tds-error-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 16px;
+  border: 1px solid var(--tds-color-error);
+  border-radius: 50%;
+  background: var(--tds-color-error-weak);
+  color: var(--tds-color-error);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.tds-error-title {
+  margin: 0 0 8px;
+  font-size: var(--tds-font-title);
+  color: var(--tds-color-text);
+}
+
+.tds-error-desc {
+  margin: 0;
+  font-size: var(--tds-font-body);
+  color: var(--tds-color-text-secondary);
+}
+
+/* 原始错误与调用栈：等宽小字，长栈可滚动，别把页面顶穿 */
+.tds-error-detail {
+  max-height: 180px;
+  margin: 20px 0 0;
+  padding: 12px 14px;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: var(--tds-font-meta);
+  line-height: 1.6;
+  color: var(--tds-color-text-tertiary);
+  background: var(--tds-color-brand-surface);
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-md);
+}
+
+.tds-error-actions {
+  margin-top: 20px;
+}
+
 .tds-footer {
   display: flex;
   align-items: center;

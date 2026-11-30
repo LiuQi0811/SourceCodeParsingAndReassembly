@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Switch } from 'tdesign-react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import { applyTheme, themeLabel, themeStore } from '@tdesignui/shared';
+import { ErrorBoundary } from '@tdesignui/ui-kit/react';
 import HomePage from './pages/HomePage';
+import NotFoundPage from './pages/NotFoundPage';
 import { ROUTES } from './routes';
 
 export default function App() {
@@ -30,11 +32,15 @@ export default function App() {
       </header>
 
       <main className="tds-main">
-        <Routes>
-          {ROUTES.map((item) => (
-            <Route key={item.key} path={item.path} element={<HomePage />} />
-          ))}
-        </Routes>
+        {/* 页面抛错不会白屏：边界换成 ErrorState；未匹配的路径由 path="*" 接管 */}
+        <ErrorBoundary>
+          <Routes>
+            {ROUTES.map((item) => (
+              <Route key={item.key} path={item.path} element={<HomePage />} />
+            ))}
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </ErrorBoundary>
       </main>
 
       <footer className="tds-footer">

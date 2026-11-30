@@ -13,6 +13,7 @@
   --tds-color-brand-weak: #ecf2fe;
   --tds-color-brand-surface: #f2f3f5;
   --tds-color-error: #d54941;
+  --tds-color-error-weak: #fdecee;
 
   /* 圆角 */
   --tds-radius-sm: 4px;
@@ -46,6 +47,7 @@
   --tds-color-brand-weak: #1b2c4d;
   --tds-color-brand-surface: #2b2b2b;
   --tds-color-error: #e34d59;
+  --tds-color-error-weak: #3b2222;
 
   /* 深色下阴影要更重才看得出来 */
   --tds-shadow-brand: 0 2px 10px rgba(0, 0, 0, 0.55);

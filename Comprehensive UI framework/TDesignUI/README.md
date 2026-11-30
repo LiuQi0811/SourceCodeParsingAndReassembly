@@ -20,7 +20,7 @@ TDesignUI/
 └── packages/
     ├── shared/              领域无关：订阅原语、主题系统、存储适配（禁止 import 框架与 demo 领域）
     ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储
-    ├── ui-kit/              Vue / React 两份展示件，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState）
+    ├── ui-kit/              Vue / React 两份展示件，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState / ErrorState / ErrorBoundary）
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
 
@@ -34,7 +34,7 @@ npm run dev:vue                   # 只起 Vue 端 → http://localhost:5180
 npm run dev:react                 # 只起 React 端 → http://localhost:5190
 npm run build:all                 # 两端分别构建
 npm run typecheck                 # 两端各跑一次 tsc --noEmit
-npm test                          # 跑 packages 单测（vitest，141 个用例）
+npm test                          # 跑 packages 单测（vitest，153 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -226,12 +226,14 @@ publicDir: fileURLToPath(new URL('../../packages/demo-domain/fixtures', import.m
 
 跨框架的**渲染**没法共享，所以 ui-kit 不追求「一份代码两端跑」，它共享的是**组件契约**：同一组 props 名字与语义，两端各写一份实现，样式全部来自 `@tdesignui/theme`，谁都不许在页面里再拼一遍骨架。
 
-| 组件         | props                                                                                        | 用在哪儿                             |
-| ------------ | -------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `PageHero`   | `title` / `subtitle?`                                                                        | 三个页面的标题区                     |
-| `StatBar`    | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                     | 列表页概览条                         |
-| `TagPicker`  | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调 | 筛选区、新建页、编辑弹层的分类与状态 |
-| `EmptyState` | `description`                                                                                | 列表空态 / 加载失败的兜底文案        |
+| 组件            | props                                                                                        | 用在哪儿                             |
+| --------------- | -------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `PageHero`      | `title` / `subtitle?`                                                                        | 三个页面的标题区                     |
+| `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                     | 列表页概览条                         |
+| `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调 | 筛选区、新建页、编辑弹层的分类与状态 |
+| `EmptyState`    | `description`                                                                                | 列表空态 / 加载失败的兜底文案        |
+| `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                            | 404 页、渲染崩溃页                   |
+| `ErrorBoundary` | `title?` / `description?`（包住子树，Vue 用 `onErrorCaptured`、React 用类组件）              | 两端 `App` 里包住 `router-view`      |
 
 ```ts
 // 两端入口不同，组件名与 props 完全一样
@@ -247,6 +249,20 @@ import type { StatItem } from '@tdesignui/ui-kit/contract';
 - 包是 `private` 且 peer 依赖 vue / react / tdesign 全部 optional，两端各用各的，不会互相拖依赖
 - `inline` 控制布局：筛选区一行（标签与选项并排），表单里两行（标签在上、选项在下并各自换行）
 - 组件本身没有单测：展示件的行为就是 TDesign 组件的行为，测它等于测组件库。风险在「props 契约有没有跑偏」，靠两端页面同时被 `typecheck` 与真实浏览器截图兜住
+- 回调命名同样按框架习惯：`ErrorState` 的按钮在 Vue 是 `@action`、React 是 `onAction`；`ErrorBoundary` 的重试是组件内部的事，调用方不用管
+
+## 出错兜底：404 与渲染崩溃都落到同一个 `ErrorState`
+
+新应用最怕两件事：访问不存在的路径白屏、页面里某处抛错白屏。这两条链路都做完了，缺一环就会在真项目里出现。
+
+1. **错误信息收敛**（`packages/shared/src/error.ts`）：`summarizeError()` 把 `throw` 出来的任何东西整理成 `{ message, detail }` —— `Error` 取 message 并把调用栈逐行 trim 后放进 detail（超过 600 字截断），字符串、`null`、数字、普通对象也都有确定结果；`reportError()` 按 `[tds] <场景>：<结论>` 落控制台并把 summary 返给调用方；`installGlobalErrorLogging()` 挂 `window` 的 `error` 与 `unhandledrejection`。12 个用例覆盖这些分支。
+2. **组件级边界**（`packages/ui-kit` 的 `ErrorBoundary`）：Vue 用 `onErrorCaptured` + `return false` 拦子树、渲染出错则换成 `ErrorState`，重试就是清掉标记让插槽重新挂载；React 用类组件 `getDerivedStateFromError` + `componentDidCatch`（前者必须是纯函数，日志放到后者）。两端 `App` 里都用它包住 `router-view` / `<Routes>`，模板同样带。
+3. **路由级兜底**：Vue 是 `{ path: '/:pathMatch(.*)*' }`，React 是 `<Route path="*">`，都渲染本应用的 `NotFoundPage`，文案里带上实际访问的地址和一个「回到首页」。
+4. **组件树之外的异常**：事件回调、`watch`、异步里的错误到不了边界，Vue 侧 `app.config.errorHandler`、两端入口的 `installGlobalErrorLogging()` 负责统一落日志。
+
+实测（两端各走一遍）：`/this-page-missing` → 「页面不存在」；页面里故意抛错 → 「这一页没能渲染出来」+ 调用栈小字；把 URL 里的抛错参数去掉后点「重试」→ 列表正常回来。
+
+一个实现细节值得记：Vue 的 setup 抛错后，Vue 仍会再跑一次渲染并抛出派生错误（`$setup` 不完整导致「Cannot read properties of undefined」），所以边界里只保留**第一个**错误——那是根因，否则界面会显示第二个误导性的错误。
 
 ## 样式怎么共享
 
@@ -333,17 +349,19 @@ useEffect(() => applyTheme(theme), [theme]);
 
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
-| 部分                                                                            | 行数 | 重复情况                          |
-| ------------------------------------------------------------------------------- | ---- | --------------------------------- |
-| shared（index / subscribe / theme / http）                                      | 367  | 单一来源，任何应用都能用          |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 655  | 单一来源，换示例时整包丢弃        |
-| ui-kit（4 组展示件的 Vue + React 两份实现 + contract）                          | 200  | props 契约单一来源，渲染各写一份  |
-| 包级单测（7 个 test 文件，141 个用例）                                          | 1278 | 只测 packages，两端共用           |
-| theme（tokens / layout / index）                                                | 301  | 单一来源                          |
-| Vue 壳（App / router / main / 三个页面）                                        | 567  | 只剩页面组合，骨架已下沉到 ui-kit |
-| React 壳（App / main / 三个页面 tsx）                                           | 577  | 同上                              |
+| 部分                                                                            | 行数 | 重复情况                         |
+| ------------------------------------------------------------------------------- | ---- | -------------------------------- |
+| shared（index / subscribe / theme / http / error）                              | 416  | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 593  | 单一来源，换示例时整包丢弃       |
+| ui-kit（6 组件的 Vue + React 两份实现 + contract）                              | 331  | props 契约单一来源，渲染各写一份 |
+| 包级单测（8 个 test 文件，153 个用例）                                          | 1209 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                | 310  | 单一来源                         |
+| Vue 壳（App / router / main / 四个页面）                                        | 532  | 页面组合 + 一条 404 路由         |
+| React 壳（App / main / 四个页面 tsx）                                           | 551  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表、**页面骨架**八项重复为 **0**（骨架的重复被收进 ui-kit 的 200 行里，页面不再各写一遍）。两端壳合计 1144 行，比抽 ui-kit 之前少了 94 行；共享部分（shared + demo-domain + ui-kit + theme）1523 行 + 1278 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表、页面骨架、**出错兜底**九项重复为 **0**（兜底链路只在 shared + ui-kit 各写一次，两端壳只做接线）。两端壳合计 1083 行；共享部分（shared + demo-domain + ui-kit + theme）1650 行 + 1209 行测试，是同一份真相只写一次的直接成本。
+
+（数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 
 ## 代码规范与 CI
 
@@ -371,8 +389,9 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 - 写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留。接真后端时在 `updateApp` 后面补一个 `PUT` 调用即可，规则层不用改。
 - 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
-- 脚手架模板已接上 ui-kit（`templates/*` 的 `HomePage` 用 `PageHero`，依赖里带 `@tdesignui/ui-kit`），最近一次冒烟：`gen:app tpl-check --stack both` 生成后 typecheck / build / dev 200 全通过。
-- 冒烟完删掉生成目录时注意：lock 会留下 `apps/<name>` 的 `"extraneous"` 条目，`npm install` 清不掉，得用脚本删键（`node -e` 读 JSON、删 `apps/<name>` 开头键、再写回），删完跑一次 `npm install --package-lock-only` 复核。
+- 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`）与兜底（`ErrorBoundary` 包 `router-view`/`<Routes>`、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/not-here` 均 200，404 页正常）全通过。
+- 冒烟完删掉生成目录要清三处，`npm install` 都清不掉：① lock 里 `apps/<name>` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。删完跑 `npm install --package-lock-only` 复核，再 `npm ls --workspaces --depth 0` 确认没有 `extraneous`。
+- 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
