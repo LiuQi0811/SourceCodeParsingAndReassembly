@@ -6,6 +6,7 @@
 		addZonePhotos,
 		deleteZonePhoto,
 		deleteZonePhotoComment,
+		deleteZonePhotos,
 		findUser,
 		setZoneAlbumCover,
 		toggleZonePhotoLike,
@@ -21,6 +22,8 @@
 	const manageMode = ref(false)
 	const pickerOpen = ref(false)
 	const selectedUrls = ref<string[]>([])
+	const selectMode = ref(false)
+	const selectedIds = ref<string[]>([])
 	const commentPhotoId = ref('')
 	const commentText = ref('')
 	const viewerOpen = ref(false)
@@ -41,10 +44,58 @@
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
 	const comments = computed(() => commentPhoto.value?.comments || [])
 	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 78 + 8))}px`)
+	const selectedPhotos = computed(() =>
+		photos.value.filter((photo) => selectedIds.value.includes(photo.id))
+	)
+	const selectedCount = computed(() => selectedPhotos.value.length)
+	const allSelected = computed(
+		() => photos.value.length > 0 && selectedCount.value === photos.value.length
+	)
+	const manageActionLabel = computed(() =>
+		selectMode.value ? '取消' : manageMode.value ? '完成' : '管理'
+	)
 
 	function toggleManage() {
 		if (!isOwner.value) return
+		if (selectMode.value) {
+			exitSelectMode()
+			return
+		}
 		manageMode.value = !manageMode.value
+		if (!manageMode.value) exitSelectMode()
+	}
+
+	function enterSelectMode() {
+		if (!isOwner.value || !manageMode.value || !photos.value.length) return
+		selectedIds.value = []
+		selectMode.value = true
+	}
+
+	function exitSelectMode() {
+		selectMode.value = false
+		selectedIds.value = []
+	}
+
+	function isPhotoSelected(photoId: string) {
+		return selectedIds.value.includes(photoId)
+	}
+
+	function togglePhotoSelection(photo: QQZonePhoto) {
+		if (!selectMode.value) return
+		const index = selectedIds.value.indexOf(photo.id)
+		if (index > -1) {
+			selectedIds.value.splice(index, 1)
+			return
+		}
+		selectedIds.value.push(photo.id)
+	}
+
+	function toggleSelectAll() {
+		if (allSelected.value) {
+			selectedIds.value = []
+			return
+		}
+		selectedIds.value = photos.value.map((photo) => photo.id)
 	}
 
 	function openViewer(index: number) {
@@ -68,6 +119,10 @@
 			openViewer(index)
 			return
 		}
+		if (selectMode.value) {
+			togglePhotoSelection(photo)
+			return
+		}
 		uni.showActionSheet({
 			itemList: ['设为封面', '删除照片'],
 			success: (res) => {
@@ -82,6 +137,40 @@
 		if (setZoneAlbumCover(ownerId.value, album.value.id, photoId)) {
 			uni.showToast({ title: '封面已更新', icon: 'none' })
 		}
+	}
+
+	function setSelectedCover() {
+		if (!album.value || !isOwner.value) return
+		if (selectedCount.value !== 1) {
+			uni.showToast({ title: '请只选择 1 张照片', icon: 'none' })
+			return
+		}
+		if (setZoneAlbumCover(ownerId.value, album.value.id, selectedPhotos.value[0].id)) {
+			uni.showToast({ title: '封面已更新', icon: 'none' })
+			exitSelectMode()
+		}
+	}
+
+	function confirmBatchDelete() {
+		if (!album.value || !isOwner.value) return
+		const count = selectedCount.value
+		if (!count) {
+			uni.showToast({ title: '先选择照片', icon: 'none' })
+			return
+		}
+		uni.showModal({
+			title: '删除照片',
+			content: `确定删除选中的 ${count} 张照片吗？封面会自动落到剩余第一张。`,
+			confirmColor: '#FA5151',
+			success: (res) => {
+				if (!res.confirm || !album.value) return
+				const deleted = deleteZonePhotos(ownerId.value, album.value.id, selectedIds.value)
+				if (!deleted) return
+				uni.showToast({ title: `已删除 ${deleted} 张照片`, icon: 'none' })
+				exitSelectMode()
+				if (!album.value?.photos.length) manageMode.value = false
+			},
+		})
 	}
 
 	function confirmDelete(photo: QQZonePhoto) {
@@ -196,7 +285,7 @@
 </script>
 
 <template>
-	<view class="qq-page album-detail-page">
+	<view class="qq-page album-detail-page" :class="{ 'album-detail-page--select': selectMode }">
 		<template v-if="album">
 			<view class="album-detail-hero" :class="{ 'album-detail-hero--empty': !cover }">
 				<image v-if="cover" class="album-detail-hero__bg" :src="cover" mode="aspectFill" />
@@ -205,7 +294,7 @@
 				<qq-navbar bg="transparent" color="#ffffff" :border="false" title="相册">
 					<template #right>
 						<view v-if="isOwner" class="album-detail-manage" @tap="toggleManage">
-							{{ manageMode ? '完成' : '管理' }}
+							{{ manageActionLabel }}
 						</view>
 					</template>
 				</qq-navbar>
@@ -228,7 +317,14 @@
 				<view class="album-photo-section__head">
 					<text class="album-photo-section__title">照片</text>
 					<text class="album-photo-section__count">{{ photos.length }} 张</text>
-					<text v-if="manageMode" class="album-photo-section__hint">点照片可设封面或删除</text>
+					<text v-if="selectMode" class="album-photo-section__hint">已选 {{ selectedCount }} 张</text>
+					<text
+						v-else-if="manageMode && photos.length"
+						class="album-photo-section__select"
+						@tap="enterSelectMode"
+					>
+						批量选择
+					</text>
 				</view>
 
 				<view v-if="photos.length" class="album-photo-grid">
@@ -236,7 +332,10 @@
 						v-for="(photo, index) in photos"
 						:key="photo.id"
 						class="album-photo"
-						:class="{ 'album-photo--manage': manageMode }"
+						:class="{
+							'album-photo--manage': manageMode,
+							'album-photo--selected': isPhotoSelected(photo.id),
+						}"
 						@tap="onPhotoTap(photo, index)"
 					>
 						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
@@ -259,8 +358,20 @@
 								<text>{{ photo.comments?.length || 0 }}</text>
 							</view>
 						</view>
-						<view v-if="manageMode" class="album-photo__manage">
+						<view v-if="manageMode && !selectMode" class="album-photo__manage">
 							<tn-icon name="menu-set" size="14px" color="#FFFFFF" />
+						</view>
+						<view
+							v-if="selectMode"
+							class="album-photo__select"
+							:class="{ 'album-photo__select--active': isPhotoSelected(photo.id) }"
+						>
+							<tn-icon
+								v-if="isPhotoSelected(photo.id)"
+								name="check"
+								size="12px"
+								color="#FFFFFF"
+							/>
 						</view>
 					</view>
 				</view>
@@ -276,11 +387,41 @@
 				</view>
 			</view>
 
+			<view v-if="isOwner && selectMode" class="album-batch-bar">
+				<view class="album-batch-bar__all" @tap="toggleSelectAll">
+					<view
+						class="album-batch-bar__check"
+						:class="{ 'album-batch-bar__check--active': allSelected }"
+					>
+						<tn-icon v-if="allSelected" name="check" size="11px" color="#FFFFFF" />
+					</view>
+					<text>{{ allSelected ? '取消全选' : '全选' }}</text>
+				</view>
+				<view class="album-batch-bar__actions">
+					<view
+						class="album-batch-bar__btn"
+						:class="{ 'album-batch-bar__btn--disabled': selectedCount !== 1 }"
+						@tap="setSelectedCover"
+					>
+						设为封面
+					</view>
+					<view
+						class="album-batch-bar__btn album-batch-bar__btn--danger"
+						:class="{ 'album-batch-bar__btn--disabled': !selectedCount }"
+						@tap="confirmBatchDelete"
+					>
+						删除{{ selectedCount ? ` ${selectedCount}` : '' }}
+					</view>
+				</view>
+			</view>
+
 			<view v-if="isOwner && !manageMode && photos.length" class="album-add" @tap="openPicker">
 				<tn-icon name="add" size="17px" color="tn-white" />
 				<text>添加照片</text>
 			</view>
-			<view v-else-if="isOwner && manageMode" class="album-manage-tip">管理模式：点任意照片，可设为封面或从相册删除</view>
+			<view v-else-if="isOwner && manageMode && !selectMode" class="album-manage-tip">
+				管理模式：点照片可设封面或删除；点「批量选择」可多选后批量删除
+			</view>
 
 			<view class="album-detail-footer">
 				{{ isOwner ? '照片、点赞和评论只保存在当前浏览器的演示快照里，不会上传服务器' : '这是 TA 的相册，不能修改；点赞和评论只保存在当前浏览器' }}
@@ -477,6 +618,10 @@
 		background-color: var(--qq-bg);
 	}
 
+	.album-detail-page--select {
+		padding-bottom: calc(92px + env(safe-area-inset-bottom));
+	}
+
 	.album-detail-hero {
 		position: relative;
 		overflow: hidden;
@@ -594,6 +739,15 @@
 		color: #7c5cff;
 	}
 
+	.album-photo-section__select {
+		margin-left: auto;
+		padding: 3px 9px;
+		border-radius: 10px;
+		background-color: rgba(18, 183, 245, 0.1);
+		font-size: 9.5px;
+		color: var(--qq-blue);
+	}
+
 	.album-photo-grid {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -616,6 +770,14 @@
 
 	.album-photo--manage .album-photo__image {
 		filter: brightness(0.72);
+	}
+
+	.album-photo--selected {
+		box-shadow: inset 0 0 0 2px var(--qq-blue);
+	}
+
+	.album-photo--selected .album-photo__image {
+		filter: brightness(0.92);
 	}
 
 	.album-photo__cover {
@@ -669,6 +831,27 @@
 		background-color: rgba(10, 14, 22, 0.5);
 	}
 
+	.album-photo__select {
+		position: absolute;
+		right: 5px;
+		top: 5px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		box-sizing: border-box;
+		border: 1px solid rgba(255, 255, 255, 0.58);
+		border-radius: 50%;
+		background-color: rgba(10, 14, 22, 0.36);
+		backdrop-filter: blur(6px);
+	}
+
+	.album-photo__select--active {
+		border-color: var(--qq-blue);
+		background-color: var(--qq-blue);
+	}
+
 	.album-photo-empty {
 		padding: 2px 0 4px;
 	}
@@ -696,6 +879,79 @@
 		font-size: 10px;
 		line-height: 1.5;
 		color: #7c5cff;
+	}
+
+	.album-batch-bar {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 6000;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		max-width: 430px;
+		box-sizing: border-box;
+		margin: 0 auto;
+		padding: 9px 16px calc(9px + env(safe-area-inset-bottom));
+		border-top: 1px solid var(--qq-line);
+		background-color: var(--qq-card-glass);
+		box-shadow: 0 -8px 26px rgba(22, 28, 40, 0.08);
+		backdrop-filter: blur(14px);
+	}
+
+	.album-batch-bar__all {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 10.5px;
+		color: var(--qq-text-2);
+	}
+
+	.album-batch-bar__check {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 17px;
+		height: 17px;
+		box-sizing: border-box;
+		border: 1px solid var(--qq-line-strong);
+		border-radius: 50%;
+		background-color: var(--qq-card);
+	}
+
+	.album-batch-bar__check--active {
+		border-color: var(--qq-blue);
+		background-color: var(--qq-blue);
+	}
+
+	.album-batch-bar__actions {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.album-batch-bar__btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 34px;
+		padding: 0 13px;
+		border: 1px solid rgba(18, 183, 245, 0.36);
+		border-radius: 17px;
+		background-color: rgba(18, 183, 245, 0.08);
+		font-size: 10.5px;
+		color: var(--qq-blue);
+	}
+
+	.album-batch-bar__btn--danger {
+		border-color: var(--qq-red);
+		background-color: var(--qq-red);
+		color: #ffffff;
+	}
+
+	.album-batch-bar__btn--disabled {
+		opacity: 0.36;
 	}
 
 	.album-detail-footer {

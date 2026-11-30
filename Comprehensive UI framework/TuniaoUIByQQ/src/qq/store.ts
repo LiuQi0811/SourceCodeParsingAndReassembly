@@ -1414,6 +1414,21 @@ export function deleteZonePhoto(userId: string, albumId: string, photoId: string
 	return true
 }
 
+/** 批量删除照片，返回实际删除数量；封面被删时落到剩余第一张 */
+export function deleteZonePhotos(userId: string, albumId: string, photoIds: string[]) {
+	const album = zoneAlbumById(userId, albumId)
+	if (!album || !photoIds.length) return 0
+	const ids = new Set(photoIds)
+	const before = album.photos.length
+	album.photos = album.photos.filter((photo) => !ids.has(photo.id))
+	const after = album.photos.length
+	if (before === after) return 0
+	if (!album.photos.some((photo) => photo.id === album.coverPhotoId)) {
+		album.coverPhotoId = album.photos[0]?.id
+	}
+	return before - after
+}
+
 /** 相册里的单张照片 */
 function zonePhotoById(userId: string, albumId: string, photoId: string): QQZonePhoto | undefined {
 	return zoneAlbumById(userId, albumId)?.photos.find((photo) => photo.id === photoId)
