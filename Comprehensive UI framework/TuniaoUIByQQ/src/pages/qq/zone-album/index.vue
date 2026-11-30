@@ -27,7 +27,7 @@
 		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
-	import { goBack } from '@/qq/router'
+	import { goBack, goPublishMoment } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = ref('me')
@@ -399,6 +399,11 @@
 		shareOpen.value = true
 	}
 
+	function publishMomentFromAlbum() {
+		if (!isOwner.value || !album.value || !photos.value.length) return
+		goPublishMoment(album.value.id)
+	}
+
 	function closeSharePanel() {
 		shareOpen.value = false
 		shareKeyword.value = ''
@@ -766,6 +771,21 @@
 						<text>创建于 {{ album.createdDay }}</text>
 					</view>
 				</view>
+			</view>
+
+			<view
+				v-if="isOwner && photos.length"
+				class="album-moment-entry"
+				@tap="publishMomentFromAlbum"
+			>
+				<view class="album-moment-entry__icon">
+					<tn-icon name="camera" size="18px" color="#12B7F5" />
+				</view>
+				<view class="album-moment-entry__body">
+					<text class="album-moment-entry__title">用这本相册发说说</text>
+					<text class="album-moment-entry__sub">选最多 4 张照片，发布后自动标注来源</text>
+				</view>
+				<tn-icon name="right" size="14px" color="tn-grey" />
 			</view>
 
 			<view class="album-photo-section">
@@ -1624,6 +1644,48 @@
 		height: 3px;
 		border-radius: 50%;
 		background-color: rgba(255, 255, 255, 0.42);
+	}
+
+	.album-moment-entry {
+		display: flex;
+		align-items: center;
+		margin: 12px 12px 0;
+		padding: 10px 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card);
+	}
+
+	.album-moment-entry__icon {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 10px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.album-moment-entry__body {
+		flex: 1;
+		min-width: 0;
+		margin-left: 10px;
+	}
+
+	.album-moment-entry__title {
+		display: block;
+		font-size: 12.5px;
+		font-weight: 600;
+		line-height: 1.3;
+		color: var(--qq-text);
+	}
+
+	.album-moment-entry__sub {
+		display: block;
+		margin-top: 2px;
+		font-size: 10px;
+		line-height: 1.35;
+		color: var(--qq-text-3);
 	}
 
 	.album-photo-section {

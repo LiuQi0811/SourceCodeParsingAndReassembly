@@ -12,7 +12,7 @@
 		} catch (e) {
 			statusBarHeight.value = 0
 		}
-		if (options?.publish === '1') openPublish()
+		if (options?.publish === '1') openPublish(options?.album ? String(options.album) : '')
 	})
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))
 
@@ -80,12 +80,18 @@
 		return `${Math.min(210, rows * 96 + (rows - 1) * 6)}px`
 	})
 
-	function openPublish() {
+	function openPublish(albumId = '') {
 		publishOpen.value = true
 		publishText.value = ''
 		pickedImages.value = []
 		withLocation.value = true
 		publishSource.value = 'demo'
+		const requestedAlbum = myAlbums.value.find((album) => album.id === albumId) || null
+		if (requestedAlbum) {
+			publishSource.value = 'album'
+			publishAlbumId.value = requestedAlbum.id
+			return
+		}
 		const firstAlbum = myAlbums.value.find((album) => album.photos.length) || myAlbums.value[0]
 		publishAlbumId.value = firstAlbum?.id || ''
 	}

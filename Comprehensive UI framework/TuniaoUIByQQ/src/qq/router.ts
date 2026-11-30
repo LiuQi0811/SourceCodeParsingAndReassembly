@@ -162,6 +162,15 @@ export function goZoneAlbum(albumId: string, ownerId = 'me', photoId = '') {
 	})
 }
 
+/** 打开说说发布面板；album 用于从相册进入时默认选中该相册 */
+export function goPublishMoment(albumId = '') {
+	const query = ['publish=1']
+	if (albumId) query.push(`album=${encodeURIComponent(albumId)}`)
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?${query.join('&')}`,
+	})
+}
+
 /** 本人空间的访客记录（仅自己可见） */
 export function goZoneVisitors() {
 	uni.navigateTo({ url: '/pages/qq/zone-visitors/index' })
