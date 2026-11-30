@@ -51,6 +51,22 @@ export default tseslint.config(
     },
   },
 
+  // ui-kit 里的 Vue 展示件：同样是 .vue + <script setup lang="ts">，需要 TS 解析器
+  {
+    files: ['packages/ui-kit/src/vue/**/*.vue'],
+    languageOptions: {
+      globals: { ...globals.browser },
+      parserOptions: {
+        parser: tseslint.parser,
+        extraFileExtensions: ['.vue'],
+        sourceType: 'module',
+      },
+    },
+    rules: {
+      'vue/multi-word-component-names': 'off',
+    },
+  },
+
   // React 应用
   {
     files: ['apps/react/**/*.{ts,tsx}'],

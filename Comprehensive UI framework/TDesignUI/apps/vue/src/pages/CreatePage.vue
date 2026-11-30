@@ -13,6 +13,7 @@ import {
   type AppDraftErrors,
   type AppStatus,
 } from '@tdesignui/demo-domain';
+import { PageHero, TagPicker } from '@tdesignui/ui-kit/vue';
 
 // 校验规则、文案、错误判定全部来自 demo-domain，页面只负责把错误贴到对应输入框上
 const draft = ref<AppDraft>(createEmptyDraft());
@@ -65,10 +66,10 @@ function resetForm() {
 
 <template>
   <div class="tds-page">
-    <header class="tds-hero--left">
-      <h1>新建应用</h1>
-      <p>校验规则与错误文案全部来自 @tdesignui/demo-domain，两端共用同一套判定</p>
-    </header>
+    <PageHero
+      title="新建应用"
+      subtitle="校验规则与错误文案全部来自 @tdesignui/demo-domain，两端共用同一套判定"
+    />
 
     <div class="tds-stack">
       <t-card :bordered="true" title="应用信息">
@@ -93,39 +94,22 @@ function resetForm() {
             @change="onEdit"
           />
 
-          <div class="tds-field">
-            <span class="tds-field-label">分类</span>
-            <t-space align="center" size="8px" break-line>
-              <t-tag
-                v-for="item in APP_CATEGORIES"
-                :key="item"
-                :theme="draft.category === item ? 'primary' : 'default'"
-                :variant="draft.category === item ? 'light' : 'outline'"
-                class="tds-pickable"
-                @click="pickCategory(item)"
-              >
-                {{ item }}
-              </t-tag>
-            </t-space>
-            <span v-if="shown.category" class="tds-field-error">{{ shown.category }}</span>
-          </div>
+          <TagPicker
+            label="分类"
+            :options="APP_CATEGORIES"
+            :selected="draft.category"
+            :error="shown.category"
+            @pick="pickCategory"
+          />
 
-          <div class="tds-field">
-            <span class="tds-field-label">状态</span>
-            <t-space align="center" size="8px" break-line>
-              <t-tag
-                v-for="item in APP_STATUSES"
-                :key="item"
-                :theme="draft.status === item ? 'primary' : 'default'"
-                :variant="draft.status === item ? 'light' : 'outline'"
-                class="tds-pickable"
-                @click="pickStatus(item)"
-              >
-                {{ statusLabel(item) }}
-              </t-tag>
-            </t-space>
-            <span v-if="shown.status" class="tds-field-error">{{ shown.status }}</span>
-          </div>
+          <TagPicker
+            label="状态"
+            :options="APP_STATUSES"
+            :selected="draft.status"
+            :text="statusLabel"
+            :error="shown.status"
+            @pick="pickStatus"
+          />
 
           <t-space align="center">
             <t-button theme="primary" @click="submit">创建应用</t-button>

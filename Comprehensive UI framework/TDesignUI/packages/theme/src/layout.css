@@ -213,6 +213,17 @@
   gap: 8px;
 }
 
+/* 筛选区用一行：标签与选项并排，错误文案另起一行占满 */
+.tds-field--inline {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tds-field--inline .tds-field-error {
+  flex-basis: 100%;
+}
+
 .tds-field-label {
   font-size: var(--tds-font-body);
   color: var(--tds-color-text);

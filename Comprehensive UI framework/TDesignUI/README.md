@@ -20,6 +20,7 @@ TDesignUI/
 └── packages/
     ├── shared/              领域无关：订阅原语、主题系统、存储适配（禁止 import 框架与 demo 领域）
     ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储
+    ├── ui-kit/              Vue / React 两份展示件，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState）
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
 
@@ -220,6 +221,32 @@ publicDir: fileURLToPath(new URL('../../packages/demo-domain/fixtures', import.m
 
 两端的壳因此只需要两行：挂载时 `void store.refresh()`，并在 `status === 'error'` 时渲染一条 `Alert` + 「重试」按钮。加载中、空态文案也由 `status` 决定，逻辑不在页面上。
 
+## ui-kit：同一套 props，两份展示件
+
+跨框架的**渲染**没法共享，所以 ui-kit 不追求「一份代码两端跑」，它共享的是**组件契约**：同一组 props 名字与语义，两端各写一份实现，样式全部来自 `@tdesignui/theme`，谁都不许在页面里再拼一遍骨架。
+
+| 组件         | props                                                                                        | 用在哪儿                             |
+| ------------ | -------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `PageHero`   | `title` / `subtitle?`                                                                        | 三个页面的标题区                     |
+| `StatBar`    | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                     | 列表页概览条                         |
+| `TagPicker`  | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调 | 筛选区、新建页、编辑弹层的分类与状态 |
+| `EmptyState` | `description`                                                                                | 列表空态 / 加载失败的兜底文案        |
+
+```ts
+// 两端入口不同，组件名与 props 完全一样
+import { EmptyState, PageHero, StatBar, TagPicker } from '@tdesignui/ui-kit/vue';
+import { EmptyState, PageHero, StatBar, TagPicker } from '@tdesignui/ui-kit/react';
+import type { StatItem } from '@tdesignui/ui-kit/contract';
+```
+
+几个约定：
+
+- `contract.ts` 只有类型，放 `StatItem` 这类两端都要用的形状；**不放逻辑**，避免又长成一个领域包
+- 选择回调的写法按框架习惯：Vue 是 `@pick`，React 是 `onPick`，这是唯一一处「名字不一致」
+- 包是 `private` 且 peer 依赖 vue / react / tdesign 全部 optional，两端各用各的，不会互相拖依赖
+- `inline` 控制布局：筛选区一行（标签与选项并排），表单里两行（标签在上、选项在下并各自换行）
+- 组件本身没有单测：展示件的行为就是 TDesign 组件的行为，测它等于测组件库。风险在「props 契约有没有跑偏」，靠两端页面同时被 `typecheck` 与真实浏览器截图兜住
+
 ## 样式怎么共享
 
 样式不再写在两端各自的文件里，而是收进 `packages/theme`，两端在入口 import 同一份：
@@ -305,27 +332,29 @@ useEffect(() => applyTheme(theme), [theme]);
 
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
-| 部分                                                                            | 行数 | 重复情况                            |
-| ------------------------------------------------------------------------------- | ---- | ----------------------------------- |
-| shared（index / subscribe / theme / http）                                      | 367  | 单一来源，任何应用都能用            |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 655  | 单一来源，换示例时整包丢弃          |
-| 包级单测（7 个 test 文件，141 个用例）                                          | 1278 | 只测 packages，两端共用             |
-| theme（tokens / layout / index）                                                | 290  | 单一来源                            |
-| Vue 壳（App / router / main / 三个页面）                                        | 604  | 模板结构与 React 近似，语法必须两套 |
-| React 壳（App / main / 三个页面 tsx）                                           | 634  | 同上                                |
+| 部分                                                                            | 行数 | 重复情况                          |
+| ------------------------------------------------------------------------------- | ---- | --------------------------------- |
+| shared（index / subscribe / theme / http）                                      | 367  | 单一来源，任何应用都能用          |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 655  | 单一来源，换示例时整包丢弃        |
+| ui-kit（4 组展示件的 Vue + React 两份实现 + contract）                          | 200  | props 契约单一来源，渲染各写一份  |
+| 包级单测（7 个 test 文件，141 个用例）                                          | 1278 | 只测 packages，两端共用           |
+| theme（tokens / layout / index）                                                | 301  | 单一来源                          |
+| Vue 壳（App / router / main / 三个页面）                                        | 567  | 只剩页面组合，骨架已下沉到 ui-kit |
+| React 壳（App / main / 三个页面 tsx）                                           | 577  | 同上                              |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表七项重复为 **0**；两端壳合计 1238 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）1312 行 + 1278 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表、**页面骨架**八项重复为 **0**（骨架的重复被收进 ui-kit 的 200 行里，页面不再各写一遍）。两端壳合计 1144 行，比抽 ui-kit 之前少了 94 行；共享部分（shared + demo-domain + ui-kit + theme）1523 行 + 1278 行测试，是同一份真相只写一次的直接成本。
 
 ## 代码规范与 CI
 
 一份根级 `eslint.config.js`（flat config）同时管三类代码，不需要每个 app 各配一遍：
 
-| 范围                        | 规则来源                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 全仓库                      | `@eslint/js` recommended + `typescript-eslint` recommended                                                         |
-| `apps/vue/**`               | `eslint-plugin-vue` flat/recommended，并为 `unplugin-auto-import` 注入的 `ref`/`computed`/`onUnmounted` 等声明全局 |
-| `apps/react/**`             | `eslint-plugin-react-hooks` recommended（hooks 规则）                                                              |
-| `packages/**`、`*.config.*` | TypeScript + Node 全局                                                                                             |
+| 范围                         | 规则来源                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 全仓库                       | `@eslint/js` recommended + `typescript-eslint` recommended                                                         |
+| `apps/vue/**`                | `eslint-plugin-vue` flat/recommended，并为 `unplugin-auto-import` 注入的 `ref`/`computed`/`onUnmounted` 等声明全局 |
+| `apps/react/**`              | `eslint-plugin-react-hooks` recommended（hooks 规则）                                                              |
+| `packages/ui-kit/src/vue/**` | 同上一条的 Vue 配置，但组件里不依赖 auto-import，`defineProps` 由编译器宏处理                                      |
+| `packages/**`、`*.config.*`  | TypeScript + Node 全局                                                                                             |
 
 `eslint-config-prettier` 放在最后，关掉所有与 Prettier 冲突的格式规则 —— 格式只由 Prettier 负责，ESLint 只管代码问题。`auto-imports.d.ts` / `components.d.ts` 是插件生成的，已在 ignore 列表里。
 
@@ -341,7 +370,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 - 写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留。接真后端时在 `updateApp` 后面补一个 `PUT` 调用即可，规则层不用改。
 - 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
-- ui-kit（PageHeader / FilterBar / EmptyState）暂未抽包：两端目前各写一遍，等第三个应用真需要时再抽，避免建一个空包。
+- 脚手架模板（`templates/vue` / `templates/react`）还没接 ui-kit：新应用生成后要手动加 `@tdesignui/ui-kit` 依赖才能用 `PageHero` 这类展示件。下一步应该把两套模板的首页改成用 `PageHero`，让 `gen:app` 出来就直接带骨架。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
@@ -360,6 +389,7 @@ npm workspaces 会把版本不同的包**嵌套**到各自 `apps/*/node_modules`
 ## 约定
 
 - `packages/shared` 与 `packages/demo-domain` 只能写纯 TS。出现 `import ... from 'vue'` / `'react'` / `'tdesign-*'` 就说明边界破了。
+- `packages/ui-kit` 是唯一允许依赖框架的包，但只许依赖 `vue` / `react` / `tdesign-*`，不许 import `demo-domain` 或 `apps/*`；业务规则永远不往这里放。
 - 依赖方向是单向的：`shared` 不许 import `demo-domain` 或 `apps/*`；`demo-domain` 不许 import `apps/*`。反向依赖一出现，这个包就不再是「可复制的骨架」。
 - `packages/theme` 只能写纯 CSS。两端都不许再出现页面级样式文件，类名一律 `tds-` 前缀。
 - 改 packages 里任何逻辑都要同步补测试并 `npm test` 跑通；这些包是两端共用的，坏在这两版一起坏。

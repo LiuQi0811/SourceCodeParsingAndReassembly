@@ -5,7 +5,6 @@ import {
   Card,
   Dialog,
   Divider,
-  Empty,
   Input,
   Pagination,
   Popconfirm,
@@ -33,6 +32,8 @@ import {
   type AppStatus,
   type CategoryFilter,
 } from '@tdesignui/demo-domain';
+import { EmptyState, PageHero, StatBar, TagPicker } from '@tdesignui/ui-kit/react';
+import type { StatItem } from '@tdesignui/ui-kit/contract';
 
 export default function AppsPage() {
   // 列表状态机来自 demo-domain 的共享单例：新建页写入后，这里订阅会立刻收到新快照
@@ -47,6 +48,15 @@ export default function AppsPage() {
   const categoryText = (value: string) => (value === ALL ? '全部分类' : value);
   const statusText = (value: string) =>
     value === ALL ? '全部状态' : statusLabel(value as AppStatus);
+
+  // 概览条交给 ui-kit 渲染，这里只负责把快照算成格子
+  const statItems: StatItem[] = [
+    { key: 'total', label: '共', value: `${snapshot.totalItems} 个应用`, theme: 'primary' },
+    { key: 'online', label: '已上线', value: snapshot.summary.online, theme: 'success' },
+    { key: 'building', label: '构建中', value: snapshot.summary.building, theme: 'warning' },
+    { key: 'offline', label: '已下线', value: snapshot.summary.offline, theme: 'default' },
+    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+  ];
 
   /*
    * 编辑弹层：规则与文案仍来自 demo-domain，页面只负责「什么时候显示错误」。
@@ -89,28 +99,14 @@ export default function AppsPage() {
 
   return (
     <div className="tds-page">
-      <header className="tds-hero--left">
-        <h1>应用列表</h1>
-        <p>数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，React 只负责渲染</p>
-      </header>
+      <PageHero
+        title="应用列表"
+        subtitle="数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，React 只负责渲染"
+      />
 
       <div className="tds-stack--wide">
         <Card bordered title="概览">
-          <Space align="center" size={16}>
-            <Tag theme="primary" variant="light">
-              共 {snapshot.totalItems} 个应用
-            </Tag>
-            <Tag theme="success" variant="light">
-              已上线 {snapshot.summary.online}
-            </Tag>
-            <Tag theme="warning" variant="light">
-              构建中 {snapshot.summary.building}
-            </Tag>
-            <Tag theme="default" variant="light">
-              已下线 {snapshot.summary.offline}
-            </Tag>
-            <Tag variant="outline">匹配结果 {snapshot.result.total}</Tag>
-          </Space>
+          <StatBar items={statItems} />
         </Card>
 
         <Card bordered title="筛选">
@@ -122,35 +118,25 @@ export default function AppsPage() {
               onChange={(value) => store.setKeyword(value)}
             />
 
-            <Space align="center" size={8} breakLine>
-              <span className="tds-filter-label">分类</span>
-              {CATEGORY_OPTIONS.map((item) => (
-                <Tag
-                  key={item}
-                  className="tds-pickable"
-                  theme={snapshot.filter.category === item ? 'primary' : 'default'}
-                  variant={snapshot.filter.category === item ? 'light' : 'outline'}
-                  onClick={() => store.setCategory(item as CategoryFilter)}
-                >
-                  {categoryText(item)}
-                </Tag>
-              ))}
-            </Space>
+            <TagPicker
+              label="分类"
+              inline
+              labelClass="tds-filter-label"
+              options={CATEGORY_OPTIONS}
+              selected={snapshot.filter.category}
+              text={categoryText}
+              onPick={(value) => store.setCategory(value as CategoryFilter)}
+            />
 
-            <Space align="center" size={8} breakLine>
-              <span className="tds-filter-label">状态</span>
-              {STATUS_OPTIONS.map((item) => (
-                <Tag
-                  key={item}
-                  className="tds-pickable"
-                  theme={snapshot.filter.status === item ? 'primary' : 'default'}
-                  variant={snapshot.filter.status === item ? 'light' : 'outline'}
-                  onClick={() => store.setStatus(item)}
-                >
-                  {statusText(item)}
-                </Tag>
-              ))}
-            </Space>
+            <TagPicker
+              label="状态"
+              inline
+              labelClass="tds-filter-label"
+              options={STATUS_OPTIONS}
+              selected={snapshot.filter.status}
+              text={statusText}
+              onPick={(value) => store.setStatus(value as AppStatus | typeof ALL)}
+            />
 
             <Space align="center">
               <Button variant="outline" onClick={() => store.reset()}>
@@ -179,15 +165,13 @@ export default function AppsPage() {
               ) : null}
 
               {snapshot.result.total === 0 ? (
-                <div className="tds-empty">
-                  <Empty
-                    description={
-                      snapshot.status === 'error'
-                        ? '数据没加载出来，点上面的重试'
-                        : '没有匹配的应用，试试放宽筛选条件'
-                    }
-                  />
-                </div>
+                <EmptyState
+                  description={
+                    snapshot.status === 'error'
+                      ? '数据没加载出来，点上面的重试'
+                      : '没有匹配的应用，试试放宽筛选条件'
+                  }
+                />
               ) : (
                 <div className="tds-grid">
                   {snapshot.result.rows.map((row) => (
@@ -274,45 +258,22 @@ export default function AppsPage() {
               onChange={(value) => changeEdit({ owner: value })}
             />
 
-            <div className="tds-field">
-              <span className="tds-field-label">分类</span>
-              <Space align="center" size={8} breakLine>
-                {APP_CATEGORIES.map((item) => (
-                  <Tag
-                    key={item}
-                    className="tds-pickable"
-                    theme={editDraft.category === item ? 'primary' : 'default'}
-                    variant={editDraft.category === item ? 'light' : 'outline'}
-                    onClick={() => changeEdit({ category: item as AppCategory })}
-                  >
-                    {item}
-                  </Tag>
-                ))}
-              </Space>
-              {editShown.category ? (
-                <span className="tds-field-error">{editShown.category}</span>
-              ) : null}
-            </div>
+            <TagPicker
+              label="分类"
+              options={APP_CATEGORIES}
+              selected={editDraft.category}
+              error={editShown.category}
+              onPick={(value) => changeEdit({ category: value as AppCategory })}
+            />
 
-            <div className="tds-field">
-              <span className="tds-field-label">状态</span>
-              <Space align="center" size={8} breakLine>
-                {APP_STATUSES.map((item) => (
-                  <Tag
-                    key={item}
-                    className="tds-pickable"
-                    theme={editDraft.status === item ? 'primary' : 'default'}
-                    variant={editDraft.status === item ? 'light' : 'outline'}
-                    onClick={() => changeEdit({ status: item as AppStatus })}
-                  >
-                    {statusLabel(item)}
-                  </Tag>
-                ))}
-              </Space>
-              {editShown.status ? (
-                <span className="tds-field-error">{editShown.status}</span>
-              ) : null}
-            </div>
+            <TagPicker
+              label="状态"
+              options={APP_STATUSES}
+              selected={editDraft.status}
+              text={(option) => statusLabel(option as AppStatus)}
+              error={editShown.status}
+              onPick={(value) => changeEdit({ status: value as AppStatus })}
+            />
 
             <Space align="center">
               <Button theme="primary" onClick={saveEdit}>

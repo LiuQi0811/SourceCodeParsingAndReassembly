@@ -1,0 +1,41 @@
+{
+  "name": "@tdesignui/ui-kit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vue 与 React 两份展示件：同一套 props 契约，各自组合 TDesign，样式统一来自 @tdesignui/theme",
+  "type": "module",
+  "exports": {
+    "./vue": {
+      "types": "./src/vue/index.ts",
+      "default": "./src/vue/index.ts"
+    },
+    "./react": {
+      "types": "./src/react/index.ts",
+      "default": "./src/react/index.ts"
+    },
+    "./contract": {
+      "types": "./src/contract.ts",
+      "default": "./src/contract.ts"
+    }
+  },
+  "peerDependencies": {
+    "react": "*",
+    "tdesign-react": "*",
+    "tdesign-vue-next": "*",
+    "vue": "*"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "tdesign-react": {
+      "optional": true
+    },
+    "tdesign-vue-next": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  }
+}

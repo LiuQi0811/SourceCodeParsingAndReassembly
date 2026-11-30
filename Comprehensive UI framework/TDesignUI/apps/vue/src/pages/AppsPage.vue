@@ -19,6 +19,8 @@ import {
   type AppItem,
   type AppStatus,
 } from '@tdesignui/demo-domain';
+import { EmptyState, PageHero, StatBar, TagPicker } from '@tdesignui/ui-kit/vue';
+import type { StatItem } from '@tdesignui/ui-kit/contract';
 
 // 列表状态机来自 demo-domain 的共享单例：新建页写入后，这里订阅会立刻收到新快照
 const store = appListStore;
@@ -35,6 +37,15 @@ onMounted(() => {
 const categoryText = (value: string) => (value === ALL ? '全部分类' : value);
 const statusText = (value: string) =>
   value === ALL ? '全部状态' : statusLabel(value as AppStatus);
+
+// 概览条交给 ui-kit 渲染，这里只负责把快照算成格子
+const statItems = computed<StatItem[]>(() => [
+  { key: 'total', label: '共', value: `${snapshot.value.totalItems} 个应用`, theme: 'primary' },
+  { key: 'online', label: '已上线', value: snapshot.value.summary.online, theme: 'success' },
+  { key: 'building', label: '构建中', value: snapshot.value.summary.building, theme: 'warning' },
+  { key: 'offline', label: '已下线', value: snapshot.value.summary.offline, theme: 'default' },
+  { key: 'matched', label: '匹配结果', value: snapshot.value.result.total, variant: 'outline' },
+]);
 
 const pickCategory = (value: string) => store.setCategory(value as AppCategory | typeof ALL);
 const pickStatus = (value: string) => store.setStatus(value as AppStatus | typeof ALL);
@@ -98,20 +109,14 @@ function saveEdit() {
 
 <template>
   <div class="tds-page">
-    <header class="tds-hero--left">
-      <h1>应用列表</h1>
-      <p>数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，Vue 只负责渲染</p>
-    </header>
+    <PageHero
+      title="应用列表"
+      subtitle="数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，Vue 只负责渲染"
+    />
 
     <div class="tds-stack--wide">
       <t-card :bordered="true" title="概览">
-        <t-space align="center" size="16px">
-          <t-tag theme="primary" variant="light">共 {{ snapshot.totalItems }} 个应用</t-tag>
-          <t-tag theme="success" variant="light">已上线 {{ snapshot.summary.online }}</t-tag>
-          <t-tag theme="warning" variant="light">构建中 {{ snapshot.summary.building }}</t-tag>
-          <t-tag theme="default" variant="light">已下线 {{ snapshot.summary.offline }}</t-tag>
-          <t-tag variant="outline">匹配结果 {{ snapshot.result.total }}</t-tag>
-        </t-space>
+        <StatBar :items="statItems" />
       </t-card>
 
       <t-card :bordered="true" title="筛选">
@@ -123,33 +128,25 @@ function saveEdit() {
             @change="store.setKeyword"
           />
 
-          <t-space align="center" size="8px" break-line>
-            <span class="tds-filter-label">分类</span>
-            <t-tag
-              v-for="item in CATEGORY_OPTIONS"
-              :key="item"
-              :theme="snapshot.filter.category === item ? 'primary' : 'default'"
-              :variant="snapshot.filter.category === item ? 'light' : 'outline'"
-              class="tds-pickable"
-              @click="pickCategory(item)"
-            >
-              {{ categoryText(item) }}
-            </t-tag>
-          </t-space>
+          <TagPicker
+            label="分类"
+            inline
+            label-class="tds-filter-label"
+            :options="CATEGORY_OPTIONS"
+            :selected="snapshot.filter.category"
+            :text="categoryText"
+            @pick="pickCategory"
+          />
 
-          <t-space align="center" size="8px" break-line>
-            <span class="tds-filter-label">状态</span>
-            <t-tag
-              v-for="item in STATUS_OPTIONS"
-              :key="item"
-              :theme="snapshot.filter.status === item ? 'primary' : 'default'"
-              :variant="snapshot.filter.status === item ? 'light' : 'outline'"
-              class="tds-pickable"
-              @click="pickStatus(item)"
-            >
-              {{ statusText(item) }}
-            </t-tag>
-          </t-space>
+          <TagPicker
+            label="状态"
+            inline
+            label-class="tds-filter-label"
+            :options="STATUS_OPTIONS"
+            :selected="snapshot.filter.status"
+            :text="statusText"
+            @pick="pickStatus"
+          />
 
           <t-space align="center">
             <t-button theme="default" variant="outline" @click="store.reset()">重置条件</t-button>
@@ -174,15 +171,14 @@ function saveEdit() {
           <t-button size="small" variant="outline" @click="store.refresh()">重试</t-button>
         </t-space>
 
-        <div v-if="snapshot.result.total === 0" class="tds-empty">
-          <t-empty
-            :description="
-              snapshot.status === 'error'
-                ? '数据没加载出来，点上面的重试'
-                : '没有匹配的应用，试试放宽筛选条件'
-            "
-          />
-        </div>
+        <EmptyState
+          v-if="snapshot.result.total === 0"
+          :description="
+            snapshot.status === 'error'
+              ? '数据没加载出来，点上面的重试'
+              : '没有匹配的应用，试试放宽筛选条件'
+          "
+        />
 
         <div v-else class="tds-grid">
           <div v-for="row in snapshot.result.rows" :key="row.id" class="tds-item">
@@ -258,39 +254,22 @@ function saveEdit() {
           @change="onEditChanged"
         />
 
-        <div class="tds-field">
-          <span class="tds-field-label">分类</span>
-          <t-space align="center" size="8px" break-line>
-            <t-tag
-              v-for="item in APP_CATEGORIES"
-              :key="item"
-              :theme="editDraft.category === item ? 'primary' : 'default'"
-              :variant="editDraft.category === item ? 'light' : 'outline'"
-              class="tds-pickable"
-              @click="pickEditCategory(item)"
-            >
-              {{ item }}
-            </t-tag>
-          </t-space>
-          <span v-if="editShown.category" class="tds-field-error">{{ editShown.category }}</span>
-        </div>
+        <TagPicker
+          label="分类"
+          :options="APP_CATEGORIES"
+          :selected="editDraft.category"
+          :error="editShown.category"
+          @pick="pickEditCategory"
+        />
 
-        <div class="tds-field">
-          <span class="tds-field-label">状态</span>
-          <t-space align="center" size="8px" break-line>
-            <t-tag
-              v-for="item in APP_STATUSES"
-              :key="item"
-              :theme="editDraft.status === item ? 'primary' : 'default'"
-              :variant="editDraft.status === item ? 'light' : 'outline'"
-              class="tds-pickable"
-              @click="pickEditStatus(item)"
-            >
-              {{ statusLabel(item) }}
-            </t-tag>
-          </t-space>
-          <span v-if="editShown.status" class="tds-field-error">{{ editShown.status }}</span>
-        </div>
+        <TagPicker
+          label="状态"
+          :options="APP_STATUSES"
+          :selected="editDraft.status"
+          :text="statusLabel"
+          :error="editShown.status"
+          @pick="pickEditStatus"
+        />
 
         <t-space align="center">
           <t-button theme="primary" @click="saveEdit">保存</t-button>

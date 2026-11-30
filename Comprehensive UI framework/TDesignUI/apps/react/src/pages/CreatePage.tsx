@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Card, Input, Space, Tag } from 'tdesign-react';
+import { Alert, Button, Card, Input, Space } from 'tdesign-react';
 import { Link } from 'react-router-dom';
 import {
   APP_CATEGORIES,
@@ -15,6 +15,7 @@ import {
   type AppDraftErrors,
   type AppStatus,
 } from '@tdesignui/demo-domain';
+import { PageHero, TagPicker } from '@tdesignui/ui-kit/react';
 
 export default function CreatePage() {
   // 校验规则、文案、错误判定全部来自 demo-domain，页面只负责把错误贴到对应输入框上
@@ -56,10 +57,10 @@ export default function CreatePage() {
 
   return (
     <div className="tds-page">
-      <header className="tds-hero--left">
-        <h1>新建应用</h1>
-        <p>校验规则与错误文案全部来自 @tdesignui/demo-domain，两端共用同一套判定</p>
-      </header>
+      <PageHero
+        title="新建应用"
+        subtitle="校验规则与错误文案全部来自 @tdesignui/demo-domain，两端共用同一套判定"
+      />
 
       <div className="tds-stack">
         <Card bordered title="应用信息">
@@ -84,41 +85,22 @@ export default function CreatePage() {
               onChange={(value) => patch({ owner: value })}
             />
 
-            <div className="tds-field">
-              <span className="tds-field-label">分类</span>
-              <Space align="center" size={8} breakLine>
-                {APP_CATEGORIES.map((item) => (
-                  <Tag
-                    key={item}
-                    className="tds-pickable"
-                    theme={draft.category === item ? 'primary' : 'default'}
-                    variant={draft.category === item ? 'light' : 'outline'}
-                    onClick={() => patch({ category: item as AppCategory })}
-                  >
-                    {item}
-                  </Tag>
-                ))}
-              </Space>
-              {shown.category ? <span className="tds-field-error">{shown.category}</span> : null}
-            </div>
+            <TagPicker
+              label="分类"
+              options={APP_CATEGORIES}
+              selected={draft.category}
+              error={shown.category}
+              onPick={(value) => patch({ category: value as AppCategory })}
+            />
 
-            <div className="tds-field">
-              <span className="tds-field-label">状态</span>
-              <Space align="center" size={8} breakLine>
-                {APP_STATUSES.map((item) => (
-                  <Tag
-                    key={item}
-                    className="tds-pickable"
-                    theme={draft.status === item ? 'primary' : 'default'}
-                    variant={draft.status === item ? 'light' : 'outline'}
-                    onClick={() => patch({ status: item as AppStatus })}
-                  >
-                    {statusLabel(item)}
-                  </Tag>
-                ))}
-              </Space>
-              {shown.status ? <span className="tds-field-error">{shown.status}</span> : null}
-            </div>
+            <TagPicker
+              label="状态"
+              options={APP_STATUSES}
+              selected={draft.status}
+              text={(option) => statusLabel(option as AppStatus)}
+              error={shown.status}
+              onPick={(value) => patch({ status: value as AppStatus })}
+            />
 
             <Space align="center">
               <Button theme="primary" onClick={submit}>
