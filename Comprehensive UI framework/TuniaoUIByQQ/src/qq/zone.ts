@@ -66,3 +66,11 @@ export function zonePhotoTimeBucket(photo: QQZonePhoto): ZonePhotoTimeBucket {
 export function zonePhotoMatchesTimeFilter(photo: QQZonePhoto, filter: ZonePhotoTimeFilter) {
 	return filter === 'all' || zonePhotoTimeBucket(photo) === filter
 }
+
+/** 照片搜索：匹配照片文案与日期文案；关键词为空时全部命中 */
+export function zonePhotoMatchesKeyword(photo: QQZonePhoto, keyword: string) {
+	const text = String(keyword || '').trim().toLowerCase()
+	if (!text) return true
+	const haystack = `${photo.caption || ''} ${photo.day || ''}`.toLowerCase()
+	return haystack.includes(text)
+}

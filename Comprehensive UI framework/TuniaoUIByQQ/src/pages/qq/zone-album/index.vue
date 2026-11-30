@@ -16,7 +16,12 @@
 		zoneAlbumCover,
 		zoneAlbumsOf,
 	} from '@/qq/store'
-	import { zonePhotoOptions, zonePhotoTimeBucket, zonePhotoMatchesTimeFilter } from '@/qq/zone'
+	import {
+		zonePhotoOptions,
+		zonePhotoTimeBucket,
+		zonePhotoMatchesKeyword,
+		zonePhotoMatchesTimeFilter,
+	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
 	import { goBack } from '@/qq/router'
 	import type { QQComment, QQZonePhoto } from '@/qq/types'
@@ -35,6 +40,8 @@
 	const sortDragId = ref('')
 	const sortOverId = ref('')
 	const photoFilter = ref<ZonePhotoTimeFilter>('all')
+	const photoKeyword = ref('')
+	const searchOpen = ref(false)
 	const commentPhotoId = ref('')
 	const commentText = ref('')
 	const viewerOpen = ref(false)
@@ -50,17 +57,21 @@
 	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name}的相册`))
 	const album = computed(() => zoneAlbumById(ownerId.value, albumId.value))
 	const photos = computed(() => album.value?.photos || [])
+	const keywordPhotos = computed(() =>
+		photos.value.filter((photo) => zonePhotoMatchesKeyword(photo, photoKeyword.value))
+	)
 	const filteredPhotos = computed(() =>
-		photos.value.filter((photo) => zonePhotoMatchesTimeFilter(photo, photoFilter.value))
+		keywordPhotos.value.filter((photo) => zonePhotoMatchesTimeFilter(photo, photoFilter.value))
 	)
 	const visiblePhotos = computed(() => (manageMode.value ? photos.value : filteredPhotos.value))
+	const searchActive = computed(() => !!photoKeyword.value.trim())
 	const photoFilterOptions = computed(() => {
 		const counts = { today: 0, yesterday: 0, earlier: 0 }
-		photos.value.forEach((photo) => {
+		keywordPhotos.value.forEach((photo) => {
 			counts[zonePhotoTimeBucket(photo)] += 1
 		})
 		return [
-			{ key: 'all' as const, label: '全部', count: photos.value.length },
+			{ key: 'all' as const, label: '全部', count: keywordPhotos.value.length },
 			{ key: 'today' as const, label: '今天', count: counts.today },
 			{ key: 'yesterday' as const, label: '昨天', count: counts.yesterday },
 			{ key: 'earlier' as const, label: '更早', count: counts.earlier },
@@ -107,6 +118,9 @@
 		manageMode.value = !manageMode.value
 		if (manageMode.value) {
 			photoFilter.value = 'all'
+			photoKeyword.value = ''
+			searchOpen.value = false
+			viewerIndex.value = 0
 		} else {
 			exitSelectMode()
 			closeSortPanel()
@@ -240,6 +254,27 @@
 
 	function resetPhotoFilter() {
 		photoFilter.value = 'all'
+	}
+
+	function toggleSearch() {
+		if (searchOpen.value) {
+			photoKeyword.value = ''
+			searchOpen.value = false
+			viewerIndex.value = 0
+			return
+		}
+		searchOpen.value = true
+	}
+
+	function clearPhotoSearch() {
+		photoKeyword.value = ''
+		viewerIndex.value = 0
+	}
+
+	function resetSearchAndFilter() {
+		photoKeyword.value = ''
+		photoFilter.value = 'all'
+		viewerIndex.value = 0
 	}
 
 	function openViewer(index: number) {
@@ -514,6 +549,29 @@
 						<text class="album-photo-section__sort" @tap="openSortPanel">排序</text>
 						<text class="album-photo-section__select" @tap="enterSelectMode">批量选择</text>
 					</view>
+					<view
+						v-else-if="photos.length"
+						class="album-photo-section__search"
+						:class="{ 'album-photo-section__search--active': searchOpen }"
+						@tap="toggleSearch"
+					>
+						<tn-icon name="search" size="12px" />
+						<text>{{ searchOpen ? '取消' : '搜索' }}</text>
+					</view>
+				</view>
+
+				<view v-if="!manageMode && searchOpen && photos.length" class="album-search">
+					<tn-icon name="search" size="13px" />
+					<input
+						v-model="photoKeyword"
+						class="album-search__input"
+						confirm-type="search"
+						placeholder="搜索照片文案或日期"
+						placeholder-class="album-search__placeholder"
+					/>
+					<view v-if="photoKeyword" class="album-search__clear" @tap.stop="clearPhotoSearch">
+						<tn-icon name="close" size="9px" color="#FFFFFF" />
+					</view>
 				</view>
 
 				<view v-if="!manageMode && photos.length >= 2" class="album-time-filter">
@@ -584,6 +642,15 @@
 
 				<view v-else-if="photos.length" class="album-photo-empty">
 					<qq-empty
+						v-if="searchActive"
+						icon="search"
+						title="没有找到相关照片"
+						sub="换个关键词，或者回到全部照片"
+						action-text="查看全部照片"
+						@action="resetSearchAndFilter"
+					/>
+					<qq-empty
+						v-else
 						icon="image"
 						title="这个时间段还没有照片"
 						sub="换一个时间段，或者回到全部照片"
@@ -638,7 +705,11 @@
 				</view>
 			</view>
 
-			<view v-if="isOwner && !manageMode && photos.length" class="album-add" @tap="openPicker">
+			<view
+				v-if="isOwner && !manageMode && photos.length && !searchOpen"
+				class="album-add"
+				@tap="openPicker"
+			>
 				<tn-icon name="add" size="17px" color="tn-white" />
 				<text>添加照片</text>
 			</view>
@@ -1133,6 +1204,74 @@
 		background-color: rgba(18, 183, 245, 0.1);
 		font-size: 9.5px;
 		color: var(--qq-blue);
+	}
+
+	.album-photo-section__search {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 4px;
+		height: 26px;
+		margin-left: auto;
+		padding: 0 9px 0 8px;
+		border-radius: 13px;
+		background-color: var(--qq-bg);
+		font-size: 10px;
+		color: var(--qq-text-3);
+		transition:
+			background-color 0.18s ease,
+			color 0.18s ease;
+	}
+
+	.album-photo-section__search--active {
+		background-color: rgba(18, 183, 245, 0.1);
+		color: var(--qq-blue);
+	}
+
+	.album-search {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 32px;
+		margin: -1px 2px 8px;
+		padding: 0 9px;
+		border: 1px solid var(--qq-line);
+		border-radius: 10px;
+		background-color: var(--qq-bg);
+		animation: album-search-in 0.18s ease-out;
+	}
+
+	.album-search__input {
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+		font-size: 11px;
+		color: var(--qq-text);
+	}
+
+	.album-search__placeholder {
+		color: var(--qq-text-4);
+	}
+
+	.album-search__clear {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 17px;
+		height: 17px;
+		border-radius: 50%;
+		background-color: rgba(124, 132, 148, 0.45);
+	}
+
+	@keyframes album-search-in {
+		from {
+			opacity: 0;
+			transform: translateY(-4px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
 	}
 
 	.album-time-filter {
