@@ -220,6 +220,9 @@ export interface QQMoment {
 	content: string
 	images: string[]
 	location?: string
+	/** 配图来源相册（可选，仅说说配图来自同一本本人相册时记录） */
+	albumId?: string
+	albumName?: string
 	time: string
 	likes: number
 	liked: boolean

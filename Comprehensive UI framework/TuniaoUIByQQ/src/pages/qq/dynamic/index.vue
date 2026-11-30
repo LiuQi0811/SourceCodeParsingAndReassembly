@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { addMoment, qqStore } from '@/qq/store'
+	import { addMoment, qqStore, zoneAlbumCover, zoneAlbumsOf } from '@/qq/store'
+	import type { QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 	import { goZone } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
@@ -42,40 +43,99 @@
 		'/static/qq/m6.jpg',
 	]
 
+	type PickedImage = {
+		key: string
+		url: string
+		albumId?: string
+		albumName?: string
+	}
+
 	const publishOpen = ref(false)
 	const publishText = ref('')
-	const selectedImages = ref<string[]>([])
+	const pickedImages = ref<PickedImage[]>([])
 	const withLocation = ref(true)
+	const publishSource = ref<'demo' | 'album'>('demo')
+	const publishAlbumId = ref('')
 
-	const canPublish = computed(
-		() => publishText.value.trim().length > 0 || selectedImages.value.length > 0
+	const myAlbums = computed(() => zoneAlbumsOf('me'))
+	const publishAlbum = computed(
+		() => myAlbums.value.find((album) => album.id === publishAlbumId.value) || null
 	)
+	const selectedImages = computed(() => pickedImages.value.map((item) => item.url))
+	const selectedCount = computed(() => pickedImages.value.length)
+	const canPublish = computed(
+		() => publishText.value.trim().length > 0 || pickedImages.value.length > 0
+	)
+	const publishSourceAlbum = computed<{ id: string; name: string } | null>(() => {
+		const items = pickedImages.value
+		if (!items.length || items.some((item) => !item.albumId)) return null
+		const albumId = items[0].albumId as string
+		if (items.some((item) => item.albumId !== albumId)) return null
+		const album = myAlbums.value.find((item) => item.id === albumId)
+		return album ? { id: album.id, name: album.name } : null
+	})
+	const albumGridHeight = computed(() => {
+		const count = publishAlbum.value?.photos.length || 0
+		const rows = Math.max(1, Math.ceil(count / 4))
+		return `${Math.min(210, rows * 96 + (rows - 1) * 6)}px`
+	})
 
 	function openPublish() {
 		publishOpen.value = true
 		publishText.value = ''
-		selectedImages.value = []
+		pickedImages.value = []
 		withLocation.value = true
+		publishSource.value = 'demo'
+		const firstAlbum = myAlbums.value.find((album) => album.photos.length) || myAlbums.value[0]
+		publishAlbumId.value = firstAlbum?.id || ''
 	}
 
 	function closePublish() {
 		publishOpen.value = false
 	}
 
-	function isSelected(path: string) {
-		return selectedImages.value.includes(path)
+	function switchPublishSource(source: 'demo' | 'album') {
+		publishSource.value = source
+		if (source !== 'album') return
+		const current = myAlbums.value.find((album) => album.id === publishAlbumId.value)
+		if (current) return
+		const firstAlbum = myAlbums.value.find((album) => album.photos.length) || myAlbums.value[0]
+		publishAlbumId.value = firstAlbum?.id || ''
 	}
 
-	function toggleImage(path: string) {
-		if (isSelected(path)) {
-			selectedImages.value = selectedImages.value.filter((item) => item !== path)
+	function selectPublishAlbum(album: QQZoneAlbum) {
+		publishAlbumId.value = album.id
+	}
+
+	function isPicked(key: string) {
+		return pickedImages.value.some((item) => item.key === key)
+	}
+
+	function togglePicked(item: PickedImage) {
+		const index = pickedImages.value.findIndex((picked) => picked.key === item.key)
+		if (index >= 0) {
+			pickedImages.value.splice(index, 1)
 			return
 		}
-		if (selectedImages.value.length >= 4) {
+		if (pickedImages.value.length >= 4) {
 			uni.showToast({ title: '最多选择 4 张图片', icon: 'none' })
 			return
 		}
-		selectedImages.value.push(path)
+		pickedImages.value.push(item)
+	}
+
+	function toggleDemoImage(url: string) {
+		togglePicked({ key: `demo:${url}`, url })
+	}
+
+	function toggleAlbumPhoto(photo: QQZonePhoto) {
+		if (!publishAlbum.value) return
+		togglePicked({
+			key: `album:${publishAlbum.value.id}:${photo.id}`,
+			url: photo.url,
+			albumId: publishAlbum.value.id,
+			albumName: publishAlbum.value.name,
+		})
 	}
 
 	function doPublish() {
@@ -83,7 +143,8 @@
 		addMoment(
 			publishText.value,
 			selectedImages.value,
-			withLocation.value ? '江苏 · 徐州' : undefined
+			withLocation.value ? '江苏 · 徐州' : undefined,
+			publishSourceAlbum.value || undefined,
 		)
 		closePublish()
 		filter.value = 'all'
@@ -202,23 +263,119 @@
 					auto-height
 				/>
 
-				<view class="publish-images">
+				<view class="publish-source">
+					<view class="publish-source__tabs">
+						<view
+							class="publish-source__tab"
+							:class="{ 'publish-source__tab--active': publishSource === 'demo' }"
+							@tap="switchPublishSource('demo')"
+						>
+							演示图
+						</view>
+						<view
+							class="publish-source__tab"
+							:class="{ 'publish-source__tab--active': publishSource === 'album' }"
+							@tap="switchPublishSource('album')"
+						>
+							我的相册
+						</view>
+					</view>
+					<text class="publish-source__count">已选 {{ selectedCount }}/4</text>
+				</view>
+
+				<view v-if="publishSourceAlbum" class="publish-source__album">
+					<tn-icon name="camera" size="12px" color="#12B7F5" />
+					<text class="publish-source__album-text">
+						来自相册「{{ publishSourceAlbum.name }}」
+					</text>
+				</view>
+
+				<view v-if="publishSource === 'demo'" class="publish-images">
 					<scroll-view scroll-x class="publish-images__scroll">
 						<view class="publish-images__row">
 							<view
 								v-for="img in DEMO_IMAGES"
 								:key="img"
 								class="publish-image"
-								@tap="toggleImage(img)"
+								@tap="toggleDemoImage(img)"
 							>
 								<image class="publish-image__img" :src="img" mode="aspectFill" />
-								<view v-if="isSelected(img)" class="publish-image__check">
+								<view v-if="isPicked('demo:' + img)" class="publish-image__check">
 									<tn-icon name="check" size="12px" color="tn-white" />
 								</view>
 							</view>
 						</view>
 					</scroll-view>
-					<text class="publish-images__count">已选 {{ selectedImages.length }}/4</text>
+				</view>
+
+				<view v-else class="publish-browser">
+					<view v-if="myAlbums.length" class="publish-albums">
+						<scroll-view scroll-x class="publish-albums__scroll">
+							<view class="publish-albums__row">
+								<view
+									v-for="album in myAlbums"
+									:key="album.id"
+									class="publish-album"
+									:class="{ 'publish-album--active': publishAlbumId === album.id }"
+									@tap="selectPublishAlbum(album)"
+								>
+									<view class="publish-album__cover">
+										<image
+											v-if="album.photos.length"
+											class="publish-album__cover-img"
+											:src="zoneAlbumCover(album)"
+											mode="aspectFill"
+										/>
+										<view v-else class="publish-album__cover-empty">
+											<tn-icon name="camera" size="18px" color="tn-grey" />
+										</view>
+									</view>
+									<text class="publish-album__name">{{ album.name }}</text>
+									<text class="publish-album__count">{{ album.photos.length }} 张</text>
+								</view>
+							</view>
+						</scroll-view>
+
+						<view v-if="publishAlbum" class="publish-album__browser">
+							<scroll-view
+								v-if="publishAlbum.photos.length"
+								scroll-y
+								class="publish-photos__scroll"
+								:style="{ height: albumGridHeight }"
+							>
+								<view class="publish-photos">
+									<view
+										v-for="photo in publishAlbum.photos"
+										:key="photo.id"
+										class="publish-photo"
+										@tap="toggleAlbumPhoto(photo)"
+									>
+										<image
+											class="publish-photo__img"
+											:src="photo.url"
+											mode="aspectFill"
+										/>
+										<view
+											v-if="isPicked('album:' + publishAlbum.id + ':' + photo.id)"
+											class="publish-image__check"
+										>
+											<tn-icon name="check" size="12px" color="tn-white" />
+										</view>
+									</view>
+								</view>
+							</scroll-view>
+							<view v-else class="publish-album-empty">
+								<tn-icon name="camera" size="22px" color="tn-grey" />
+								<text class="publish-album-empty__title">这个相册还没有照片</text>
+								<text class="publish-album-empty__sub">去相册详情添加，或切换其他相册</text>
+							</view>
+						</view>
+					</view>
+					<view v-else class="publish-album-empty publish-album-empty--all">
+						<tn-icon name="camera" size="22px" color="tn-grey" />
+						<text class="publish-album-empty__title">还没有空间相册</text>
+						<text class="publish-album-empty__sub">去 QQ 空间新建相册后，再来选择照片</text>
+					</view>
 				</view>
 
 				<view class="publish-meta">
@@ -230,7 +387,7 @@
 						</text>
 						<tn-icon name="right" size="13px" color="#C9CDD4" />
 					</view>
-					<view class="publish-meta__tip">演示用图，点选即可作为动态配图</view>
+					<view class="publish-meta__tip">{{ publishSource === 'album' ? '相册照片最多选 4 张；全部来自同一本相册时会标注来源。' : '点选演示图，或切换到「我的相册」选择照片。' }}</view>
 				</view>
 			</view>
 		</view>
@@ -433,6 +590,9 @@
 	}
 
 	.publish-sheet {
+		max-height: 88vh;
+		box-sizing: border-box;
+		overflow-y: auto;
 		padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
 		border-radius: 16px 16px 0 0;
 		background-color: var(--qq-card);
@@ -483,8 +643,188 @@
 		color: var(--qq-text-4);
 	}
 
+	.publish-source {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 4px;
+	}
+
+	.publish-source__tabs {
+		display: flex;
+		padding: 2px;
+		border-radius: 15px;
+		background-color: var(--qq-bg);
+	}
+
+	.publish-source__tab {
+		padding: 5px 12px;
+		border-radius: 13px;
+		font-size: 11.5px;
+		line-height: 1.3;
+		color: var(--qq-text-2);
+	}
+
+	.publish-source__tab--active {
+		background-color: #12b7f5;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.publish-source__count {
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.publish-source__album {
+		display: inline-flex;
+		align-items: center;
+		margin-top: 7px;
+		padding: 4px 8px;
+		border-radius: 6px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.publish-source__album-text {
+		margin-left: 4px;
+		font-size: 10.5px;
+		color: #4f93bd;
+	}
+
 	.publish-images {
+		margin-top: 8px;
+	}
+
+	.publish-browser {
+		margin-top: 2px;
+	}
+
+	.publish-albums {
+		margin-top: 8px;
+	}
+
+	.publish-albums__scroll {
+		width: 100%;
+		white-space: nowrap;
+	}
+
+	.publish-albums__row {
+		display: flex;
+		gap: 8px;
+	}
+
+	.publish-album {
+		flex-shrink: 0;
+		width: 94px;
+		padding: 5px;
+		box-sizing: border-box;
+		border: 1px solid transparent;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.publish-album--active {
+		border-color: #12b7f5;
+		background-color: var(--qq-blue-light);
+	}
+
+	.publish-album__cover {
+		width: 100%;
+		height: 58px;
+		border-radius: 7px;
+		overflow: hidden;
+		background-color: var(--qq-bg);
+	}
+
+	.publish-album__cover-img {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	.publish-album__cover-empty {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 100%;
+	}
+
+	.publish-album__name {
+		display: block;
+		overflow: hidden;
+		margin-top: 5px;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.3;
+		color: var(--qq-text);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.publish-album__count {
+		display: block;
+		margin-top: 1px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.publish-album__browser {
+		margin-top: 8px;
+	}
+
+	.publish-photos__scroll {
+		width: 100%;
+	}
+
+	.publish-photos {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.publish-photo {
+		position: relative;
+		width: calc(25% - 5px);
+		aspect-ratio: 1;
+		border-radius: 8px;
+		overflow: hidden;
+		background-color: var(--qq-card-2);
+	}
+
+	.publish-photo__img {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	.publish-album-empty {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		height: 116px;
+		box-sizing: border-box;
+		margin-top: 8px;
+		padding: 12px;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.publish-album-empty--all {
+		margin-top: 10px;
+	}
+
+	.publish-album-empty__title {
 		margin-top: 6px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.publish-album-empty__sub {
+		margin-top: 3px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
 	}
 
 	.publish-images__scroll {

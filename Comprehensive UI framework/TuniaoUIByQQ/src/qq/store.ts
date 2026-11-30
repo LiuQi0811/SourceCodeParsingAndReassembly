@@ -1133,7 +1133,12 @@ export function addComment(momentId: string, content: string) {
 }
 
 /** 发布一条自己的动态 */
-export function addMoment(content: string, images: string[] = [], location?: string) {
+export function addMoment(
+	content: string,
+	images: string[] = [],
+	location?: string,
+	album?: { id: string; name: string },
+) {
 	const text = content.trim()
 	if (!text && !images.length) return null
 	const moment: QQMoment = {
@@ -1142,6 +1147,8 @@ export function addMoment(content: string, images: string[] = [], location?: str
 		content: text,
 		images: [...images],
 		location,
+		albumId: album?.id,
+		albumName: album?.name,
 		time: '刚刚',
 		likes: 0,
 		liked: false,

@@ -66,6 +66,12 @@
 		<!-- 正文 -->
 		<text class="moment-card__content">{{ moment.content }}</text>
 
+		<!-- 相册来源 -->
+		<view v-if="moment.albumName" class="moment-card__album">
+			<tn-icon name="camera" size="12px" color="#5B8FB9" />
+			<text class="moment-card__album-text">来自相册「{{ moment.albumName }}」</text>
+		</view>
+
 		<!-- 配图 -->
 		<view
 			v-if="moment.images.length"
@@ -202,6 +208,21 @@
 		line-height: 1.55;
 		color: var(--qq-text);
 		word-break: break-all;
+	}
+
+	.moment-card__album {
+		display: inline-flex;
+		align-items: center;
+		margin-top: 9px;
+		padding: 3px 8px;
+		border-radius: 6px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.moment-card__album-text {
+		margin-left: 4px;
+		font-size: 10.5px;
+		color: #5b8fb9;
 	}
 
 	.moment-card__images {
