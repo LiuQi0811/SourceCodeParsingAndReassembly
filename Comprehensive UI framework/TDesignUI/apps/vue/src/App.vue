@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { APP_SPEC, ROUTES, applyTheme, themeLabel, themeStore } from '@tdesignui/core';
+import { applyTheme, themeLabel, themeStore } from '@tdesignui/shared';
+import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
 
-// 主题状态来自 core 的共享单例，切一次全站生效（含 TDesign 组件）
+// 主题状态来自 shared 的共享单例，切一次全站生效（含 TDesign 组件）
 const theme = ref(themeStore.get());
 const isDark = computed(() => theme.value === 'dark');
 

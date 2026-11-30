@@ -1,5 +1,5 @@
 // 应用列表领域：数据、筛选、分页、统计、文案全在这里，两端只负责渲染
-import type { Unsubscribe } from './counter';
+import type { Unsubscribe } from '@tdesignui/shared';
 
 export type AppStatus = 'online' | 'offline' | 'building';
 export type AppCategory = '电商' | '中台' | '工具' | '营销';
@@ -198,13 +198,17 @@ export function summarizeApps(items: readonly AppItem[]): Record<AppStatus, numb
   return summary;
 }
 
-/** 从现有编号里取最大序号 +1，避免硬编码下一个 id */
-export function nextAppId(items: readonly AppItem[]): string {
-  const max = items.reduce((acc, item) => {
+/** 从现有编号里取最大序号（内部用，1000 是保底起点） */
+function highestSeq(items: readonly AppItem[]): number {
+  return items.reduce((acc, item) => {
     const num = Number.parseInt(item.id.replace(/^A-/, ''), 10);
     return Number.isNaN(num) ? acc : Math.max(acc, num);
   }, 1000);
-  return `A-${max + 1}`;
+}
+
+/** 全新一批数据时用：取现有最大序号 +1，避免硬编码下一个 id */
+export function nextAppId(items: readonly AppItem[]): string {
+  return `A-${highestSeq(items) + 1}`;
 }
 
 export interface AppListSnapshot {
@@ -226,6 +230,7 @@ export interface AppListStore {
   setPage: (page: number) => void;
   reset: () => void;
   addApp: (input: AppInput, today?: Date) => AppItem;
+  removeApp: (id: string) => boolean;
 }
 
 /**
@@ -239,6 +244,8 @@ export function createAppListStore(
   let list: AppItem[] = [...initialItems];
   let filter: AppFilter = { ...DEFAULT_FILTER };
   let page = 1;
+  // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号
+  let seq = highestSeq(initialItems) + 1;
   const listeners = new Set<(snapshot: AppListSnapshot) => void>();
 
   const build = (): AppListSnapshot => {
@@ -300,17 +307,28 @@ export function createAppListStore(
     },
     addApp: (input, today = new Date()) => {
       const item: AppItem = {
-        id: nextAppId(list),
+        id: `A-${seq}`,
         name: input.name.trim(),
         owner: input.owner.trim(),
         category: input.category,
         status: input.status,
         updatedAt: formatDate(today),
       };
+      seq += 1;
       list = [item, ...list];
       resetPage();
       emit();
       return item;
+    },
+    removeApp: (id) => {
+      const index = list.findIndex((item) => item.id === id);
+      if (index === -1) {
+        return false;
+      }
+      list = [...list.slice(0, index), ...list.slice(index + 1)];
+      // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹
+      emit();
+      return true;
     },
   };
 }

@@ -1,5 +1,7 @@
 // 计数器：框架无关的状态容器示例
-export type Unsubscribe = () => void;
+import type { Unsubscribe } from '@tdesignui/shared';
+
+export type { Unsubscribe };
 
 export interface CounterStore {
   get: () => number;

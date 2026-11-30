@@ -178,6 +178,14 @@
   color: var(--tds-color-text);
 }
 
+/* 卡片右上角的操作区：状态标签 + 删除，保持与标题同一行基线 */
+.tds-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .tds-item-meta {
   display: flex;
   flex-wrap: wrap;

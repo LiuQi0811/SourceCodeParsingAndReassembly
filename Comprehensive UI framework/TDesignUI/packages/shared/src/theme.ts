@@ -1,5 +1,5 @@
 // 主题模型：纯数据 + 一个挂载点，两端共用同一套切换逻辑
-import type { Unsubscribe } from './counter';
+import type { Unsubscribe } from './subscribe';
 
 export type ThemeName = 'light' | 'dark';
 export const THEMES: readonly ThemeName[] = ['light', 'dark'];

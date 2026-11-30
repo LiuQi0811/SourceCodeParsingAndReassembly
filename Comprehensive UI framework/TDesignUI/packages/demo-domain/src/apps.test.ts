@@ -252,3 +252,70 @@ describe('createAppListStore', () => {
     expect(store.get().result.total).toBe(2);
   });
 });
+
+describe('removeApp', () => {
+  it('删除存在的应用：总条数 -1，名称消失，统计同步', () => {
+    const store = createAppListStore();
+    expect(store.removeApp('A-1004')).toBe(true);
+    const snap = store.get();
+    expect(snap.totalItems).toBe(9);
+    expect(snap.result.total).toBe(9);
+    expect(store.names()).not.toContain('订单履约台');
+    expect(snap.summary).toEqual({ online: 5, offline: 2, building: 2 });
+  });
+
+  it('删除不存在的编号返回 false，且不通知订阅者', () => {
+    const store = createAppListStore();
+    let calls = 0;
+    store.subscribe(() => {
+      calls += 1;
+    });
+    expect(store.removeApp('A-9999')).toBe(false);
+    expect(calls).toBe(0);
+    expect(store.get().totalItems).toBe(10);
+  });
+
+  it('删除成功只通知一次', () => {
+    const store = createAppListStore();
+    let calls = 0;
+    store.subscribe(() => {
+      calls += 1;
+    });
+    store.removeApp('A-1001');
+    expect(calls).toBe(1);
+  });
+
+  it('删光当前页后页码自动回夹到新总页数', () => {
+    const store = createAppListStore();
+    store.setPage(3);
+    expect(store.get().result.rows).toHaveLength(2);
+
+    store.removeApp('A-1009');
+    expect(store.get().page).toBe(3);
+    expect(store.get().result.rows).toHaveLength(1);
+
+    store.removeApp('A-1010');
+    const snap = store.get();
+    expect(snap.totalItems).toBe(8);
+    expect(snap.result.totalPages).toBe(2);
+    expect(snap.page).toBe(2);
+    expect(snap.result.rows).toHaveLength(4);
+  });
+
+  it('删除后筛选条件保持不变，匹配结果同步减少', () => {
+    const store = createAppListStore();
+    store.setCategory('工具');
+    store.removeApp('A-1008');
+    expect(store.get().filter.category).toBe('工具');
+    expect(store.get().result.total).toBe(1);
+  });
+
+  it('连着新增再删除，编号不会回退重复', () => {
+    const store = createAppListStore();
+    const created = store.addApp(draftInput);
+    store.removeApp(created.id);
+    const next = store.addApp(draftInput);
+    expect(next.id).toBe('A-1012');
+    expect(store.names().filter((name) => name === '新营销页')).toHaveLength(1);
+  });
+});

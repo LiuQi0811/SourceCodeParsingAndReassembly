@@ -1,10 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { ROUTES } from '@tdesignui/core';
+import { ROUTES } from '@tdesignui/demo-domain';
 import HomePage from './pages/HomePage.vue';
 import AppsPage from './pages/AppsPage.vue';
 import CreatePage from './pages/CreatePage.vue';
 
-// 路径来自 core 的路由表，组件在这里映射 —— 两端共享路径，各自选择实现
+// 路径来自 demo-domain 的路由表，组件在这里映射 —— 两端共享路径，各自选择实现
 const components: Record<string, unknown> = {
   home: HomePage,
   apps: AppsPage,

@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { applyTheme, themeStore } from '@tdesignui/core';
+import { applyTheme, themeStore } from '@tdesignui/shared';
 import App from './App';
 // 组件库样式 + 两端共用的设计 token / 布局样式
 import 'tdesign-react/es/style/index.css';

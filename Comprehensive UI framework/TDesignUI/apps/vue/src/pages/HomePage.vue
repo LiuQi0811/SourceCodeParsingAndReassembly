@@ -1,11 +1,11 @@
 <script lang="ts" setup>
 // ref / computed / onUnmounted 由 unplugin-auto-import 自动注入，无需手动 import
-import { APP_SPEC, createCounter, formatCount } from '@tdesignui/core';
+import { APP_SPEC, createCounter, formatCount } from '@tdesignui/demo-domain';
 
 const name = ref('TDesign');
 const tags = ref(['Vue 3', 'Vite', 'TypeScript', 'TDesign']);
 
-// 计数器来自 packages/core，与 React 端共用同一份实现
+// 计数器来自 packages/demo-domain，与 React 端共用同一份实现
 const counter = createCounter();
 const count = ref(counter.get());
 const stopCount = counter.subscribe((value) => {

@@ -1,5 +1,5 @@
 import { createApp } from 'vue';
-import { applyTheme, themeStore } from '@tdesignui/core';
+import { applyTheme, themeStore } from '@tdesignui/shared';
 import App from './App.vue';
 import { router } from './router';
 

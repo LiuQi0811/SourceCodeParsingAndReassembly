@@ -1,0 +1,5 @@
+// @tdesignui/shared —— 领域无关的能力，禁止 import vue / react / tdesign-* / demo 领域
+// 这里放「任何应用都用得上」的东西：订阅原语、主题系统、存储适配，后续的 http / i18n / 权限也归这里。
+
+export * from './subscribe';
+export * from './theme';

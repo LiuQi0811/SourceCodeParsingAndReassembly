@@ -8,17 +8,20 @@
 TDesignUI/
 ├── package.json            npm workspaces 根（不放任何框架依赖）
 ├── tsconfig.base.json      两端共享的编译配置
-├── vitest.config.ts        core 单测入口（node 环境，只跑 packages/*/src/*.test.ts）
-├── eslint.config.js        一份 flat config 管 Vue / React / core 三类代码
+├── vitest.config.ts        包级单测入口（node 环境，只跑 packages/*/src/*.test.ts）
+├── eslint.config.js        一份 flat config 管 Vue / React / TS 三类代码
 ├── .prettierrc.json        格式规范（printWidth 100 / 单引号 / 尾逗号）
 ├── .github/workflows/      CI：lint → test → typecheck → build
 ├── apps/
 │   ├── vue/                Vue 3.5 + Vite 8 + TDesign Vue Next   → 端口 5180
 │   └── react/              React 19 + Vite 7 + TDesign React      → 端口 5190
 └── packages/
-    ├── core/                纯 TS：常量、领域模型、校验规则、框架无关 store（禁止 import 任何框架）
+    ├── shared/              领域无关：订阅原语、主题系统、存储适配（禁止 import 框架与 demo 领域）
+    ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
+
+分包的理由：`shared` 是"任何应用都用得上"的能力，`demo-domain` 只是这个示例的业务。边界是单向的 —— `demo-domain` 可以依赖 `shared`，`shared` 里出现任何 demo 名字就说明拆错了。将来换掉示例时，删掉 `apps/*/src/pages` 和 `demo-domain`，`shared + theme` 仍能原样当骨架。
 
 ## 命令
 
@@ -28,7 +31,7 @@ npm run dev:vue                   # 只起 Vue 端 → http://localhost:5180
 npm run dev:react                 # 只起 React 端 → http://localhost:5190
 npm run build:all                 # 两端分别构建
 npm run typecheck                 # 两端各跑一次 tsc --noEmit
-npm test                          # 跑 core 单测（vitest，92 个用例）
+npm test                          # 跑 packages 单测（vitest，98 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -41,7 +44,7 @@ npm run ls:vite                   # 查看每个 app 实际解析到的 vite 版
 
 ## 共享状态怎么用
 
-`packages/core` 提供框架无关的 `createCounter()`（`get` / `increment` / `reset` / `subscribe`）。
+`packages/demo-domain` 提供框架无关的 `createCounter()`（`get` / `increment` / `reset` / `subscribe`）。
 两端各自订阅，视图各自响应，业务逻辑只有一份：
 
 ```ts
@@ -59,14 +62,14 @@ const [count, setCount] = useState(counter.get());
 useEffect(() => counter.subscribe(setCount), [counter]);
 ```
 
-`formatCount` 这类文案也归 core，避免两端各写一份字符串导致走样。
+`formatCount` 这类文案也归 demo-domain，避免两端各写一份字符串导致走样。
 
 ## 页面与路由
 
-路由表在 core（`ROUTES`），两端各自把路径映射到自己的组件，所以 URL 完全一致、指向同一个业务概念：
+路由表在 demo-domain（`ROUTES`），两端各自把路径映射到自己的组件，所以 URL 完全一致、指向同一个业务概念：
 
 ```ts
-// packages/core/src/routes.ts
+// packages/demo-domain/src/routes.ts
 export const ROUTES = [
   { key: 'home', path: '/', title: '首页', navLabel: '首页' },
   { key: 'apps', path: '/apps', title: '应用列表', navLabel: '应用列表' },
@@ -77,17 +80,17 @@ export const ROUTES = [
 - Vue：`apps/vue/src/router.ts` 用 vue-router 4，`App.vue` 是壳（顶部导航 + `<router-view />`）
 - React：`apps/react/src/App.tsx` 用 react-router-dom 7，壳是 `<NavLink>` + `<Routes>`
 
-三个页面的业务规则全部在 core，两端只负责渲染：
+三个页面的业务规则全部在 demo-domain，两端只负责渲染：
 
-| 页面     | 业务逻辑所在              | 两端各做什么                          |
-| -------- | ------------------------- | ------------------------------------- |
-| 首页     | `counter.ts`              | 订阅计数、渲染按钮与输入              |
-| 应用列表 | `apps.ts`                 | 订阅快照、渲染筛选/网格/分页          |
-| 新建应用 | `app-form.ts` + `apps.ts` | 把错误贴到输入框、提交后调用 `addApp` |
+| 页面     | 业务逻辑所在              | 两端各做什么                                   |
+| -------- | ------------------------- | ---------------------------------------------- |
+| 首页     | `counter.ts`              | 订阅计数、渲染按钮与输入                       |
+| 应用列表 | `apps.ts`                 | 订阅快照、渲染筛选/网格/分页、删除前弹二次确认 |
+| 新建应用 | `app-form.ts` + `apps.ts` | 把错误贴到输入框、提交后调用 `addApp`          |
 
 ## 共享单例：跨页面写入立刻可见
 
-`core` 导出 `appListStore`（`createAppListStore()` 的单例）。列表页与新建页 import 的是**同一个对象**：
+`demo-domain` 导出 `appListStore`（`createAppListStore()` 的单例）。列表页与新建页 import 的是**同一个对象**：
 
 ```ts
 // 新建页
@@ -99,15 +102,26 @@ useEffect(() => appListStore.subscribe(setSnapshot), []);
 
 所以「新建应用」提交后，切回列表页（或列表页正开着）会直接看到新条目，不需要事件总线或全局 state 库。`createAppListStore()` 仍然保留，方便测试里造独立实例。
 
+## 删除：确认框归壳，规则归 demo-domain
+
+`removeApp(id)` 是 demo-domain 的第四个写操作，返回 `boolean`（没找到这个编号就返回 `false`，并且**不通知订阅者**，避免空触发重渲染）。
+
+两个容易踩的点，demo-domain 里已经定死：
+
+- **页码不重置**。删掉当前页最后一条时不会跳回第一页，而是靠 `build()` 里的页码回夹，落到新的最后一页 —— 用户删一条不该被"传"回开头。
+- **编号只增不减**。store 内部维护一个递增计数器（初值取现有最大序号 +1），删掉 `A-1011` 再新建，拿到的还是 `A-1012`，不复用旧编号。`nextAppId()` 仍保留，用于"从一批静态数据起号"这种场景。
+
+二次确认放在壳里，因为交互形态两端不同：Vue 用 `<t-popconfirm theme="danger">`，React 用 `<Popconfirm theme="danger">`，内容都写成「删除后不可恢复，确定删除「应用名」？」。demo-domain 不掺和 DOM，也不需要知道有没有弹窗。
+
 ## 表单校验怎么共享
 
-`packages/core/src/app-form.ts` 只做三件事，且都是纯函数：
+`packages/demo-domain/src/app-form.ts` 只做三件事，且都是纯函数：
 
 - `validateAppDraft(draft, existingNames)` → 返回字段级错误对象（`{ name, owner, category, status }` 里哪几个有错、错在哪）
 - `isDraftValid(errors)` → 是否通过
 - `toAppInput(draft)` → 校验通过后转成领域输入（顺手 trim）
 
-规则写在 core 里，所以两端的错误文案、长度限制、重名判定（忽略首尾空格与大小写）**不可能不一致**。页面只决定「错误什么时候显示」：本项目是点过提交后才显示，之后每次修改实时重算。
+规则写在 demo-domain 里，所以两端的错误文案、长度限制、重名判定（忽略首尾空格与大小写）**不可能不一致**。页面只决定「错误什么时候显示」：本项目是点过提交后才显示，之后每次修改实时重算。
 
 ## 样式怎么共享
 
@@ -139,7 +153,7 @@ import '@tdesignui/theme/styles.css';
 }
 ```
 
-状态本身也放 core（`packages/core/src/theme.ts`）：`themeStore` 单例 + `toggle/set/get/subscribe`，外加一个 `applyTheme()`，它是全项目唯一碰 DOM 的地方 —— 用结构类型而不是 DOM 类型实现，core 的测试在 Node 里也能跑。
+状态本身也放 shared（`packages/shared/src/theme.ts`）：`themeStore` 单例 + `toggle/set/get/subscribe`，外加一个 `applyTheme()`，它是全项目唯一碰 DOM 的地方 —— 用结构类型而不是 DOM 类型实现，测试在 Node 里也能跑。
 
 两端壳（`App.vue` / `App.tsx`）只做三件事：
 
@@ -163,7 +177,7 @@ useEffect(() => applyTheme(theme), [theme]);
 
 ## 主题偏好怎么记住
 
-刷新不该丢掉用户的选择，所以 core 里给了三样东西（仍然不碰框架、不依赖 DOM lib）：
+刷新不该丢掉用户的选择，所以 shared 里给了三样东西（仍然不碰框架、不依赖 DOM lib）：
 
 - `resolveStorage()` —— 从 `globalThis` 取 `localStorage`，取不到返回 `null`
 - `readStoredTheme(storage)` / `persistTheme(theme, storage)` —— 读写 `tds-theme`，非法值当没存过；读写在 `try/catch` 里，隐私模式、配额写满都不影响切换
@@ -194,15 +208,16 @@ useEffect(() => applyTheme(theme), [theme]);
 
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
-| 部分                                                       | 行数 | 重复情况                            |
-| ---------------------------------------------------------- | ---- | ----------------------------------- |
-| core（index / counter / routes / apps / app-form / theme） | 555  | 单一来源                            |
-| core 单测（5 个 test 文件，92 个用例）                     | 582  | 只测 core，两端共用                 |
-| theme（tokens / layout / index）                           | 240  | 单一来源                            |
-| Vue 壳（App / router / main / 三个页面）                   | 381  | 模板结构与 React 近似，语法必须两套 |
-| React 壳（App / main / 三个页面 tsx）                      | 408  | 同上                                |
+| 部分                                                      | 行数 | 重复情况                            |
+| --------------------------------------------------------- | ---- | ----------------------------------- |
+| shared（index / subscribe / theme）                       | 122  | 单一来源，任何应用都能用            |
+| demo-domain（index / counter / routes / apps / app-form） | 459  | 单一来源，换示例时整包丢弃          |
+| 包级单测（5 个 test 文件，98 个用例）                     | 641  | 只测 packages，两端共用             |
+| theme（tokens / layout / index）                          | 247  | 单一来源                            |
+| Vue 壳（App / router / main / 三个页面）                  | 390  | 模板结构与 React 近似，语法必须两套 |
+| React 壳（App / main / 三个页面 tsx）                     | 429  | 同上                                |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、样式、路由表五项重复为 **0**；两端壳合计 789 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（core + theme）795 行 + 582 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机与持久化、样式、路由表五项重复为 **0**；两端壳合计 819 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）828 行 + 641 行测试，是同一份真相只写一次的直接成本。
 
 ## 代码规范与 CI
 
@@ -227,7 +242,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表 CRUD 补齐：`removeApp` + 卡片删除按钮 + 二次确认，core 补测试。
+- 编辑应用：卡片上还缺"修改"入口，可加编辑弹层，校验直接复用 `app-form.ts` 的 `validateAppDraft`（demo-domain 需要补 `updateApp`）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
@@ -245,9 +260,10 @@ npm workspaces 会把版本不同的包**嵌套**到各自 `apps/*/node_modules`
 
 ## 约定
 
-- `packages/core` 只能写纯 TS。出现 `import ... from 'vue'` / `'react'` / `'tdesign-*'` 就说明边界破了。
+- `packages/shared` 与 `packages/demo-domain` 只能写纯 TS。出现 `import ... from 'vue'` / `'react'` / `'tdesign-*'` 就说明边界破了。
+- 依赖方向是单向的：`shared` 不许 import `demo-domain` 或 `apps/*`；`demo-domain` 不许 import `apps/*`。反向依赖一出现，这个包就不再是「可复制的骨架」。
 - `packages/theme` 只能写纯 CSS。两端都不许再出现页面级样式文件，类名一律 `tds-` 前缀。
-- 改 core 的任何逻辑都要同步补测试并 `npm test` 跑通；core 是两端共用的，坏在这两版一起坏。
+- 改 packages 里任何逻辑都要同步补测试并 `npm test` 跑通；这些包是两端共用的，坏在这两版一起坏。
 - 校验类逻辑一律写成纯函数（输入 → 错误对象），不要在页面里写 `if (name.length < 2)` 这类判定。
 - 提交前跑一遍 `npm run lint && npm run format:check && npm test`；格式不一致不让进仓库，避免 review 里出现纯格式化 diff。
 - `subscribe` 返回的退订函数必须返回 `void`（不能返回 `boolean`），否则无法直接当作 React 的 effect cleanup。

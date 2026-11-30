@@ -8,9 +8,9 @@ import {
   statusTheme,
   type AppCategory,
   type AppStatus,
-} from '@tdesignui/core';
+} from '@tdesignui/demo-domain';
 
-// 列表状态机来自 core 的共享单例：新建页写入后，这里订阅会立刻收到新快照
+// 列表状态机来自 demo-domain 的共享单例：新建页写入后，这里订阅会立刻收到新快照
 const store = appListStore;
 const snapshot = ref(store.get());
 const stop = store.subscribe((next) => {
@@ -34,7 +34,7 @@ function handleCurrentChange(current: number) {
   <div class="tds-page">
     <header class="tds-hero--left">
       <h1>应用列表</h1>
-      <p>数据、筛选、分页、状态文案全部来自 @tdesignui/core，Vue 只负责渲染</p>
+      <p>数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，Vue 只负责渲染</p>
     </header>
 
     <div class="tds-stack--wide">
@@ -105,9 +105,18 @@ function handleCurrentChange(current: number) {
           <div v-for="row in snapshot.result.rows" :key="row.id" class="tds-item">
             <div class="tds-item-head">
               <span class="tds-item-name">{{ row.name }}</span>
-              <t-tag :theme="statusTheme(row.status)" variant="light">
-                {{ statusLabel(row.status) }}
-              </t-tag>
+              <div class="tds-item-actions">
+                <t-tag :theme="statusTheme(row.status)" variant="light">
+                  {{ statusLabel(row.status) }}
+                </t-tag>
+                <t-popconfirm
+                  theme="danger"
+                  :content="`删除后不可恢复，确定删除「${row.name}」？`"
+                  @confirm="store.removeApp(row.id)"
+                >
+                  <t-button theme="danger" variant="text" size="small">删除</t-button>
+                </t-popconfirm>
+              </div>
             </div>
             <div class="tds-item-meta">
               <span>{{ row.id }}</span>

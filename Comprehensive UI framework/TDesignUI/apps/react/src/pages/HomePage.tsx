@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Divider, Input, Space, Tag } from 'tdesign-react';
-import { APP_SPEC, createCounter, formatCount } from '@tdesignui/core';
+import { APP_SPEC, createCounter, formatCount } from '@tdesignui/demo-domain';
 
 export default function HomePage() {
   const [name, setName] = useState('TDesign');
   const tags = ['React 19', 'Vite 7', 'TypeScript', 'TDesign'];
 
-  // 计数器来自 packages/core，与 React 端共用同一份实现
+  // 计数器来自 packages/demo-domain，与 Vue 端共用同一份实现
   const counter = useMemo(() => createCounter(), []);
   const [count, setCount] = useState(counter.get());
   useEffect(() => counter.subscribe(setCount), [counter]);

@@ -12,9 +12,9 @@ import {
   type AppDraft,
   type AppDraftErrors,
   type AppStatus,
-} from '@tdesignui/core';
+} from '@tdesignui/demo-domain';
 
-// 校验规则、文案、错误判定全部来自 core，页面只负责把错误贴到对应输入框上
+// 校验规则、文案、错误判定全部来自 demo-domain，页面只负责把错误贴到对应输入框上
 const draft = ref<AppDraft>(createEmptyDraft());
 const errors = ref<AppDraftErrors>({});
 const attempted = ref(false);
@@ -67,7 +67,7 @@ function resetForm() {
   <div class="tds-page">
     <header class="tds-hero--left">
       <h1>新建应用</h1>
-      <p>校验规则与错误文案全部来自 @tdesignui/core，两端共用同一套判定</p>
+      <p>校验规则与错误文案全部来自 @tdesignui/demo-domain，两端共用同一套判定</p>
     </header>
 
     <div class="tds-stack">

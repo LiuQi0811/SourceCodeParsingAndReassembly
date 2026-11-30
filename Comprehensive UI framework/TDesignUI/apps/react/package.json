@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@tdesignui/core": "*",
+    "@tdesignui/demo-domain": "*",
+    "@tdesignui/shared": "*",
     "@tdesignui/theme": "*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

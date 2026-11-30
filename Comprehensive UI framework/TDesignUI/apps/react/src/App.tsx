@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Switch } from 'tdesign-react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import type { ComponentType } from 'react';
-import { APP_SPEC, ROUTES, applyTheme, themeLabel, themeStore } from '@tdesignui/core';
+import { applyTheme, themeLabel, themeStore } from '@tdesignui/shared';
+import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
 import HomePage from './pages/HomePage';
 import AppsPage from './pages/AppsPage';
 import CreatePage from './pages/CreatePage';
 
-// 路径来自 core 的路由表，组件在这里映射 —— 与 Vue 端共用同一份路径定义
+// 路径来自 demo-domain 的路由表，组件在这里映射 —— 与 Vue 端共用同一份路径定义
 const pages: Record<string, ComponentType> = {
   home: HomePage,
   apps: AppsPage,
@@ -15,7 +16,7 @@ const pages: Record<string, ComponentType> = {
 };
 
 export default function App() {
-  // 主题状态来自 core 的共享单例，切一次全站生效（含 TDesign 组件）
+  // 主题状态来自 shared 的共享单例，切一次全站生效（含 TDesign 组件）
   const [theme, setTheme] = useState(themeStore.get());
   useEffect(() => themeStore.subscribe(setTheme), []);
   useEffect(() => applyTheme(theme), [theme]);

@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Button, Card, Divider, Empty, Input, Pagination, Space, Tag } from 'tdesign-react';
+import {
+  Button,
+  Card,
+  Divider,
+  Empty,
+  Input,
+  Pagination,
+  Popconfirm,
+  Space,
+  Tag,
+} from 'tdesign-react';
 import {
   ALL,
   CATEGORY_OPTIONS,
@@ -9,10 +19,10 @@ import {
   statusTheme,
   type AppStatus,
   type CategoryFilter,
-} from '@tdesignui/core';
+} from '@tdesignui/demo-domain';
 
 export default function AppsPage() {
-  // 列表状态机来自 core 的共享单例：新建页写入后，这里订阅会立刻收到新快照
+  // 列表状态机来自 demo-domain 的共享单例：新建页写入后，这里订阅会立刻收到新快照
   const store = appListStore;
   const [snapshot, setSnapshot] = useState(store.get());
   useEffect(() => store.subscribe(setSnapshot), [store]);
@@ -25,7 +35,7 @@ export default function AppsPage() {
     <div className="tds-page">
       <header className="tds-hero--left">
         <h1>应用列表</h1>
-        <p>数据、筛选、分页、状态文案全部来自 @tdesignui/core，React 只负责渲染</p>
+        <p>数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，React 只负责渲染</p>
       </header>
 
       <div className="tds-stack--wide">
@@ -109,9 +119,20 @@ export default function AppsPage() {
                 <div key={row.id} className="tds-item">
                   <div className="tds-item-head">
                     <span className="tds-item-name">{row.name}</span>
-                    <Tag theme={statusTheme(row.status)} variant="light">
-                      {statusLabel(row.status)}
-                    </Tag>
+                    <div className="tds-item-actions">
+                      <Tag theme={statusTheme(row.status)} variant="light">
+                        {statusLabel(row.status)}
+                      </Tag>
+                      <Popconfirm
+                        theme="danger"
+                        content={`删除后不可恢复，确定删除「${row.name}」？`}
+                        onConfirm={() => store.removeApp(row.id)}
+                      >
+                        <Button theme="danger" variant="text" size="small">
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    </div>
                   </div>
                   <div className="tds-item-meta">
                     <span>{row.id}</span>
