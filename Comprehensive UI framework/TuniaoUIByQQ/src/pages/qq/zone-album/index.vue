@@ -40,7 +40,7 @@
 	const viewerPhoto = computed(() => photos.value[viewerIndex.value])
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
 	const comments = computed(() => commentPhoto.value?.comments || [])
-	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 64))}px`)
+	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 78 + 8))}px`)
 
 	function toggleManage() {
 		if (!isOwner.value) return
