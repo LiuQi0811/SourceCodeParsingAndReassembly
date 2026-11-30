@@ -1,10 +1,13 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation } from '@/qq/store'
+	import { findConversation, nowTime } from '@/qq/store'
 
 	const convId = ref('')
 	const keyword = ref('')
+	const uploadOpen = ref(false)
+	const uploadingName = ref('')
+	let uploadTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
@@ -20,9 +23,10 @@
 		icon: string
 		color: string
 		kind: string
+		bytes?: number
 	}
 
-	const files: GroupFile[] = [
+	const files = ref<GroupFile[]>([
 		{
 			name: '需求评审-2024Q4.pdf',
 			size: '2.4 MB',
@@ -77,18 +81,106 @@
 			color: '#FA5151',
 			kind: 'JPG',
 		},
-	]
+	])
 
 	const filtered = computed(() => {
 		const kw = keyword.value.trim()
-		if (!kw) return files
-		return files.filter((f) => f.name.includes(kw) || f.kind.toLowerCase().includes(kw.toLowerCase()))
+		if (!kw) return files.value
+		return files.value.filter(
+			(f) => f.name.includes(kw) || f.kind.toLowerCase().includes(kw.toLowerCase())
+		)
 	})
 
-	const totalSize = '86.4 MB'
+	function sizeToBytes(size: string) {
+		const match = /^([\d.]+)\s*(TB|GB|MB|KB|B)$/i.exec(size.trim())
+		if (!match) return 0
+		const value = Number(match[1]) || 0
+		const unit = match[2].toUpperCase()
+		const factor: Record<string, number> = {
+			B: 1,
+			KB: 1024,
+			MB: 1024 ** 2,
+			GB: 1024 ** 3,
+			TB: 1024 ** 4,
+		}
+		return value * (factor[unit] || 1)
+	}
+
+	function formatSize(bytes: number) {
+		if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+		if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+		if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+		return `${bytes} B`
+	}
+
+	const totalSize = computed(() =>
+		formatSize(files.value.reduce((sum, file) => sum + (file.bytes || sizeToBytes(file.size)), 0))
+	)
+
+	function visualOf(kind: string) {
+		const value = kind.toUpperCase()
+		if (['ZIP', 'RAR', '7Z'].includes(value)) return { icon: 'folder', color: '#32C48D' }
+		if (['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP', 'SKETCH'].includes(value)) {
+			return { icon: 'image', color: '#8E54E9' }
+		}
+		if (['MP4', 'MOV', 'AVI'].includes(value)) return { icon: 'video', color: '#12B7F5' }
+		return { icon: 'folder', color: '#4776E6' }
+	}
+
+	function finishUpload(name: string, bytes: number, kind: string) {
+		const visual = visualOf(kind)
+		files.value.unshift({
+			name,
+			size: formatSize(bytes),
+			time: `今天 ${nowTime()}`,
+			owner: '我',
+			icon: visual.icon,
+			color: visual.color,
+			kind: kind || 'FILE',
+			bytes,
+		})
+		uploadingName.value = ''
+		uploadOpen.value = false
+		uni.showToast({ title: '文件已上传到群文件', icon: 'none' })
+	}
+
+	function beginUpload(name: string, bytes: number, kind: string) {
+		if (uploadingName.value) return
+		uploadingName.value = name
+		if (uploadTimer) clearTimeout(uploadTimer)
+		uploadTimer = setTimeout(() => finishUpload(name, bytes, kind), 700)
+	}
+
+	const demoUploads = [
+		{ name: '产品验收清单-1128.pdf', size: 1.2 * 1024 ** 2, kind: 'PDF' },
+		{ name: '交互录屏-联系人流程.zip', size: 8.4 * 1024 ** 2, kind: 'ZIP' },
+		{ name: '周会纪要-1128.docx', size: 240 * 1024, kind: 'DOCX' },
+	]
 
 	function onUpload() {
-		uni.showToast({ title: '演示：从本地选择文件上传', icon: 'none' })
+		uploadingName.value = ''
+		uploadOpen.value = true
+	}
+
+	function pickLocalFile() {
+		const input = document.createElement('input')
+		input.type = 'file'
+		input.accept = '.pdf,.doc,.docx,.txt,.md,.zip,.rar,.7z,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov'
+		input.onchange = () => {
+			const file = input.files?.[0]
+			if (!file) return
+			if (file.size > 100 * 1024 ** 2) {
+				uni.showToast({ title: '演示环境仅支持 100MB 以内文件', icon: 'none' })
+				return
+			}
+			const ext = file.name.split('.').pop() || 'FILE'
+			beginUpload(file.name, file.size, ext.toUpperCase())
+		}
+		input.click()
+	}
+
+	function uploadDemo(item: { name: string; size: number; kind: string }) {
+		beginUpload(item.name, item.size, item.kind)
 	}
 
 	function onFile(file: GroupFile) {
@@ -156,7 +248,73 @@
 
 		<qq-empty v-else icon="search" :title="`没有找到「${keyword}」`" sub="换个文件名或发送人试试" compact />
 
-		<text class="files-footer">群文件数据为本地演示</text>
+		<!-- 上传面板 -->
+		<view v-if="uploadOpen" class="upload-mask" @tap="uploadOpen = false">
+			<view class="upload-sheet" @tap.stop>
+				<view class="upload-head">
+					<view>
+						<text class="upload-head__title">上传到群文件</text>
+						<text class="upload-head__sub">文件会出现在「{{ conv ? conv.name : '当前群' }}」的文件列表</text>
+					</view>
+					<text class="upload-head__cancel" @tap="uploadOpen = false">取消</text>
+				</view>
+
+				<view v-if="uploadingName" class="upload-progress">
+					<view class="upload-progress__icon">
+						<tn-icon name="folder" size="20px" color="#12B7F5" />
+					</view>
+					<text class="upload-progress__name">{{ uploadingName }}</text>
+					<view class="upload-progress__bar">
+						<view class="upload-progress__fill" />
+					</view>
+					<text class="upload-progress__hint">正在上传到演示群文件…</text>
+				</view>
+
+				<template v-else>
+					<view class="upload-local" @tap="pickLocalFile">
+						<view class="upload-local__icon">
+							<tn-icon name="my-add" size="22px" color="#12B7F5" />
+						</view>
+						<view class="upload-local__main">
+							<text class="upload-local__title">从本地选择文件</text>
+							<text class="upload-local__sub">支持 PDF / Word / 图片 / 压缩包，最大 100MB</text>
+						</view>
+						<tn-icon name="right" size="13px" color="#C9CDD4" />
+					</view>
+
+					<view class="upload-divider">
+						<view class="upload-divider__line" />
+						<text>或选择一个演示文件</text>
+						<view class="upload-divider__line" />
+					</view>
+
+					<view class="upload-demo-list">
+						<view
+							v-for="item in demoUploads"
+							:key="item.name"
+							class="upload-demo"
+							@tap="uploadDemo(item)"
+						>
+							<view
+								class="upload-demo__icon"
+								:style="{ backgroundColor: `${visualOf(item.kind).color}14` }"
+							>
+								<tn-icon :name="visualOf(item.kind).icon" size="18px" :color="visualOf(item.kind).color" />
+							</view>
+							<view class="upload-demo__main">
+								<text class="upload-demo__name">{{ item.name }}</text>
+								<text class="upload-demo__meta">{{ formatSize(item.size) }} · {{ item.kind }}</text>
+							</view>
+							<tn-icon name="add" size="14px" color="#12B7F5" />
+						</view>
+					</view>
+				</template>
+
+				<text class="upload-tip">演示环境不会上传到真实服务器，选择本地文件也只在当前页面生效</text>
+			</view>
+		</view>
+
+		<text class="files-footer">群文件数据为本地演示 · 上传仅保留在当前页面</text>
 	</view>
 </template>
 
@@ -314,6 +472,234 @@
 		margin-top: 18px;
 		text-align: center;
 		font-size: 10.5px;
+		color: var(--qq-text-4);
+	}
+
+	/* 上传面板 */
+	.upload-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 100%;
+		max-width: 430px;
+		z-index: 88;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.34);
+	}
+
+	.upload-sheet {
+		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		animation: upload-sheet-up 0.24s ease-out both;
+	}
+
+	@keyframes upload-sheet-up {
+		from { transform: translateY(24px); }
+		to { transform: translateY(0); }
+	}
+
+	.upload-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		margin-bottom: 14px;
+	}
+
+	.upload-head__title {
+		display: block;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.upload-head__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.upload-head__cancel {
+		font-size: 12.5px;
+		color: var(--qq-text-2);
+	}
+
+	.upload-local {
+		display: flex;
+		align-items: center;
+		gap: 11px;
+		padding: 12px;
+		border-radius: 12px;
+		background-color: rgba(18, 183, 245, 0.08);
+		border: 1px solid rgba(18, 183, 245, 0.16);
+	}
+
+	.upload-local:active {
+		opacity: 0.8;
+	}
+
+	.upload-local__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 42px;
+		height: 42px;
+		border-radius: 12px;
+		background-color: rgba(18, 183, 245, 0.14);
+	}
+
+	.upload-local__main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.upload-local__title {
+		display: block;
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.upload-local__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.upload-divider {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 14px 0 8px;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.upload-divider__line {
+		flex: 1;
+		height: 1px;
+		background-color: var(--qq-line);
+	}
+
+	.upload-demo-list {
+		max-height: 32vh;
+		overflow-y: auto;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.upload-demo {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.upload-demo:active {
+		opacity: 0.72;
+	}
+
+	.upload-demo__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 34px;
+		height: 34px;
+		border-radius: 10px;
+	}
+
+	.upload-demo__main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.upload-demo__name {
+		display: block;
+		font-size: 12.5px;
+		font-weight: 500;
+		color: var(--qq-text);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.upload-demo__meta {
+		display: block;
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.upload-tip {
+		display: block;
+		margin-top: 10px;
+		text-align: center;
+		font-size: 9px;
+		color: var(--qq-text-4);
+	}
+
+	.upload-progress {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 18px 12px 12px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+	}
+
+	.upload-progress__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		border-radius: 12px;
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.upload-progress__name {
+		max-width: 100%;
+		margin-top: 9px;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.upload-progress__bar {
+		width: 78%;
+		height: 5px;
+		margin-top: 12px;
+		border-radius: 3px;
+		overflow: hidden;
+		background-color: rgba(18, 183, 245, 0.14);
+	}
+
+	.upload-progress__fill {
+		width: 42%;
+		height: 100%;
+		border-radius: 3px;
+		background: linear-gradient(90deg, #18c0ff, #0a9ed8);
+		animation: upload-run 0.8s ease-in-out infinite;
+	}
+
+	@keyframes upload-run {
+		0% { transform: translateX(-110%); }
+		100% { transform: translateX(260%); }
+	}
+
+	.upload-progress__hint {
+		margin-top: 8px;
+		font-size: 9px;
 		color: var(--qq-text-4);
 	}
 </style>
