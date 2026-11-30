@@ -38,6 +38,7 @@
 		goGroupInfo,
 		goGroupTodo,
 		goGroupVote,
+		goMomentDetail,
 		goNotice,
 		goOfficialArticle,
 		goUserDetail,
@@ -748,6 +749,9 @@
 		if (card.kind === 'album' && card.albumId) {
 			return goZoneAlbum(card.albumId, card.albumOwnerId || 'me', card.refId)
 		}
+		if (card.kind === 'moment' && card.momentId) {
+			return goMomentDetail(card.momentId)
+		}
 		goGroupCheckin(conv.value.id)
 	}
 
@@ -1185,7 +1189,7 @@
 						>
 							<view class="gc-head">
 								<image
-									v-if="msg.card.kind === 'album' && msg.card.photoUrl"
+									v-if="(msg.card.kind === 'album' || msg.card.kind === 'moment') && msg.card.photoUrl"
 									class="gc-photo"
 									:src="msg.card.photoUrl"
 									mode="aspectFill"
@@ -1196,7 +1200,7 @@
 									:class="`gc-icon--${msg.card.kind}`"
 								>
 									<tn-icon
-										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : 'check'"
+										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : 'check'"
 										size="18px"
 										color="#FFFFFF"
 									/>
@@ -1204,7 +1208,7 @@
 								<view class="gc-main">
 									<text
 										class="gc-title"
-										:class="{ 'gc-title--album': msg.card.kind === 'album' }"
+										:class="{ 'gc-title--album': msg.card.kind === 'album', 'gc-title--moment': msg.card.kind === 'moment' }"
 									>{{ msg.card.title }}</text>
 									<text class="gc-sub">{{ msg.card.sub }}</text>
 								</view>
@@ -1215,7 +1219,7 @@
 									{{ groupCardLabel(msg.card) }}
 								</text>
 								<text class="gc-foot__hint">
-									{{ msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : '点击查看详情' }}
+									{{ msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
 								</text>
 							</view>
 						</view>
@@ -2305,6 +2309,10 @@
 		background: linear-gradient(135deg, #ff8aa0, #4776e6);
 	}
 
+	.gc-icon--moment {
+		background: linear-gradient(135deg, #12b7f5, #4776e6);
+	}
+
 	.gc-main {
 		flex: 1;
 		min-width: 0;
@@ -2321,7 +2329,8 @@
 		text-overflow: ellipsis;
 	}
 
-	.gc-title--album {
+	.gc-title--album,
+	.gc-title--moment {
 		display: -webkit-box;
 		white-space: normal;
 		-webkit-box-orient: vertical;

@@ -570,6 +570,7 @@ export function groupCardLabel(card: QQGroupCard) {
 	if (card.kind === 'channel') return '频道'
 	if (card.kind === 'article') return '公众号文章'
 	if (card.kind === 'album') return '空间相册'
+	if (card.kind === 'moment') return '说说'
 	return '群签到'
 }
 
@@ -1379,6 +1380,32 @@ export function shareZoneAlbumToChat(ownerId: string, album: QQZoneAlbum, convId
 		senderId: 'me',
 		type: 'group-card',
 		text: `[空间相册] ${card.title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
+/** 把一条说说分享成聊天卡片，点开回到说说详情 */
+export function shareMomentToChat(moment: QQMoment, convId: string) {
+	const author = findUser(moment.userId)
+	const title = moment.content.trim() || '分享了一张照片'
+	const subParts = [moment.userId === 'me' ? '我' : author.name, moment.time]
+	if (moment.albumName) subParts.push(`来自「${moment.albumName}」`)
+	const card: QQGroupCard = {
+		kind: 'moment',
+		refId: moment.id,
+		title,
+		sub: subParts.join(' · '),
+		momentId: moment.id,
+		momentOwnerId: moment.userId,
+		photoUrl: moment.images[0] || '',
+	}
+	return appendMessage(convId, {
+		id: uid('msg-moment'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[说说] ${title}`,
 		card,
 		time: nowTime(),
 	})

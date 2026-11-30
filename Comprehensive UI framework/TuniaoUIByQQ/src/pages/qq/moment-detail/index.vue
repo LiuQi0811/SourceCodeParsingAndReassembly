@@ -1,8 +1,18 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { addComment, deleteMoment, findUser, qqStore, removeComment, toggleCommentLike, toggleLike } from '@/qq/store'
-	import type { QQComment } from '@/qq/types'
+	import {
+		addComment,
+		deleteMoment,
+		findUser,
+		qqStore,
+		removeComment,
+		shareMomentToChat,
+		sortedConversations,
+		toggleCommentLike,
+		toggleLike,
+	} from '@/qq/store'
+	import type { QQComment, QQConversation } from '@/qq/types'
 	import { goUserDetail, goZoneAlbum } from '@/qq/router'
 
 	const momentId = ref('')
@@ -10,6 +20,8 @@
 	const likesOpen = ref(false)
 	const moreOpen = ref(false)
 	const moreMode = ref<'menu' | 'report'>('menu')
+	const shareOpen = ref(false)
+	const shareKeyword = ref('')
 	const composerFocused = ref(false)
 	const commentInput = ref<any>(null)
 	const replyTarget = ref<{ commentId: string; userId: string; name: string } | null>(null)
@@ -49,6 +61,23 @@
 				comment,
 				replies: comments.filter((reply) => reply.replyToId === comment.id),
 			}))
+	})
+	const shareTargets = computed(() => {
+		const keyword = shareKeyword.value.trim().toLowerCase()
+		return sortedConversations.value
+			.filter((conv) => conv.type === 'single' || conv.type === 'group')
+			.filter(
+				(conv) =>
+					!keyword ||
+					conv.name.toLowerCase().includes(keyword) ||
+					(conv.groupNo || '').includes(keyword)
+			)
+	})
+	const shareSub = computed(() => {
+		if (!moment.value) return ''
+		const parts = [isOwnMoment.value ? '我' : author.value.name, moment.value.time]
+		if (moment.value.albumName) parts.push(`来自「${moment.value.albumName}」`)
+		return parts.join(' · ')
 	})
 
 	function openAuthor() {
@@ -149,12 +178,29 @@
 		return findUser(userId)
 	}
 
-	function showShareToast() {
-		uni.showToast({ title: '转发功能为界面演示', icon: 'none' })
+	function openSharePanel() {
+		if (!moment.value) return
+		likesOpen.value = false
+		moreOpen.value = false
+		shareKeyword.value = ''
+		shareOpen.value = true
+	}
+
+	function closeSharePanel() {
+		shareOpen.value = false
+		shareKeyword.value = ''
+	}
+
+	function shareTo(conv: QQConversation) {
+		if (!moment.value) return
+		shareMomentToChat(moment.value, conv.id)
+		closeSharePanel()
+		uni.showToast({ title: `已转发到「${conv.name}」`, icon: 'none' })
 	}
 
 	function openMore() {
 		likesOpen.value = false
+		shareOpen.value = false
 		moreMode.value = 'menu'
 		moreOpen.value = true
 	}
@@ -290,7 +336,7 @@
 							<tn-icon name="comment" size="19px" color="#7C828C" />
 							<text>{{ moment.comments.length || '评论' }}</text>
 						</view>
-						<view class="moment-detail-action moment-detail-action--muted" @tap="showShareToast">
+						<view class="moment-detail-action moment-detail-action--muted" @tap="openSharePanel">
 							<tn-icon name="share-triangle" size="19px" color="#9AA0A8" />
 							<text>转发</text>
 						</view>
@@ -503,6 +549,84 @@
 							还有 {{ likeExtra }} 人没有展示
 						</view>
 						<text class="moment-like-sheet__note">演示环境只展示部分本地联系人</text>
+					</scroll-view>
+				</view>
+			</view>
+
+			<view v-if="shareOpen && moment" class="moment-share-mask" @tap="closeSharePanel">
+				<view class="moment-share-sheet" @tap.stop>
+					<view class="moment-share-sheet__handle" />
+					<view class="moment-share-sheet__head">
+						<view class="moment-share-sheet__head-info">
+							<text class="moment-share-sheet__title">转发这条说说</text>
+							<text class="moment-share-sheet__sub">选择好友或群聊，发送这条说说</text>
+						</view>
+						<view class="moment-share-sheet__close" @tap="closeSharePanel">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<view class="moment-share-preview">
+						<image
+							v-if="moment.images[0]"
+							class="moment-share-preview__thumb"
+							:src="moment.images[0]"
+							mode="aspectFill"
+						/>
+						<view v-else class="moment-share-preview__icon">
+							<tn-icon name="message" size="20px" color="#FFFFFF" />
+						</view>
+						<view class="moment-share-preview__body">
+							<text class="moment-share-preview__text">{{ contentText }}</text>
+							<text class="moment-share-preview__meta">{{ shareSub }}</text>
+						</view>
+						<text class="moment-share-preview__tag">说说</text>
+					</view>
+
+					<view class="moment-share-search">
+						<tn-icon name="search" size="13px" color="tn-grey" />
+						<input
+							v-model="shareKeyword"
+							class="moment-share-search__input"
+							confirm-type="search"
+							placeholder="搜索好友或群聊"
+							placeholder-class="moment-share-search__placeholder"
+						/>
+						<view v-if="shareKeyword" class="moment-share-search__clear" @tap.stop="shareKeyword = ''">
+							<tn-icon name="close" size="9px" color="#FFFFFF" />
+						</view>
+					</view>
+
+					<text class="moment-share-tip">会以一张说说卡片发送，点开后回到这条说说。</text>
+
+					<scroll-view class="moment-share-list" scroll-y :show-scrollbar="false">
+						<view
+							v-for="conv in shareTargets"
+							:key="conv.id"
+							class="moment-share-row"
+							@tap="shareTo(conv)"
+						>
+							<qq-avatar
+								:name="conv.name"
+								:from="conv.avatarFrom"
+								:to="conv.avatarTo"
+								:text="conv.name.slice(0, 1)"
+								:size="38"
+							/>
+							<view class="moment-share-row__main">
+								<text class="moment-share-row__name">{{ conv.name }}</text>
+								<text class="moment-share-row__meta">
+									{{ conv.type === 'group' ? '群聊' : '单聊' }}
+									<text v-if="conv.members"> · {{ conv.members }} 人</text>
+								</text>
+							</view>
+							<view class="moment-share-row__send">
+								<tn-icon name="share-triangle" size="13px" color="#12B7F5" />
+							</view>
+						</view>
+						<view v-if="!shareTargets.length" class="moment-share-empty">
+							没有找到相关聊天
+						</view>
 					</scroll-view>
 				</view>
 			</view>
@@ -1115,6 +1239,239 @@
 		padding: 10px 0 2px;
 		font-size: 9.5px;
 		color: var(--qq-text-4);
+		text-align: center;
+	}
+
+	.moment-share-mask {
+		position: fixed;
+		z-index: 40;
+		inset: 0;
+		background-color: rgba(10, 12, 20, 0.38);
+	}
+
+	.moment-share-sheet {
+		position: absolute;
+		left: 50%;
+		bottom: 0;
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 430px;
+		max-height: 72vh;
+		box-sizing: border-box;
+		padding: 8px 14px calc(12px + env(safe-area-inset-bottom));
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		transform: translateX(-50%);
+	}
+
+	.moment-share-sheet__handle {
+		width: 34px;
+		height: 4px;
+		flex-shrink: 0;
+		margin: 0 auto 9px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+	}
+
+	.moment-share-sheet__head {
+		display: flex;
+		flex-shrink: 0;
+		align-items: flex-start;
+		justify-content: space-between;
+	}
+
+	.moment-share-sheet__head-info {
+		min-width: 0;
+	}
+
+	.moment-share-sheet__title {
+		display: block;
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-share-sheet__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-share-sheet__close {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+	}
+
+	.moment-share-preview {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		margin-top: 11px;
+		padding: 9px 10px;
+		border-radius: 11px;
+		background-color: var(--qq-bg);
+	}
+
+	.moment-share-preview__thumb {
+		width: 44px;
+		height: 44px;
+		flex-shrink: 0;
+		border-radius: 8px;
+		background-color: var(--qq-card-2);
+	}
+
+	.moment-share-preview__icon {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		border-radius: 8px;
+		background: linear-gradient(135deg, #12b7f5, #4776e6);
+	}
+
+	.moment-share-preview__body {
+		flex: 1;
+		min-width: 0;
+		margin-left: 9px;
+	}
+
+	.moment-share-preview__text {
+		display: -webkit-box;
+		font-size: 11.5px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: var(--qq-text);
+		overflow: hidden;
+		word-break: break-all;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+	}
+
+	.moment-share-preview__meta {
+		display: block;
+		margin-top: 3px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.moment-share-preview__tag {
+		flex-shrink: 0;
+		margin-left: 7px;
+		padding: 2px 5px;
+		border-radius: 4px;
+		background-color: var(--qq-blue-light);
+		font-size: 9px;
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.moment-share-search {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		height: 32px;
+		margin-top: 10px;
+		padding: 0 11px;
+		border-radius: 16px;
+		background-color: var(--qq-bg);
+	}
+
+	.moment-share-search__input {
+		flex: 1;
+		height: 32px;
+		margin-left: 6px;
+		font-size: 12px;
+		color: var(--qq-text);
+	}
+
+	.moment-share-search__placeholder {
+		color: var(--qq-text-3);
+	}
+
+	.moment-share-search__clear {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 15px;
+		height: 15px;
+		border-radius: 8px;
+		background-color: #c9cdd4;
+	}
+
+	.moment-share-tip {
+		display: block;
+		flex-shrink: 0;
+		padding: 8px 2px 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-share-list {
+		flex: 1;
+		min-height: 0;
+		max-height: 38vh;
+		margin-top: 3px;
+	}
+
+	.moment-share-row {
+		display: flex;
+		align-items: center;
+		padding: 8px 1px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.moment-share-row__main {
+		flex: 1;
+		min-width: 0;
+		margin-left: 10px;
+	}
+
+	.moment-share-row__name {
+		display: block;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.moment-share-row__meta {
+		display: block;
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-share-row__send {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 14px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.moment-share-empty {
+		padding: 24px 0 12px;
+		font-size: 11px;
+		color: var(--qq-text-3);
 		text-align: center;
 	}
 
