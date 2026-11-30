@@ -327,8 +327,8 @@ export const conversations: QQConversation[] = [
 		name: '宋清和',
 		avatarFrom: '#c79081',
 		avatarTo: '#dfa579',
-		lastMessage: '那家新开的咖啡馆周末一起去？',
-		time: '昨天',
+		lastMessage: '[位置] 拾光咖啡（云龙湖店）',
+		time: '20:33',
 		unread: 0,
 	},
 	{
@@ -435,6 +435,22 @@ export const messages: Record<string, QQMessage[]> = {
 	],
 	c7: [
 		{ id: 'c7-1', convId: 'c7', senderId: 'u_songqinghe', type: 'text', text: '那家新开的咖啡馆周末一起去？听说手冲不错。', time: '20:31' },
+		{
+			id: 'c7-2',
+			convId: 'c7',
+			senderId: 'u_songqinghe',
+			senderName: '宋清和',
+			type: 'location',
+			text: '拾光咖啡（云龙湖店）',
+			location: {
+				name: '拾光咖啡（云龙湖店）',
+				address: '泉山区湖滨路 18 号',
+				lat: 34.2456,
+				lng: 117.1748,
+				category: '咖啡厅',
+			},
+			time: '20:33',
+		},
 	],
 	c8: [
 		{ id: 'c8-1', convId: 'c8', senderId: 'system', type: 'system', text: '今日多云，8~15℃，出门记得带伞。', time: '08:00' },

@@ -20,6 +20,7 @@
 		sendRedPacket,
 		sendText,
 		sendTransfer,
+		sendLocationMessage,
 		sendVideoMessage,
 		setConversationDraft,
 		sortedConversations,
@@ -36,7 +37,7 @@
 		goNotice,
 		goUserDetail,
 	} from '@/qq/router'
-	import type { QQConversation, QQGroupCard, QQMessage } from '@/qq/types'
+	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo } from '@/qq/types'
 
 	const convId = ref('')
 	const conv = ref<QQConversation | undefined>()
@@ -108,6 +109,10 @@
 	const videoMsg = ref<QQMessage | null>(null)
 	const videoPlaying = ref(true)
 
+	// 位置消息
+	const locationOpen = ref(false)
+	const locationDetail = ref<QQMessage | null>(null)
+
 	let pressTimer: ReturnType<typeof setTimeout> | null = null
 
 	const menuSenderName = computed(() => {
@@ -128,6 +133,7 @@
 		if (msg.type === 'image') return '[图片]'
 		if (msg.type === 'voice') return `[语音] ${msg.duration || 0}″`
 		if (msg.type === 'video') return `[视频] ${msg.text || ''}`.trim()
+		if (msg.type === 'location') return `[位置] ${msg.location?.name || ''}`.trim()
 		if (msg.type === 'redpacket') return `[红包] ${msg.payment?.note || '恭喜发财'}`
 		if (msg.type === 'transfer') return `[转账] ¥${(msg.payment?.amount || 0).toFixed(2)}`
 		return msg.text || ''
@@ -380,6 +386,41 @@
 	]
 	const videoPick = ref(0)
 
+	const DEMO_PLACES: (QQLocationInfo & { distance: string })[] = [
+		{
+			name: '云龙湖风景区',
+			address: '泉山区湖东路 1 号',
+			lat: 34.2408,
+			lng: 117.1712,
+			category: '风景名胜',
+			distance: '120m',
+		},
+		{
+			name: '拾光咖啡（云龙湖店）',
+			address: '泉山区湖滨路 18 号',
+			lat: 34.2456,
+			lng: 117.1748,
+			category: '咖啡厅',
+			distance: '480m',
+		},
+		{
+			name: '彭城广场',
+			address: '鼓楼区淮海东路 29 号',
+			lat: 34.2611,
+			lng: 117.1883,
+			category: '商圈',
+			distance: '1.2km',
+		},
+		{
+			name: '徐州博物馆',
+			address: '云龙区和平路 118 号',
+			lat: 34.2554,
+			lng: 117.1946,
+			category: '文化场馆',
+			distance: '2.4km',
+		},
+	]
+
 	function onMore(label: string) {
 		if (blockedByMute()) return
 		if (label === '图片') {
@@ -399,6 +440,12 @@
 			openPaySheet(label === '红包' ? 'redpacket' : 'transfer')
 			return
 		}
+		if (label === '位置') {
+			moreOpen.value = false
+			emojiOpen.value = false
+			locationOpen.value = true
+			return
+		}
 		uni.showToast({ title: `演示：${label}`, icon: 'none' })
 	}
 
@@ -415,8 +462,32 @@
 		uni.showToast({ title: '已发送视频消息', icon: 'none' })
 	}
 
-	function openPaySheet(kind: 'redpacket' | 'transfer') {
+	function sendLocation(place: QQLocationInfo) {
 		if (!conv.value) return
+		sendLocationMessage(conv.value.id, place)
+		messages.value = getMessages(conv.value.id)
+		locationOpen.value = false
+		moreOpen.value = false
+		emojiOpen.value = false
+		scrollToBottom()
+		scheduleReply()
+		uni.showToast({ title: '已发送位置', icon: 'none' })
+	}
+
+	function openLocation(msg: QQMessage) {
+		if (multiMode.value || !msg.location) return
+		locationDetail.value = msg
+	}
+
+	function closeLocation() {
+		locationDetail.value = null
+	}
+
+	function navigateLocation() {
+		uni.showToast({ title: '演示：已唤起地图导航', icon: 'none' })
+	}
+
+	function openPaySheet(kind: 'redpacket' | 'transfer') {		if (!conv.value) return
 		if (kind === 'transfer' && conv.value.type !== 'single') {
 			uni.showToast({ title: '群聊暂不支持转账，试试发红包', icon: 'none' })
 			return
@@ -1130,6 +1201,33 @@
 								<text class="chat-video-card__label">{{ msg.text || '视频' }}</text>
 							</view>
 						</view>
+
+						<view
+							v-else-if="msg.type === 'location' && msg.location"
+							class="chat-location-card"
+							:class="msg.senderId === 'me' ? 'chat-location-card--self' : 'chat-location-card--other'"
+							@tap="openLocation(msg)"
+						>
+							<view class="loc-map loc-map--card">
+								<view class="loc-map__park" />
+								<view class="loc-map__water" />
+								<view class="loc-map__grid" />
+								<view class="loc-map__road loc-map__road--a" />
+								<view class="loc-map__road loc-map__road--b" />
+								<view class="loc-map__pin">
+									<tn-icon name="location" size="17px" color="#FFFFFF" />
+								</view>
+								<text class="loc-map__badge">位置</text>
+							</view>
+							<view class="loc-card__body">
+								<text class="loc-card__name">{{ msg.location.name }}</text>
+								<text class="loc-card__address">{{ msg.location.address }}</text>
+							</view>
+							<view class="loc-card__foot">
+								<text>腾讯地图 · 演示</text>
+								<text>点击查看</text>
+							</view>
+						</view>
 						<view
 									v-if="msg.senderId === 'me'"
 							class="chat-status"
@@ -1395,6 +1493,87 @@
 						<text>0:00 / {{ videoClock(videoMsg.duration) }}</text>
 						<text>演示播放器 · 无真实视频源</text>
 					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 位置选择 -->
+		<view v-if="locationOpen" class="loc-pick-mask" @tap="locationOpen = false">
+			<view class="loc-pick-sheet" @tap.stop>
+				<view class="loc-pick-head">
+					<view>
+						<text class="loc-pick-head__title">发送位置</text>
+						<text class="loc-pick-head__sub">选择一个附近地点，发送给当前会话</text>
+					</view>
+					<text class="loc-pick-head__cancel" @tap="locationOpen = false">取消</text>
+				</view>
+				<view class="loc-pick-list">
+					<view
+						v-for="place in DEMO_PLACES"
+						:key="place.name"
+						class="loc-pick-item"
+						@tap="sendLocation(place)"
+					>
+						<view class="loc-pick-item__icon">
+							<tn-icon name="location" size="17px" color="#12B7F5" />
+						</view>
+						<view class="loc-pick-item__main">
+							<view class="loc-pick-item__title-row">
+								<text class="loc-pick-item__name">{{ place.name }}</text>
+								<text class="loc-pick-item__category">{{ place.category }}</text>
+							</view>
+							<text class="loc-pick-item__address">{{ place.address }}</text>
+						</view>
+						<text class="loc-pick-item__distance">{{ place.distance }}</text>
+					</view>
+				</view>
+				<text class="loc-pick-tip">演示地点数据，不会读取真实定位</text>
+			</view>
+		</view>
+
+		<!-- 位置详情 -->
+		<view v-if="locationDetail?.location" class="loc-view-mask">
+			<view class="loc-view">
+				<view class="loc-view-map">
+					<view class="loc-map__park" />
+					<view class="loc-map__water" />
+					<view class="loc-map__grid" />
+					<view class="loc-map__road loc-map__road--a" />
+					<view class="loc-map__road loc-map__road--b" />
+					<view class="loc-map__road loc-map__road--c" />
+					<view class="loc-view-pin">
+						<view class="loc-view-pin__dot">
+							<tn-icon name="location" size="24px" color="#FFFFFF" />
+						</view>
+						<text class="loc-view-pin__label">{{ locationDetail.location.name }}</text>
+					</view>
+					<view class="loc-view-top">
+						<view class="loc-view-top__close" @tap="closeLocation">
+							<tn-icon name="close" size="19px" color="#30343B" />
+						</view>
+						<text class="loc-view-top__tag">演示地图</text>
+					</view>
+					<text class="loc-view-scale">100 m</text>
+				</view>
+				<view class="loc-view-panel">
+					<text class="loc-view-panel__name">{{ locationDetail.location.name }}</text>
+					<text class="loc-view-panel__address">{{ locationDetail.location.address }}</text>
+					<view class="loc-view-panel__meta">
+						<text>{{ locationDetail.location.category || '位置' }}</text>
+						<text v-if="locationDetail.location.lat && locationDetail.location.lng">
+							{{ locationDetail.location.lat.toFixed(4) }}, {{ locationDetail.location.lng.toFixed(4) }}
+						</text>
+					</view>
+					<view class="loc-view-actions">
+						<view class="loc-view-actions__item" @tap="navigateLocation">
+							<tn-icon name="location" size="18px" color="#12B7F5" />
+							<text>导航到这里</text>
+						</view>
+						<view class="loc-view-actions__item loc-view-actions__item--plain" @tap="closeLocation">
+							<text>关闭</text>
+						</view>
+					</view>
+					<text class="loc-view-panel__tip">演示位置 · 不调用真实地图与导航</text>
 				</view>
 			</view>
 		</view>
@@ -2472,6 +2651,504 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	/* 位置消息 */
+	.chat-location-card {
+		width: 236px;
+		border-radius: 12px;
+		overflow: hidden;
+		border: 1px solid var(--qq-line);
+		background-color: var(--qq-card);
+		box-shadow: 0 5px 16px rgba(20, 30, 40, 0.08);
+		animation: card-in 0.3s ease-out both;
+	}
+
+	.chat-location-card--other {
+		border-top-left-radius: 4px;
+	}
+
+	.chat-location-card--self {
+		border-top-right-radius: 4px;
+	}
+
+	.chat-location-card:active {
+		opacity: 0.88;
+	}
+
+	.loc-map {
+		position: relative;
+		overflow: hidden;
+		background: linear-gradient(135deg, #edf5ee 0%, #e4f0ea 52%, #e1f0f8 100%);
+	}
+
+	.loc-map--card {
+		height: 108px;
+	}
+
+	.loc-map__park {
+		position: absolute;
+		left: -14px;
+		top: -22px;
+		width: 118px;
+		height: 84px;
+		border-radius: 38px;
+		background: rgba(166, 214, 178, 0.5);
+	}
+
+	.loc-map__water {
+		position: absolute;
+		right: -28px;
+		bottom: -42px;
+		width: 158px;
+		height: 108px;
+		border-radius: 48% 52% 42% 58%;
+		background: linear-gradient(155deg, #b8dff0, #d7edf8);
+		transform: rotate(-11deg);
+	}
+
+	.loc-map__grid {
+		position: absolute;
+		inset: 0;
+		opacity: 0.42;
+		background-image:
+			linear-gradient(rgba(255, 255, 255, 0.8) 1px, transparent 1px),
+			linear-gradient(90deg, rgba(255, 255, 255, 0.8) 1px, transparent 1px);
+		background-size: 34px 34px;
+	}
+
+	.loc-map__road {
+		position: absolute;
+		left: -18%;
+		width: 136%;
+		height: 9px;
+		border-radius: 8px;
+		background: rgba(255, 255, 255, 0.92);
+		box-shadow: 0 0 0 1px rgba(118, 139, 147, 0.08);
+	}
+
+	.loc-map__road--a {
+		top: 20px;
+		transform: rotate(-9deg);
+	}
+
+	.loc-map__road--b {
+		top: 66px;
+		transform: rotate(12deg);
+	}
+
+	.loc-map__road--c {
+		top: 56%;
+		transform: rotate(-4deg);
+	}
+
+	.loc-map__pin {
+		position: absolute;
+		left: 50%;
+		top: 48%;
+		transform: translate(-50%, -50%);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
+		border-radius: 50%;
+		border: 2px solid rgba(255, 255, 255, 0.92);
+		background: linear-gradient(135deg, #18c0ff, #078fd0);
+		box-shadow: 0 5px 12px rgba(10, 158, 216, 0.32);
+		z-index: 3;
+	}
+
+	.loc-map__pin::after {
+		content: '';
+		position: absolute;
+		left: 50%;
+		bottom: -4px;
+		width: 8px;
+		height: 8px;
+		transform: translateX(-50%) rotate(45deg);
+		border-radius: 1px;
+		background: #078fd0;
+		z-index: -1;
+	}
+
+	.loc-map__badge {
+		position: absolute;
+		right: 8px;
+		top: 8px;
+		padding: 2px 7px;
+		border-radius: 8px;
+		background: rgba(255, 255, 255, 0.86);
+		font-size: 9px;
+		font-weight: 600;
+		color: #0a9ed8;
+		backdrop-filter: blur(3px);
+	}
+
+	.loc-card__body {
+		padding: 10px 12px 7px;
+	}
+
+	.loc-card__name {
+		display: block;
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1.35;
+		color: var(--qq-text);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.loc-card__address {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		line-height: 1.35;
+		color: var(--qq-text-3);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.loc-card__foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 6px 12px 8px;
+		font-size: 9px;
+		color: var(--qq-text-4);
+	}
+
+	/* 位置选择面板 */
+	.loc-pick-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 100%;
+		max-width: 430px;
+		z-index: 86;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.34);
+	}
+
+	.loc-pick-sheet {
+		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		animation: sheet-up 0.24s ease-out both;
+	}
+
+	.loc-pick-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		margin-bottom: 10px;
+	}
+
+	.loc-pick-head__title {
+		display: block;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.loc-pick-head__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.loc-pick-head__cancel {
+		font-size: 12.5px;
+		color: var(--qq-text-2);
+	}
+
+	.loc-pick-list {
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.loc-pick-item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 11px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.loc-pick-item:active {
+		opacity: 0.72;
+	}
+
+	.loc-pick-item__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 34px;
+		height: 34px;
+		border-radius: 11px;
+		background: rgba(18, 183, 245, 0.1);
+	}
+
+	.loc-pick-item__main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.loc-pick-item__title-row {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.loc-pick-item__name {
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.loc-pick-item__category {
+		flex-shrink: 0;
+		padding: 1px 5px;
+		border-radius: 4px;
+		background-color: var(--qq-blue-light);
+		font-size: 8.5px;
+		color: #0a9ed8;
+	}
+
+	.loc-pick-item__address {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.loc-pick-item__distance {
+		flex-shrink: 0;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.loc-pick-tip {
+		display: block;
+		margin-top: 10px;
+		text-align: center;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	/* 位置详情 */
+	.loc-view-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 100%;
+		max-width: 430px;
+		z-index: 97;
+		background-color: var(--qq-card);
+	}
+
+	.loc-view {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		background-color: var(--qq-card);
+	}
+
+	.loc-view-map {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		background: linear-gradient(140deg, #eaf4ec 0%, #e2efea 48%, #dcecf6 100%);
+	}
+
+	.loc-view-map .loc-map__grid {
+		background-size: 52px 52px;
+	}
+
+	.loc-view-map .loc-map__road {
+		height: 13px;
+	}
+
+	.loc-view-map .loc-map__park {
+		left: -28px;
+		top: -32px;
+		width: 230px;
+		height: 170px;
+		border-radius: 80px;
+	}
+
+	.loc-view-map .loc-map__water {
+		right: -70px;
+		bottom: -100px;
+		width: 340px;
+		height: 250px;
+	}
+
+	.loc-view-top {
+		position: absolute;
+		top: calc(14px + env(safe-area-inset-top));
+		left: 14px;
+		right: 14px;
+		z-index: 5;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.loc-view-top__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 36px;
+		height: 36px;
+		border-radius: 50%;
+		background: rgba(255, 255, 255, 0.9);
+		box-shadow: 0 4px 12px rgba(20, 30, 40, 0.12);
+		backdrop-filter: blur(4px);
+	}
+
+	.loc-view-top__tag {
+		padding: 5px 10px;
+		border-radius: 14px;
+		background: rgba(255, 255, 255, 0.86);
+		font-size: 10px;
+		color: var(--qq-text-3);
+		backdrop-filter: blur(4px);
+	}
+
+	.loc-view-pin {
+		position: absolute;
+		left: 50%;
+		top: 46%;
+		transform: translate(-50%, -50%);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		z-index: 4;
+	}
+
+	.loc-view-pin__dot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 48px;
+		height: 48px;
+		border-radius: 50%;
+		border: 3px solid rgba(255, 255, 255, 0.92);
+		background: linear-gradient(135deg, #18c0ff, #078fd0);
+		box-shadow: 0 8px 22px rgba(10, 158, 216, 0.38);
+	}
+
+	.loc-view-pin__label {
+		margin-top: 8px;
+		padding: 4px 9px;
+		border-radius: 9px;
+		background: rgba(255, 255, 255, 0.92);
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--qq-text);
+		white-space: nowrap;
+		box-shadow: 0 4px 12px rgba(20, 30, 40, 0.1);
+	}
+
+	.loc-view-scale {
+		position: absolute;
+		left: 16px;
+		bottom: 14px;
+		padding: 3px 7px;
+		border-radius: 5px;
+		background: rgba(255, 255, 255, 0.82);
+		font-size: 9px;
+		color: var(--qq-text-3);
+	}
+
+	.loc-view-panel {
+		flex-shrink: 0;
+		padding: 20px 18px calc(18px + env(safe-area-inset-bottom));
+		border-radius: 20px 20px 0 0;
+		margin-top: -18px;
+		position: relative;
+		z-index: 6;
+		background-color: var(--qq-card);
+		box-shadow: 0 -8px 22px rgba(20, 30, 40, 0.08);
+	}
+
+	.loc-view-panel__name {
+		display: block;
+		font-size: 19px;
+		font-weight: 700;
+		line-height: 1.35;
+		color: var(--qq-text);
+	}
+
+	.loc-view-panel__address {
+		display: block;
+		margin-top: 5px;
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.loc-view-panel__meta {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 10px;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.loc-view-actions {
+		display: flex;
+		gap: 9px;
+		margin-top: 16px;
+	}
+
+	.loc-view-actions__item {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		height: 44px;
+		border-radius: 10px;
+		background: linear-gradient(135deg, #18c0ff, #0a9ed8);
+		font-size: 13px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.loc-view-actions__item:active {
+		opacity: 0.86;
+	}
+
+	.loc-view-actions__item--plain {
+		flex: 0 0 86px;
+		background: var(--qq-card-2);
+		color: var(--qq-text-2);
+	}
+
+	.loc-view-panel__tip {
+		display: block;
+		margin-top: 10px;
+		text-align: center;
+		font-size: 9px;
+		color: var(--qq-text-4);
 	}
 
 	/* 红包 / 转账发送面板 */

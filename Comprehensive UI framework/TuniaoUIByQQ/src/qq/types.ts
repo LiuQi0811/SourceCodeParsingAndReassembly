@@ -53,8 +53,19 @@ export type QQMessageType =
 	| 'video'
 	| 'redpacket'
 	| 'transfer'
+	| 'location'
 
 export type QQGroupCardKind = 'todo' | 'vote' | 'checkin'
+
+/** 位置消息里保存的地点信息（本地演示，不接地图 SDK） */
+export interface QQLocationInfo {
+	name: string
+	address: string
+	/** 用于展示的模拟坐标 */
+	lat?: number
+	lng?: number
+	category?: string
+}
 
 /** 发到群聊里的群互动卡片（待办 / 投票 / 签到） */
 export interface QQGroupCard {
@@ -87,6 +98,8 @@ export interface QQMessage {
 	payment?: QQPaymentInfo
 	/** 视频消息封面 */
 	video?: string
+	/** 位置消息 */
+	location?: QQLocationInfo
 	/** 群聊中这条消息是否 @ 了我 */
 	mentionsMe?: boolean
 	time: string

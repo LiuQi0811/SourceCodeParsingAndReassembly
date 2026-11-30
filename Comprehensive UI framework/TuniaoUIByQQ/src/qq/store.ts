@@ -22,6 +22,7 @@ import type {
 	QQGroupVote,
 	QQMoment,
 	QQMessage,
+	QQLocationInfo,
 	QQUser,
 } from './types'
 
@@ -346,6 +347,7 @@ function previewOf(msg: QQMessage) {
 	if (msg.type === 'video') return `[视频] ${msg.text || ''}`.trim()
 	if (msg.type === 'redpacket') return `[红包] ${msg.payment?.note || '恭喜发财'}`
 	if (msg.type === 'transfer') return `[转账] ¥${(msg.payment?.amount || 0).toFixed(2)}`
+	if (msg.type === 'location') return `[位置] ${msg.location?.name || msg.text || ''}`.trim()
 	if (msg.type === 'group-card' && msg.card) {
 		const label = msg.card.kind === 'todo' ? '群待办' : msg.card.kind === 'vote' ? '群投票' : '群签到'
 		return `[${label}] ${msg.card.title}`
@@ -539,6 +541,20 @@ export function sendVideoMessage(convId: string, cover: string, duration: number
 		image: cover,
 		duration,
 		text: label,
+		time: nowTime(),
+	}
+	return appendMessage(convId, msg)
+}
+
+/** 我发一条位置消息（本地演示，不接真实地图） */
+export function sendLocationMessage(convId: string, location: QQLocationInfo) {
+	const msg: QQMessage = {
+		id: uid('msg'),
+		convId,
+		senderId: 'me',
+		type: 'location',
+		text: location.name,
+		location,
 		time: nowTime(),
 	}
 	return appendMessage(convId, msg)
