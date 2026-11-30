@@ -32,11 +32,13 @@ TDesignUI/
 ## 命令
 
 ```bash
-npm install                       # 根目录一次装完两个 app
-npm run dev:vue                   # 只起 Vue 端 → http://localhost:5180
-npm run dev:react                 # 只起 React 端 → http://localhost:5190
-npm run build:all                 # 两端分别构建
-npm run typecheck                 # 两端各跑一次 tsc --noEmit
+npm install                       # 根目录一次装完四个 app
+npm run dev:vue                   # 只起演示应用 Vue 端 → http://localhost:5180
+npm run dev:react                 # 只起演示应用 React 端 → http://localhost:5190
+npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:5200
+npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
+npm run build:all                 # 四个 app 全部构建
+npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
 npm test                          # 跑全部单测（三个 project，218 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
@@ -47,7 +49,7 @@ npm run gen:app -- <name>         # 生成一个空白应用（详见下一节�
 npm run ls:vite                   # 查看每个 app 实际解析到的 vite 版本
 ```
 
-两个终端同时开着 `dev:vue` 与 `dev:react` 可并行运行。
+多个终端同时开着任意组合都能并行运行（端口互不重叠）。
 
 ## 新增一个应用（脚手架）
 
@@ -95,9 +97,19 @@ npm run dev --workspace=@tdesignui/billing-react
 这就是「共享逻辑基座 + 双份壳」的实际形状：**业务规则只有一份（`billing-domain`，有单测），渲染有两份（各自最擅长的方式），壳和兜底零重复**。
 
 ```bash
-npm run dev --workspace=@tdesignui/billing-vue     # http://localhost:5200/bills
-npm run dev --workspace=@tdesignui/billing-react   # http://localhost:5210/bills
+npm run dev:billing-vue     # http://localhost:5200/bills
+npm run dev:billing-react   # http://localhost:5210/bills
 ```
+
+### 为什么它留在仓库里，而不是用完就删
+
+结论先写：**留**。三个理由：
+
+1. 它是基座的活样例 —— 一条 `npm run dev:billing-vue` 就能看到「领域包 → 页面 → 壳」的完整接线。文档会过期，能跑起来的例子不会。
+2. 它被全量验收覆盖 —— `typecheck` / `build:all` / `lint` 都按 workspaces 通配，基座一改（比如 `AppShell` 的 props 变了、`shared` 的 API 变了），这两个应用当场红，而不是等将来某个应用踩到才发现。这是「常驻」真正的收益：**多两个消费者，等于多一层回归测试**。
+3. 删掉的代价比留着高 —— 删 `apps/billing-*` 时 lock 会留下三处孤儿（`apps/<name>` 块、`node_modules/@tdesignui/<name>` 块、`node_modules/@tdesignui/` 下的真实软链接），`npm install` 清不掉，得手工删；而只剩一个 `billing-domain` 会成为没有消费者的孤儿包。
+
+如果哪天确实要移除，按这个顺序：删两个 `apps/billing-*` 与 `packages/billing-domain` → 删根 `scripts` 里的两条 `dev:billing-*` → 删 README 对应章节 → 清 lock 的三处残留 → `npm install` 重生成 lock。顺序反了（先 `npm install`）会把孤儿块永久留在 lock 里。
 
 ## 共享状态怎么用
 
