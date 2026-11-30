@@ -2,23 +2,27 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
+		addZonePhotoComment,
 		addZonePhotos,
 		deleteZonePhoto,
+		deleteZonePhotoComment,
 		findUser,
 		setZoneAlbumCover,
+		toggleZonePhotoLike,
 		zoneAlbumById,
 		zoneAlbumCover,
 	} from '@/qq/store'
 	import { zonePhotoOptions } from '@/qq/zone'
-	import { initialZoneAlbums } from '@/qq/zone-album-seeds'
 	import { goBack } from '@/qq/router'
-	import type { QQZonePhoto } from '@/qq/types'
+	import type { QQComment, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = ref('me')
 	const albumId = ref('')
 	const manageMode = ref(false)
 	const pickerOpen = ref(false)
 	const selectedUrls = ref<string[]>([])
+	const commentPhotoId = ref('')
+	const commentText = ref('')
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
@@ -28,12 +32,12 @@
 	const isOwner = computed(() => ownerId.value === 'me')
 	const owner = computed(() => findUser(ownerId.value))
 	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name} 的相册`))
-	const album = computed(() => {
-		if (isOwner.value) return zoneAlbumById('me', albumId.value)
-		return (initialZoneAlbums[ownerId.value] || []).find((item) => item.id === albumId.value)
-	})
+	const album = computed(() => zoneAlbumById(ownerId.value, albumId.value))
 	const photos = computed(() => album.value?.photos || [])
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
+	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
+	const comments = computed(() => commentPhoto.value?.comments || [])
+	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 64))}px`)
 
 	function toggleManage() {
 		if (!isOwner.value) return
@@ -114,6 +118,62 @@
 		closePicker()
 		uni.showToast({ title: `已添加 ${count} 张照片`, icon: 'none' })
 	}
+
+	function toggleLike(photo: QQZonePhoto) {
+		if (!album.value || manageMode.value) return
+		toggleZonePhotoLike(ownerId.value, album.value.id, photo.id)
+	}
+
+	function openComments(photo: QQZonePhoto) {
+		commentPhotoId.value = photo.id
+		commentText.value = ''
+	}
+
+	function closeComments() {
+		commentPhotoId.value = ''
+		commentText.value = ''
+	}
+
+	function sendComment() {
+		if (!album.value || !commentPhoto.value) return
+		if (!commentText.value.trim()) {
+			uni.showToast({ title: '先写一句评论', icon: 'none' })
+			return
+		}
+		if (addZonePhotoComment(ownerId.value, album.value.id, commentPhoto.value.id, commentText.value)) {
+			commentText.value = ''
+		}
+	}
+
+	function commentUser(comment: QQComment) {
+		return findUser(comment.userId)
+	}
+
+	function canDeleteComment(comment: QQComment) {
+		return isOwner.value || comment.userId === 'me'
+	}
+
+	function removeComment(comment: QQComment) {
+		if (!album.value || !commentPhoto.value) return
+		uni.showModal({
+			title: '删除评论',
+			content: '确定删除这条评论吗？',
+			confirmColor: '#FA5151',
+			success: (res) => {
+				if (!res.confirm || !album.value || !commentPhoto.value) return
+				if (
+					deleteZonePhotoComment(
+						ownerId.value,
+						album.value.id,
+						commentPhoto.value.id,
+						comment.id
+					)
+				) {
+					uni.showToast({ title: '评论已删除', icon: 'none' })
+				}
+			},
+		})
+	}
 </script>
 
 <template>
@@ -162,6 +222,24 @@
 					>
 						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
 						<view v-if="photo.id === album.coverPhotoId" class="album-photo__cover">封面</view>
+						<view v-if="!manageMode" class="album-photo__social">
+							<view
+								class="album-photo__pill album-photo__like"
+								:class="{ 'album-photo__like--active': photo.liked }"
+								@tap.stop="toggleLike(photo)"
+							>
+								<tn-icon
+									:name="photo.liked ? 'like-fill' : 'like'"
+									size="11px"
+									:color="photo.liked ? '#FF6B81' : 'rgba(255,255,255,0.82)'"
+								/>
+								<text>{{ photo.likes || 0 }}</text>
+							</view>
+							<view class="album-photo__pill" @tap.stop="openComments(photo)">
+								<tn-icon name="comment" size="11px" color="rgba(255,255,255,0.82)" />
+								<text>{{ photo.comments?.length || 0 }}</text>
+							</view>
+						</view>
 						<view v-if="manageMode" class="album-photo__manage">
 							<tn-icon name="menu-set" size="14px" color="#FFFFFF" />
 						</view>
@@ -186,7 +264,80 @@
 			<view v-else-if="isOwner && manageMode" class="album-manage-tip">管理模式：点任意照片，可设为封面或从相册删除</view>
 
 			<view class="album-detail-footer">
-				{{ isOwner ? '照片只保存在当前浏览器的演示快照里，不会上传服务器' : '这是 TA 的相册，只能浏览和预览照片' }}
+				{{ isOwner ? '照片、点赞和评论只保存在当前浏览器的演示快照里，不会上传服务器' : '这是 TA 的相册，不能修改；点赞和评论只保存在当前浏览器' }}
+			</view>
+
+			<!-- 照片评论面板 -->
+			<view v-if="commentPhoto" class="album-comment-mask" @tap="closeComments">
+				<view class="album-comment-sheet" @tap.stop>
+					<view class="album-comment__grip" />
+					<view class="album-comment__head">
+						<image class="album-comment__thumb" :src="commentPhoto.url" mode="aspectFill" />
+						<view class="album-comment__head-info">
+							<text class="album-comment__title">照片评论</text>
+							<text class="album-comment__caption">{{ commentPhoto.caption || '这张照片' }}</text>
+							<text class="album-comment__meta">
+								{{ commentPhoto.likes || 0 }} 赞 · {{ comments.length }} 条评论
+							</text>
+						</view>
+						<view class="album-comment__close" @tap="closeComments">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<scroll-view
+						class="album-comment__list"
+						scroll-y
+						:show-scrollbar="false"
+						:style="{ height: commentListHeight }"
+					>
+						<view v-if="!comments.length" class="album-comment__empty">
+							还没有评论，说点什么吧
+						</view>
+						<view v-for="comment in comments" :key="comment.id" class="album-comment__row">
+							<qq-avatar
+								:name="comment.name || commentUser(comment).name"
+								:from="commentUser(comment).avatarFrom"
+								:to="commentUser(comment).avatarTo"
+								:size="28"
+							/>
+							<view class="album-comment__body">
+								<view class="album-comment__body-head">
+									<text class="album-comment__name">
+										{{ comment.name || commentUser(comment).name }}
+									</text>
+									<text class="album-comment__time">{{ comment.time }}</text>
+								</view>
+								<text class="album-comment__content">{{ comment.content }}</text>
+								<text
+									v-if="canDeleteComment(comment)"
+									class="album-comment__delete"
+									@tap="removeComment(comment)"
+								>
+									删除
+								</text>
+							</view>
+						</view>
+					</scroll-view>
+
+					<view class="album-comment__compose">
+						<input
+							v-model="commentText"
+							class="album-comment__input"
+							maxlength="60"
+							placeholder="写评论，最多 60 字"
+							confirm-type="send"
+							@confirm="sendComment"
+						/>
+						<view
+							class="album-comment__send"
+							:class="{ 'album-comment__send--active': commentText.trim() }"
+							@tap="sendComment"
+						>
+							发送
+						</view>
+					</view>
+				</view>
 			</view>
 
 			<!-- 添加照片面板 -->
@@ -404,6 +555,33 @@
 		color: #ffffff;
 	}
 
+	.album-photo__social {
+		position: absolute;
+		left: 5px;
+		right: 5px;
+		bottom: 5px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.album-photo__pill {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		height: 18px;
+		padding: 0 5px;
+		border-radius: 9px;
+		background-color: rgba(10, 14, 22, 0.46);
+		backdrop-filter: blur(4px);
+		font-size: 9px;
+		color: rgba(255, 255, 255, 0.86);
+	}
+
+	.album-photo__like--active {
+		color: #ff8aa0;
+	}
+
 	.album-photo__manage {
 		position: absolute;
 		right: 5px;
@@ -452,6 +630,184 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.album-comment-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(12, 18, 20, 0.5);
+	}
+
+	.album-comment-sheet {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		box-sizing: border-box;
+		max-height: 74vh;
+		padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
+		border-radius: 20px 20px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.album-comment__grip {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 9px;
+		border-radius: 2px;
+		background-color: var(--qq-line-strong);
+		opacity: 0.55;
+	}
+
+	.album-comment__head {
+		display: flex;
+		align-items: flex-start;
+		gap: 9px;
+	}
+
+	.album-comment__thumb {
+		width: 42px;
+		height: 42px;
+		border-radius: 8px;
+		flex-shrink: 0;
+	}
+
+	.album-comment__head-info {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.album-comment__title {
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-comment__caption {
+		overflow: hidden;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.album-comment__meta {
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.album-comment__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		background-color: var(--qq-card-2);
+		flex-shrink: 0;
+	}
+
+	.album-comment__list {
+		height: 236px;
+		margin-top: 8px;
+		border-top: 1px solid var(--qq-line);
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.album-comment__empty {
+		padding: 48px 0;
+		text-align: center;
+		font-size: 10.5px;
+		color: var(--qq-text-4);
+	}
+
+	.album-comment__row {
+		display: flex;
+		gap: 8px;
+		padding: 9px 0;
+	}
+
+	.album-comment__row:not(:last-child) {
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.album-comment__body {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.album-comment__body-head {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.album-comment__name {
+		font-size: 10.5px;
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.album-comment__time {
+		font-size: 9px;
+		color: var(--qq-text-4);
+	}
+
+	.album-comment__content {
+		display: block;
+		margin-top: 3px;
+		font-size: 11.5px;
+		line-height: 1.55;
+		color: var(--qq-text);
+		word-break: break-word;
+	}
+
+	.album-comment__delete {
+		display: inline-block;
+		margin-top: 3px;
+		font-size: 9px;
+		color: #fa5151;
+	}
+
+	.album-comment__compose {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding-top: 10px;
+	}
+
+	.album-comment__input {
+		flex: 1;
+		height: 36px;
+		padding: 0 12px;
+		border-radius: 18px;
+		background-color: var(--qq-card-2);
+		font-size: 11.5px;
+		color: var(--qq-text);
+	}
+
+	.album-comment__send {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 36px;
+		padding: 0 14px;
+		border-radius: 18px;
+		background-color: var(--qq-card-2);
+		font-size: 11.5px;
+		font-weight: 600;
+		color: var(--qq-text-4);
+		flex-shrink: 0;
+	}
+
+	.album-comment__send--active {
+		background: linear-gradient(135deg, #7c5cff, #ff7a9c);
+		color: #ffffff;
 	}
 
 	.album-picker-mask {
@@ -596,6 +952,10 @@
 
 		.album-picker__scroll {
 			max-height: 250px;
+		}
+
+		.album-comment__list {
+			height: 210px;
 		}
 	}
 </style>

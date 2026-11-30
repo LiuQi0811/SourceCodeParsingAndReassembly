@@ -1414,6 +1414,53 @@ export function deleteZonePhoto(userId: string, albumId: string, photoId: string
 	return true
 }
 
+/** 相册里的单张照片 */
+function zonePhotoById(userId: string, albumId: string, photoId: string): QQZonePhoto | undefined {
+	return zoneAlbumById(userId, albumId)?.photos.find((photo) => photo.id === photoId)
+}
+
+/** 切换照片点赞，返回切换后的状态 */
+export function toggleZonePhotoLike(userId: string, albumId: string, photoId: string) {
+	const photo = zonePhotoById(userId, albumId, photoId)
+	if (!photo) return null
+	photo.liked = !photo.liked
+	photo.likes = Math.max(0, (photo.likes || 0) + (photo.liked ? 1 : -1))
+	return photo.liked
+}
+
+/** 给照片写评论，返回是否成功 */
+export function addZonePhotoComment(userId: string, albumId: string, photoId: string, content: string) {
+	const photo = zonePhotoById(userId, albumId, photoId)
+	const text = content.trim().slice(0, 60)
+	if (!photo || !text) return false
+	if (!photo.comments) photo.comments = []
+	photo.comments.push({
+		id: uid('zc'),
+		userId: qqStore.user.id,
+		name: qqStore.user.name,
+		content: text,
+		time: '刚刚',
+	})
+	return true
+}
+
+/** 删除照片评论：本人相册主人可删任意评论，好友相册只能删自己的 */
+export function deleteZonePhotoComment(
+	userId: string,
+	albumId: string,
+	photoId: string,
+	commentId: string
+) {
+	const photo = zonePhotoById(userId, albumId, photoId)
+	if (!photo?.comments) return false
+	const index = photo.comments.findIndex((comment) => comment.id === commentId)
+	if (index < 0) return false
+	const comment = photo.comments[index]
+	if (userId !== 'me' && comment.userId !== qqStore.user.id) return false
+	photo.comments.splice(index, 1)
+	return true
+}
+
 export function setZoneAlbumCover(userId: string, albumId: string, photoId: string) {
 	const album = zoneAlbumById(userId, albumId)
 	if (!album || !album.photos.some((photo) => photo.id === photoId)) return false

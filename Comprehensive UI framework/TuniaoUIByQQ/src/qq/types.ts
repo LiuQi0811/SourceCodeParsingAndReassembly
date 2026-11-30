@@ -249,6 +249,12 @@ export interface QQZonePhoto {
 	url: string
 	caption?: string
 	day?: string
+	/** 点赞总数（含我自己的赞） */
+	likes?: number
+	/** 当前用户是否已点赞 */
+	liked?: boolean
+	/** 照片评论 */
+	comments?: QQComment[]
 }
 
 /** QQ 空间相册（按空间主人分组存放） */

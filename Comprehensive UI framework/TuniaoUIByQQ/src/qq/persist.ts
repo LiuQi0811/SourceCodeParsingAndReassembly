@@ -188,6 +188,23 @@ function restorePersistedState() {
 				qqStore.zoneAlbums[userId] = JSON.parse(JSON.stringify(albums)) as QQZoneAlbum[]
 			}
 		})
+		// T 版本快照里的照片没有点赞/评论字段，按 photo id 从种子里补默认值，保留已有互动
+		Object.entries(qqStore.zoneAlbums).forEach(([userId, albums]) => {
+			const seeds = initialZoneAlbums[userId] || []
+			albums.forEach((album) => {
+				const seedAlbum = seeds.find((item) => item.id === album.id)
+				if (!seedAlbum || !Array.isArray(album.photos)) return
+				album.photos.forEach((photo) => {
+					const seedPhoto = seedAlbum.photos.find((item) => item.id === photo.id)
+					if (!seedPhoto) return
+					if (typeof photo.likes !== 'number') photo.likes = seedPhoto.likes
+					if (typeof photo.liked !== 'boolean') photo.liked = seedPhoto.liked
+					if (!Array.isArray(photo.comments)) {
+						photo.comments = JSON.parse(JSON.stringify(seedPhoto.comments || []))
+					}
+				})
+			})
+		})
 		replaceArray(qqStore.friendRequests, saved.friendRequests)
 		replaceArray(qqStore.groupTodos, saved.groupTodos)
 		replaceArray(qqStore.groupVotes, saved.groupVotes)
