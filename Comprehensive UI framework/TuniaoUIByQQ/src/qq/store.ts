@@ -985,6 +985,7 @@ export function publishChannelPost(channelId: string, content: string, images: s
 	const post: QQChannelPost = {
 		id: uid('ch-post'),
 		channelId,
+		authorId: 'me',
 		authorName: qqStore.user.name,
 		authorFrom: qqStore.user.avatarFrom,
 		authorTo: qqStore.user.avatarTo,
@@ -997,6 +998,25 @@ export function publishChannelPost(channelId: string, content: string, images: s
 	}
 	qqStore.channelPosts.unshift(post)
 	return post
+}
+
+/** 编辑自己发布的频道动态，只改正文与配图 */
+export function updateChannelPost(postId: string, content: string, images: string[]) {
+	const post = channelPostOf(postId)
+	const text = content.trim()
+	if (!post || (!text && !images.length)) return null
+	post.content = text || '分享了一张图片'
+	post.images = [...images]
+	post.edited = true
+	return post
+}
+
+/** 删除一条频道动态 */
+export function removeChannelPost(postId: string) {
+	const index = qqStore.channelPosts.findIndex((post) => post.id === postId)
+	if (index === -1) return false
+	qqStore.channelPosts.splice(index, 1)
+	return true
 }
 
 /** 把频道动态分享成一张聊天卡片 */

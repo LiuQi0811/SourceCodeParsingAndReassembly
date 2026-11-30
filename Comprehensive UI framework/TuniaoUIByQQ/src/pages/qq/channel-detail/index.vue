@@ -7,9 +7,11 @@
 		channelPostsOf,
 		publishChannelPost,
 		qqStore,
+		removeChannelPost,
 		shareChannelPostToChat,
 		toggleChannel,
 		toggleChannelPostLike,
+		updateChannelPost,
 	} from '@/qq/store'
 	import { goBack } from '@/qq/router'
 	import type { QQChannel, QQChannelPost, QQConversation } from '@/qq/types'
@@ -32,7 +34,10 @@
 		}
 		if (focusPostId.value) {
 			const post = channelPostOf(focusPostId.value)
-			if (!post || post.channelId !== channel.value.id) focusPostId.value = ''
+			if (!post || post.channelId !== channel.value.id) {
+				focusPostId.value = ''
+				uni.showToast({ title: '这条动态已被删除', icon: 'none' })
+			}
 		}
 		// 从聊天卡片进入时把对应动态滚到视野中间
 		setTimeout(() => {
@@ -72,17 +77,38 @@
 		uni.previewImage({ urls: post.images, current: post.images[index] })
 	}
 
-	/* 发布动态 */
+	/* 发布 / 编辑动态 */
 	const composeOpen = ref(false)
 	const composeText = ref('')
 	const composeImages = ref<string[]>([])
+	const editingPostId = ref('')
 	const demoImages = ['/static/qq/m1.jpg', '/static/qq/m2.jpg', '/static/qq/m3.jpg', '/static/qq/m4.jpg', '/static/qq/m5.jpg', '/static/qq/m6.jpg']
+
+	const isMine = (post: QQChannelPost) =>
+		post.authorId === 'me' ||
+		(!post.authorId &&
+			post.authorName === qqStore.user.name &&
+			post.authorFrom === qqStore.user.avatarFrom &&
+			post.authorTo === qqStore.user.avatarTo)
 
 	function openCompose() {
 		composeText.value = ''
 		composeImages.value = []
+		editingPostId.value = ''
 		commentOpen.value = false
 		shareOpen.value = false
+		postMenuOpen.value = false
+		composeOpen.value = true
+	}
+
+	function openEdit(post: QQChannelPost) {
+		if (!isMine(post)) return
+		composeText.value = post.content
+		composeImages.value = [...post.images]
+		editingPostId.value = post.id
+		commentOpen.value = false
+		shareOpen.value = false
+		postMenuOpen.value = false
 		composeOpen.value = true
 	}
 
@@ -95,6 +121,17 @@
 
 	function submitCompose() {
 		if (!channel.value) return
+		if (editingPostId.value) {
+			const edited = updateChannelPost(editingPostId.value, composeText.value, composeImages.value)
+			if (!edited) {
+				uni.showToast({ title: '写点什么或保留一张图片', icon: 'none' })
+				return
+			}
+			composeOpen.value = false
+			editingPostId.value = ''
+			uni.showToast({ title: '修改已保存', icon: 'none' })
+			return
+		}
 		const post = publishChannelPost(channel.value.id, composeText.value, composeImages.value)
 		if (!post) {
 			uni.showToast({ title: '写点什么或选一张图片', icon: 'none' })
@@ -109,6 +146,43 @@
 				/* 非 H5 端忽略 */
 			}
 		}, 320)
+	}
+
+	/* 我的动态菜单 */
+	const postMenuOpen = ref(false)
+	const menuPost = ref<QQChannelPost | null>(null)
+
+	function openPostMenu(post: QQChannelPost) {
+		if (!isMine(post)) return
+		menuPost.value = post
+		postMenuOpen.value = true
+	}
+
+	function closePostMenu() {
+		postMenuOpen.value = false
+		menuPost.value = null
+	}
+
+	function startEditMenu() {
+		if (menuPost.value) openEdit(menuPost.value)
+	}
+
+	function confirmDeletePost() {
+		const post = menuPost.value
+		if (!post) return
+		postMenuOpen.value = false
+		uni.showModal({
+			title: '删除动态',
+			content: '删除后，已经分享到聊天的卡片也无法再打开这条动态。',
+			success: (res) => {
+				if (!res.confirm) return
+				removeChannelPost(post.id)
+				if (commentPost.value?.id === post.id) closeComments()
+				if (sharePost.value?.id === post.id) closeShare()
+				menuPost.value = null
+				uni.showToast({ title: '动态已删除', icon: 'none' })
+			},
+		})
 	}
 
 	/* 评论面板 */
@@ -265,8 +339,12 @@
 							<text class="cd-post__name">{{ post.authorName }}</text>
 							<text v-if="post.pinned" class="cd-post__pinned">置顶</text>
 							<text v-if="post.tag" class="cd-post__tag">{{ post.tag }}</text>
+							<text v-if="post.edited" class="cd-post__edited">已编辑</text>
 						</view>
 						<text class="cd-post__time">{{ post.time }}</text>
+					</view>
+					<view v-if="isMine(post)" class="cd-post__more" @tap.stop="openPostMenu(post)">
+						<tn-icon name="more-horizontal" size="18px" color="tn-grey" />
 					</view>
 				</view>
 
@@ -322,15 +400,42 @@
 			<view class="cd-footer">频道内容为本地演示数据</view>
 		</view>
 
+		<!-- 我的动态菜单 -->
+		<view v-if="postMenuOpen" class="cd-mask" @tap="closePostMenu">
+			<view class="cd-sheet cd-postmenu-sheet" @tap.stop>
+				<view class="cd-sheet__handle" />
+				<view class="cd-sheet__hd">
+					<text class="cd-sheet__title">动态管理</text>
+					<text class="cd-sheet__close" @tap="closePostMenu">关闭</text>
+				</view>
+				<text v-if="menuPost" class="cd-postmenu-preview">{{ menuPost.content }}</text>
+				<view class="cd-postmenu-action" @tap="startEditMenu">
+					<tn-icon name="edit" size="18px" color="#0a9ed8" />
+					<text class="cd-postmenu-action__text">编辑动态</text>
+					<tn-icon name="right" size="14px" color="tn-grey-light" />
+				</view>
+				<view class="cd-postmenu-action cd-postmenu-action--danger" @tap="confirmDeletePost">
+					<tn-icon name="delete" size="18px" color="#f0526b" />
+					<text class="cd-postmenu-action__text cd-postmenu-action__text--danger">删除动态</text>
+					<tn-icon name="right" size="14px" color="tn-grey-light" />
+				</view>
+				<view class="cd-postmenu-cancel" @tap="closePostMenu">
+					<text class="cd-postmenu-cancel__text">取消</text>
+				</view>
+			</view>
+		</view>
+
 		<!-- 发布动态面板 -->
 		<view v-if="composeOpen" class="cd-mask" @tap="composeOpen = false">
 			<view class="cd-sheet cd-compose-sheet" @tap.stop>
 				<view class="cd-sheet__handle" />
 				<view class="cd-sheet__hd">
-					<text class="cd-sheet__title">发布动态</text>
+					<text class="cd-sheet__title">{{ editingPostId ? '编辑动态' : '发布动态' }}</text>
 					<text class="cd-sheet__close" @tap="composeOpen = false">取消</text>
 				</view>
-				<text class="cd-compose-tip">发布到「{{ channel?.name }}」，图片最多选 3 张。</text>
+				<text class="cd-compose-tip">
+					{{ editingPostId ? '修改后会标记「已编辑」，点赞和评论都会保留。' : `发布到「${channel?.name}」，图片最多选 3 张。` }}
+				</text>
 				<textarea
 					v-model="composeText"
 					class="cd-compose-textarea"
@@ -359,7 +464,7 @@
 					</view>
 				</view>
 				<view class="cd-compose-submit" @tap="submitCompose">
-					<text class="cd-compose-submit__text">发布</text>
+					<text class="cd-compose-submit__text">{{ editingPostId ? '保存修改' : '发布' }}</text>
 				</view>
 			</view>
 		</view>
@@ -672,6 +777,22 @@
 		color: var(--qq-text-3);
 	}
 
+	.cd-post__edited {
+		font-size: 9px;
+		color: var(--qq-text-3);
+	}
+
+	.cd-post__more {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		margin-left: 6px;
+		border-radius: 50%;
+		background-color: var(--qq-bg);
+	}
+
 	.cd-post__time {
 		display: block;
 		margin-top: 2px;
@@ -967,6 +1088,60 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: #ffffff;
+	}
+
+	.cd-postmenu-sheet {
+		padding: 0 16px calc(14px + env(safe-area-inset-bottom));
+	}
+
+	.cd-postmenu-preview {
+		display: -webkit-box;
+		padding: 0 0 10px;
+		overflow: hidden;
+		font-size: 11.5px;
+		line-height: 1.6;
+		color: var(--qq-text-3);
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+
+	.cd-postmenu-action {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		height: 46px;
+		padding: 0 13px;
+		border-radius: 11px;
+		background-color: var(--qq-bg);
+	}
+
+	.cd-postmenu-action + .cd-postmenu-action {
+		margin-top: 7px;
+	}
+
+	.cd-postmenu-action__text {
+		flex: 1;
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.cd-postmenu-action__text--danger {
+		color: #f0526b;
+	}
+
+	.cd-postmenu-cancel {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		margin-top: 10px;
+		border-radius: 11px;
+		background-color: var(--qq-bg);
+	}
+
+	.cd-postmenu-cancel__text {
+		font-size: 12.5px;
+		color: var(--qq-text-2);
 	}
 
 	.cd-comment-list {

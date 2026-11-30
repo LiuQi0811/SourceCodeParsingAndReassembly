@@ -199,6 +199,8 @@ export interface QQChannel {
 export interface QQChannelPost {
 	id: string
 	channelId: string
+	/** 作者 id；内置演示动态可缺省，发布/编辑过的本人动态固定为 me */
+	authorId?: string
 	authorName: string
 	authorFrom: string
 	authorTo: string
@@ -210,6 +212,8 @@ export interface QQChannelPost {
 	comments: QQComment[]
 	pinned?: boolean
 	tag?: string
+	/** 发布后编辑过 */
+	edited?: boolean
 }
 
 /** 新的朋友申请 */
