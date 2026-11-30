@@ -4,29 +4,39 @@
 	import {
 		addZonePhotos,
 		deleteZonePhoto,
+		findUser,
 		setZoneAlbumCover,
 		zoneAlbumById,
 		zoneAlbumCover,
 	} from '@/qq/store'
 	import { zonePhotoOptions } from '@/qq/zone'
+	import { initialZoneAlbums } from '@/qq/zone-album-seeds'
 	import { goBack } from '@/qq/router'
 	import type { QQZonePhoto } from '@/qq/types'
 
-	const ownerId = 'me'
+	const ownerId = ref('me')
 	const albumId = ref('')
 	const manageMode = ref(false)
 	const pickerOpen = ref(false)
 	const selectedUrls = ref<string[]>([])
 
 	onLoad((options: any) => {
+		ownerId.value = options?.owner || 'me'
 		albumId.value = options?.id || ''
 	})
 
-	const album = computed(() => zoneAlbumById(ownerId, albumId.value))
+	const isOwner = computed(() => ownerId.value === 'me')
+	const owner = computed(() => findUser(ownerId.value))
+	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name} 的相册`))
+	const album = computed(() => {
+		if (isOwner.value) return zoneAlbumById('me', albumId.value)
+		return (initialZoneAlbums[ownerId.value] || []).find((item) => item.id === albumId.value)
+	})
 	const photos = computed(() => album.value?.photos || [])
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
 
 	function toggleManage() {
+		if (!isOwner.value) return
 		manageMode.value = !manageMode.value
 	}
 
@@ -39,7 +49,7 @@
 	}
 
 	function onPhotoTap(photo: QQZonePhoto, index: number) {
-		if (!manageMode.value) {
+		if (!isOwner.value || !manageMode.value) {
 			preview(index)
 			return
 		}
@@ -53,20 +63,21 @@
 	}
 
 	function setCover(photoId: string) {
-		if (!album.value) return
-		if (setZoneAlbumCover(ownerId, album.value.id, photoId)) {
+		if (!album.value || !isOwner.value) return
+		if (setZoneAlbumCover(ownerId.value, album.value.id, photoId)) {
 			uni.showToast({ title: '封面已更新', icon: 'none' })
 		}
 	}
 
 	function confirmDelete(photo: QQZonePhoto) {
+		if (!isOwner.value) return
 		uni.showModal({
 			title: '删除照片',
 			content: '确定从相册里删除这张照片吗？',
 			confirmColor: '#FA5151',
 			success: (res) => {
 				if (!res.confirm || !album.value) return
-				if (deleteZonePhoto(ownerId, album.value.id, photo.id)) {
+				if (deleteZonePhoto(ownerId.value, album.value.id, photo.id)) {
 					uni.showToast({ title: '照片已删除', icon: 'none' })
 				}
 			},
@@ -74,6 +85,7 @@
 	}
 
 	function openPicker() {
+		if (!isOwner.value) return
 		selectedUrls.value = []
 		pickerOpen.value = true
 	}
@@ -97,8 +109,8 @@
 	}
 
 	function confirmAdd() {
-		if (!album.value || !selectedUrls.value.length) return
-		const count = addZonePhotos(ownerId, album.value.id, selectedUrls.value)
+		if (!album.value || !isOwner.value || !selectedUrls.value.length) return
+		const count = addZonePhotos(ownerId.value, album.value.id, selectedUrls.value)
 		closePicker()
 		uni.showToast({ title: `已添加 ${count} 张照片`, icon: 'none' })
 	}
@@ -113,13 +125,14 @@
 
 				<qq-navbar bg="transparent" color="#ffffff" :border="false" title="相册">
 					<template #right>
-						<view class="album-detail-manage" @tap="toggleManage">
+						<view v-if="isOwner" class="album-detail-manage" @tap="toggleManage">
 							{{ manageMode ? '完成' : '管理' }}
 						</view>
 					</template>
 				</qq-navbar>
 
 				<view class="album-detail-hero__body">
+					<text class="album-detail-hero__owner">{{ ownerLabel }}</text>
 					<text class="album-detail-hero__name">{{ album.name }}</text>
 					<text class="album-detail-hero__desc">
 						{{ album.description || '还没有写描述' }}
@@ -159,23 +172,25 @@
 					<qq-empty
 						icon="image"
 						title="这个相册还是空的"
-						sub="从演示相册里选几张照片放进来"
-						action-text="添加照片"
+						:sub="isOwner ? '从演示相册里选几张照片放进来' : 'TA 还没有往这个相册里放照片'"
+						:action-text="isOwner ? '添加照片' : ''"
 						@action="openPicker"
 					/>
 				</view>
 			</view>
 
-			<view v-if="!manageMode && photos.length" class="album-add" @tap="openPicker">
+			<view v-if="isOwner && !manageMode && photos.length" class="album-add" @tap="openPicker">
 				<tn-icon name="add" size="17px" color="tn-white" />
 				<text>添加照片</text>
 			</view>
-			<view v-else-if="manageMode" class="album-manage-tip">管理模式：点任意照片，可设为封面或从相册删除</view>
+			<view v-else-if="isOwner && manageMode" class="album-manage-tip">管理模式：点任意照片，可设为封面或从相册删除</view>
 
-			<view class="album-detail-footer">照片只保存在当前浏览器的演示快照里，不会上传服务器</view>
+			<view class="album-detail-footer">
+				{{ isOwner ? '照片只保存在当前浏览器的演示快照里，不会上传服务器' : '这是 TA 的相册，只能浏览和预览照片' }}
+			</view>
 
 			<!-- 添加照片面板 -->
-			<view v-if="pickerOpen" class="album-picker-mask" @tap="closePicker">
+			<view v-if="isOwner && pickerOpen" class="album-picker-mask" @tap="closePicker">
 				<view class="album-picker" @tap.stop>
 					<view class="album-picker__grip" />
 					<view class="album-picker__head">
@@ -281,6 +296,14 @@
 		position: relative;
 		z-index: 2;
 		padding: 68px 16px 0;
+	}
+
+	.album-detail-hero__owner {
+		display: block;
+		margin-bottom: 6px;
+		font-size: 9.5px;
+		letter-spacing: 0.6px;
+		color: rgba(255, 255, 255, 0.6);
 	}
 
 	.album-detail-hero__name {

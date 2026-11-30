@@ -6,11 +6,13 @@
 		guestbookOf,
 		qqStore,
 		todayGuestbookCount,
+		zoneAlbumCover,
 		zoneAlbumsOf,
 		zoneVisitorTotalOf,
 	} from '@/qq/store'
-	import { goChatWithUser, goGuestbook, goZoneAlbums, goZoneVisitors } from '@/qq/router'
-	import type { QQMoment, QQUser } from '@/qq/types'
+	import { goChatWithUser, goGuestbook, goZoneAlbum, goZoneAlbums, goZoneVisitors } from '@/qq/router'
+	import { initialZoneAlbums } from '@/qq/zone-album-seeds'
+	import type { QQMoment, QQUser, QQZoneAlbum } from '@/qq/types'
 
 	const userId = ref('me')
 	const user = ref<QQUser>(qqStore.user)
@@ -27,14 +29,26 @@
 		qqStore.moments.filter((m) => m.userId === userId.value)
 	)
 
+	const albums = computed(() => {
+		if (isSelf.value) return zoneAlbumsOf(userId.value)
+		return initialZoneAlbums[userId.value] || []
+	})
+
 	const photos = computed(() => {
-		if (isSelf.value) {
-			return zoneAlbumsOf('me').flatMap((album) => album.photos.map((photo) => photo.url))
+		if (isSelf.value || albums.value.length) {
+			return albums.value.flatMap((album) => album.photos.map((photo) => photo.url))
 		}
 		return qqStore.moments.filter((m) => m.userId === userId.value).flatMap((m) => m.images)
 	})
 
-	const albumCount = computed(() => (isSelf.value ? zoneAlbumsOf('me').length : 0))
+	const albumCount = computed(() => albums.value.length)
+	const albumTitle = computed(() => {
+		if (isSelf.value) return '空间相册'
+		return albums.value.length ? `${user.value.name} 的相册` : '空间相册'
+	})
+	const albumMeta = computed(() =>
+		albums.value.length ? `${albumCount.value} 个 · ${photos.value.length} 张` : `${photos.value.length} 张照片`
+	)
 
 	const guestbook = computed(() => guestbookOf(userId.value))
 	const guestbookToday = computed(() => todayGuestbookCount(userId.value))
@@ -71,10 +85,20 @@
 	function preview(index: number) {
 		uni.previewImage({ urls: photos.value, current: index })
 	}
+
+	function albumCover(album: QQZoneAlbum) {
+		return zoneAlbumCover(album)
+	}
+
+	function openFriendAlbum(album: QQZoneAlbum) {
+		goZoneAlbum(album.id, user.value.id)
+	}
 </script>
 
 <template>
-	<view class="qq-page zone-page">
+	<view
+		class="qq-page zone-page"
+	>
 		<!-- 空间头部 -->
 		<view
 			class="zone-head"
@@ -176,10 +200,8 @@
 		<view v-else-if="tab === 'album'" class="zone-album">
 			<view class="zone-album__head">
 				<view class="zone-album__head-info">
-					<text class="zone-album__title">空间相册</text>
-					<text class="zone-album__meta">
-						{{ isSelf ? `${albumCount} 个 · ${photos.length} 张` : `${photos.length} 张照片` }}
-					</text>
+					<text class="zone-album__title">{{ albumTitle }}</text>
+					<text class="zone-album__meta">{{ albumMeta }}</text>
 				</view>
 				<view v-if="isSelf" class="zone-album__manage" @tap="goZoneAlbums()">
 					<tn-icon name="menu-set" size="13px" color="#7C5CFF" />
@@ -187,7 +209,33 @@
 				</view>
 			</view>
 
-			<view v-if="photos.length" class="album-grid">
+			<view v-if="!isSelf && albums.length" class="friend-album-grid">
+				<view
+					v-for="album in albums"
+					:key="album.id"
+					class="friend-album"
+					@tap="openFriendAlbum(album)"
+				>
+					<image
+						v-if="albumCover(album)"
+						class="friend-album__image"
+						:src="albumCover(album)"
+						mode="aspectFill"
+					/>
+					<view v-else class="friend-album__placeholder">
+						<tn-icon name="image" size="24px" color="rgba(255,255,255,0.66)" />
+						<text>空相册</text>
+					</view>
+					<view class="friend-album__shade" />
+					<view class="friend-album__badge">{{ album.photos.length }} 张</view>
+					<view class="friend-album__meta">
+						<text class="friend-album__name">{{ album.name }}</text>
+						<text class="friend-album__desc">{{ album.description || '还没有写描述' }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view v-else-if="photos.length" class="album-grid">
 				<image
 					v-for="(photo, index) in photos"
 					:key="photo + index"
@@ -199,7 +247,7 @@
 			</view>
 			<view v-else class="zone-empty">
 				<tn-empty mode="data" show-tips>
-					<template #tips>相册还是空的</template>
+					<template #tips>{{ isSelf ? '相册还是空的' : 'TA 还没有公开照片' }}</template>
 				</tn-empty>
 			</view>
 			<view class="zone-footer">{{ photos.length }} 张照片</view>
@@ -499,6 +547,83 @@
 		background-color: rgba(124, 92, 255, 0.12);
 		font-size: 11.5px;
 		color: #7c5cff;
+	}
+
+	.friend-album-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.friend-album {
+		position: relative;
+		overflow: hidden;
+		width: calc(50% - 4px);
+		aspect-ratio: 4 / 5;
+		border-radius: 12px;
+		background: linear-gradient(150deg, #8d84b7, #c38aa0);
+	}
+
+	.friend-album__image {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+
+	.friend-album__placeholder {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.friend-album__shade {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(180deg, rgba(12, 15, 26, 0.12) 42%, rgba(12, 15, 26, 0.8) 100%);
+	}
+
+	.friend-album__badge {
+		position: absolute;
+		left: 8px;
+		top: 8px;
+		padding: 2px 6px;
+		border-radius: 6px;
+		background-color: rgba(10, 14, 24, 0.42);
+		font-size: 9.5px;
+		color: rgba(255, 255, 255, 0.86);
+		backdrop-filter: blur(6px);
+	}
+
+	.friend-album__meta {
+		position: absolute;
+		left: 10px;
+		right: 10px;
+		bottom: 10px;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.friend-album__name {
+		font-size: 13px;
+		font-weight: 600;
+		color: #ffffff;
+		text-shadow: 0 1px 8px rgba(8, 12, 20, 0.35);
+	}
+
+	.friend-album__desc {
+		overflow: hidden;
+		font-size: 9.5px;
+		color: rgba(255, 255, 255, 0.7);
+		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 
 	.album-grid {

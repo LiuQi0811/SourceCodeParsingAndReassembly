@@ -15,7 +15,8 @@ import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-act
 import { initialGroupFiles } from './group-files'
 import { walletSeed } from './wallet'
 import { initialContactGroups, contactGroupColors } from './contact-groups'
-import { initialZoneAlbums, initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
+import { initialZoneAlbums } from './zone-album-seeds'
+import { initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -101,8 +102,9 @@ export const qqStore = reactive({
 	// QQ 空间访客与各用户的留言板
 	zoneVisitors: initialZoneVisitors,
 	zoneBoards: initialZoneBoards,
-	// QQ 空间相册，按空间主人分组
-	zoneAlbums: initialZoneAlbums,
+	// QQ 空间相册，按空间主人分组；本人可管理，好友相册只读展示
+	// 必须深拷贝种子，避免持久化恢复和相册编辑改动模块级初始数据
+	zoneAlbums: JSON.parse(JSON.stringify(initialZoneAlbums)) as Record<string, QQZoneAlbum[]>,
 })
 
 let seq = 0

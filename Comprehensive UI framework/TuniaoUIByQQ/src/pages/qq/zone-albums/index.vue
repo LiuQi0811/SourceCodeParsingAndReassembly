@@ -182,7 +182,7 @@
 			</view>
 		</view>
 
-		<view class="albums-footer">相册按空间主人保存，好友空间暂不提供相册管理</view>
+		<view class="albums-footer">相册按空间主人保存，好友空间仅可浏览</view>
 
 		<!-- 新建 / 重命名面板 -->
 		<view v-if="sheetOpen" class="album-mask" @tap="closeSheet">

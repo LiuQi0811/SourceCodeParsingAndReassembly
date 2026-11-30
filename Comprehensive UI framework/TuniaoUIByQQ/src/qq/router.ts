@@ -150,9 +150,11 @@ export function goZoneAlbums() {
 	uni.navigateTo({ url: '/pages/qq/zone-albums/index' })
 }
 
-/** 单个空间相册详情 */
-export function goZoneAlbum(albumId: string) {
-	uni.navigateTo({ url: `/pages/qq/zone-album/index?id=${encodeURIComponent(albumId)}` })
+/** 单个空间相册详情；ownerId 用于查看好友相册 */
+export function goZoneAlbum(albumId: string, ownerId = 'me') {
+	uni.navigateTo({
+		url: `/pages/qq/zone-album/index?id=${encodeURIComponent(albumId)}&owner=${encodeURIComponent(ownerId)}`,
+	})
 }
 
 /** 本人空间的访客记录（仅自己可见） */

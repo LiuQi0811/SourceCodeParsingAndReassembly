@@ -37,7 +37,8 @@ src/
 │  ├─ persist.ts           # 演示数据持久化：160ms 节流快照到 localStorage，启动先恢复再监听
 │  ├─ wallet.ts            # 钱包初始余额与账单流水
 │  ├─ contact-groups.ts    # 好友分组种子数据与新建分组主题色
-│  ├─ zone.ts              # QQ 空间访客记录、留言板与相册种子数据
+│  ├─ zone.ts              # QQ 空间访客记录、留言板与可选相册图片
+│  ├─ zone-album-seeds.ts  # 空间相册种子：本人 2 个相册 + 3 位好友的只读相册
 │  ├─ group-activity.ts    # 群待办 / 群投票 / 群相册 / 群签到的演示数据
 │  └─ router.ts            # goTab / goPage / goChat / goUserDetail / goSearch / goSettings / goScan / goNewGroup / goNewFriends / goContactGroups / goContactGroup / goZone / goZoneAlbums / goZoneAlbum / goZoneVisitors / goGuestbook / goWallet / goMembers / goGroupFiles / goGroupManage / goGroupTodo / goGroupVote / goGroupAlbum / goGroupCheckin / goCall / goNotice / goChatHistory / goFavorites / goMyFiles / goDrafts / goChannelDetail / goBack
 ├─ styles/qq.scss        # 全局主题变量（--qq-*）与 html.qq-dark 深色皮肤
@@ -169,10 +170,13 @@ src/
 72. 我的相册：空间页顶部「照片」数字可直接进入相册列表，或从「相册」Tab 右上角「管理」进入。默认 2 个相册、3 张照片，2 列 4:5 封面卡显示照片数与描述，空相册用渐变色块占位；右上角「+」新建相册，卡内「…」支持打开、重命名、删除。相册名最多 12 字，描述最多 30 字，创建后自动进入详情。
 73. 相册详情：用封面图做渐变头图，下面 3 列照片墙；普通模式点照片调用系统大图预览，管理模式点照片弹出「设为封面 / 删除照片」。设为封面后头图和「封面」角标立即切换；删除封面照片会自动把封面落到剩余第一张。删除相册会二次确认，并连同相册内照片一起移除。
 74. 添加照片与持久化：详情页底部「添加照片」打开 3×2 演示图面板，可多选最多 6 张，确认后写入相册顶部；新照片自动带上演示文案，空相册加第一张时自动设封面。相册增删改、照片与封面都写入 `qq-demo-state`，刷新后保留；空间页照片总数与相册 Tab 同步，好友空间不显示「管理」入口。
+75. 好友相册：林嘉禾（2 个 / 5 张）、苏晚（2 个 / 5 张）、许嘉树（1 个 / 3 张）的空间「相册」Tab 会显示「TA 的相册」封面卡，卡上有封面、照片数、相册名和描述；点卡进入好友相册详情，仍是 3 列照片墙，点照片只调用系统大图预览。
+76. 好友相册只读：好友详情隐藏「管理」「添加照片」和照片操作菜单，空相册也不出现添加入口，底部提示「这是 TA 的相册，只能浏览和预览照片」；本人相册仍可新建、重命名、删除、设封面和删照片。
+77. 相册种子与旧快照：好友相册是内置只读种子，启动时只补齐缺失的用户 key，不会复活本人已删除的空相册；`store` 初始化会深拷贝种子，避免快照恢复把模块级初始相册清空。
 
 ## 想改成真实数据
 
-- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，空间访客、留言板与相册种子在 `src/qq/zone.ts`，好友分组种子在 `src/qq/contact-groups.ts`，按 `types.ts` 里的结构替换即可。
+- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，空间访客与留言板在 `src/qq/zone.ts`，空间相册种子在 `src/qq/zone-album-seeds.ts`，好友分组种子在 `src/qq/contact-groups.ts`，按 `types.ts` 里的结构替换即可。
 - 本地演示快照的字段白名单、版本号和恢复逻辑在 `src/qq/persist.ts`；改结构后把 `VERSION` 加一即可让旧快照自动失效。
 - 所有状态读写集中在 `src/qq/store.ts`：`sendMessage()` 里现在用 `setTimeout` 造自动回复，接后端时把这里换成接口调用/WebSocket 推送，并调用 `receiveMessage()` 更新会话。
 - 路由跳转统一走 `src/qq/router.ts`，改页面路径只需改这里。

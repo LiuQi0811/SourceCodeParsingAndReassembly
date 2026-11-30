@@ -1,5 +1,5 @@
-/* QQ 空间相册、访客与留言板的本地演示数据 */
-import type { QQGuestbookEntry, QQZoneAlbum, QQZoneVisitor } from './types'
+/* QQ 空间访客与留言板的本地演示数据 */
+import type { QQGuestbookEntry, QQZoneVisitor } from './types'
 
 /** 历史访客总数基数，加上演示访客后正好 128 */
 export const zoneVisitorBaseTotal = 116
@@ -50,43 +50,3 @@ export const zonePhotoOptions = [
 	{ url: '/static/qq/m5.jpg', caption: '工位巡游的年糕', tag: '猫' },
 	{ url: '/static/qq/m6.jpg', caption: '海边的帆布鞋', tag: '海' },
 ]
-
-/** 本人空间的默认相册；照片与本人说说里的 3 张图保持一致 */
-export const initialZoneAlbums: Record<string, QQZoneAlbum[]> = {
-	me: [
-		{
-			id: 'za_life',
-			name: '生活随拍',
-			description: '日常里的一点光',
-			coverPhotoId: 'zp_life_1',
-			createdDay: '2026-11-12',
-			photos: [
-				{
-					id: 'zp_life_1',
-					url: '/static/qq/m3.jpg',
-					caption: '加班后下楼，江边只剩灯光和风',
-					day: '3小时前',
-				},
-				{
-					id: 'zp_life_2',
-					url: '/static/qq/m5.jpg',
-					caption: '年糕在工位旁边赖了一整个下午',
-					day: '昨天',
-				},
-				{
-					id: 'zp_life_3',
-					url: '/static/qq/m4.jpg',
-					caption: '露营灯串亮起来的那一刻',
-					day: '2天前',
-				},
-			],
-		},
-		{
-			id: 'za_trip',
-			name: '旅行计划',
-			description: '下次出发再把它填满',
-			createdDay: '2026-11-20',
-			photos: [],
-		},
-	],
-}

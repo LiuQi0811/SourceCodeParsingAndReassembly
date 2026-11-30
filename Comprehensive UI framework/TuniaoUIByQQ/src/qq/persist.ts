@@ -21,6 +21,7 @@ import type {
 	QQZoneVisitor,
 } from './types'
 import { qqStore } from './store'
+import { initialZoneAlbums } from './zone-album-seeds'
 
 const STORAGE_KEY = 'qq-demo-state'
 const VERSION = 1
@@ -181,6 +182,12 @@ function restorePersistedState() {
 				if (Array.isArray(albums)) qqStore.zoneAlbums[userId] = albums
 			})
 		}
+		// 旧快照只有本人相册时，补齐新增的好友相册种子（深拷贝，避免改动模块级种子）
+		Object.entries(initialZoneAlbums).forEach(([userId, albums]) => {
+			if (!qqStore.zoneAlbums[userId]) {
+				qqStore.zoneAlbums[userId] = JSON.parse(JSON.stringify(albums)) as QQZoneAlbum[]
+			}
+		})
 		replaceArray(qqStore.friendRequests, saved.friendRequests)
 		replaceArray(qqStore.groupTodos, saved.groupTodos)
 		replaceArray(qqStore.groupVotes, saved.groupVotes)
