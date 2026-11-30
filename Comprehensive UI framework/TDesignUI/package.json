@@ -18,6 +18,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "gen:app": "node scripts/gen-app.mjs",
     "ls:vite": "npm ls vite --workspaces --depth 0"
   },
   "devDependencies": {

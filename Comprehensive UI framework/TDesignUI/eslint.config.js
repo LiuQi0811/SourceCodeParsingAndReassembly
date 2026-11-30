@@ -19,7 +19,14 @@ const autoImports = {
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/**', '**/dist/**', '**/auto-imports.d.ts', '**/components.d.ts'],
+    ignores: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/auto-imports.d.ts',
+      '**/components.d.ts',
+      // 模板带 __TOKEN__ 占位符，静态检查会误报；生成后的应用会被正常检查
+      'templates/**',
+    ],
   },
 
   // 通用规则
@@ -55,9 +62,9 @@ export default tseslint.config(
     },
   },
 
-  // core / theme / 配置文件：纯 TS，跑在 Node 里
+  // packages / 脚手架脚本 / 配置文件：纯 TS 或 Node 脚本，跑在 Node 里
   {
-    files: ['packages/**/*.ts', 'vitest.config.ts', 'eslint.config.js'],
+    files: ['packages/**/*.ts', 'scripts/**/*.mjs', 'vitest.config.ts', 'eslint.config.js'],
     languageOptions: { globals: { ...globals.node } },
   },
 

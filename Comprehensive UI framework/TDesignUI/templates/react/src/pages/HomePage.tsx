@@ -1,0 +1,35 @@
+import { Alert, Card, Space, Tag } from 'tdesign-react';
+
+const steps = [
+  '在 src/pages 下新建页面',
+  '在 src/routes.ts 的 ROUTES 里登记路径，并在 App.tsx 里映射组件',
+  '业务规则写进 packages/shared 或你自己的领域包，页面只负责渲染',
+];
+
+export default function HomePage() {
+  return (
+    <div className="tds-page">
+      <header className="tds-hero">
+        <h1>__APP_TITLE__</h1>
+        <p>这是一个由 gen:app 生成的空白应用，只带壳、主题和一条路由</p>
+      </header>
+
+      <div className="tds-stack">
+        <Card bordered title="接下来做什么">
+          <Space direction="vertical" size={12}>
+            {steps.map((step, index) => (
+              <Tag key={step} variant="light" theme="primary">
+                {index + 1}. {step}
+              </Tag>
+            ))}
+          </Space>
+        </Card>
+
+        <Alert
+          theme="info"
+          message="领域逻辑请放 packages/shared（任何应用都用得上）或新建自己的领域包，不要写进页面"
+        />
+      </div>
+    </div>
+  );
+}

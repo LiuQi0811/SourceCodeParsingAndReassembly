@@ -12,6 +12,8 @@ TDesignUI/
 ├── eslint.config.js        一份 flat config 管 Vue / React / TS 三类代码
 ├── .prettierrc.json        格式规范（printWidth 100 / 单引号 / 尾逗号）
 ├── .github/workflows/      CI：lint → test → typecheck → build
+├── scripts/gen-app.mjs     脚手架：从 templates 生成空白应用（自动分配端口）
+├── templates/              vue / react 两套模板，文件里带 __TOKEN__ 占位符
 ├── apps/
 │   ├── vue/                Vue 3.5 + Vite 8 + TDesign Vue Next   → 端口 5180
 │   └── react/              React 19 + Vite 7 + TDesign React      → 端口 5190
@@ -37,10 +39,37 @@ npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
 npm run format                    # Prettier 写回
 npm run format:check              # Prettier 只检查（CI 用）
+npm run gen:app -- <name>         # 生成一个空白应用（详见下一节）
 npm run ls:vite                   # 查看每个 app 实际解析到的 vite 版本
 ```
 
 两个终端同时开着 `dev:vue` 与 `dev:react` 可并行运行。
+
+## 新增一个应用（脚手架）
+
+```bash
+npm run gen:app -- billing --stack vue --title 账单中心
+npm run gen:app -- billing --stack both --title 账单中心   # → apps/billing-vue + apps/billing-react
+```
+
+生成的目录只含骨架，不含任何 demo 业务：
+
+- `index.html`（含首帧主题脚本）、`vite.config.ts`（端口自动分配 + `strictPort`）、`tsconfig.json`、`vite-env.d.ts`
+- `src/main`（挂载前 `applyTheme`）、`App` 壳（导航 + 主题开关）、一条空白路由 + `pages/HomePage`
+- 依赖只有 `@tdesignui/shared` 与 `@tdesignui/theme`，**不引入 demo-domain** —— 新应用从第一天起就不欠 demo 的债
+
+端口从现有应用实测到的最大值 +10 开始分配（现在是 5200 起），`both` 时两端相差 10，不会撞 5180 / 5190。
+
+生成后：
+
+```bash
+npm install
+npm run dev --workspace=@tdesignui/billing
+```
+
+`build:all`、`typecheck` 用的是 `--workspaces --if-present`，新应用自动纳入，根配置一个字都不用改。
+
+模板在 `templates/vue` / `templates/react`，文件里带 `__APP_NAME__`、`__PACKAGE_NAME__`、`__APP_TITLE__`、`__PORT__` 四个占位符，由 `scripts/gen-app.mjs` 替換。这几个模板故意排除在 lint / prettier 之外：占位符会被静态检查当成未定义变量误报，正确做法是生成后跑检查（冒烟验证时就是这么做的）。
 
 ## 共享状态怎么用
 
@@ -274,3 +303,5 @@ npm workspaces 会把版本不同的包**嵌套**到各自 `apps/*/node_modules`
 ## 环境备注
 
 pnpm 在本机解析 `tdesign-vue-next` + `tdesign-react` 依赖图时会空转（CPU 持续 100%、体积不增长，实测两次均卡死），因此工作区用 npm workspaces 而非 pnpm。若将来换到别的机器，pnpm 的隔离性更强，可以迁回。
+
+另一个 npm 行为：删掉 `apps/` 或 `packages/` 下的某个目录后，它不会清掉 lock 里对应的 workspace 条目，会留下带 `"extraneous": true` 的孤儿块（`npm install` / `npm install --package-lock-only` 都不会删）。要么手工切掉那几行（之后用 `node -e "JSON.parse(...)"` 校验一次），要么整个 lock 重算。

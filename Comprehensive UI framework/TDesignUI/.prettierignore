@@ -3,3 +3,5 @@ dist
 package-lock.json
 apps/vue/auto-imports.d.ts
 apps/vue/components.d.ts
+# 模板带 __TOKEN__ 占位符，按生成后的代码才判断格式
+templates
