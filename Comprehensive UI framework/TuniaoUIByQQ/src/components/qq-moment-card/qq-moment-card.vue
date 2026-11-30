@@ -2,7 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { addComment, findUser, qqStore, toggleLike } from '@/qq/store'
 	import type { QQMoment } from '@/qq/types'
-	import { goUserDetail } from '@/qq/router'
+	import { goUserDetail, goZoneAlbum } from '@/qq/router'
 
 	const props = defineProps<{ moment: QQMoment; showAll?: boolean }>()
 
@@ -34,6 +34,11 @@
 	function openAuthor() {
 		if (props.moment.userId === 'me') return
 		goUserDetail(props.moment.userId)
+	}
+
+	function openAlbum() {
+		if (!props.moment.albumId) return
+		goZoneAlbum(props.moment.albumId, props.moment.userId || 'me')
 	}
 </script>
 
@@ -67,9 +72,21 @@
 		<text class="moment-card__content">{{ moment.content }}</text>
 
 		<!-- 相册来源 -->
-		<view v-if="moment.albumName" class="moment-card__album">
+		<view
+			v-if="moment.albumName"
+			class="moment-card__album"
+			:class="{ 'moment-card__album--link': !!moment.albumId }"
+			@tap.stop="openAlbum"
+		>
 			<tn-icon name="camera" size="12px" color="#5B8FB9" />
 			<text class="moment-card__album-text">来自相册「{{ moment.albumName }}」</text>
+			<tn-icon
+				v-if="moment.albumId"
+				name="right"
+				size="10px"
+				color="#5B8FB9"
+				class="moment-card__album-arrow"
+			/>
 		</view>
 
 		<!-- 配图 -->
@@ -217,12 +234,26 @@
 		padding: 3px 8px;
 		border-radius: 6px;
 		background-color: var(--qq-blue-light);
+		transition: opacity 0.15s ease, background-color 0.15s ease;
+	}
+
+	.moment-card__album--link {
+		cursor: pointer;
+	}
+
+	.moment-card__album--link:active {
+		background-color: rgba(18, 183, 245, 0.18);
+		opacity: 0.85;
 	}
 
 	.moment-card__album-text {
 		margin-left: 4px;
 		font-size: 10.5px;
 		color: #5b8fb9;
+	}
+
+	.moment-card__album-arrow {
+		margin-left: 2px;
 	}
 
 	.moment-card__images {
