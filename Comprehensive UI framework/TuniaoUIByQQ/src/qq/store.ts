@@ -1429,6 +1429,31 @@ export function deleteZonePhotos(userId: string, albumId: string, photoIds: stri
 	return before - after
 }
 
+/** 在空间内的相册之间移动照片，返回实际移动数量；照片的点赞和评论原样保留 */
+export function moveZonePhotos(
+	userId: string,
+	fromAlbumId: string,
+	toAlbumId: string,
+	photoIds: string[]
+) {
+	if (fromAlbumId === toAlbumId || !photoIds.length) return 0
+	const from = zoneAlbumById(userId, fromAlbumId)
+	const to = zoneAlbumById(userId, toAlbumId)
+	if (!from || !to) return 0
+	const ids = new Set(photoIds)
+	const moving = from.photos.filter((photo) => ids.has(photo.id))
+	if (!moving.length) return 0
+	from.photos = from.photos.filter((photo) => !ids.has(photo.id))
+	if (!from.photos.some((photo) => photo.id === from.coverPhotoId)) {
+		from.coverPhotoId = from.photos[0]?.id
+	}
+	to.photos.unshift(...moving)
+	if (!to.photos.some((photo) => photo.id === to.coverPhotoId)) {
+		to.coverPhotoId = moving[0].id
+	}
+	return moving.length
+}
+
 /** 相册里的单张照片 */
 function zonePhotoById(userId: string, albumId: string, photoId: string): QQZonePhoto | undefined {
 	return zoneAlbumById(userId, albumId)?.photos.find((photo) => photo.id === photoId)

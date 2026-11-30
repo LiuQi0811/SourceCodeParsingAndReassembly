@@ -8,10 +8,12 @@
 		deleteZonePhotoComment,
 		deleteZonePhotos,
 		findUser,
+		moveZonePhotos,
 		setZoneAlbumCover,
 		toggleZonePhotoLike,
 		zoneAlbumById,
 		zoneAlbumCover,
+		zoneAlbumsOf,
 	} from '@/qq/store'
 	import { zonePhotoOptions } from '@/qq/zone'
 	import { goBack } from '@/qq/router'
@@ -24,6 +26,8 @@
 	const selectedUrls = ref<string[]>([])
 	const selectMode = ref(false)
 	const selectedIds = ref<string[]>([])
+	const moveOpen = ref(false)
+	const moveTargetId = ref('')
 	const commentPhotoId = ref('')
 	const commentText = ref('')
 	const viewerOpen = ref(false)
@@ -54,6 +58,11 @@
 	const manageActionLabel = computed(() =>
 		selectMode.value ? '取消' : manageMode.value ? '完成' : '管理'
 	)
+	const moveAlbums = computed(() => {
+		if (!isOwner.value || !album.value) return []
+		return zoneAlbumsOf(ownerId.value).filter((item) => item.id !== album.value?.id)
+	})
+	const moveTarget = computed(() => moveAlbums.value.find((item) => item.id === moveTargetId.value))
 
 	function toggleManage() {
 		if (!isOwner.value) return
@@ -74,6 +83,8 @@
 	function exitSelectMode() {
 		selectMode.value = false
 		selectedIds.value = []
+		moveOpen.value = false
+		moveTargetId.value = ''
 	}
 
 	function isPhotoSelected(photoId: string) {
@@ -149,6 +160,51 @@
 			uni.showToast({ title: '封面已更新', icon: 'none' })
 			exitSelectMode()
 		}
+	}
+
+	function openMovePicker() {
+		if (!album.value || !isOwner.value) return
+		if (!selectedCount.value) {
+			uni.showToast({ title: '先选择照片', icon: 'none' })
+			return
+		}
+		if (!moveAlbums.value.length) {
+			uni.showToast({ title: '还没有其他相册', icon: 'none' })
+			return
+		}
+		moveTargetId.value = moveAlbums.value[0].id
+		moveOpen.value = true
+	}
+
+	function closeMovePicker() {
+		moveOpen.value = false
+		moveTargetId.value = ''
+	}
+
+	function pickMoveTarget(albumIdValue: string) {
+		moveTargetId.value = albumIdValue
+	}
+
+	function confirmMove() {
+		if (!album.value || !isOwner.value) return
+		if (!selectedCount.value) {
+			uni.showToast({ title: '先选择照片', icon: 'none' })
+			return
+		}
+		const target = moveTarget.value
+		if (!target) {
+			uni.showToast({
+				title: moveAlbums.value.length ? '先选一个目标相册' : '还没有其他相册',
+				icon: 'none',
+			})
+			return
+		}
+		const moved = moveZonePhotos(ownerId.value, album.value.id, target.id, selectedIds.value)
+		if (!moved) return
+		uni.showToast({ title: `已移动 ${moved} 张照片`, icon: 'none' })
+		closeMovePicker()
+		exitSelectMode()
+		if (!album.value?.photos.length) manageMode.value = false
 	}
 
 	function confirmBatchDelete() {
@@ -406,6 +462,13 @@
 						设为封面
 					</view>
 					<view
+						class="album-batch-bar__btn"
+						:class="{ 'album-batch-bar__btn--disabled': !selectedCount }"
+						@tap="openMovePicker"
+					>
+						移动
+					</view>
+					<view
 						class="album-batch-bar__btn album-batch-bar__btn--danger"
 						:class="{ 'album-batch-bar__btn--disabled': !selectedCount }"
 						@tap="confirmBatchDelete"
@@ -420,7 +483,7 @@
 				<text>添加照片</text>
 			</view>
 			<view v-else-if="isOwner && manageMode && !selectMode" class="album-manage-tip">
-				管理模式：点照片可设封面或删除；点「批量选择」可多选后批量删除
+				管理模式：点照片可设封面或删除；点「批量选择」可多选后批量设封面、移动或删除
 			</view>
 
 			<view class="album-detail-footer">
@@ -551,6 +614,73 @@
 						>
 							发送
 						</view>
+					</view>
+				</view>
+			</view>
+
+			<!-- 移动到其他相册面板 -->
+			<view v-if="isOwner && moveOpen" class="album-picker-mask" @tap="closeMovePicker">
+				<view class="album-picker album-move" @tap.stop>
+					<view class="album-picker__grip" />
+					<view class="album-picker__head">
+						<view>
+							<text class="album-picker__title">移动到相册</text>
+							<text class="album-picker__sub">
+								已选 {{ selectedCount }} 张，点赞和评论会一起带走
+							</text>
+						</view>
+						<view class="album-picker__close" @tap="closeMovePicker">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<scroll-view class="album-move__scroll" scroll-y :show-scrollbar="false">
+						<view v-if="!moveAlbums.length" class="album-move__empty">
+							<text class="album-move__empty-title">还没有其他相册</text>
+							<text class="album-move__empty-sub">先回到相册总览新建一个，再回来移动照片</text>
+						</view>
+						<view
+							v-for="target in moveAlbums"
+							:key="target.id"
+							class="album-move__row"
+							:class="{ 'album-move__row--active': moveTargetId === target.id }"
+							@tap="pickMoveTarget(target.id)"
+						>
+							<image
+								v-if="zoneAlbumCover(target)"
+								class="album-move__cover"
+								:src="zoneAlbumCover(target)"
+								mode="aspectFill"
+							/>
+							<view v-else class="album-move__cover album-move__cover--empty">
+								<tn-icon name="image" size="16px" color="tn-grey" />
+							</view>
+							<view class="album-move__info">
+								<text class="album-move__name">{{ target.name }}</text>
+								<text class="album-move__meta">
+									{{ target.photos.length }} 张照片 · {{ target.description || '还没有描述' }}
+								</text>
+							</view>
+							<view
+								class="album-move__radio"
+								:class="{ 'album-move__radio--active': moveTargetId === target.id }"
+							>
+								<tn-icon
+									v-if="moveTargetId === target.id"
+									name="check"
+									size="11px"
+									color="#FFFFFF"
+								/>
+							</view>
+						</view>
+					</scroll-view>
+
+					<view
+						class="album-picker__button"
+						:class="{ 'album-picker__button--active': moveTarget }"
+						@tap="confirmMove"
+					>
+						{{ selectedCount ? `移动 ${selectedCount} 张照片` : '请选择照片' }}
 					</view>
 				</view>
 			</view>
@@ -1421,6 +1551,107 @@
 		color: #ffffff;
 	}
 
+	.album-move {
+		max-width: 430px;
+		margin: 0 auto;
+	}
+
+	.album-move__scroll {
+		max-height: 300px;
+		margin-top: 10px;
+	}
+
+	.album-move__row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		box-sizing: border-box;
+		margin-bottom: 7px;
+		padding: 8px 9px;
+		border: 1px solid transparent;
+		border-radius: 11px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-move__row--active {
+		border-color: rgba(18, 183, 245, 0.4);
+		background-color: rgba(18, 183, 245, 0.08);
+	}
+
+	.album-move__cover {
+		display: block;
+		flex-shrink: 0;
+		width: 42px;
+		height: 42px;
+		border-radius: 8px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-move__cover--empty {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.album-move__info {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.album-move__name {
+		display: block;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-move__meta {
+		display: block;
+		margin-top: 3px;
+		overflow: hidden;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.album-move__radio {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 20px;
+		height: 20px;
+		box-sizing: border-box;
+		border: 1px solid var(--qq-line-strong);
+		border-radius: 50%;
+		background-color: var(--qq-card);
+	}
+
+	.album-move__radio--active {
+		border-color: var(--qq-blue);
+		background-color: var(--qq-blue);
+	}
+
+	.album-move__empty {
+		padding: 26px 12px 20px;
+		text-align: center;
+	}
+
+	.album-move__empty-title {
+		display: block;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-move__empty-sub {
+		display: block;
+		margin-top: 5px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
 	.album-missing {
 		padding-top: 70px;
 	}
@@ -1432,6 +1663,24 @@
 
 		.album-picker__scroll {
 			max-height: 250px;
+		}
+
+		.album-move__scroll {
+			max-height: 240px;
+		}
+
+		.album-batch-bar {
+			padding-right: 12px;
+			padding-left: 12px;
+		}
+
+		.album-batch-bar__actions {
+			gap: 6px;
+		}
+
+		.album-batch-bar__btn {
+			padding: 0 10px;
+			font-size: 10px;
 		}
 
 		.album-comment__list {
