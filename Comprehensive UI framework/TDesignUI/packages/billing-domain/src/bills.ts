@@ -1,6 +1,12 @@
-// 账单中心的领域逻辑：状态机、筛选、金额汇总都在这，两端页面只负责渲染。
+// 账单中心的领域逻辑：状态机、筛选、金额汇总、落盘都在这，两端页面只负责渲染。
 // 金额一律用「分」存整数，格式化时才转元 —— 浮点相加在账单上是事故。
-import type { Listenable } from '@tdesignui/shared';
+import {
+  defaultStorage,
+  readPersisted,
+  writePersisted,
+  type KeyValueStorage,
+  type Listenable,
+} from '@tdesignui/shared';
 
 export type BillStatus = 'pending' | 'paid' | 'overdue';
 export type BillFilter = BillStatus | 'all';
@@ -131,21 +137,76 @@ function matches(bill: Bill, filter: BillFilter): boolean {
   return filter === ALL_BILLS || bill.status === filter;
 }
 
+/** 落盘的键与版本：改结构时把版本 +1，旧数据会被自动丢弃而不是读出错误字段 */
+export const BILLS_STORAGE_KEY = 'tds-bills';
+export const BILLS_STORAGE_VERSION = 1;
+
+export interface BillStoreOptions {
+  /** 存储实现；不传则用默认的 localStorage（Node 环境下自动为 null） */
+  storage?: KeyValueStorage | null;
+  storageKey?: string;
+  version?: number;
+}
+
 export interface BillStore extends Listenable<BillSnapshot> {
   get(): BillSnapshot;
   /** 切换筛选；同一个值不重复广播 */
   setFilter(filter: BillFilter): void;
   /** 标记为已收款；已收款或找不到返回 false，且不广播 */
   markPaid(id: string): boolean;
-  /** 回到初始数据（演示用，接真后端后可删） */
+  /** 回到初始数据，并把种子数据写回存储（演示用，接真后端后可删） */
   reset(): void;
 }
 
-export function createBillStore(initial: readonly Bill[] = SEED_BILLS): BillStore {
-  const seed = initial.map((bill) => ({ ...bill }));
-  let items = seed.map((bill) => ({ ...bill }));
+function cloneBill(bill: Bill): Bill {
+  return {
+    id: bill.id,
+    title: bill.title,
+    customer: bill.customer,
+    amount: bill.amount,
+    status: bill.status,
+    dueDate: bill.dueDate,
+  };
+}
+
+/** 落盘数据的最后一道校验：手改过 localStorage、结构漂移都会在这里被拦下 */
+function isBill(value: unknown): value is Bill {
+  if (typeof value !== 'object' || value === null) return false;
+  const bill = value as Record<string, unknown>;
+  return (
+    typeof bill.id === 'string' &&
+    typeof bill.title === 'string' &&
+    typeof bill.customer === 'string' &&
+    typeof bill.amount === 'number' &&
+    Number.isFinite(bill.amount) &&
+    typeof bill.dueDate === 'string' &&
+    typeof bill.status === 'string' &&
+    (BILL_STATUSES as readonly string[]).includes(bill.status)
+  );
+}
+
+function isBillList(value: unknown): value is Bill[] {
+  return Array.isArray(value) && value.length > 0 && value.every((item) => isBill(item));
+}
+
+export function createBillStore(
+  initial: readonly Bill[] = SEED_BILLS,
+  options: BillStoreOptions = {},
+): BillStore {
+  const storage = options.storage === undefined ? defaultStorage() : options.storage;
+  const storageKey = options.storageKey ?? BILLS_STORAGE_KEY;
+  const version = options.version ?? BILLS_STORAGE_VERSION;
+
+  const seed = initial.map(cloneBill);
+  const stored = readPersisted<Bill[]>(storage, storageKey, version, isBillList);
+  let items = (stored ?? seed).map(cloneBill);
   let filter: BillFilter = ALL_BILLS;
   const listeners = new Set<(snapshot: BillSnapshot) => void>();
+
+  /** 每次改数据后都把当前列表写回存储：写不进去（配额满）也不影响当前操作 */
+  function persist() {
+    writePersisted(storage, storageKey, version, items.map(cloneBill));
+  }
 
   function snapshot(): BillSnapshot {
     const filtered = items.filter((bill) => matches(bill, filter));
@@ -182,12 +243,14 @@ export function createBillStore(initial: readonly Bill[] = SEED_BILLS): BillStor
       const bill = items.find((item) => item.id === id);
       if (!bill || bill.status === 'paid') return false;
       bill.status = 'paid';
+      persist();
       broadcast();
       return true;
     },
     reset() {
-      items = seed.map((bill) => ({ ...bill }));
+      items = seed.map(cloneBill);
       filter = ALL_BILLS;
+      persist();
       broadcast();
     },
   };

@@ -22,7 +22,7 @@ TDesignUI/
 └── packages/
     ├── shared/              领域无关：订阅原语、主题系统、存储适配、错误收敛（禁止 import 框架与 demo 领域）
     ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储
-    ├── billing-domain/       「账单中心」示例领域：账单数据、状态筛选、收款汇总（含单测）
+    ├── billing-domain/       「账单中心」示例领域：账单数据、状态筛选、收款汇总、落盘（含单测）
     ├── ui-kit/              Vue / React 两份展示件与壳，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState / ErrorState / ErrorBoundary / AppShell）
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
@@ -82,13 +82,15 @@ npm run dev --workspace=@tdesignui/billing-react
 
 `apps/billing-vue` / `apps/billing-react` 不是手工搭的，是 `npm run gen:app -- billing --stack both --title 账单中心` 直接生成后只加了一个页面 —— 这一步是为了验证「基座到底够不够用」，结论是够：**从生成到跑起来，真正动手的只有 5 处**。
 
-1. `packages/billing-domain/`（新包，`npm install` 自动认领）：`Bill` 类型、6 条种子数据、`createBillStore()`（筛选 / 标记已收 / 汇总 / 订阅）、`formatAmount()`（分转元 + 千分位）、`statusLabel()` / `statusTheme()`，外加 12 个单测
+1. `packages/billing-domain/`（新包，`npm install` 自动认领）：`Bill` 类型、6 条种子数据、`createBillStore()`（筛选 / 标记已收 / 汇总 / 落盘 / 订阅）、`formatAmount()`（分转元 + 千分位）、`statusLabel()` / `statusTheme()`，外加 20 个单测
 2. `apps/billing-vue/src/pages/BillsPage.vue` + `apps/billing-react/src/pages/BillsPage.tsx`：各自订阅同一个 `billStore` 单例，用 `PageHero` / `StatBar` / `TagPicker` / `EmptyState` 拼出来
 3. 两端路由表各加一行（Vue 的 `router.ts`、React 的 `routes.ts` 与 `App.tsx` 的 `pages` 映射）
 4. 两端 `package.json` 加 `@tdesignui/billing-domain` 依赖
 5. 两端 `HomePage` 改两行文案
 
-不需要动的：壳（`AppShell` 已带导航 / 主题 / 页脚 / 边界）、主题样式（`tds-item` 那套直接复用，只补了一个 `.tds-item-amount`）、404、错误兜底、lint 配置、根脚本。
+不需要动的：壳（`AppShell` 已带导航 / 主题 / 页脚 / 边界）、主题样式（`tds-item` 那套直接复用，只补了 `.tds-item-amount` 与 `.tds-note`）、404、错误兜底、lint 配置、根脚本。
+
+后来补「写操作落盘」时也只动了 `billing-domain` 一处逻辑（`markPaid` / `reset` 后写回存储，构造时先读存储），页面只多了一行说明 + 一个「恢复示例数据」按钮 —— 壳、路由、订阅接线全没变。这正是基座该有的手感：**加能力加在包里，应用侧只多一行 UI**。
 
 这就是「共享逻辑基座 + 双份壳」的实际形状：**业务规则只有一份（`billing-domain`，有单测），渲染有两份（各自最擅长的方式），壳和兜底零重复**。
 
@@ -399,19 +401,36 @@ onUnmounted(stop);
 
 `main.ts` / `main.tsx` 里也有一句 `applyTheme(themeStore.get())`，作为 JS 侧的第二道保险。
 
+## 状态怎么落盘（账单中心已经用上）
+
+`shared/src/storage.ts` 给了三个函数，任何领域都能用，不依赖 DOM：
+
+- `readPersisted(storage, key, version, guard)` —— 读回来先过版本号与结构校验
+- `writePersisted(storage, key, version, value)` —— 写不进（配额满、隐私模式）返回 `false`，不抛错
+- `clearPersisted(storage, key)` —— 「恢复默认」时清键（`removeItem` 可选，缺失只靠读取校验兜底）
+
+为什么不是直接 `JSON.parse`：localStorage 是用户能手改的地方。三道拦截 —— 版本号不一致丢弃、`guard` 校验每个字段、JSON 坏了 `catch` 掉 —— 任一失败就退回种子数据，页面既不白屏，也不会显示半截脏数据。
+
+`billing-domain` 的接法：`createBillStore(initial, { storage })`，默认取 `localStorage`（Node 环境自动为 `null`），每次 `markPaid` / `reset` 之后写回 `tds-bills`。页面上「改动会存在本机，刷新不丢」+「恢复示例数据」就是这条链路的可视化：`reset()` 把种子数据覆盖回存储。
+
+单测：`shared` 14 个（坏 JSON / 版本不符 / 结构不符 / 配额抛错 / 没有 `removeItem`），`billing-domain` 8 个（刷新后仍已收、`reset` 覆盖存储、`storage: null` 不落盘）。
+
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
 | 部分                                                                            | 行数 | 重复情况                         |
 | ------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / http / error）                              | 416  | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error）                    | 484  | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 593  | 单一来源，换示例时整包丢弃       |
-| ui-kit（6 组件的 Vue + React 两份实现 + contract）                              | 438  | props 契约单一来源，渲染各写一份 |
-| 包级单测（8 个 test 文件，153 个用例）                                          | 1209 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                | 306  | 单一来源                         |
+| billing-domain（index / bills）                                                 | 235  | 单一来源，账单业务规则只写一次   |
+| ui-kit（7 组件的 Vue + React 两份实现 + contract）                              | 446  | props 契约单一来源，渲染各写一份 |
+| 包级单测（10 个 test 文件，187 个用例）                                         | 1539 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                | 395  | 单一来源                         |
 | Vue 壳（App / router / main / 四个页面）                                        | 509  | 导航与主题都已进 AppShell        |
 | React 壳（App / main / 四个页面 tsx）                                           | 536  | 同上                             |
+| 账单 Vue 端（App / router / main / 三个页面）                                   | 224  | 只多了一个 BillsPage + 一行路由  |
+| 账单 React 端（App / routes / main / 三个页面）                                 | 227  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表、页面骨架、**出错兜底、应用外壳**十项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。两端壳合计 1045 行；共享部分（shared + demo-domain + ui-kit + theme）1753 行 + 1209 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 1496 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）2153 行 + 1539 行测试，是同一份真相只写一次的直接成本。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 
@@ -439,7 +458,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留。接真后端时在 `updateApp` 后面补一个 `PUT` 调用即可，规则层不用改。
+- demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心已用 `shared/storage` 落盘，这里补上同一个模式即可）。接真后端时在 `updateApp` 后面补一个 `PUT` 调用，规则层不用改。
 - 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
 - 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。
 - 冒烟完删掉生成目录要清三处，`npm install` 都清不掉：① lock 里 `apps/<name>` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。删完跑 `npm install --package-lock-only` 复核，再 `npm ls --workspaces --depth 0` 确认没有 `extraneous`。

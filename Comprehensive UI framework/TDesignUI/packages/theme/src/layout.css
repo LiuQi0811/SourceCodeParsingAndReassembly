@@ -261,6 +261,19 @@
   color: var(--tds-color-text);
 }
 
+/* 卡片底部的一句说明 + 一个轻操作（如「恢复示例数据」） */
+.tds-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--tds-color-border);
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
 .tds-item-meta {
   display: flex;
   flex-wrap: wrap;

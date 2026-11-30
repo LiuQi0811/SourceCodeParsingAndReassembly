@@ -51,7 +51,7 @@ function onFilter(value: string) {
   <div class="tds-page">
     <PageHero
       title="账单中心"
-      subtitle="数据、筛选与收款汇总来自 @tdesignui/billing-domain，Vue 只负责渲染"
+      subtitle="数据、筛选、汇总与落盘都在 @tdesignui/billing-domain，Vue 只负责渲染"
     />
 
     <div class="tds-stack tds-stack--wide">
@@ -104,6 +104,11 @@ function onFilter(value: string) {
               <span>到期 {{ bill.dueDate }}</span>
             </div>
           </div>
+        </div>
+
+        <div class="tds-note">
+          <span>改动会存在本机，刷新不丢</span>
+          <t-button variant="text" size="small" @click="billStore.reset()">恢复示例数据</t-button>
         </div>
       </t-card>
     </div>

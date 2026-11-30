@@ -30,6 +30,8 @@ export interface ThemeStore {
 export interface KeyValueStorage {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
+  /** 可选：删除键。做「恢复默认」时用，缺失就只靠读取时的校验兜底 */
+  removeItem?: (key: string) => void;
 }
 
 export const THEME_STORAGE_KEY = 'tds-theme';

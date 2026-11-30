@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BILLS_STORAGE_KEY,
+  BILLS_STORAGE_VERSION,
   createBillStore,
   formatAmount,
   statusLabel,
@@ -153,5 +155,89 @@ describe('文案与格式化', () => {
     expect(formatAmount(123456)).toBe('¥1,234.56');
     expect(formatAmount(1520000)).toBe('¥15,200.00');
     expect(formatAmount(-123456)).toBe('-¥1,234.56');
+  });
+});
+
+/** 假存储：能塞坏数据，也能模拟写不进去 */
+function makeFakeStorage(seed: Record<string, string> = {}, failWrite = false) {
+  const data: Record<string, string> = { ...seed };
+  return {
+    data,
+    storage: {
+      getItem: (key: string) => (key in data ? data[key] : null),
+      setItem: (key: string, value: string) => {
+        if (failWrite) throw new Error('QuotaExceededError');
+        data[key] = value;
+      },
+      removeItem: (key: string) => {
+        delete data[key];
+      },
+    },
+  };
+}
+
+describe('落盘与恢复', () => {
+  it('标记已收之后刷新页面，状态还是已收（新 store 读到的是存储里的数据）', () => {
+    const fake = makeFakeStorage();
+    const first = createBillStore(sample, { storage: fake.storage });
+    first.markPaid('B-2');
+
+    const reopened = createBillStore(sample, { storage: fake.storage });
+    expect(reopened.get().items.find((bill) => bill.id === 'B-2')!.status).toBe('paid');
+    expect(reopened.get().summary.paidAmount).toBe(350000);
+  });
+
+  it('reset 把种子数据写回存储', () => {
+    const fake = makeFakeStorage();
+    const store = createBillStore(sample, { storage: fake.storage });
+    store.markPaid('B-2');
+    store.reset();
+
+    const reopened = createBillStore(sample, { storage: fake.storage });
+    expect(reopened.get().items.map((bill) => bill.status)).toEqual(['paid', 'pending', 'overdue']);
+  });
+
+  it('存储里的 JSON 坏了就退回种子数据', () => {
+    const fake = makeFakeStorage({ [BILLS_STORAGE_KEY]: '{broken' });
+    const store = createBillStore(sample, { storage: fake.storage });
+    expect(store.get().totalItems).toBe(3);
+    expect(store.get().summary.paidAmount).toBe(100000);
+  });
+
+  it('版本号不一致就丢弃（改结构后不会读到旧字段）', () => {
+    const fake = makeFakeStorage({
+      [BILLS_STORAGE_KEY]: JSON.stringify({ version: 999, value: sample }),
+    });
+    const store = createBillStore(sample, { storage: fake.storage });
+    expect(store.get().items.find((bill) => bill.id === 'B-2')!.status).toBe('pending');
+  });
+
+  it('结构不对（状态值非法）也丢弃', () => {
+    const bad = [{ ...sample[0]!, status: 'refunded' }];
+    const fake = makeFakeStorage({
+      [BILLS_STORAGE_KEY]: JSON.stringify({ version: BILLS_STORAGE_VERSION, value: bad }),
+    });
+    const store = createBillStore(sample, { storage: fake.storage });
+    expect(store.get().totalItems).toBe(3);
+  });
+
+  it('空数组不算有效数据，仍用种子', () => {
+    const fake = makeFakeStorage({
+      [BILLS_STORAGE_KEY]: JSON.stringify({ version: BILLS_STORAGE_VERSION, value: [] }),
+    });
+    expect(createBillStore(sample, { storage: fake.storage }).get().totalItems).toBe(3);
+  });
+
+  it('写不进去（配额满）不影响标记已收', () => {
+    const fake = makeFakeStorage({}, true);
+    const store = createBillStore(sample, { storage: fake.storage });
+    expect(() => store.markPaid('B-2')).not.toThrow();
+    expect(store.get().summary.paidAmount).toBe(350000);
+  });
+
+  it('显式传 null 存储时不落盘', () => {
+    const store = createBillStore(sample, { storage: null });
+    store.markPaid('B-2');
+    expect(createBillStore(sample, { storage: null }).get().summary.paidAmount).toBe(100000);
   });
 });

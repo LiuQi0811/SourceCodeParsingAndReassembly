@@ -3,5 +3,6 @@
 
 export * from './subscribe';
 export * from './theme';
+export * from './storage';
 export * from './http';
 export * from './error';

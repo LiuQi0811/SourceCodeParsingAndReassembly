@@ -45,7 +45,7 @@ export default function BillsPage() {
     <div className="tds-page">
       <PageHero
         title="账单中心"
-        subtitle="数据、筛选与收款汇总来自 @tdesignui/billing-domain，React 只负责渲染"
+        subtitle="数据、筛选、汇总与落盘都在 @tdesignui/billing-domain，React 只负责渲染"
       />
 
       <div className="tds-stack tds-stack--wide">
@@ -102,6 +102,13 @@ export default function BillsPage() {
               ))}
             </div>
           )}
+
+          <div className="tds-note">
+            <span>改动会存在本机，刷新不丢</span>
+            <Button variant="text" size="small" onClick={() => billStore.reset()}>
+              恢复示例数据
+            </Button>
+          </div>
         </Card>
       </div>
     </div>
