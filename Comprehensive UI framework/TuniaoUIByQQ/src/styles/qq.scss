@@ -297,6 +297,53 @@ html.qq-dark .uni-actionsheet__cancel {
 	font-size: 10px;
 }
 
+/* 聊天背景：在设置里切换，应用到聊天消息区 */
+.chat-bg--cloud {
+	background-color: #f4f9ff;
+	background-image:
+		radial-gradient(circle at 16% 12%, rgba(255, 255, 255, 0.95) 0, rgba(255, 255, 255, 0) 32%),
+		radial-gradient(circle at 78% 16%, rgba(255, 255, 255, 0.72) 0, rgba(255, 255, 255, 0) 28%),
+		linear-gradient(180deg, #edf6ff 0%, #f8fbff 48%, #edf8f4 100%);
+}
+
+.chat-bg--mint {
+	background-color: #f1fbf6;
+	background-image:
+		radial-gradient(circle at 84% 8%, rgba(182, 255, 225, 0.42) 0, rgba(182, 255, 225, 0) 30%),
+		radial-gradient(circle at 12% 92%, rgba(188, 233, 255, 0.38) 0, rgba(188, 233, 255, 0) 34%),
+		linear-gradient(155deg, #effcf6 0%, #f9fffb 50%, #edf8ff 100%);
+}
+
+.chat-bg--peach {
+	background-color: #fff7f3;
+	background-image:
+		radial-gradient(circle at 82% 10%, rgba(255, 223, 210, 0.5) 0, rgba(255, 223, 210, 0) 30%),
+		radial-gradient(circle at 8% 86%, rgba(255, 231, 245, 0.44) 0, rgba(255, 231, 245, 0) 34%),
+		linear-gradient(160deg, #fff8f2 0%, #fffaf8 48%, #fdf1f4 100%);
+}
+
+html.qq-dark .chat-bg--cloud {
+	background-color: #121b24;
+	background-image:
+		radial-gradient(circle at 18% 10%, rgba(64, 119, 165, 0.22) 0, rgba(64, 119, 165, 0) 34%),
+		linear-gradient(180deg, #111a22 0%, #0f171d 52%, #11201e 100%);
+}
+
+html.qq-dark .chat-bg--mint {
+	background-color: #101d19;
+	background-image:
+		radial-gradient(circle at 84% 8%, rgba(46, 155, 120, 0.18) 0, rgba(46, 155, 120, 0) 32%),
+		linear-gradient(155deg, #101c18 0%, #0e1614 50%, #101a21 100%);
+}
+
+html.qq-dark .chat-bg--peach {
+	background-color: #221716;
+	background-image:
+		radial-gradient(circle at 82% 10%, rgba(196, 104, 84, 0.16) 0, rgba(196, 104, 84, 0) 32%),
+		linear-gradient(160deg, #201514 0%, #1b1313 48%, #21161c 100%);
+}
+
+
 /* 隐藏 H5 端滚动条，保留滚动能力 */
 ::-webkit-scrollbar {
 	width: 0;

@@ -1,6 +1,10 @@
 /* 演示数据持久化：把当前内存 store 快照到 localStorage，刷新后恢复；不接后端 */
 import { watch } from 'vue'
 import type {
+	QQChatBackground,
+	QQDevice,
+	QQDynamicScope,
+	QQFontScale,
 	QQGroupAlbum,
 	QQGroupCheckin,
 	QQGroupFile,
@@ -29,11 +33,17 @@ interface PersistedState {
 	groupAlbums: QQGroupAlbum[]
 	groupCheckins: Record<string, QQGroupCheckin>
 	groupFiles: Record<string, QQGroupFile[]>
+	devices: QQDevice[]
 	setting: {
 		notify: boolean
 		sound: boolean
 		vibrate: boolean
 		enterSend: boolean
+		fontScale: QQFontScale
+		chatBackground: QQChatBackground
+		friendVerify: boolean
+		dynamicScope: QQDynamicScope
+		blockedIds: string[]
 	}
 }
 
@@ -59,11 +69,17 @@ function makeSnapshot(): PersistedState {
 		groupAlbums: qqStore.groupAlbums,
 		groupCheckins: qqStore.groupCheckins,
 		groupFiles: qqStore.groupFiles,
+		devices: qqStore.devices,
 		setting: {
 			notify: qqStore.setting.notify,
 			sound: qqStore.setting.sound,
 			vibrate: qqStore.setting.vibrate,
 			enterSend: qqStore.setting.enterSend,
+			fontScale: qqStore.setting.fontScale,
+			chatBackground: qqStore.setting.chatBackground,
+			friendVerify: qqStore.setting.friendVerify,
+			dynamicScope: qqStore.setting.dynamicScope,
+			blockedIds: [...qqStore.setting.blockedIds],
 		},
 	}
 }
@@ -133,11 +149,23 @@ function restorePersistedState() {
 			Object.assign(qqStore.groupFiles, saved.groupFiles)
 		}
 
+		if (Array.isArray(saved.devices)) {
+			replaceArray(qqStore.devices, saved.devices)
+		}
+
 		if (saved.setting) {
 			qqStore.setting.notify = !!saved.setting.notify
 			qqStore.setting.sound = !!saved.setting.sound
 			qqStore.setting.vibrate = !!saved.setting.vibrate
 			qqStore.setting.enterSend = !!saved.setting.enterSend
+			qqStore.setting.fontScale = saved.setting.fontScale || 'standard'
+			qqStore.setting.chatBackground = saved.setting.chatBackground || 'default'
+			qqStore.setting.friendVerify =
+				typeof saved.setting.friendVerify === 'boolean' ? saved.setting.friendVerify : true
+			qqStore.setting.dynamicScope = saved.setting.dynamicScope || 'friend'
+			qqStore.setting.blockedIds = Array.isArray(saved.setting.blockedIds)
+				? [...saved.setting.blockedIds]
+				: []
 		}
 	} finally {
 		restoring = false

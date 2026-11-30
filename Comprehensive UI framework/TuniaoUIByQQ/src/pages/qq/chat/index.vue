@@ -978,7 +978,7 @@
 </script>
 
 <template>
-	<view class="chat-page">
+	<view class="chat-page" :class="`chat-font--${qqStore.setting.fontScale}`">
 		<qq-navbar
 			:title="headerTitle"
 			:subtitle="multiMode ? '点击消息选择' : subtitle"
@@ -1032,7 +1032,8 @@
 
 		<!-- 消息区 -->
 		<scroll-view
-		class="chat-body"
+			class="chat-body"
+			:class="`chat-bg--${qqStore.setting.chatBackground}`"
 			scroll-y
 			:scroll-into-view="scrollTarget"
 			:scroll-with-animation="true"
@@ -1903,6 +1904,21 @@
 	.chat-text {
 		font-size: 14px;
 		line-height: 1.5;
+	}
+
+	/* 设置里的聊天字号：只影响消息正文与文件 / 名片标题，不改布局 */
+	.chat-font--small .chat-text,
+	.chat-font--small .chat-file__name,
+	.chat-font--small .loc-card__name,
+	.chat-font--small .contact-card__name {
+		font-size: 12.5px;
+	}
+
+	.chat-font--large .chat-text,
+	.chat-font--large .chat-file__name,
+	.chat-font--large .loc-card__name,
+	.chat-font--large .contact-card__name {
+		font-size: 16px;
 	}
 
 	.chat-quote-block {

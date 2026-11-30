@@ -1,5 +1,23 @@
 /* QQ 原型的数据结构定义 */
 
+/** 聊天字号档位 */
+export type QQFontScale = 'small' | 'standard' | 'large'
+
+/** 聊天背景主题 */
+export type QQChatBackground = 'default' | 'cloud' | 'mint' | 'peach'
+
+/** 动态权限范围 */
+export type QQDynamicScope = 'all' | 'friend' | 'self'
+
+/** 登录设备 */
+export interface QQDevice {
+	id: string
+	name: string
+	platform: string
+	time: string
+	current?: boolean
+}
+
 export interface QQUser {
 	id: string
 	name: string

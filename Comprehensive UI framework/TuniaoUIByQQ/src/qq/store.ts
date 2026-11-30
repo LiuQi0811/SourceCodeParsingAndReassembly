@@ -26,6 +26,10 @@ import type {
 	QQMessage,
 	QQLocationInfo,
 	QQUser,
+	QQChatBackground,
+	QQDevice,
+	QQDynamicScope,
+	QQFontScale,
 } from './types'
 
 export const qqStore = reactive({
@@ -43,7 +47,23 @@ export const qqStore = reactive({
 		vibrate: true,
 		enterSend: true,
 		dark: false,
+		/** 聊天字号 */
+		fontScale: 'standard' as QQFontScale,
+		/** 聊天背景 */
+		chatBackground: 'default' as QQChatBackground,
+		/** 加好友需要验证 */
+		friendVerify: true,
+		/** 动态权限范围 */
+		dynamicScope: 'friend' as QQDynamicScope,
+		/** 黑名单用户 id */
+		blockedIds: [] as string[],
 	},
+	// 登录设备（演示数据，退出其他设备后持久化）
+	devices: [
+		{ id: 'dev-current', name: 'Windows · 豆包浏览器', platform: 'H5 网页版', time: '正在使用', current: true },
+		{ id: 'dev-phone', name: 'iPhone 15 Pro', platform: 'QQ 移动端', time: '今天 08:12' },
+		{ id: 'dev-office', name: '办公室台式机', platform: 'Windows QQ', time: '昨天 19:40' },
+	] as QQDevice[],
 	// 会话是否处于“对方正在输入”状态
 	typing: {} as Record<string, boolean>,
 	// 从聊天记录页返回时要定位的消息
@@ -99,6 +119,35 @@ export const pendingRequests = computed<QQFriendRequest[]>(() =>
 export const handledRequests = computed<QQFriendRequest[]>(() =>
 	qqStore.friendRequests.filter((r) => r.status !== 'pending')
 )
+
+/* ---------------- 隐私与登录设备 ---------------- */
+
+export const blockedCount = computed(() => qqStore.setting.blockedIds.length)
+
+export function isBlocked(userId: string) {
+	return qqStore.setting.blockedIds.includes(userId)
+}
+
+/** 移入 / 移出黑名单，返回操作后是否处于黑名单 */
+export function toggleBlockedUser(userId: string) {
+	const ids = qqStore.setting.blockedIds
+	const index = ids.indexOf(userId)
+	if (index > -1) {
+		ids.splice(index, 1)
+		return false
+	}
+	ids.push(userId)
+	return true
+}
+
+export const otherDeviceCount = computed(() => qqStore.devices.filter((d) => !d.current).length)
+
+/** 退出除当前以外的全部登录设备 */
+export function removeOtherDevices() {
+	for (let i = qqStore.devices.length - 1; i >= 0; i--) {
+		if (!qqStore.devices[i].current) qqStore.devices.splice(i, 1)
+	}
+}
 
 export function findUser(id: string): QQUser {
 	if (id === 'me') return qqStore.user
