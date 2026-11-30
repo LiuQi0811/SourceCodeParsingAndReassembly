@@ -1144,6 +1144,16 @@ export function removeComment(momentId: string, commentId: string) {
 	)
 }
 
+/** 给某条说说评论点赞 / 取消点赞 */
+export function toggleCommentLike(momentId: string, commentId: string) {
+	const comment = qqStore.moments
+		.find((moment) => moment.id === momentId)
+		?.comments.find((item) => item.id === commentId)
+	if (!comment) return
+	comment.liked = !comment.liked
+	comment.likes = Math.max(0, (comment.likes || 0) + (comment.liked ? 1 : -1))
+}
+
 /** 发布一条自己的动态 */
 export function addMoment(
 	content: string,
@@ -1168,6 +1178,14 @@ export function addMoment(
 	}
 	qqStore.moments.unshift(moment)
 	return moment
+}
+
+/** 删除一条说说，返回是否删除成功 */
+export function deleteMoment(momentId: string) {
+	const index = qqStore.moments.findIndex((moment) => moment.id === momentId)
+	if (index < 0) return false
+	qqStore.moments.splice(index, 1)
+	return true
 }
 
 /** 频道加入 / 退出 */

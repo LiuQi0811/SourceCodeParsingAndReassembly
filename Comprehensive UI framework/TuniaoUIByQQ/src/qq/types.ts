@@ -214,6 +214,9 @@ export interface QQComment {
 	time: string
 	/** 回复某条评论时记录父评论 id（只支持一级回复） */
 	replyToId?: string
+	/** 评论点赞数；种子评论没有时按 0 处理 */
+	likes?: number
+	liked?: boolean
 }
 
 export interface QQMoment {

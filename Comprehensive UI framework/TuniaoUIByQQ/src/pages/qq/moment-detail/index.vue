@@ -1,16 +1,19 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { addComment, findUser, qqStore, removeComment, toggleLike } from '@/qq/store'
+	import { addComment, deleteMoment, findUser, qqStore, removeComment, toggleCommentLike, toggleLike } from '@/qq/store'
 	import type { QQComment } from '@/qq/types'
 	import { goUserDetail, goZoneAlbum } from '@/qq/router'
 
 	const momentId = ref('')
 	const draft = ref('')
 	const likesOpen = ref(false)
+	const moreOpen = ref(false)
+	const moreMode = ref<'menu' | 'report'>('menu')
 	const composerFocused = ref(false)
 	const commentInput = ref<any>(null)
 	const replyTarget = ref<{ commentId: string; userId: string; name: string } | null>(null)
+	const reportReasons = ['垃圾广告', '不实信息', '侵权内容']
 
 	onLoad((options: any) => {
 		momentId.value = options?.id ? String(options.id) : ''
@@ -36,6 +39,7 @@
 	})
 	const composerPlaceholder = computed(() => (replyTarget.value ? `回复 ${replyTarget.value.name}…` : '说点什么…'))
 	const canDeleteAllComments = computed(() => moment.value?.userId === 'me')
+	const isOwnMoment = computed(() => moment.value?.userId === 'me')
 	const commentThreads = computed(() => {
 		if (!moment.value) return []
 		const comments = moment.value.comments
@@ -68,6 +72,11 @@
 	function onLike() {
 		if (!moment.value) return
 		toggleLike(moment.value.id)
+	}
+
+	function onCommentLike(comment: QQComment) {
+		if (!moment.value) return
+		toggleCommentLike(moment.value.id, comment.id)
 	}
 
 	function openLikes() {
@@ -144,8 +153,47 @@
 		uni.showToast({ title: '转发功能为界面演示', icon: 'none' })
 	}
 
-	function showMoreToast() {
-		uni.showToast({ title: '更多菜单为界面演示', icon: 'none' })
+	function openMore() {
+		likesOpen.value = false
+		moreMode.value = 'menu'
+		moreOpen.value = true
+	}
+
+	function openReport() {
+		moreMode.value = 'report'
+	}
+
+	function submitReport() {
+		moreOpen.value = false
+		moreMode.value = 'menu'
+		uni.showToast({ title: '已提交举报（演示）', icon: 'none' })
+	}
+
+	function copyMomentText() {
+		if (!moment.value) return
+		moreOpen.value = false
+		uni.setClipboardData({
+			data: contentText.value,
+			success: () => uni.showToast({ title: '说说文字已复制', icon: 'none' }),
+			fail: () => uni.showToast({ title: '复制失败，请手动选择', icon: 'none' }),
+		})
+	}
+
+	function deleteOwnMoment() {
+		const id = moment.value?.id
+		if (!id || !isOwnMoment.value) return
+		moreOpen.value = false
+		uni.showModal({
+			title: '删除说说',
+			content: '删除后这条说说、配图和评论都会从本地演示快照中移除，且不可恢复。',
+			confirmText: '删除',
+			confirmColor: '#FA5151',
+			success: (result) => {
+				if (!result.confirm || !deleteMoment(id)) return
+				uni.showToast({ title: '说说已删除', icon: 'none' })
+				setTimeout(() => uni.reLaunch({ url: '/pages/qq/dynamic/index' }), 700)
+			},
+		})
 	}
 
 	function backFromMissing() {
@@ -180,7 +228,7 @@
 								<text class="moment-detail-author__time">{{ moment.time }}</text>
 							</view>
 						</view>
-						<view class="moment-detail-more" @tap="showMoreToast">
+						<view class="moment-detail-more" @tap="openMore">
 							<tn-icon name="more-horizontal" size="19px" color="tn-grey" />
 						</view>
 					</view>
@@ -316,6 +364,18 @@
 										>
 											删除
 										</text>
+										<view
+											class="moment-detail-comment__like"
+											:class="{ 'moment-detail-comment__like--active': thread.comment.liked }"
+											@tap.stop="onCommentLike(thread.comment)"
+										>
+											<tn-icon
+												:name="thread.comment.liked ? 'like-fill' : 'like'"
+												size="13px"
+												:color="thread.comment.liked ? '#FA5151' : '#9AA0A8'"
+											/>
+											<text>{{ thread.comment.likes || '赞' }}</text>
+										</view>
 									</view>
 								</view>
 							</view>
@@ -352,6 +412,18 @@
 											>
 												删除
 											</text>
+											<view
+												class="moment-detail-comment__like"
+												:class="{ 'moment-detail-comment__like--active': reply.liked }"
+												@tap.stop="onCommentLike(reply)"
+											>
+												<tn-icon
+													:name="reply.liked ? 'like-fill' : 'like'"
+													size="12px"
+													:color="reply.liked ? '#FA5151' : '#9AA0A8'"
+												/>
+												<text>{{ reply.likes || '赞' }}</text>
+											</view>
 										</view>
 									</view>
 								</view>
@@ -432,6 +504,57 @@
 						</view>
 						<text class="moment-like-sheet__note">演示环境只展示部分本地联系人</text>
 					</scroll-view>
+				</view>
+			</view>
+
+			<view v-if="moreOpen" class="moment-more-mask" @tap="moreOpen = false">
+				<view class="moment-more-sheet" @tap.stop>
+					<view class="moment-more-sheet__handle" />
+					<view class="moment-more-sheet__head">
+						<text class="moment-more-sheet__title">{{ moreMode === 'menu' ? '更多操作' : '举报这条说说' }}</text>
+						<text class="moment-more-sheet__sub">
+							{{ moreMode === 'menu' ? '仅影响当前浏览器的本地演示' : '请选择举报原因，演示环境不会真正提交' }}
+						</text>
+					</view>
+					<view v-if="moreMode === 'menu'" class="moment-more-action" @tap="copyMomentText">
+						<view class="moment-more-action__icon moment-more-action__icon--copy">
+							<tn-icon name="copy" size="17px" color="#5B8FB9" />
+						</view>
+						<text class="moment-more-action__text">复制说说文字</text>
+						<tn-icon name="right" size="11px" color="tn-grey" />
+					</view>
+					<view v-if="moreMode === 'menu' && !isOwnMoment" class="moment-more-action" @tap="openReport">
+						<view class="moment-more-action__icon moment-more-action__icon--report">
+							<tn-icon name="warning" size="17px" color="#F0A020" />
+						</view>
+						<text class="moment-more-action__text">举报这条说说</text>
+						<tn-icon name="right" size="11px" color="tn-grey" />
+					</view>
+					<view v-if="moreMode === 'menu' && isOwnMoment" class="moment-more-action" @tap="deleteOwnMoment">
+						<view class="moment-more-action__icon moment-more-action__icon--danger">
+							<tn-icon name="delete" size="17px" color="#FA5151" />
+						</view>
+						<text class="moment-more-action__text moment-more-action__text--danger">删除这条说说</text>
+						<tn-icon name="right" size="11px" color="tn-grey" />
+					</view>
+
+					<view v-if="moreMode === 'report'">
+						<view
+							v-for="reason in reportReasons"
+							:key="reason"
+							class="moment-more-action"
+							@tap="submitReport"
+						>
+							<view class="moment-more-action__icon moment-more-action__icon--report">
+								<tn-icon name="warning" size="16px" color="#F0A020" />
+							</view>
+							<text class="moment-more-action__text">{{ reason }}</text>
+							<tn-icon name="right" size="11px" color="tn-grey" />
+						</view>
+						<view class="moment-more-action moment-more-action--cancel" @tap="moreOpen = false">
+							<text class="moment-more-action__text moment-more-action__text--cancel">取消</text>
+						</view>
+					</view>
 				</view>
 			</view>
 		</template>
@@ -740,6 +863,22 @@
 		color: #fa5151;
 	}
 
+	.moment-detail-comment__like {
+		display: flex;
+		align-items: center;
+		margin-left: auto;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-detail-comment__like text {
+		margin-left: 3px;
+	}
+
+	.moment-detail-comment__like--active {
+		color: #fa5151;
+	}
+
 	.moment-detail-replies {
 		margin-top: 7px;
 		margin-left: 39px;
@@ -977,5 +1116,102 @@
 		font-size: 9.5px;
 		color: var(--qq-text-4);
 		text-align: center;
+	}
+
+	.moment-more-mask {
+		position: fixed;
+		z-index: 40;
+		inset: 0;
+		background-color: rgba(10, 12, 20, 0.38);
+	}
+
+	.moment-more-sheet {
+		position: absolute;
+		left: 50%;
+		bottom: 0;
+		width: 100%;
+		max-width: 430px;
+		box-sizing: border-box;
+		padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		transform: translateX(-50%);
+	}
+
+	.moment-more-sheet__handle {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 8px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+	}
+
+	.moment-more-sheet__head {
+		padding: 6px 3px 10px;
+	}
+
+	.moment-more-sheet__title {
+		display: block;
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-more-sheet__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-more-action {
+		display: flex;
+		align-items: center;
+		box-sizing: border-box;
+		padding: 11px 3px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.moment-more-action__icon {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 10px;
+	}
+
+	.moment-more-action__icon--copy {
+		background-color: rgba(91, 143, 185, 0.12);
+	}
+
+	.moment-more-action__icon--report {
+		background-color: rgba(240, 160, 32, 0.13);
+	}
+
+	.moment-more-action__icon--danger {
+		background-color: rgba(250, 81, 81, 0.1);
+	}
+
+	.moment-more-action__text {
+		flex: 1;
+		margin-left: 11px;
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.moment-more-action__text--danger {
+		color: #fa5151;
+	}
+
+	.moment-more-action--cancel {
+		justify-content: center;
+	}
+
+	.moment-more-action__text--cancel {
+		flex: none;
+		margin-left: 0;
+		color: var(--qq-text-3);
 	}
 </style>
