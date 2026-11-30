@@ -3,3 +3,4 @@
 
 export * from './subscribe';
 export * from './theme';
+export * from './http';

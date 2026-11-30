@@ -33,7 +33,7 @@ npm run dev:vue                   # 只起 Vue 端 → http://localhost:5180
 npm run dev:react                 # 只起 React 端 → http://localhost:5190
 npm run build:all                 # 两端分别构建
 npm run typecheck                 # 两端各跑一次 tsc --noEmit
-npm test                          # 跑 packages 单测（vitest，98 个用例）
+npm test                          # 跑 packages 单测（vitest，117 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -152,6 +152,33 @@ useEffect(() => appListStore.subscribe(setSnapshot), []);
 
 规则写在 demo-domain 里，所以两端的错误文案、长度限制、重名判定（忽略首尾空格与大小写）**不可能不一致**。页面只决定「错误什么时候显示」：本项目是点过提交后才显示，之后每次修改实时重算。
 
+## 请求层：只包一层 fetch
+
+`packages/shared/src/http.ts` 没有引 axios：多一个运行时依赖，还要处理它自己的错误模型与 fetch 的差异。这里只做四件事：
+
+- `buildQuery` / `buildUrl`：跳过 `undefined` / `null`，中文编码，baseUrl 尾斜杠与 path 头斜杠不重复，没有 baseUrl 时不补前导斜杠
+- `createHttpClient({ baseUrl, timeoutMs, headers, fetchImpl })`，返回 `get / post / put / patch / del`
+- 所有异常归一成 `HttpError`，`kind` 只有五种：`http`（带 status 与解析后的 body）、`timeout`、`abort`、`network`、`parse`
+- 超时用 `AbortController` + `setTimeout`，调用方自己的 `signal` 会和超时信号合并，取消原因不会串味
+
+```ts
+const api = createHttpClient({ baseUrl: '/api', timeoutMs: 10_000 });
+
+try {
+  const rows = await api.get<AppItem[]>('/apps', { query: { page: 1, keyword: '交易' } });
+} catch (error) {
+  if (isHttpError(error) && error.kind === 'timeout') {
+    // 超时单独处理，其余统一提示 error.message
+  }
+}
+```
+
+几个约定：
+
+- 对象 body 自动 `JSON.stringify` 并补 `Content-Type: application/json`；字符串原样发，方便发 form-urlencoded
+- `204 / 205` 或空 body 返回 `undefined`（不是 `null`），调用方不用猜
+- `fetchImpl` 可注入，纯粹为了测试：19 个用例覆盖超时、取消、网络失败、非 JSON 错误体、声明 JSON 却解析失败，全部用假 fetch 跑，不发真实请求
+
 ## 样式怎么共享
 
 样式不再写在两端各自的文件里，而是收进 `packages/theme`，两端在入口 import 同一份：
@@ -239,14 +266,14 @@ useEffect(() => applyTheme(theme), [theme]);
 
 | 部分                                                      | 行数 | 重复情况                            |
 | --------------------------------------------------------- | ---- | ----------------------------------- |
-| shared（index / subscribe / theme）                       | 122  | 单一来源，任何应用都能用            |
+| shared（index / subscribe / theme / http）                | 322  | 单一来源，任何应用都能用            |
 | demo-domain（index / counter / routes / apps / app-form） | 459  | 单一来源，换示例时整包丢弃          |
-| 包级单测（5 个 test 文件，98 个用例）                     | 641  | 只测 packages，两端共用             |
+| 包级单测（6 个 test 文件，117 个用例）                    | 835  | 只测 packages，两端共用             |
 | theme（tokens / layout / index）                          | 247  | 单一来源                            |
-| Vue 壳（App / router / main / 三个页面）                  | 390  | 模板结构与 React 近似，语法必须两套 |
-| React 壳（App / main / 三个页面 tsx）                     | 429  | 同上                                |
+| Vue 壳（App / router / main / 三个页面）                  | 391  | 模板结构与 React 近似，语法必须两套 |
+| React 壳（App / main / 三个页面 tsx）                     | 430  | 同上                                |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、样式、路由表五项重复为 **0**；两端壳合计 819 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）828 行 + 641 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机与持久化、请求层、样式、路由表六项重复为 **0**；两端壳合计 821 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）1028 行 + 835 行测试，是同一份真相只写一次的直接成本。
 
 ## 代码规范与 CI
 
