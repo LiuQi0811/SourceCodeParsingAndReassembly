@@ -9,6 +9,7 @@
 		deleteZonePhotos,
 		findUser,
 		moveZonePhotos,
+		reorderZonePhotos,
 		setZoneAlbumCover,
 		toggleZonePhotoLike,
 		zoneAlbumById,
@@ -28,6 +29,10 @@
 	const selectedIds = ref<string[]>([])
 	const moveOpen = ref(false)
 	const moveTargetId = ref('')
+	const sortOpen = ref(false)
+	const sortDraftIds = ref<string[]>([])
+	const sortDragId = ref('')
+	const sortOverId = ref('')
 	const commentPhotoId = ref('')
 	const commentText = ref('')
 	const viewerOpen = ref(false)
@@ -63,6 +68,17 @@
 		return zoneAlbumsOf(ownerId.value).filter((item) => item.id !== album.value?.id)
 	})
 	const moveTarget = computed(() => moveAlbums.value.find((item) => item.id === moveTargetId.value))
+	const sortPhotos = computed(() => {
+		const byId = new Map(photos.value.map((photo) => [photo.id, photo]))
+		return sortDraftIds.value
+			.map((id) => byId.get(id))
+			.filter((photo): photo is QQZonePhoto => !!photo)
+	})
+	const sortChanged = computed(
+		() =>
+			sortDraftIds.value.length !== photos.value.length ||
+			sortDraftIds.value.some((id, index) => photos.value[index]?.id !== id)
+	)
 
 	function toggleManage() {
 		if (!isOwner.value) return
@@ -71,11 +87,15 @@
 			return
 		}
 		manageMode.value = !manageMode.value
-		if (!manageMode.value) exitSelectMode()
+		if (!manageMode.value) {
+			exitSelectMode()
+			closeSortPanel()
+		}
 	}
 
 	function enterSelectMode() {
 		if (!isOwner.value || !manageMode.value || !photos.value.length) return
+		closeSortPanel()
 		selectedIds.value = []
 		selectMode.value = true
 	}
@@ -107,6 +127,88 @@
 			return
 		}
 		selectedIds.value = photos.value.map((photo) => photo.id)
+	}
+
+	function openSortPanel() {
+		if (!isOwner.value || !manageMode.value || selectMode.value) return
+		if (photos.value.length < 2) {
+			uni.showToast({ title: '至少需要 2 张照片才能排序', icon: 'none' })
+			return
+		}
+		sortDraftIds.value = photos.value.map((photo) => photo.id)
+		sortDragId.value = ''
+		sortOverId.value = ''
+		sortOpen.value = true
+	}
+
+	function closeSortPanel() {
+		sortOpen.value = false
+		sortDraftIds.value = []
+		sortDragId.value = ''
+		sortOverId.value = ''
+	}
+
+	function moveSortTo(photoId: string, targetIndex: number) {
+		const fromIndex = sortDraftIds.value.indexOf(photoId)
+		if (fromIndex < 0 || targetIndex < 0 || targetIndex >= sortDraftIds.value.length) return
+		if (fromIndex === targetIndex) return
+		const next = [...sortDraftIds.value]
+		const [id] = next.splice(fromIndex, 1)
+		next.splice(targetIndex, 0, id)
+		sortDraftIds.value = next
+	}
+
+	function moveSortBy(photoId: string, delta: number) {
+		const fromIndex = sortDraftIds.value.indexOf(photoId)
+		if (fromIndex < 0) return
+		moveSortTo(photoId, fromIndex + delta)
+	}
+
+	function onSortDragStart(photo: QQZonePhoto, event: any) {
+		sortDragId.value = photo.id
+		sortOverId.value = photo.id
+		if (event?.dataTransfer) {
+			event.dataTransfer.effectAllowed = 'move'
+			event.dataTransfer.setData('text/plain', photo.id)
+		}
+	}
+
+	function onSortDragEnter(photoId: string) {
+		if (sortDragId.value && sortDragId.value !== photoId) sortOverId.value = photoId
+	}
+
+	function onSortDrop(photoId: string) {
+		if (sortDragId.value && sortDragId.value !== photoId) {
+			const fromIndex = sortDraftIds.value.indexOf(sortDragId.value)
+			const toIndex = sortDraftIds.value.indexOf(photoId)
+			if (fromIndex > -1 && toIndex > -1) {
+				const next = [...sortDraftIds.value]
+				const [id] = next.splice(fromIndex, 1)
+				next.splice(toIndex, 0, id)
+				sortDraftIds.value = next
+			}
+		}
+		sortDragId.value = ''
+		sortOverId.value = ''
+	}
+
+	function onSortDragEnd() {
+		sortDragId.value = ''
+		sortOverId.value = ''
+	}
+
+	function confirmSort() {
+		if (!album.value || !isOwner.value) return
+		if (!sortChanged.value) {
+			uni.showToast({ title: '顺序没有变化', icon: 'none' })
+			return
+		}
+		if (!reorderZonePhotos(ownerId.value, album.value.id, sortDraftIds.value)) {
+			uni.showToast({ title: '排序保存失败', icon: 'none' })
+			return
+		}
+		closeSortPanel()
+		uni.showToast({ title: '照片顺序已更新', icon: 'none' })
 	}
 
 	function openViewer(index: number) {
@@ -374,13 +476,10 @@
 					<text class="album-photo-section__title">照片</text>
 					<text class="album-photo-section__count">{{ photos.length }} 张</text>
 					<text v-if="selectMode" class="album-photo-section__hint">已选 {{ selectedCount }} 张</text>
-					<text
-						v-else-if="manageMode && photos.length"
-						class="album-photo-section__select"
-						@tap="enterSelectMode"
-					>
-						批量选择
-					</text>
+					<view v-else-if="manageMode && photos.length" class="album-photo-section__tools">
+						<text class="album-photo-section__sort" @tap="openSortPanel">排序</text>
+						<text class="album-photo-section__select" @tap="enterSelectMode">批量选择</text>
+					</view>
 				</view>
 
 				<view v-if="photos.length" class="album-photo-grid">
@@ -483,7 +582,7 @@
 				<text>添加照片</text>
 			</view>
 			<view v-else-if="isOwner && manageMode && !selectMode" class="album-manage-tip">
-				管理模式：点照片可设封面或删除；点「批量选择」可多选后批量设封面、移动或删除
+				管理模式：点照片可设封面或删除；「排序」调整顺序，「批量选择」批量设封面、移动或删除
 			</view>
 
 			<view class="album-detail-footer">
@@ -613,6 +712,89 @@
 							@tap="sendComment"
 						>
 							发送
+						</view>
+					</view>
+				</view>
+			</view>
+
+			<!-- 调整照片顺序面板 -->
+			<view v-if="isOwner && sortOpen" class="album-picker-mask" @tap="closeSortPanel">
+				<view class="album-picker album-sort" @tap.stop>
+					<view class="album-picker__grip" />
+					<view class="album-picker__head">
+						<view>
+							<text class="album-picker__title">调整照片顺序</text>
+							<text class="album-picker__sub">
+								拖动行，或点右侧箭头上下移动；封面照片不会变
+							</text>
+						</view>
+						<view class="album-picker__close" @tap="closeSortPanel">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<scroll-view class="album-sort__scroll" scroll-y :show-scrollbar="false">
+						<view
+							v-for="(photo, index) in sortPhotos"
+							:key="photo.id"
+							class="album-sort__row"
+							:class="{
+								'album-sort__row--dragging': sortDragId === photo.id,
+								'album-sort__row--over': sortOverId === photo.id && sortDragId !== photo.id,
+							}"
+							draggable="true"
+							@dragstart="onSortDragStart(photo, $event)"
+							@dragenter.prevent="onSortDragEnter(photo.id)"
+							@dragover.prevent="onSortDragEnter(photo.id)"
+							@drop.prevent="onSortDrop(photo.id)"
+							@dragend="onSortDragEnd"
+						>
+							<view class="album-sort__grip">
+								<tn-icon name="menu-sorts" size="15px" color="#8b93a5" />
+							</view>
+							<view class="album-sort__thumb">
+								<image class="album-sort__image" :src="photo.url" mode="aspectFill" />
+								<text v-if="photo.id === album.coverPhotoId" class="album-sort__cover">
+									封面
+								</text>
+							</view>
+							<view class="album-sort__info">
+								<text class="album-sort__caption">
+									{{ photo.caption || '未命名照片' }}
+								</text>
+								<text class="album-sort__meta">
+									第 {{ index + 1 }} 张 · {{ photo.day || '未标注时间' }}
+								</text>
+							</view>
+							<view class="album-sort__actions">
+								<view
+									class="album-sort__arrow"
+									:class="{ 'album-sort__arrow--disabled': index === 0 }"
+									@tap.stop="moveSortBy(photo.id, -1)"
+								>
+									<tn-icon name="up" size="14px" color="#8b93a5" />
+								</view>
+								<view
+									class="album-sort__arrow"
+									:class="{
+										'album-sort__arrow--disabled': index === sortPhotos.length - 1,
+									}"
+									@tap.stop="moveSortBy(photo.id, 1)"
+								>
+									<tn-icon name="down" size="14px" color="#8b93a5" />
+								</view>
+							</view>
+						</view>
+					</scroll-view>
+
+					<view class="album-sort__footer">
+						<view class="album-sort__cancel" @tap="closeSortPanel">取消</view>
+						<view
+							class="album-sort__save"
+							:class="{ 'album-sort__save--disabled': !sortChanged }"
+							@tap="confirmSort"
+						>
+							{{ sortChanged ? '保存顺序' : '顺序未变化' }}
 						</view>
 					</view>
 				</view>
@@ -869,8 +1051,22 @@
 		color: #7c5cff;
 	}
 
-	.album-photo-section__select {
+	.album-photo-section__tools {
+		display: flex;
+		align-items: center;
+		gap: 6px;
 		margin-left: auto;
+	}
+
+	.album-photo-section__sort {
+		padding: 3px 9px;
+		border-radius: 10px;
+		background-color: rgba(124, 92, 255, 0.1);
+		font-size: 9.5px;
+		color: #7c5cff;
+	}
+
+	.album-photo-section__select {
 		padding: 3px 9px;
 		border-radius: 10px;
 		background-color: rgba(18, 183, 245, 0.1);
@@ -1551,6 +1747,158 @@
 		color: #ffffff;
 	}
 
+	.album-sort {
+		max-width: 430px;
+		margin: 0 auto;
+	}
+
+	.album-sort__scroll {
+		max-height: 330px;
+		margin-top: 10px;
+	}
+
+	.album-sort__row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		box-sizing: border-box;
+		margin-bottom: 7px;
+		padding: 7px 8px;
+		border: 1px solid transparent;
+		border-radius: 11px;
+		background-color: var(--qq-card-2);
+		cursor: grab;
+		user-select: none;
+		transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+	}
+
+	.album-sort__row--dragging {
+		opacity: 0.48;
+		cursor: grabbing;
+	}
+
+	.album-sort__row--over {
+		border-color: rgba(18, 183, 245, 0.5);
+		background-color: rgba(18, 183, 245, 0.08);
+	}
+
+	.album-sort__grip {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 14px;
+		cursor: grab;
+	}
+
+	.album-sort__thumb {
+		position: relative;
+		overflow: hidden;
+		flex-shrink: 0;
+		width: 46px;
+		height: 46px;
+		border-radius: 8px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-sort__image {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	.album-sort__cover {
+		position: absolute;
+		left: 3px;
+		bottom: 3px;
+		padding: 1px 3px;
+		border-radius: 4px;
+		background-color: rgba(18, 183, 245, 0.84);
+		font-size: 8px;
+		color: #ffffff;
+	}
+
+	.album-sort__info {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.album-sort__caption {
+		display: block;
+		overflow: hidden;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--qq-text);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.album-sort__meta {
+		display: block;
+		margin-top: 3px;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.album-sort__actions {
+		display: flex;
+		flex-direction: column;
+		flex-shrink: 0;
+		gap: 4px;
+	}
+
+	.album-sort__arrow {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 22px;
+		border-radius: 7px;
+		background-color: var(--qq-card);
+	}
+
+	.album-sort__arrow--disabled {
+		opacity: 0.3;
+	}
+
+	.album-sort__footer {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 11px;
+	}
+
+	.album-sort__cancel {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex: 0.9;
+		height: 42px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text-3);
+	}
+
+	.album-sort__save {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex: 1.35;
+		height: 42px;
+		border-radius: 12px;
+		background: linear-gradient(135deg, #12b7f5, #7c5cff);
+		font-size: 13px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.album-sort__save--disabled {
+		background: var(--qq-card-2);
+		color: var(--qq-text-4);
+	}
+
 	.album-move {
 		max-width: 430px;
 		margin: 0 auto;
@@ -1667,6 +2015,15 @@
 
 		.album-move__scroll {
 			max-height: 240px;
+		}
+
+		.album-sort__scroll {
+			max-height: 285px;
+		}
+
+		.album-sort__thumb {
+			width: 42px;
+			height: 42px;
 		}
 
 		.album-batch-bar {

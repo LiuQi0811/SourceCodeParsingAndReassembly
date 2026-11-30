@@ -1454,6 +1454,20 @@ export function moveZonePhotos(
 	return moving.length
 }
 
+/** 按给定的完整照片 ID 顺序重排相册，返回是否成功；封面按 ID 绑定，不随顺序改变 */
+export function reorderZonePhotos(userId: string, albumId: string, photoIds: string[]) {
+	const album = zoneAlbumById(userId, albumId)
+	if (!album || album.photos.length < 2 || photoIds.length !== album.photos.length) return false
+	const ids = new Set(photoIds)
+	if (ids.size !== album.photos.length) return false
+	if (!album.photos.every((photo) => ids.has(photo.id))) return false
+	const byId = new Map(album.photos.map((photo) => [photo.id, photo]))
+	const ordered = photoIds.map((id) => byId.get(id)).filter((photo): photo is QQZonePhoto => !!photo)
+	if (ordered.length !== album.photos.length) return false
+	album.photos = ordered
+	return true
+}
+
 /** 相册里的单张照片 */
 function zonePhotoById(userId: string, albumId: string, photoId: string): QQZonePhoto | undefined {
 	return zoneAlbumById(userId, albumId)?.photos.find((photo) => photo.id === photoId)
