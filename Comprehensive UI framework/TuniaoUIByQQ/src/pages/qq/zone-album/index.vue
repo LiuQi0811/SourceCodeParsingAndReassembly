@@ -16,7 +16,8 @@
 		zoneAlbumCover,
 		zoneAlbumsOf,
 	} from '@/qq/store'
-	import { zonePhotoOptions } from '@/qq/zone'
+	import { zonePhotoOptions, zonePhotoTimeBucket, zonePhotoMatchesTimeFilter } from '@/qq/zone'
+	import type { ZonePhotoTimeFilter } from '@/qq/zone'
 	import { goBack } from '@/qq/router'
 	import type { QQComment, QQZonePhoto } from '@/qq/types'
 
@@ -33,6 +34,7 @@
 	const sortDraftIds = ref<string[]>([])
 	const sortDragId = ref('')
 	const sortOverId = ref('')
+	const photoFilter = ref<ZonePhotoTimeFilter>('all')
 	const commentPhotoId = ref('')
 	const commentText = ref('')
 	const viewerOpen = ref(false)
@@ -48,8 +50,24 @@
 	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name}的相册`))
 	const album = computed(() => zoneAlbumById(ownerId.value, albumId.value))
 	const photos = computed(() => album.value?.photos || [])
+	const filteredPhotos = computed(() =>
+		photos.value.filter((photo) => zonePhotoMatchesTimeFilter(photo, photoFilter.value))
+	)
+	const visiblePhotos = computed(() => (manageMode.value ? photos.value : filteredPhotos.value))
+	const photoFilterOptions = computed(() => {
+		const counts = { today: 0, yesterday: 0, earlier: 0 }
+		photos.value.forEach((photo) => {
+			counts[zonePhotoTimeBucket(photo)] += 1
+		})
+		return [
+			{ key: 'all' as const, label: '全部', count: photos.value.length },
+			{ key: 'today' as const, label: '今天', count: counts.today },
+			{ key: 'yesterday' as const, label: '昨天', count: counts.yesterday },
+			{ key: 'earlier' as const, label: '更早', count: counts.earlier },
+		]
+	})
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
-	const viewerPhoto = computed(() => photos.value[viewerIndex.value])
+	const viewerPhoto = computed(() => visiblePhotos.value[viewerIndex.value])
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
 	const comments = computed(() => commentPhoto.value?.comments || [])
 	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 78 + 8))}px`)
@@ -87,7 +105,9 @@
 			return
 		}
 		manageMode.value = !manageMode.value
-		if (!manageMode.value) {
+		if (manageMode.value) {
+			photoFilter.value = 'all'
+		} else {
 			exitSelectMode()
 			closeSortPanel()
 		}
@@ -211,9 +231,20 @@
 		uni.showToast({ title: '照片顺序已更新', icon: 'none' })
 	}
 
+	function setPhotoFilter(filter: ZonePhotoTimeFilter) {
+		const option = photoFilterOptions.value.find((item) => item.key === filter)
+		if (!option) return
+		photoFilter.value = filter
+		viewerIndex.value = 0
+	}
+
+	function resetPhotoFilter() {
+		photoFilter.value = 'all'
+	}
+
 	function openViewer(index: number) {
-		if (!photos.value.length || manageMode.value) return
-		viewerIndex.value = Math.min(Math.max(index, 0), photos.value.length - 1)
+		if (!visiblePhotos.value.length || manageMode.value) return
+		viewerIndex.value = Math.min(Math.max(index, 0), visiblePhotos.value.length - 1)
 		viewerOpen.value = true
 	}
 
@@ -224,7 +255,10 @@
 	function onViewerChange(event: any) {
 		const current = Number(event?.detail?.current ?? 0)
 		if (Number.isNaN(current)) return
-		viewerIndex.value = Math.min(Math.max(current, 0), Math.max(photos.value.length - 1, 0))
+		viewerIndex.value = Math.min(
+			Math.max(current, 0),
+			Math.max(visiblePhotos.value.length - 1, 0)
+		)
 	}
 
 	function onPhotoTap(photo: QQZonePhoto, index: number) {
@@ -474,7 +508,7 @@
 			<view class="album-photo-section">
 				<view class="album-photo-section__head">
 					<text class="album-photo-section__title">照片</text>
-					<text class="album-photo-section__count">{{ photos.length }} 张</text>
+					<text class="album-photo-section__count">{{ visiblePhotos.length }} 张</text>
 					<text v-if="selectMode" class="album-photo-section__hint">已选 {{ selectedCount }} 张</text>
 					<view v-else-if="manageMode && photos.length" class="album-photo-section__tools">
 						<text class="album-photo-section__sort" @tap="openSortPanel">排序</text>
@@ -482,9 +516,26 @@
 					</view>
 				</view>
 
-				<view v-if="photos.length" class="album-photo-grid">
+				<view v-if="!manageMode && photos.length >= 2" class="album-time-filter">
 					<view
-						v-for="(photo, index) in photos"
+						v-for="option in photoFilterOptions"
+						:key="option.key"
+						class="album-time-filter__chip"
+						:class="{
+							'album-time-filter__chip--active': photoFilter === option.key,
+							'album-time-filter__chip--disabled':
+								option.key !== 'all' && !option.count && photoFilter !== option.key,
+						}"
+						@tap="setPhotoFilter(option.key)"
+					>
+						<text>{{ option.label }}</text>
+						<text class="album-time-filter__count">{{ option.count }}</text>
+					</view>
+				</view>
+
+				<view v-if="visiblePhotos.length" class="album-photo-grid">
+					<view
+						v-for="(photo, index) in visiblePhotos"
 						:key="photo.id"
 						class="album-photo"
 						:class="{
@@ -529,6 +580,16 @@
 							/>
 						</view>
 					</view>
+				</view>
+
+				<view v-else-if="photos.length" class="album-photo-empty">
+					<qq-empty
+						icon="image"
+						title="这个时间段还没有照片"
+						sub="换一个时间段，或者回到全部照片"
+						action-text="查看全部"
+						@action="resetPhotoFilter"
+					/>
 				</view>
 
 				<view v-else class="album-photo-empty">
@@ -595,7 +656,7 @@
 					<view class="album-viewer__close" @tap="closeViewer">
 						<tn-icon name="left" size="17px" color="#FFFFFF" />
 					</view>
-					<text class="album-viewer__counter">{{ viewerIndex + 1 }} / {{ photos.length }}</text>
+					<text class="album-viewer__counter">{{ viewerIndex + 1 }} / {{ visiblePhotos.length }}</text>
 					<view class="album-viewer__spacer" />
 				</view>
 
@@ -607,7 +668,7 @@
 					@change="onViewerChange"
 				>
 					<swiper-item
-						v-for="photo in photos"
+						v-for="photo in visiblePhotos"
 						:key="photo.id"
 						class="album-viewer__slide"
 					>
@@ -1072,6 +1133,47 @@
 		background-color: rgba(18, 183, 245, 0.1);
 		font-size: 9.5px;
 		color: var(--qq-blue);
+	}
+
+	.album-time-filter {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		margin: -1px 2px 8px;
+	}
+
+	.album-time-filter__chip {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		height: 26px;
+		padding: 0 10px;
+		border: 1px solid transparent;
+		border-radius: 13px;
+		background-color: var(--qq-bg);
+		font-size: 10px;
+		color: var(--qq-text-3);
+		transition:
+			background-color 0.18s ease,
+			color 0.18s ease,
+			border-color 0.18s ease;
+	}
+
+	.album-time-filter__chip--active {
+		border-color: rgba(18, 183, 245, 0.3);
+		background-color: rgba(18, 183, 245, 0.1);
+		font-weight: 600;
+		color: var(--qq-blue);
+	}
+
+	.album-time-filter__chip--disabled {
+		opacity: 0.42;
+	}
+
+	.album-time-filter__count {
+		font-size: 8.5px;
+		color: currentColor;
+		opacity: 0.7;
 	}
 
 	.album-photo-grid {

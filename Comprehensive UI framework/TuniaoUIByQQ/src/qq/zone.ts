@@ -1,5 +1,5 @@
 /* QQ 空间访客与留言板的本地演示数据 */
-import type { QQGuestbookEntry, QQZoneVisitor } from './types'
+import type { QQGuestbookEntry, QQZonePhoto, QQZoneVisitor } from './types'
 
 /** 历史访客总数基数，加上演示访客后正好 128 */
 export const zoneVisitorBaseTotal = 116
@@ -50,3 +50,19 @@ export const zonePhotoOptions = [
 	{ url: '/static/qq/m5.jpg', caption: '工位巡游的年糕', tag: '猫' },
 	{ url: '/static/qq/m6.jpg', caption: '海边的帆布鞋', tag: '海' },
 ]
+
+/** 照片时间筛选的桶：今天 / 昨天 / 更早 */
+export type ZonePhotoTimeBucket = 'today' | 'yesterday' | 'earlier'
+export type ZonePhotoTimeFilter = 'all' | ZonePhotoTimeBucket
+
+/** 按照片的 day 文案归类；没有写日期时归到更早 */
+export function zonePhotoTimeBucket(photo: QQZonePhoto): ZonePhotoTimeBucket {
+	const day = photo.day || ''
+	if (/今天|刚刚|分钟前|小时前/.test(day)) return 'today'
+	if (day.includes('昨天')) return 'yesterday'
+	return 'earlier'
+}
+
+export function zonePhotoMatchesTimeFilter(photo: QQZonePhoto, filter: ZonePhotoTimeFilter) {
+	return filter === 'all' || zonePhotoTimeBucket(photo) === filter
+}
