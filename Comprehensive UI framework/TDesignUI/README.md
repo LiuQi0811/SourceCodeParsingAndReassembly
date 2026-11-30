@@ -8,7 +8,7 @@
 TDesignUI/
 ├── package.json            npm workspaces 根（不放任何框架依赖）
 ├── tsconfig.base.json      两端共享的编译配置
-├── vitest.config.ts        包级单测入口（node 环境，只跑 packages/*/src/*.test.ts）
+├── vitest.config.ts        三个 project：domain（node）/ ui-vue / ui-react（jsdom）
 ├── eslint.config.js        一份 flat config 管 Vue / React / TS 三类代码
 ├── .prettierrc.json        格式规范（printWidth 100 / 单引号 / 尾逗号）
 ├── .github/workflows/      CI：lint → test → typecheck → build
@@ -37,7 +37,7 @@ npm run dev:vue                   # 只起 Vue 端 → http://localhost:5180
 npm run dev:react                 # 只起 React 端 → http://localhost:5190
 npm run build:all                 # 两端分别构建
 npm run typecheck                 # 两端各跑一次 tsc --noEmit
-npm test                          # 跑 packages 单测（vitest，153 个用例）
+npm test                          # 跑全部单测（三个 project，218 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -275,8 +275,28 @@ import type { StatItem } from '@tdesignui/ui-kit/contract';
 - 选择回调的写法按框架习惯：Vue 是 `@pick`，React 是 `onPick`，这是唯一一处「名字不一致」
 - 包是 `private` 且 peer 依赖 vue / react / tdesign 全部 optional，两端各用各的，不会互相拖依赖
 - `inline` 控制布局：筛选区一行（标签与选项并排），表单里两行（标签在上、选项在下并各自换行）
-- 组件本身没有单测：展示件的行为就是 TDesign 组件的行为，测它等于测组件库。风险在「props 契约有没有跑偏」，靠两端页面同时被 `typecheck` 与真实浏览器截图兜住
+- 组件有单测（两端各一份，见「组件测试怎么跑」）：测的不是 TDesign 本身，而是**我们这层的契约** —— props 缺失时留不留空行、`theme` / `variant` 有没有落到 `data-*`、点击有没有把值回传、没有 `actionLabel` 会不会多渲染一个按钮、边界能不能在重试后恢复
 - 回调命名同样按框架习惯：`ErrorState` 的按钮在 Vue 是 `@action`、React 是 `onAction`；`ErrorBoundary` 的重试是组件内部的事，调用方不用管
+
+## 组件测试怎么跑
+
+`vitest.config.ts` 拆成三个 project，互不打扰：
+
+| project    | 环境  | 覆盖范围                          | 为什么                             |
+| ---------- | ----- | --------------------------------- | ---------------------------------- |
+| `domain`   | node  | `packages/*`（除 ui-kit）的领域包 | 纯逻辑，起进程最快，不装 DOM       |
+| `ui-vue`   | jsdom | `packages/ui-kit/src/vue`         | 需要 `@vue/test-utils` 挂载 SFC    |
+| `ui-react` | jsdom | `packages/ui-kit/src/react`       | 需要 `@testing-library/react` 渲染 |
+
+```bash
+npm test                        # 三个 project 全跑
+npx vitest run --project ui-vue # 只跑 Vue 展示件
+npm run test:watch              # 监听模式
+```
+
+Vue 侧用 `mount` + `findComponent(Switch).vm.$emit('change', true)` 模拟开关；React 侧用 `render` / `screen` / `fireEvent`。两处共同的坑写在测试里：**错误边界只在「挂载后的重渲染」路径上抛错才捕获得到**——首次挂载就 throw 时，Vue 会把错误冒到 app 层（React 类型化边界能拦，但同样会打 console.error），所以用例先用正常内容挂载，再翻转一个 `ref` 让它重渲染时 throw，这样测到的才是线上真实的崩溃路径。
+
+主题是全局单例，每个用例结束都 `themeStore.set('light')` 复位，避免用例之间串味。
 
 ## 应用外壳：`AppShell` 把壳收成组件，应用只剩「声明」
 
@@ -423,14 +443,16 @@ onUnmounted(stop);
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 593  | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                 | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（7 组件的 Vue + React 两份实现 + contract）                              | 446  | props 契约单一来源，渲染各写一份 |
-| 包级单测（10 个 test 文件，187 个用例）                                         | 1539 | 只测 packages，两端共用          |
+| 单测（12 个 test 文件，218 个用例：领域 + 两端组件）                            | 1901 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                | 395  | 单一来源                         |
 | Vue 壳（App / router / main / 四个页面）                                        | 509  | 导航与主题都已进 AppShell        |
 | React 壳（App / main / 四个页面 tsx）                                           | 536  | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                   | 224  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                 | 227  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 1496 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）2153 行 + 1539 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 1496 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）2153 行 + 1901 行测试，是同一份真相只写一次的直接成本。
+
+其中 ui-kit 的 31 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 
