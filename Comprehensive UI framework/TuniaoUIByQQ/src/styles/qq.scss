@@ -55,8 +55,8 @@ html.qq-dark .qq-page {
 	box-shadow: 0 0 28px rgba(0, 0, 0, 0.5);
 }
 
-/* 导航栏 / 底栏使用组件内联背景，深色下强制覆盖 */
-html.qq-dark .qq-navbar {
+/* 导航栏 / 底栏使用组件内联背景，深色下强制覆盖；渐变头图上的透明导航保持透明 */
+html.qq-dark .qq-navbar:not([style*="transparent"]) {
 	background-color: var(--qq-card) !important;
 }
 

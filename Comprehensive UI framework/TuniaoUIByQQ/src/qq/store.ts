@@ -9,6 +9,7 @@ import {
 	friendRequests,
 	messages,
 	moments,
+	officialAccounts,
 } from './data'
 import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-activity'
 import { initialGroupFiles } from './group-files'
@@ -27,6 +28,8 @@ import type {
 	QQMoment,
 	QQMessage,
 	QQLocationInfo,
+	QQOfficialAccount,
+	QQOfficialArticle,
 	QQUser,
 	QQChatBackground,
 	QQDevice,
@@ -42,6 +45,7 @@ export const qqStore = reactive({
 	moments,
 	channels,
 	channelPosts,
+	officialAccounts,
 	messages,
 	friendRequests,
 	setting: {
@@ -113,6 +117,20 @@ export const totalContacts = computed(() => qqStore.contacts.length)
 export const pendingFriendCount = computed(
 	() => qqStore.friendRequests.filter((r) => r.status === 'pending').length
 )
+
+/** 公众号未读文章数（联系人页角标） */
+export const officialUnreadTotal = computed(() =>
+	qqStore.officialAccounts.reduce(
+		(sum, account) => sum + account.articles.filter((article) => !article.read).length,
+		0
+	)
+)
+
+/** 单个公众号的未读文章数 */
+export function officialUnreadOf(accountId: string) {
+	const account = qqStore.officialAccounts.find((item) => item.id === accountId)
+	return account ? account.articles.filter((article) => !article.read).length : 0
+}
 
 /** 按状态拆分：待处理 / 已处理 */
 export const pendingRequests = computed<QQFriendRequest[]>(() =>
@@ -462,6 +480,7 @@ export function groupCardLabel(card: QQGroupCard) {
 	if (card.kind === 'todo') return '群待办'
 	if (card.kind === 'vote') return '群投票'
 	if (card.kind === 'channel') return '频道'
+	if (card.kind === 'article') return '公众号文章'
 	return '群签到'
 }
 
@@ -1065,9 +1084,51 @@ export function shareChannelPostToChat(post: QQChannelPost, convId: string) {
 	})
 }
 
+/** 按 id 找到公众号 */
+export function officialAccountOf(accountId: string): QQOfficialAccount | undefined {
+	return qqStore.officialAccounts.find((account) => account.id === accountId)
+}
+
+/** 按 id 找到公众号文章 */
+export function officialArticleOf(articleId: string): QQOfficialArticle | undefined {
+	for (const account of qqStore.officialAccounts) {
+		const article = account.articles.find((item) => item.id === articleId)
+		if (article) return article
+	}
+	return undefined
+}
+
+/** 打开文章时标为已读，联系人角标会同步减少 */
+export function markOfficialArticleRead(articleId: string) {
+	const article = officialArticleOf(articleId)
+	if (!article || article.read) return false
+	article.read = true
+	return true
+}
+
+/** 把公众号文章分享成一张聊天卡片 */
+export function shareOfficialArticleToChat(article: QQOfficialArticle, convId: string) {
+	const account = officialAccountOf(article.accountId)
+	const card: QQGroupCard = {
+		kind: 'article',
+		refId: article.id,
+		officialId: article.accountId,
+		title: article.title,
+		sub: `${account?.name || '公众号'} · ${article.summary}`,
+	}
+	return appendMessage(convId, {
+		id: uid('msg-article'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[公众号文章] ${article.title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
 /** 创建一个演示频道，加入并置顶展示 */
-export function createChannel(name: string, desc: string) {
-	const channel: QQChannel = {
+export function createChannel(name: string, desc: string) {	const channel: QQChannel = {
 		id: uid('ch'),
 		name: name.trim() || '我的频道',
 		desc: desc.trim() || '记录值得分享的日常。',

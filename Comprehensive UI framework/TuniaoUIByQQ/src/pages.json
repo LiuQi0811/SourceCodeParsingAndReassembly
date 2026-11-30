@@ -114,6 +114,20 @@
 			}
 		},
 		{
+			"path": "pages/qq/official/index",
+			"style": {
+				"navigationBarTitleText": "公众号",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/qq/official-article/index",
+			"style": {
+				"navigationBarTitleText": "公众号文章",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/group-info/index",
 			"style": {
 				"navigationBarTitleText": "群聊信息",

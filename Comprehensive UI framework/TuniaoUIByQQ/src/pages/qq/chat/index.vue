@@ -39,6 +39,7 @@
 		goGroupTodo,
 		goGroupVote,
 		goNotice,
+		goOfficialArticle,
 		goUserDetail,
 	} from '@/qq/router'
 	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
@@ -735,6 +736,9 @@
 		if (card.kind === 'channel' && card.channelId) {
 			return goChannelDetail(card.channelId, card.refId)
 		}
+		if (card.kind === 'article') {
+			return goOfficialArticle(card.refId)
+		}
 		goGroupCheckin(conv.value.id)
 	}
 
@@ -1176,7 +1180,7 @@
 									:class="`gc-icon--${msg.card.kind}`"
 								>
 									<tn-icon
-										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : 'check'"
+										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : 'check'"
 										size="18px"
 										color="#FFFFFF"
 									/>
@@ -2262,6 +2266,10 @@
 
 	.gc-icon--channel {
 		background: linear-gradient(135deg, #355c7d, #6c5b7b);
+	}
+
+	.gc-icon--article {
+		background: linear-gradient(135deg, #ff9a44, #fc6076);
 	}
 
 	.gc-main {

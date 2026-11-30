@@ -39,6 +39,34 @@ export interface QQUser {
 
 export type QQConvType = 'single' | 'group' | 'service'
 
+/** 公众号文章（本地演示） */
+export interface QQOfficialArticle {
+	id: string
+	accountId: string
+	title: string
+	summary: string
+	cover: string
+	/** 列表展示的发布时间 */
+	time: string
+	/** 排序用的发布时间，越大越新 */
+	order: number
+	read: boolean
+	content: string[]
+}
+
+/** 订阅的公众号 */
+export interface QQOfficialAccount {
+	id: string
+	name: string
+	desc: string
+	category: string
+	avatarFrom: string
+	avatarTo: string
+	avatarText?: string
+	verified?: boolean
+	articles: QQOfficialArticle[]
+}
+
 export interface QQConversation {
 	id: string
 	type: QQConvType
@@ -76,7 +104,7 @@ export type QQMessageType =
 	| 'location'
 	| 'contact'
 
-export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel'
+export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article'
 
 /** 位置消息里保存的地点信息（本地演示，不接地图 SDK） */
 export interface QQLocationInfo {
@@ -117,6 +145,8 @@ export interface QQGroupCard {
 	badge?: string
 	/** 频道卡片额外记录频道 id，点卡片时回到频道详情 */
 	channelId?: string
+	/** 公众号文章卡片记录公众号 id */
+	officialId?: string
 }
 
 /** 红包 / 转账的卡片状态 */

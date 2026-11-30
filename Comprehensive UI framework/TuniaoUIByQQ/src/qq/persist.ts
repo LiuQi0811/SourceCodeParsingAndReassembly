@@ -12,6 +12,7 @@ import type {
 	QQGroupMeta,
 	QQGroupTodo,
 	QQGroupVote,
+	QQOfficialAccount,
 	QQUser,
 } from './types'
 import { qqStore } from './store'
@@ -30,6 +31,7 @@ interface PersistedState {
 	messages: typeof qqStore.messages
 	moments: typeof qqStore.moments
 	channels: typeof qqStore.channels
+	officialAccounts?: QQOfficialAccount[]
 	channelPosts?: QQChannelPost[]
 	friendRequests: typeof qqStore.friendRequests
 	groupMeta: Record<string, QQGroupMeta>
@@ -68,6 +70,7 @@ function makeSnapshot(): PersistedState {
 		messages: qqStore.messages,
 		moments: qqStore.moments,
 		channels: qqStore.channels,
+		officialAccounts: qqStore.officialAccounts,
 		channelPosts: qqStore.channelPosts,
 		friendRequests: qqStore.friendRequests,
 		groupMeta: qqStore.groupMeta,
@@ -141,6 +144,7 @@ function restorePersistedState() {
 		replaceArray(qqStore.conversations, saved.conversations)
 		replaceArray(qqStore.moments, saved.moments)
 		replaceArray(qqStore.channels, saved.channels)
+		if (Array.isArray(saved.officialAccounts)) replaceArray(qqStore.officialAccounts, saved.officialAccounts)
 		if (Array.isArray(saved.channelPosts)) replaceArray(qqStore.channelPosts, saved.channelPosts)
 		replaceArray(qqStore.friendRequests, saved.friendRequests)
 		replaceArray(qqStore.groupTodos, saved.groupTodos)

@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { qqStore, pendingFriendCount, totalContacts } from '@/qq/store'
-	import { goNewFriends, goNewGroup, goSearch, goTab, goUserDetail } from '@/qq/router'
+	import { qqStore, pendingFriendCount, officialUnreadTotal, totalContacts } from '@/qq/store'
+	import { goNewFriends, goNewGroup, goOfficial, goSearch, goTab, goUserDetail } from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const statusBarHeight = ref(0)
@@ -58,13 +58,14 @@
 		{ key: 'new', label: '新朋友', icon: 'my-add', color: '#12B7F5', badge: pendingFriendCount.value },
 		{ key: 'group', label: '群聊', icon: 'team', color: '#32C48D', badge: 0 },
 		{ key: 'channel', label: '频道', icon: 'discover-planet', color: '#8E54E9', badge: 0 },
-		{ key: 'official', label: '公众号', icon: 'message', color: '#FF9F1C', badge: 2 },
+		{ key: 'official', label: '公众号', icon: 'message', color: '#FF9F1C', badge: officialUnreadTotal.value },
 	])
 
 	function onQuick(key: string) {
 		if (key === 'new') return goNewFriends()
 		if (key === 'group') return goNewGroup()
 		if (key === 'channel') return goTab('channel')
+		if (key === 'official') return goOfficial()
 		uni.showToast({ title: '演示：公众号列表', icon: 'none' })
 	}
 

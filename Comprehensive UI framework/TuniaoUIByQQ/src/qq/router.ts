@@ -61,6 +61,14 @@ export function goChatInfo(convId: string) {
 	uni.navigateTo({ url: `/pages/qq/chat-info/index?id=${convId}` })
 }
 
+export function goOfficial() {
+	uni.navigateTo({ url: '/pages/qq/official/index' })
+}
+
+export function goOfficialArticle(articleId: string) {
+	uni.navigateTo({ url: `/pages/qq/official-article/index?id=${articleId}` })
+}
+
 export function goMembers(convId: string, manage = false) {
 	uni.navigateTo({ url: `/pages/qq/members/index?id=${convId}${manage ? '&manage=1' : ''}` })
 }
