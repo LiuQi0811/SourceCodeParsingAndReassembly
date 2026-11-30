@@ -255,6 +255,20 @@
 			}
 		},
 		{
+			"path": "pages/qq/zone-albums/index",
+			"style": {
+				"navigationBarTitleText": "我的相册",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/qq/zone-album/index",
+			"style": {
+				"navigationBarTitleText": "相册",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/zone-visitors/index",
 			"style": {
 				"navigationBarTitleText": "空间访客",

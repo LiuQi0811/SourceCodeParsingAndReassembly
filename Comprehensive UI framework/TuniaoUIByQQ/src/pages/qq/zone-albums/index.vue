@@ -1,0 +1,565 @@
+<script lang="ts" setup>
+	import { computed, ref } from 'vue'
+	import {
+		createZoneAlbum,
+		deleteZoneAlbum,
+		renameZoneAlbum,
+		zoneAlbumCover,
+		zoneAlbumPhotoCount,
+		zoneAlbumsOf,
+	} from '@/qq/store'
+	import { goZoneAlbum } from '@/qq/router'
+	import type { QQZoneAlbum } from '@/qq/types'
+
+	const ownerId = 'me'
+	const albums = computed(() => zoneAlbumsOf(ownerId))
+	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
+
+	const sheetOpen = ref(false)
+	const sheetMode = ref<'create' | 'rename'>('create')
+	const editingId = ref('')
+	const nameInput = ref('')
+	const descInput = ref('')
+
+	const sheetTitle = computed(() => (sheetMode.value === 'create' ? '新建相册' : '重命名相册'))
+	const sheetTip = computed(() =>
+		sheetMode.value === 'create'
+			? '创建后会进入相册，可以继续添加演示照片'
+			: '名称最多 12 个字，照片和封面都不会受影响'
+	)
+
+	function closeSheet() {
+		sheetOpen.value = false
+		nameInput.value = ''
+		descInput.value = ''
+		editingId.value = ''
+	}
+
+	function openCreate() {
+		sheetMode.value = 'create'
+		editingId.value = ''
+		nameInput.value = ''
+		descInput.value = ''
+		sheetOpen.value = true
+	}
+
+	function openRename(album: QQZoneAlbum) {
+		sheetMode.value = 'rename'
+		editingId.value = album.id
+		nameInput.value = album.name
+		descInput.value = ''
+		sheetOpen.value = true
+	}
+
+	function submitSheet() {
+		const name = nameInput.value.trim()
+		if (!name) {
+			uni.showToast({ title: '请输入相册名称', icon: 'none' })
+			return
+		}
+		if (sheetMode.value === 'create') {
+			const album = createZoneAlbum(ownerId, name, descInput.value)
+			if (!album) {
+				uni.showToast({ title: '名称不能为空或重复', icon: 'none' })
+				return
+			}
+			closeSheet()
+			uni.showToast({ title: '相册已创建', icon: 'none' })
+			setTimeout(() => goZoneAlbum(album.id), 350)
+			return
+		}
+		if (!renameZoneAlbum(ownerId, editingId.value, name)) {
+			uni.showToast({ title: '名称不能为空或重复', icon: 'none' })
+			return
+		}
+		closeSheet()
+		uni.showToast({ title: '已重命名', icon: 'none' })
+	}
+
+	function onMore(album: QQZoneAlbum) {
+		uni.showActionSheet({
+			itemList: ['重命名', '打开相册', '删除相册'],
+			success: (res) => {
+				if (res.tapIndex === 0) openRename(album)
+				if (res.tapIndex === 1) goZoneAlbum(album.id)
+				if (res.tapIndex === 2) confirmDelete(album)
+			},
+		})
+	}
+
+	function confirmDelete(album: QQZoneAlbum) {
+		uni.showModal({
+			title: '删除相册',
+			content: `确定删除「${album.name}」吗？相册里的 ${album.photos.length} 张照片会一起移除。`,
+			confirmColor: '#FA5151',
+			success: (res) => {
+				if (!res.confirm) return
+				if (deleteZoneAlbum(ownerId, album.id)) {
+					uni.showToast({ title: '相册已删除', icon: 'none' })
+				}
+			}
+		})
+	}
+
+	/** 供模板判断空封面 */
+	function albumCover(album: QQZoneAlbum) {
+		return zoneAlbumCover(album)
+	}
+</script>
+
+<template>
+	<view class="qq-page albums-page">
+		<qq-navbar title="我的相册">
+			<template #right>
+				<view class="albums-add" @tap="openCreate">
+					<tn-icon name="add" size="19px" color="tn-grey-dark" />
+				</view>
+			</template>
+		</qq-navbar>
+
+		<view class="albums-hero">
+			<view class="albums-hero__eyebrow">QQ 空间 · 相册</view>
+			<text class="albums-hero__title">把生活收进相册</text>
+			<text class="albums-hero__desc">照片会保存在当前浏览器，刷新后继续留在这里。</text>
+			<view class="albums-hero__stats">
+				<view class="albums-hero__stat">
+					<text class="albums-hero__value">{{ albums.length }}</text>
+					<text class="albums-hero__label">个相册</text>
+				</view>
+				<view class="albums-hero__line" />
+				<view class="albums-hero__stat">
+					<text class="albums-hero__value">{{ totalPhotos }}</text>
+					<text class="albums-hero__label">张照片</text>
+				</view>
+			</view>
+		</view>
+
+		<view class="albums-section">
+			<view class="albums-section__head">
+				<text class="albums-section__title">全部相册</text>
+				<text class="albums-section__count">{{ albums.length }} 个</text>
+			</view>
+
+			<view v-if="albums.length" class="albums-grid">
+				<view
+					v-for="album in albums"
+					:key="album.id"
+					class="album-card"
+					@tap="goZoneAlbum(album.id)"
+				>
+					<view class="album-card__cover">
+						<image
+							v-if="albumCover(album)"
+							class="album-card__image"
+							:src="albumCover(album)"
+							mode="aspectFill"
+						/>
+						<view v-else class="album-card__placeholder">
+							<tn-icon name="image" size="27px" color="rgba(255,255,255,0.68)" />
+							<text>空相册</text>
+						</view>
+						<view class="album-card__shade" />
+						<view class="album-card__badge">{{ album.photos.length }} 张</view>
+						<view class="album-card__more" @tap.stop="onMore(album)">
+							<tn-icon name="more-horizontal" size="15px" color="#FFFFFF" />
+						</view>
+						<view class="album-card__meta">
+							<text class="album-card__name">{{ album.name }}</text>
+							<text class="album-card__desc">{{ album.description || '还没有写描述' }}</text>
+						</view>
+					</view>
+				</view>
+			</view>
+
+			<view v-else class="albums-empty">
+				<qq-empty
+					icon="image"
+					title="还没有相册"
+					sub="新建一个相册，把想留下的照片放进去"
+					action-text="新建相册"
+					@action="openCreate"
+				/>
+			</view>
+		</view>
+
+		<view class="albums-footer">相册按空间主人保存，好友空间暂不提供相册管理</view>
+
+		<!-- 新建 / 重命名面板 -->
+		<view v-if="sheetOpen" class="album-mask" @tap="closeSheet">
+			<view class="album-sheet" @tap.stop>
+				<view class="album-sheet__grip" />
+				<view class="album-sheet__head">
+					<text class="album-sheet__title">{{ sheetTitle }}</text>
+					<view class="album-sheet__close" @tap="closeSheet">
+						<tn-icon name="close" size="15px" color="tn-grey" />
+					</view>
+				</view>
+
+				<view class="album-sheet__input-box">
+					<input
+						v-model="nameInput"
+						class="album-sheet__input"
+						maxlength="12"
+						placeholder="给相册起个名字"
+						placeholder-class="album-sheet__placeholder"
+						confirm-type="done"
+						@confirm="submitSheet"
+					/>
+					<text class="album-sheet__length">{{ nameInput.length }}/12</text>
+				</view>
+
+				<view v-if="sheetMode === 'create'" class="album-sheet__input-box album-sheet__desc-box">
+					<input
+						v-model="descInput"
+						class="album-sheet__input"
+						maxlength="30"
+						placeholder="写一句描述（可选）"
+						placeholder-class="album-sheet__placeholder"
+						confirm-type="done"
+						@confirm="submitSheet"
+					/>
+				</view>
+
+				<view
+					class="album-sheet__button"
+					:class="{ 'album-sheet__button--active': nameInput.trim().length }"
+					@tap="submitSheet"
+				>
+					{{ sheetMode === 'create' ? '创建相册' : '保存名称' }}
+				</view>
+				<text class="album-sheet__tip">{{ sheetTip }}</text>
+			</view>
+		</view>
+	</view>
+</template>
+
+<style lang="scss" scoped>
+	.albums-page {
+		min-height: 100vh;
+		padding-bottom: 28px;
+		background-color: var(--qq-bg);
+	}
+
+	.albums-add {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		background-color: var(--qq-card-2);
+	}
+
+	.albums-hero {
+		margin: 12px 12px 0;
+		padding: 18px 16px 15px;
+		border-radius: 16px;
+		background: linear-gradient(145deg, #7c5cff 0%, #ff7a9c 100%);
+		box-shadow: 0 8px 22px rgba(124, 92, 255, 0.23);
+	}
+
+	.albums-hero__eyebrow {
+		font-size: 9.5px;
+		letter-spacing: 1px;
+		color: rgba(255, 255, 255, 0.62);
+	}
+
+	.albums-hero__title {
+		display: block;
+		margin-top: 6px;
+		font-size: 20px;
+		font-weight: 700;
+		color: #ffffff;
+	}
+
+	.albums-hero__desc {
+		display: block;
+		margin-top: 7px;
+		font-size: 10.5px;
+		line-height: 1.6;
+		color: rgba(255, 255, 255, 0.75);
+	}
+
+	.albums-hero__stats {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		margin-top: 16px;
+	}
+
+	.albums-hero__stat {
+		display: flex;
+		align-items: baseline;
+		gap: 4px;
+	}
+
+	.albums-hero__value {
+		font-size: 23px;
+		font-weight: 700;
+		line-height: 1;
+		color: #ffffff;
+	}
+
+	.albums-hero__label {
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.albums-hero__line {
+		width: 1px;
+		height: 18px;
+		background-color: rgba(255, 255, 255, 0.25);
+	}
+
+	.albums-section {
+		margin: 13px 12px 0;
+	}
+
+	.albums-section__head {
+		display: flex;
+		align-items: center;
+		padding: 0 2px 9px;
+	}
+
+	.albums-section__title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.albums-section__count {
+		margin-left: 5px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.albums-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+
+	.album-card {
+		overflow: hidden;
+		border-radius: 13px;
+		background-color: var(--qq-card);
+		box-shadow: 0 3px 12px rgba(30, 36, 48, 0.05);
+	}
+
+	.album-card__cover {
+		position: relative;
+		aspect-ratio: 4 / 5;
+		overflow: hidden;
+		background: linear-gradient(145deg, #b8b1ff, #ffc2d0);
+	}
+
+	.album-card__image {
+		width: 100%;
+		height: 100%;
+		display: block;
+	}
+
+	.album-card__placeholder {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		width: 100%;
+		height: 100%;
+		background: linear-gradient(150deg, #8d84b7, #c38aa0);
+	}
+
+	.album-card__placeholder text {
+		font-size: 9.5px;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.album-card__shade {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(180deg, rgba(10, 14, 24, 0.05) 25%, rgba(10, 14, 24, 0.75) 100%);
+	}
+
+	.album-card__badge {
+		position: absolute;
+		left: 9px;
+		top: 9px;
+		padding: 2px 6px;
+		border-radius: 7px;
+		background-color: rgba(12, 18, 24, 0.42);
+		font-size: 9px;
+		color: rgba(255, 255, 255, 0.9);
+		backdrop-filter: blur(4px);
+	}
+
+	.album-card__more {
+		position: absolute;
+		right: 7px;
+		top: 7px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 25px;
+		height: 25px;
+		border-radius: 50%;
+		background-color: rgba(12, 18, 24, 0.38);
+	}
+
+	.album-card__meta {
+		position: absolute;
+		left: 10px;
+		right: 8px;
+		bottom: 9px;
+	}
+
+	.album-card__name {
+		display: block;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: #ffffff;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.album-card__desc {
+		display: block;
+		margin-top: 3px;
+		font-size: 9px;
+		color: rgba(255, 255, 255, 0.72);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.albums-empty {
+		padding: 4px 0 22px;
+		border-radius: 13px;
+		background-color: var(--qq-card);
+	}
+
+	.albums-footer {
+		padding: 12px 20px 4px;
+		text-align: center;
+		font-size: 10px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	.album-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(12, 18, 20, 0.46);
+	}
+
+	.album-sheet {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+		border-radius: 20px 20px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.album-sheet__grip {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 9px;
+		border-radius: 2px;
+		background-color: var(--qq-line-strong);
+		opacity: 0.55;
+	}
+
+	.album-sheet__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.album-sheet__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-sheet__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-sheet__input-box {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 12px;
+		padding: 11px 12px;
+		border-radius: 10px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-sheet__desc-box {
+		margin-top: 9px;
+	}
+
+	.album-sheet__input {
+		flex: 1;
+		height: 24px;
+		font-size: 13.5px;
+		color: var(--qq-text);
+		background: transparent;
+	}
+
+	.album-sheet__placeholder {
+		color: var(--qq-text-4);
+	}
+
+	.album-sheet__length {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.album-sheet__button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 42px;
+		margin-top: 14px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text-3);
+	}
+
+	.album-sheet__button--active {
+		background: linear-gradient(135deg, #7c5cff, #ff7a9c);
+		color: #ffffff;
+	}
+
+	.album-sheet__tip {
+		display: block;
+		margin-top: 9px;
+		text-align: center;
+		font-size: 10px;
+		line-height: 1.5;
+		color: var(--qq-text-4);
+	}
+
+	@media (max-width: 375px) {
+		.albums-hero__title {
+			font-size: 18px;
+		}
+
+		.album-card__name {
+			font-size: 12px;
+		}
+	}
+</style>

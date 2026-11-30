@@ -145,6 +145,16 @@ export function goZone(userId: string) {
 	uni.navigateTo({ url: `/pages/qq/zone/index?id=${userId}` })
 }
 
+/** 本人空间相册列表 */
+export function goZoneAlbums() {
+	uni.navigateTo({ url: '/pages/qq/zone-albums/index' })
+}
+
+/** 单个空间相册详情 */
+export function goZoneAlbum(albumId: string) {
+	uni.navigateTo({ url: `/pages/qq/zone-album/index?id=${encodeURIComponent(albumId)}` })
+}
+
 /** 本人空间的访客记录（仅自己可见） */
 export function goZoneVisitors() {
 	uni.navigateTo({ url: '/pages/qq/zone-visitors/index' })

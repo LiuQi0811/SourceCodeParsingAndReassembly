@@ -15,7 +15,7 @@ import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-act
 import { initialGroupFiles } from './group-files'
 import { walletSeed } from './wallet'
 import { initialContactGroups, contactGroupColors } from './contact-groups'
-import { initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
+import { initialZoneAlbums, initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -42,6 +42,8 @@ import type {
 	QQWalletBillType,
 	QQGuestbookEntry,
 	QQZoneVisitor,
+	QQZoneAlbum,
+	QQZonePhoto,
 	QQContactGroup,
 } from './types'
 
@@ -99,6 +101,8 @@ export const qqStore = reactive({
 	// QQ 空间访客与各用户的留言板
 	zoneVisitors: initialZoneVisitors,
 	zoneBoards: initialZoneBoards,
+	// QQ 空间相册，按空间主人分组
+	zoneAlbums: initialZoneAlbums,
 })
 
 let seq = 0
@@ -1322,6 +1326,98 @@ export function zoneVisitorTotalOf(userId: string) {
 export const todayVisitorCount = computed(
 	() => qqStore.zoneVisitors.filter((visitor) => visitor.day === '今天').length
 )
+
+/* ---------------- QQ 空间相册 ---------------- */
+
+/** 某个空间的相册列表，好友空间默认没有可管理相册 */
+export function zoneAlbumsOf(userId: string): QQZoneAlbum[] {
+	return qqStore.zoneAlbums[userId] || []
+}
+
+export function zoneAlbumById(userId: string, albumId: string) {
+	return zoneAlbumsOf(userId).find((album) => album.id === albumId)
+}
+
+/** 某个空间全部相册里的照片总数 */
+export function zoneAlbumPhotoCount(userId: string) {
+	return zoneAlbumsOf(userId).reduce((sum, album) => sum + album.photos.length, 0)
+}
+
+/** 相册封面：优先用指定封面，没有就取第一张照片 */
+export function zoneAlbumCover(album: QQZoneAlbum): string {
+	const cover = album.photos.find((photo) => photo.id === album.coverPhotoId)
+	return cover?.url || album.photos[0]?.url || ''
+}
+
+/** 新建相册，空名称或重名时返回 null */
+export function createZoneAlbum(userId: string, name: string, description = ''): QQZoneAlbum | null {
+	const text = name.trim().slice(0, 12)
+	if (!text) return null
+	const list = qqStore.zoneAlbums[userId] || (qqStore.zoneAlbums[userId] = [])
+	if (list.some((album) => album.name === text)) return null
+	const album: QQZoneAlbum = {
+		id: uid('za'),
+		name: text,
+		description: description.trim().slice(0, 30),
+		createdDay: new Date().toISOString().slice(0, 10),
+		photos: [],
+	}
+	list.unshift(album)
+	return album
+}
+
+/** 重命名相册，空名称或重名时返回 false */
+export function renameZoneAlbum(userId: string, albumId: string, name: string) {
+	const album = zoneAlbumById(userId, albumId)
+	const text = name.trim().slice(0, 12)
+	if (!album || !text) return false
+	if (zoneAlbumsOf(userId).some((item) => item.id !== albumId && item.name === text)) return false
+	album.name = text
+	return true
+}
+
+export function deleteZoneAlbum(userId: string, albumId: string) {
+	const list = qqStore.zoneAlbums[userId]
+	if (!list) return false
+	const index = list.findIndex((album) => album.id === albumId)
+	if (index < 0) return false
+	list.splice(index, 1)
+	return true
+}
+
+/** 向相册添加演示照片，返回实际新增数量 */
+export function addZonePhotos(userId: string, albumId: string, urls: string[]) {
+	const album = zoneAlbumById(userId, albumId)
+	if (!album) return 0
+	const valid = urls.filter((url) => !!url)
+	if (!valid.length) return 0
+	const photos: QQZonePhoto[] = valid.map((url) => ({
+		id: uid('zp'),
+		url,
+		caption: '刚刚添加的演示照片',
+		day: '刚刚',
+	}))
+	album.photos.unshift(...photos)
+	if (!album.coverPhotoId) album.coverPhotoId = photos[0].id
+	return photos.length
+}
+
+export function deleteZonePhoto(userId: string, albumId: string, photoId: string) {
+	const album = zoneAlbumById(userId, albumId)
+	if (!album) return false
+	const index = album.photos.findIndex((photo) => photo.id === photoId)
+	if (index < 0) return false
+	album.photos.splice(index, 1)
+	if (album.coverPhotoId === photoId) album.coverPhotoId = album.photos[0]?.id
+	return true
+}
+
+export function setZoneAlbumCover(userId: string, albumId: string, photoId: string) {
+	const album = zoneAlbumById(userId, albumId)
+	if (!album || !album.photos.some((photo) => photo.id === photoId)) return false
+	album.coverPhotoId = photoId
+	return true
+}
 
 /** 按今天 / 昨天 / 前天 / 更早分组，空分组直接略过 */
 export const zoneVisitorGroups = computed(() => {

@@ -17,6 +17,7 @@ import type {
 	QQOfficialAccount,
 	QQUser,
 	QQWalletState,
+	QQZoneAlbum,
 	QQZoneVisitor,
 } from './types'
 import { qqStore } from './store'
@@ -41,6 +42,7 @@ interface PersistedState {
 	wallet?: QQWalletState
 	zoneVisitors?: QQZoneVisitor[]
 	zoneBoards?: Record<string, QQGuestbookEntry[]>
+	zoneAlbums?: Record<string, QQZoneAlbum[]>
 	friendRequests: typeof qqStore.friendRequests
 	groupMeta: Record<string, QQGroupMeta>
 	groupTodos: QQGroupTodo[]
@@ -84,6 +86,7 @@ function makeSnapshot(): PersistedState {
 		wallet: qqStore.wallet,
 		zoneVisitors: qqStore.zoneVisitors,
 		zoneBoards: qqStore.zoneBoards,
+		zoneAlbums: qqStore.zoneAlbums,
 		friendRequests: qqStore.friendRequests,
 		groupMeta: qqStore.groupMeta,
 		groupTodos: qqStore.groupTodos,
@@ -169,6 +172,13 @@ function restorePersistedState() {
 			Object.keys(qqStore.zoneBoards).forEach((key) => delete qqStore.zoneBoards[key])
 			Object.entries(saved.zoneBoards).forEach(([userId, entries]) => {
 				if (Array.isArray(entries)) qqStore.zoneBoards[userId] = entries
+			})
+		}
+		// 旧快照没有相册字段时保留初始演示相册
+		if (saved.zoneAlbums && typeof saved.zoneAlbums === 'object') {
+			Object.keys(qqStore.zoneAlbums).forEach((key) => delete qqStore.zoneAlbums[key])
+			Object.entries(saved.zoneAlbums).forEach(([userId, albums]) => {
+				if (Array.isArray(albums)) qqStore.zoneAlbums[userId] = albums
 			})
 		}
 		replaceArray(qqStore.friendRequests, saved.friendRequests)

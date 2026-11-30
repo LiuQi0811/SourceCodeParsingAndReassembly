@@ -6,9 +6,10 @@
 		guestbookOf,
 		qqStore,
 		todayGuestbookCount,
+		zoneAlbumsOf,
 		zoneVisitorTotalOf,
 	} from '@/qq/store'
-	import { goChatWithUser, goGuestbook, goZoneVisitors } from '@/qq/router'
+	import { goChatWithUser, goGuestbook, goZoneAlbums, goZoneVisitors } from '@/qq/router'
 	import type { QQMoment, QQUser } from '@/qq/types'
 
 	const userId = ref('me')
@@ -26,9 +27,14 @@
 		qqStore.moments.filter((m) => m.userId === userId.value)
 	)
 
-	const photos = computed(() =>
-		qqStore.moments.filter((m) => m.userId === userId.value).flatMap((m) => m.images)
-	)
+	const photos = computed(() => {
+		if (isSelf.value) {
+			return zoneAlbumsOf('me').flatMap((album) => album.photos.map((photo) => photo.url))
+		}
+		return qqStore.moments.filter((m) => m.userId === userId.value).flatMap((m) => m.images)
+	})
+
+	const albumCount = computed(() => (isSelf.value ? zoneAlbumsOf('me').length : 0))
 
 	const guestbook = computed(() => guestbookOf(userId.value))
 	const guestbookToday = computed(() => todayGuestbookCount(userId.value))
@@ -52,6 +58,14 @@
 
 	function onGuestbook() {
 		goGuestbook(userId.value)
+	}
+
+	function onPhotos() {
+		if (!isSelf.value) {
+			tab.value = 'album'
+			return
+		}
+		goZoneAlbums()
 	}
 
 	function preview(index: number) {
@@ -102,9 +116,12 @@
 					<text class="zone-stat__value">{{ feed.length }}</text>
 					<text class="zone-stat__label">说说</text>
 				</view>
-				<view class="zone-stat">
+				<view class="zone-stat zone-stat--link" @tap="onPhotos">
 					<text class="zone-stat__value">{{ photos.length }}</text>
-					<text class="zone-stat__label">照片</text>
+					<view class="zone-stat__label-line">
+						<text class="zone-stat__label">照片</text>
+						<tn-icon name="right" size="9px" color="rgba(255,255,255,0.7)" />
+					</view>
 				</view>
 				<view class="zone-head__action" @tap="isSelf ? onPublish() : onMessage()">
 					{{ isSelf ? '发布说说' : '发消息' }}
@@ -157,6 +174,19 @@
 
 		<!-- 相册 -->
 		<view v-else-if="tab === 'album'" class="zone-album">
+			<view class="zone-album__head">
+				<view class="zone-album__head-info">
+					<text class="zone-album__title">空间相册</text>
+					<text class="zone-album__meta">
+						{{ isSelf ? `${albumCount} 个 · ${photos.length} 张` : `${photos.length} 张照片` }}
+					</text>
+				</view>
+				<view v-if="isSelf" class="zone-album__manage" @tap="goZoneAlbums()">
+					<tn-icon name="menu-set" size="13px" color="#7C5CFF" />
+					<text>管理</text>
+				</view>
+			</view>
+
 			<view v-if="photos.length" class="album-grid">
 				<image
 					v-for="(photo, index) in photos"
@@ -431,6 +461,44 @@
 
 	.zone-album {
 		padding: 0 12px;
+	}
+
+	.zone-album__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 12px 14px;
+		margin-bottom: 8px;
+		background-color: var(--qq-card);
+		border-radius: 12px;
+	}
+
+	.zone-album__head-info {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.zone-album__title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.zone-album__meta {
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.zone-album__manage {
+		display: flex;
+		align-items: center;
+		gap: 3px;
+		padding: 5px 10px;
+		border-radius: 999px;
+		background-color: rgba(124, 92, 255, 0.12);
+		font-size: 11.5px;
+		color: #7c5cff;
 	}
 
 	.album-grid {

@@ -28,18 +28,18 @@ npm run dev:h5
 ```
 src/
 ├─ main.ts                 # 全量注册 TnXxx 组件为 tn-xxx
-├─ pages.json              # 37 个页面 + easycom（qq-* 自动引入）
+├─ pages.json              # 39 个页面 + easycom（qq-* 自动引入）
 ├─ uni.scss / styles/qq.scss  # 主题变量与 QQ 色板、手机壳、角标、VIP 等通用样式
 ├─ qq/
 │  ├─ types.ts             # 数据类型（User / Conversation / Message / Moment ...）
 │  ├─ data.ts              # 全部 mock 数据（好友、会话、消息、动态、频道、频道动态、公众号与文章、群）
-│  ├─ store.ts             # reactive 全局 store + 业务方法（发消息/收消息/已读/置顶/免打扰/删除/批量删除/转发/建群/点赞/评论/登录/群互动/频道发布与分享/公众号已读与分享/钱包收支/好友分组）
+│  ├─ store.ts             # reactive 全局 store + 业务方法（发消息/收消息/已读/置顶/免打扰/删除/批量删除/转发/建群/点赞/评论/登录/群互动/频道发布与分享/公众号已读与分享/钱包收支/好友分组/空间相册）
 │  ├─ persist.ts           # 演示数据持久化：160ms 节流快照到 localStorage，启动先恢复再监听
 │  ├─ wallet.ts            # 钱包初始余额与账单流水
 │  ├─ contact-groups.ts    # 好友分组种子数据与新建分组主题色
-│  ├─ zone.ts              # QQ 空间访客记录与留言板种子数据
+│  ├─ zone.ts              # QQ 空间访客记录、留言板与相册种子数据
 │  ├─ group-activity.ts    # 群待办 / 群投票 / 群相册 / 群签到的演示数据
-│  └─ router.ts            # goTab / goPage / goChat / goUserDetail / goSearch / goSettings / goScan / goNewGroup / goNewFriends / goContactGroups / goContactGroup / goZone / goZoneVisitors / goGuestbook / goWallet / goMembers / goGroupFiles / goGroupManage / goGroupTodo / goGroupVote / goGroupAlbum / goGroupCheckin / goCall / goNotice / goChatHistory / goFavorites / goMyFiles / goDrafts / goChannelDetail / goBack
+│  └─ router.ts            # goTab / goPage / goChat / goUserDetail / goSearch / goSettings / goScan / goNewGroup / goNewFriends / goContactGroups / goContactGroup / goZone / goZoneAlbums / goZoneAlbum / goZoneVisitors / goGuestbook / goWallet / goMembers / goGroupFiles / goGroupManage / goGroupTodo / goGroupVote / goGroupAlbum / goGroupCheckin / goCall / goNotice / goChatHistory / goFavorites / goMyFiles / goDrafts / goChannelDetail / goBack
 ├─ styles/qq.scss        # 全局主题变量（--qq-*）与 html.qq-dark 深色皮肤
 ├─ components/
 │  ├─ qq-avatar/           # 文字头像（按名字取渐变色，可带在线点 / 群标识 / 尺寸）
@@ -86,6 +86,8 @@ src/
 │  ├─ scan/                # 扫一扫（暗色取景框）
 │  ├─ new-group/           # 建群：勾选成员 → 创建
 │  ├─ zone/                # QQ 空间：本人说说 / 相册 / 留言
+│  ├─ zone-albums/         # 我的相册：相册总览、封面色块、新建 / 重命名 / 删除
+│  ├─ zone-album/          # 相册详情：封面头图、照片墙、管理模式、添加照片、预览
 │  ├─ zone-visitors/       # 空间访客：今日 / 总访客、按日期分组、点访客进 TA 的空间
 │  └─ zone-guestbook/      # 空间留言板：写留言、按日期分组、回复 / 删除
 └─ static/qq/m1..m6.jpg    # 演示配图
@@ -164,10 +166,13 @@ src/
 69. 好友分组：联系人页点左上角「我的好友」标题行（带下拉箭头）打开底部「切换分组」面板——可选全部好友或任意分组，每项显示成员数、主题色和当前勾选；选择后联系人列表只显示该分组，标题变成分组名并变蓝，右侧计数变成「组内人数 / 全部好友」。标签筛选会同步清空，避免分组和标签叠加后看到空列表。
 70. 分组管理：分组筛选面板底部「管理分组」进入分组列表——顶部渐变卡显示分组数和好友数，下面每个分组展示成员头像、成员数与「…」菜单。点卡片进入成员勾选页，点「…」可重命名、管理成员或删除分组（删除只移除分组，不删好友）；底部「新建分组」创建后直接进入成员勾选页。
 71. 分组成员编辑：分组详情页顶部渐变随分组主题色变化，显示组名、已选人数和「完成」；下方搜索框可按昵称 / QQ 号过滤全部好友，点任意好友即时加入或移出，已加入右侧显示蓝色勾选；「清空分组」二次确认后把该组好友全部移出。所有改动写入 `qq-demo-state`，刷新后分组、成员、名称都保留。
+72. 我的相册：空间页顶部「照片」数字可直接进入相册列表，或从「相册」Tab 右上角「管理」进入。默认 2 个相册、3 张照片，2 列 4:5 封面卡显示照片数与描述，空相册用渐变色块占位；右上角「+」新建相册，卡内「…」支持打开、重命名、删除。相册名最多 12 字，描述最多 30 字，创建后自动进入详情。
+73. 相册详情：用封面图做渐变头图，下面 3 列照片墙；普通模式点照片调用系统大图预览，管理模式点照片弹出「设为封面 / 删除照片」。设为封面后头图和「封面」角标立即切换；删除封面照片会自动把封面落到剩余第一张。删除相册会二次确认，并连同相册内照片一起移除。
+74. 添加照片与持久化：详情页底部「添加照片」打开 3×2 演示图面板，可多选最多 6 张，确认后写入相册顶部；新照片自动带上演示文案，空相册加第一张时自动设封面。相册增删改、照片与封面都写入 `qq-demo-state`，刷新后保留；空间页照片总数与相册 Tab 同步，好友空间不显示「管理」入口。
 
 ## 想改成真实数据
 
-- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，空间访客与留言板种子在 `src/qq/zone.ts`，好友分组种子在 `src/qq/contact-groups.ts`，按 `types.ts` 里的结构替换即可。
+- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，空间访客、留言板与相册种子在 `src/qq/zone.ts`，好友分组种子在 `src/qq/contact-groups.ts`，按 `types.ts` 里的结构替换即可。
 - 本地演示快照的字段白名单、版本号和恢复逻辑在 `src/qq/persist.ts`；改结构后把 `VERSION` 加一即可让旧快照自动失效。
 - 所有状态读写集中在 `src/qq/store.ts`：`sendMessage()` 里现在用 `setTimeout` 造自动回复，接后端时把这里换成接口调用/WebSocket 推送，并调用 `receiveMessage()` 更新会话。
 - 路由跳转统一走 `src/qq/router.ts`，改页面路径只需改这里。
@@ -205,3 +210,4 @@ src/
 - 空间访客是本地演示：只保存 12 条固定访客和 116 的展示基数，不会随时间产生新访客；「仅自己可见」只是界面提示，没有真实权限校验。好友空间的总访客数按 QQ 号生成一个稳定演示值，并不代表真实访问量。
 - 空间留言板只支持文字（最多 80 字），不会校验敏感词，也不支持图片 / 表情包；留言只保存在当前浏览器的 `qq-demo-state`，不跨设备同步。删除权限为演示规则：主人可删自家空间全部留言，访客只能删自己留的那条；「回复」只是跳转到单聊，不会把留言引用进聊天。
 - 好友分组是本地演示：默认 4 个分组，一个好友可同时属于多个分组，分组只影响联系人筛选，不改好友关系；删除好友后，其 id 仍留在分组里但不会显示，重新添加同 id 好友会重新出现在组内。分组最多 8 个字，不能重名；分组数据的持久化字段是可选字段，旧快照会继续使用默认分组。分组筛选只作用于联系人页，不改变消息列表、群成员列表或搜索范围。
+- 空间相册是本地演示：只能从 6 张内置演示图中选照片，不读取手机相册，也不保存真实图片文件或上传服务器；相册名最多 12 字、描述最多 30 字，新建不校验重名。相册只对空间主人开放管理，好友空间仍展示原有动态图片，不能新建、重命名或添加照片。删除相册会同时移除其中的演示照片；删除单张照片后不能恢复，封面会自动落到第一张剩余照片。

@@ -1,0 +1,578 @@
+<script lang="ts" setup>
+	import { computed, ref } from 'vue'
+	import { onLoad } from '@dcloudio/uni-app'
+	import {
+		addZonePhotos,
+		deleteZonePhoto,
+		setZoneAlbumCover,
+		zoneAlbumById,
+		zoneAlbumCover,
+	} from '@/qq/store'
+	import { zonePhotoOptions } from '@/qq/zone'
+	import { goBack } from '@/qq/router'
+	import type { QQZonePhoto } from '@/qq/types'
+
+	const ownerId = 'me'
+	const albumId = ref('')
+	const manageMode = ref(false)
+	const pickerOpen = ref(false)
+	const selectedUrls = ref<string[]>([])
+
+	onLoad((options: any) => {
+		albumId.value = options?.id || ''
+	})
+
+	const album = computed(() => zoneAlbumById(ownerId, albumId.value))
+	const photos = computed(() => album.value?.photos || [])
+	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
+
+	function toggleManage() {
+		manageMode.value = !manageMode.value
+	}
+
+	function preview(index: number) {
+		if (!photos.value.length) return
+		uni.previewImage({
+			urls: photos.value.map((photo) => photo.url),
+			current: index,
+		})
+	}
+
+	function onPhotoTap(photo: QQZonePhoto, index: number) {
+		if (!manageMode.value) {
+			preview(index)
+			return
+		}
+		uni.showActionSheet({
+			itemList: ['设为封面', '删除照片'],
+			success: (res) => {
+				if (res.tapIndex === 0) setCover(photo.id)
+				if (res.tapIndex === 1) confirmDelete(photo)
+			},
+		})
+	}
+
+	function setCover(photoId: string) {
+		if (!album.value) return
+		if (setZoneAlbumCover(ownerId, album.value.id, photoId)) {
+			uni.showToast({ title: '封面已更新', icon: 'none' })
+		}
+	}
+
+	function confirmDelete(photo: QQZonePhoto) {
+		uni.showModal({
+			title: '删除照片',
+			content: '确定从相册里删除这张照片吗？',
+			confirmColor: '#FA5151',
+			success: (res) => {
+				if (!res.confirm || !album.value) return
+				if (deleteZonePhoto(ownerId, album.value.id, photo.id)) {
+					uni.showToast({ title: '照片已删除', icon: 'none' })
+				}
+			},
+		})
+	}
+
+	function openPicker() {
+		selectedUrls.value = []
+		pickerOpen.value = true
+	}
+
+	function closePicker() {
+		pickerOpen.value = false
+		selectedUrls.value = []
+	}
+
+	function toggleOption(url: string) {
+		const index = selectedUrls.value.indexOf(url)
+		if (index > -1) {
+			selectedUrls.value.splice(index, 1)
+			return
+		}
+		if (selectedUrls.value.length >= 6) {
+			uni.showToast({ title: '一次最多选 6 张', icon: 'none' })
+			return
+		}
+		selectedUrls.value.push(url)
+	}
+
+	function confirmAdd() {
+		if (!album.value || !selectedUrls.value.length) return
+		const count = addZonePhotos(ownerId, album.value.id, selectedUrls.value)
+		closePicker()
+		uni.showToast({ title: `已添加 ${count} 张照片`, icon: 'none' })
+	}
+</script>
+
+<template>
+	<view class="qq-page album-detail-page">
+		<template v-if="album">
+			<view class="album-detail-hero" :class="{ 'album-detail-hero--empty': !cover }">
+				<image v-if="cover" class="album-detail-hero__bg" :src="cover" mode="aspectFill" />
+				<view class="album-detail-hero__mask" />
+
+				<qq-navbar bg="transparent" color="#ffffff" :border="false" title="相册">
+					<template #right>
+						<view class="album-detail-manage" @tap="toggleManage">
+							{{ manageMode ? '完成' : '管理' }}
+						</view>
+					</template>
+				</qq-navbar>
+
+				<view class="album-detail-hero__body">
+					<text class="album-detail-hero__name">{{ album.name }}</text>
+					<text class="album-detail-hero__desc">
+						{{ album.description || '还没有写描述' }}
+					</text>
+					<view class="album-detail-hero__meta">
+						<text>{{ album.photos.length }} 张照片</text>
+						<view class="album-detail-hero__dot" />
+						<text>创建于 {{ album.createdDay }}</text>
+					</view>
+				</view>
+			</view>
+
+			<view class="album-photo-section">
+				<view class="album-photo-section__head">
+					<text class="album-photo-section__title">照片</text>
+					<text class="album-photo-section__count">{{ photos.length }} 张</text>
+					<text v-if="manageMode" class="album-photo-section__hint">点照片可设封面或删除</text>
+				</view>
+
+				<view v-if="photos.length" class="album-photo-grid">
+					<view
+						v-for="(photo, index) in photos"
+						:key="photo.id"
+						class="album-photo"
+						:class="{ 'album-photo--manage': manageMode }"
+						@tap="onPhotoTap(photo, index)"
+					>
+						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
+						<view v-if="photo.id === album.coverPhotoId" class="album-photo__cover">封面</view>
+						<view v-if="manageMode" class="album-photo__manage">
+							<tn-icon name="menu-set" size="14px" color="#FFFFFF" />
+						</view>
+					</view>
+				</view>
+
+				<view v-else class="album-photo-empty">
+					<qq-empty
+						icon="image"
+						title="这个相册还是空的"
+						sub="从演示相册里选几张照片放进来"
+						action-text="添加照片"
+						@action="openPicker"
+					/>
+				</view>
+			</view>
+
+			<view v-if="!manageMode && photos.length" class="album-add" @tap="openPicker">
+				<tn-icon name="add" size="17px" color="tn-white" />
+				<text>添加照片</text>
+			</view>
+			<view v-else-if="manageMode" class="album-manage-tip">管理模式：点任意照片，可设为封面或从相册删除</view>
+
+			<view class="album-detail-footer">照片只保存在当前浏览器的演示快照里，不会上传服务器</view>
+
+			<!-- 添加照片面板 -->
+			<view v-if="pickerOpen" class="album-picker-mask" @tap="closePicker">
+				<view class="album-picker" @tap.stop>
+					<view class="album-picker__grip" />
+					<view class="album-picker__head">
+						<view>
+							<text class="album-picker__title">添加照片</text>
+							<text class="album-picker__sub">从 6 张演示图里选择，可多选</text>
+						</view>
+						<view class="album-picker__close" @tap="closePicker">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<scroll-view class="album-picker__scroll" scroll-y :show-scrollbar="false">
+						<view class="album-picker__grid">
+							<view
+								v-for="option in zonePhotoOptions"
+								:key="option.url"
+								class="album-option"
+								:class="{ 'album-option--active': selectedUrls.includes(option.url) }"
+								@tap="toggleOption(option.url)"
+							>
+								<image class="album-option__image" :src="option.url" mode="aspectFill" />
+								<view class="album-option__shade" />
+								<text class="album-option__tag">{{ option.tag }}</text>
+								<view v-if="selectedUrls.includes(option.url)" class="album-option__check">
+									<tn-icon name="check" size="12px" color="tn-white" />
+								</view>
+							</view>
+						</view>
+					</scroll-view>
+
+					<view
+						class="album-picker__button"
+						:class="{ 'album-picker__button--active': selectedUrls.length }"
+						@tap="confirmAdd"
+					>
+						{{ selectedUrls.length ? `添加 ${selectedUrls.length} 张照片` : '请选择照片' }}
+					</view>
+				</view>
+			</view>
+		</template>
+
+		<view v-else class="album-missing">
+			<qq-empty
+				icon="warning"
+				title="这个相册不存在"
+				sub="可能已经被删除，请返回相册列表"
+				action-text="返回"
+				@action="goBack()"
+			/>
+		</view>
+	</view>
+</template>
+
+<style lang="scss" scoped>
+	.album-detail-page {
+		min-height: 100vh;
+		padding-bottom: 28px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-detail-hero {
+		position: relative;
+		overflow: hidden;
+		padding-bottom: 20px;
+		background: linear-gradient(150deg, #5c7cff, #9b5cff);
+		border-bottom-left-radius: 18px;
+		border-bottom-right-radius: 18px;
+	}
+
+	.album-detail-hero--empty {
+		background: linear-gradient(150deg, #8d84b7, #c38aa0);
+	}
+
+	.album-detail-hero__bg {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+
+	.album-detail-hero__mask {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(180deg, rgba(10, 12, 22, 0.24) 0%, rgba(10, 12, 22, 0.78) 100%);
+	}
+
+	.album-detail-hero :deep(.qq-navbar) {
+		position: relative;
+		z-index: 3;
+	}
+
+	.album-detail-manage {
+		padding: 5px 12px;
+		border: 1px solid rgba(255, 255, 255, 0.28);
+		border-radius: 12px;
+		background-color: rgba(255, 255, 255, 0.2);
+		font-size: 11.5px;
+		color: #ffffff;
+	}
+
+	.album-detail-hero__body {
+		position: relative;
+		z-index: 2;
+		padding: 68px 16px 0;
+	}
+
+	.album-detail-hero__name {
+		display: block;
+		font-size: 23px;
+		font-weight: 700;
+		line-height: 1.2;
+		color: #ffffff;
+		text-shadow: 0 2px 10px rgba(8, 12, 20, 0.3);
+	}
+
+	.album-detail-hero__desc {
+		display: block;
+		margin-top: 7px;
+		font-size: 11.5px;
+		color: rgba(255, 255, 255, 0.8);
+	}
+
+	.album-detail-hero__meta {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		margin-top: 13px;
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.album-detail-hero__dot {
+		width: 3px;
+		height: 3px;
+		border-radius: 50%;
+		background-color: rgba(255, 255, 255, 0.42);
+	}
+
+	.album-photo-section {
+		margin: 12px 12px 0;
+		padding: 2px 10px 10px;
+		border-radius: 13px;
+		background-color: var(--qq-card);
+	}
+
+	.album-photo-section__head {
+		display: flex;
+		align-items: center;
+		padding: 10px 2px 7px;
+	}
+
+	.album-photo-section__title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-photo-section__count {
+		margin-left: 5px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.album-photo-section__hint {
+		margin-left: auto;
+		font-size: 9.5px;
+		color: #7c5cff;
+	}
+
+	.album-photo-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 4px;
+	}
+
+	.album-photo {
+		position: relative;
+		overflow: hidden;
+		aspect-ratio: 1;
+		border-radius: 6px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-photo__image {
+		width: 100%;
+		height: 100%;
+		display: block;
+	}
+
+	.album-photo--manage .album-photo__image {
+		filter: brightness(0.72);
+	}
+
+	.album-photo__cover {
+		position: absolute;
+		left: 5px;
+		top: 5px;
+		padding: 1px 5px;
+		border-radius: 5px;
+		background-color: rgba(18, 183, 245, 0.82);
+		font-size: 8.5px;
+		color: #ffffff;
+	}
+
+	.album-photo__manage {
+		position: absolute;
+		right: 5px;
+		bottom: 5px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		background-color: rgba(10, 14, 22, 0.5);
+	}
+
+	.album-photo-empty {
+		padding: 2px 0 4px;
+	}
+
+	.album-add {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		height: 44px;
+		margin: 12px 12px 0;
+		border-radius: 13px;
+		background: linear-gradient(135deg, #7c5cff, #ff7a9c);
+		box-shadow: 0 5px 14px rgba(124, 92, 255, 0.23);
+		font-size: 13px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.album-manage-tip {
+		margin: 11px 16px 0;
+		padding: 9px 11px;
+		border-radius: 9px;
+		background-color: rgba(124, 92, 255, 0.09);
+		font-size: 10px;
+		line-height: 1.5;
+		color: #7c5cff;
+	}
+
+	.album-detail-footer {
+		padding: 12px 20px 4px;
+		text-align: center;
+		font-size: 10px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	.album-picker-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(12, 18, 20, 0.5);
+	}
+
+	.album-picker {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+		border-radius: 20px 20px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.album-picker__grip {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 9px;
+		border-radius: 2px;
+		background-color: var(--qq-line-strong);
+		opacity: 0.55;
+	}
+
+	.album-picker__head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+	}
+
+	.album-picker__title {
+		display: block;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-picker__sub {
+		display: block;
+		margin-top: 4px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.album-picker__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-picker__scroll {
+		max-height: 290px;
+		margin-top: 10px;
+	}
+
+	.album-picker__grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 5px;
+	}
+
+	.album-option {
+		position: relative;
+		overflow: hidden;
+		aspect-ratio: 1;
+		border-radius: 7px;
+		border: 1.5px solid transparent;
+		box-sizing: border-box;
+	}
+
+	.album-option--active {
+		border-color: #12b7f5;
+	}
+
+	.album-option__image {
+		width: 100%;
+		height: 100%;
+		display: block;
+	}
+
+	.album-option__shade {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(180deg, rgba(10, 14, 22, 0) 45%, rgba(10, 14, 22, 0.62) 100%);
+	}
+
+	.album-option__tag {
+		position: absolute;
+		left: 6px;
+		bottom: 5px;
+		font-size: 9px;
+		color: rgba(255, 255, 255, 0.9);
+	}
+
+	.album-option__check {
+		position: absolute;
+		right: 5px;
+		top: 5px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		background-color: #12b7f5;
+	}
+
+	.album-picker__button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 42px;
+		margin-top: 12px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text-3);
+	}
+
+	.album-picker__button--active {
+		background: linear-gradient(135deg, #7c5cff, #ff7a9c);
+		color: #ffffff;
+	}
+
+	.album-missing {
+		padding-top: 70px;
+	}
+
+	@media (max-width: 375px) {
+		.album-detail-hero__name {
+			font-size: 21px;
+		}
+
+		.album-picker__scroll {
+			max-height: 250px;
+		}
+	}
+</style>

@@ -243,6 +243,25 @@ export interface QQGuestbookEntry {
 	time: string
 }
 
+/** QQ 空间相册里的一张照片 */
+export interface QQZonePhoto {
+	id: string
+	url: string
+	caption?: string
+	day?: string
+}
+
+/** QQ 空间相册（按空间主人分组存放） */
+export interface QQZoneAlbum {
+	id: string
+	name: string
+	description: string
+	/** 封面照片 id；空相册为空 */
+	coverPhotoId?: string
+	createdDay: string
+	photos: QQZonePhoto[]
+}
+
 export interface QQChannel {
 	id: string
 	name: string
