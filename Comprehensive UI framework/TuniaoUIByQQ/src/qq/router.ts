@@ -69,6 +69,10 @@ export function goOfficialArticle(articleId: string) {
 	uni.navigateTo({ url: `/pages/qq/official-article/index?id=${articleId}` })
 }
 
+export function goWallet() {
+	uni.navigateTo({ url: '/pages/qq/wallet/index' })
+}
+
 export function goMembers(convId: string, manage = false) {
 	uni.navigateTo({ url: `/pages/qq/members/index?id=${convId}${manage ? '&manage=1' : ''}` })
 }

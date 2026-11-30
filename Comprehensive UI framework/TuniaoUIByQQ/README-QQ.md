@@ -28,15 +28,16 @@ npm run dev:h5
 ```
 src/
 ├─ main.ts                 # 全量注册 TnXxx 组件为 tn-xxx
-├─ pages.json              # 32 个页面 + easycom（qq-* 自动引入）
+├─ pages.json              # 33 个页面 + easycom（qq-* 自动引入）
 ├─ uni.scss / styles/qq.scss  # 主题变量与 QQ 色板、手机壳、角标、VIP 等通用样式
 ├─ qq/
 │  ├─ types.ts             # 数据类型（User / Conversation / Message / Moment ...）
 │  ├─ data.ts              # 全部 mock 数据（好友、会话、消息、动态、频道、频道动态、公众号与文章、群）
-│  ├─ store.ts             # reactive 全局 store + 业务方法（发消息/收消息/已读/置顶/免打扰/删除/批量删除/转发/建群/点赞/评论/登录/群互动/频道发布与分享/公众号已读与分享）
+│  ├─ store.ts             # reactive 全局 store + 业务方法（发消息/收消息/已读/置顶/免打扰/删除/批量删除/转发/建群/点赞/评论/登录/群互动/频道发布与分享/公众号已读与分享/钱包收支）
 │  ├─ persist.ts           # 演示数据持久化：160ms 节流快照到 localStorage，启动先恢复再监听
+│  ├─ wallet.ts            # 钱包初始余额与账单流水
 │  ├─ group-activity.ts    # 群待办 / 群投票 / 群相册 / 群签到的演示数据
-│  └─ router.ts            # goTab / goPage / goChat / goUserDetail / goSearch / goSettings / goScan / goNewGroup / goZone / goMembers / goGroupFiles / goGroupManage / goGroupTodo / goGroupVote / goGroupAlbum / goGroupCheckin / goCall / goNotice / goChatHistory / goFavorites / goMyFiles / goDrafts / goChannelDetail / goBack
+│  └─ router.ts            # goTab / goPage / goChat / goUserDetail / goSearch / goSettings / goScan / goNewGroup / goZone / goWallet / goMembers / goGroupFiles / goGroupManage / goGroupTodo / goGroupVote / goGroupAlbum / goGroupCheckin / goCall / goNotice / goChatHistory / goFavorites / goMyFiles / goDrafts / goChannelDetail / goBack
 ├─ styles/qq.scss        # 全局主题变量（--qq-*）与 html.qq-dark 深色皮肤
 ├─ components/
 │  ├─ qq-avatar/           # 文字头像（按名字取渐变色，可带在线点 / 群标识 / 尺寸）
@@ -59,6 +60,7 @@ src/
 │  ├─ mine/                # 我的：蓝色头部、SVIP、数据卡、八宫格、设置入口
 │  ├─ chat/                # 聊天：气泡、图片/视频/位置/名片/红包/转账/文件/语音/群互动卡片、草稿、@我提醒、时间分组、未读分隔、送达状态、引用定位、表情、相册、自动回复、语音/视频通话入口
 │  ├─ chat-info/           # 单聊信息：资料头、共同群聊、查找/清空记录、免打扰/置顶、备注、黑名单、投诉、删除会话
+│  ├─ wallet/              # 我的钱包：余额头图、充值/提现/收付款码、本月收支、账单筛选与详情
 │  ├─ group-info/          # 群聊信息：群公告、群成员、群文件、群管理入口、免打扰/置顶、退出群聊
 │  ├─ group-files/         # 群文件：汇总卡、搜索、上传、持久化、发送到聊天菜单
 │  ├─ members/             # 群成员：群主/管理员分组、搜索、点成员进资料卡（支持管理模式批量操作、非好友成员加好友）
@@ -147,10 +149,13 @@ src/
 60. 公众号列表：联系人页点「公众号」进入——橙色渐变头部展示订阅数量和未读文章数，下面两张账号卡显示头像、认证标记、分类和未读角标；点卡片按公众号筛选推送，再点恢复正常，右侧「全部」可以一键清掉筛选。
 61. 文章详情：点推送卡片进入文章——大图封面、公众号认证信息、标题与摘要、分段正文；打开即标记已读，返回后联系人页的公众号角标和文章「未读」状态同步变化，刷新后仍保留。底部提供「分享到聊天」和「进入公众号」。
 62. 文章分享：分享面板列出全部单聊 / 群聊，选择后发送一张带「公众号文章」标签的卡片；聊天中点击卡片会回到对应文章，卡片标题、摘要和公众号来源都会保留。
+63. 我的钱包：「我的」页的钱包快捷卡或八宫格进入——绿色渐变余额头图，点眼睛可隐藏金额；展示本月收入、支出与账单笔数，下面按日期分组列出全部收支，可按「全部 / 收入 / 支出」筛选。
+64. 充值提现：余额头图里「充值」可选 ¥50 / 100 / 200 / 500 或手填金额，确认后余额立即增加并生成「充值到账」账单；「提现」默认填入全部余额，可改成任意金额，确认后扣减零钱并生成提现账单。两者都写入本地快照，刷新后保持。
+65. 收付款与账单详情：点「收付款」打开带二维码的付款 / 收款面板，两个页签可切换；点任意账单打开详情，显示金额方向、交易类型、时间、支付方式、交易单号和成功状态，点交易单号可复制。红包和转账与钱包打通：发红包 / 单聊转账从零钱扣除并记支出，领取别人的红包 / 收款把金额存入零钱并记收入。
 
 ## 想改成真实数据
 
-- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，按 `types.ts` 里的结构替换即可。
+- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，按 `types.ts` 里的结构替换即可。
 - 本地演示快照的字段白名单、版本号和恢复逻辑在 `src/qq/persist.ts`；改结构后把 `VERSION` 加一即可让旧快照自动失效。
 - 所有状态读写集中在 `src/qq/store.ts`：`sendMessage()` 里现在用 `setTimeout` 造自动回复，接后端时把这里换成接口调用/WebSocket 推送，并调用 `receiveMessage()` 更新会话。
 - 路由跳转统一走 `src/qq/router.ts`，改页面路径只需改这里。
@@ -178,6 +183,7 @@ src/
 - 频道动态、点赞、评论、加入状态、新建频道以及本人动态的编辑/删除都只保存在当前浏览器的 `qq-demo-state` 快照里；发动态只能从 6 张演示图中选图，不会读取手机相册；分享只生成聊天卡片，不会发出真实通知。删除动态后旧分享卡片不会自动消失，点开时只提示动态已被删除。
 - 单聊信息页的「共同群聊」按演示关系计算：产品设计组对全部联系人均显示为共同群，前端小分队只对 6 位核心成员显示；没有真实群成员关系表。清空聊天记录只清本地消息与预览，不删除本地快照里的会话；删除会话会移除消息列表里的会话，历史消息缓存仍留在内存中，暂不支持恢复。
 - 公众号只有极客公园和徐州发布两个演示账号、四篇文章；阅读状态、未读角标和文章分享卡片都只写入当前浏览器的 `qq-demo-state`，不会真正订阅、推送或打开外部链接。文章封面复用聊天演示图片，正文为本地静态文案。
+- 钱包是本地演示，不接入真实支付：充值 / 提现 / 收付款码都不会产生资金流，二维码仅用于视觉展示；红包和转账只在演示余额里记账，初始余额 286.50 元，余额不足时会拦截发送。所有账单存在浏览器本地快照里，清空演示数据后恢复初始 8 条账单。
 - 红包 / 转账为交互演示：金额、领取状态只存在本地 store 与快照里，不接支付，也不会产生真实资金变动。
 - 批量转发只在本地会话之间复制消息，目标会话未读按现有 `appendMessage` 逻辑归零，不模拟服务端转发记录或转发回执。
 - 消息时间分组只解析现有 demo 的 `HH:mm` 文本并配合手写 `day` 字段，没有接入真实时间戳；跨年 / 跨月排序需要换成 Date 字段。

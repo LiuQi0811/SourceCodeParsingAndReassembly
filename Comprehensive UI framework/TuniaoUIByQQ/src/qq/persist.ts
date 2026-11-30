@@ -14,6 +14,7 @@ import type {
 	QQGroupVote,
 	QQOfficialAccount,
 	QQUser,
+	QQWalletState,
 } from './types'
 import { qqStore } from './store'
 
@@ -33,6 +34,7 @@ interface PersistedState {
 	channels: typeof qqStore.channels
 	officialAccounts?: QQOfficialAccount[]
 	channelPosts?: QQChannelPost[]
+	wallet?: QQWalletState
 	friendRequests: typeof qqStore.friendRequests
 	groupMeta: Record<string, QQGroupMeta>
 	groupTodos: QQGroupTodo[]
@@ -72,6 +74,7 @@ function makeSnapshot(): PersistedState {
 		channels: qqStore.channels,
 		officialAccounts: qqStore.officialAccounts,
 		channelPosts: qqStore.channelPosts,
+		wallet: qqStore.wallet,
 		friendRequests: qqStore.friendRequests,
 		groupMeta: qqStore.groupMeta,
 		groupTodos: qqStore.groupTodos,
@@ -146,6 +149,10 @@ function restorePersistedState() {
 		replaceArray(qqStore.channels, saved.channels)
 		if (Array.isArray(saved.officialAccounts)) replaceArray(qqStore.officialAccounts, saved.officialAccounts)
 		if (Array.isArray(saved.channelPosts)) replaceArray(qqStore.channelPosts, saved.channelPosts)
+		if (saved.wallet && typeof saved.wallet.balance === 'number' && Array.isArray(saved.wallet.bills)) {
+			qqStore.wallet.balance = saved.wallet.balance
+			replaceArray(qqStore.wallet.bills, saved.wallet.bills)
+		}
 		replaceArray(qqStore.friendRequests, saved.friendRequests)
 		replaceArray(qqStore.groupTodos, saved.groupTodos)
 		replaceArray(qqStore.groupVotes, saved.groupVotes)

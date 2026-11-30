@@ -114,6 +114,13 @@
 			}
 		},
 		{
+			"path": "pages/qq/wallet/index",
+			"style": {
+				"navigationBarTitleText": "QQ钱包",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/official/index",
 			"style": {
 				"navigationBarTitleText": "公众号",

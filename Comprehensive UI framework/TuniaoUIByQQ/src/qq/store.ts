@@ -13,6 +13,7 @@ import {
 } from './data'
 import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-activity'
 import { initialGroupFiles } from './group-files'
+import { walletSeed } from './wallet'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -35,6 +36,8 @@ import type {
 	QQDevice,
 	QQDynamicScope,
 	QQFontScale,
+	QQWalletBill,
+	QQWalletBillType,
 } from './types'
 
 export const qqStore = reactive({
@@ -85,6 +88,8 @@ export const qqStore = reactive({
 	groupCheckins: {} as Record<string, QQGroupCheckin>,
 	// 群文件：按会话 id 保存，上传后会随演示快照持久化
 	groupFiles: initialGroupFiles,
+	// 钱包余额与账单（本地演示，充值 / 提现 / 红包转账共用）
+	wallet: walletSeed,
 })
 
 let seq = 0
@@ -621,8 +626,74 @@ export function receiveText(convId: string, senderId: string, text: string, ment
 	return appendMessage(convId, msg)
 }
 
+/** 金额保留两位小数，避免浮点误差累积 */
+function roundMoney(value: number) {
+	return Math.round((Number(value) || 0) * 100) / 100
+}
+
+/** 追加一条钱包账单 */
+export function addWalletBill(
+	amount: number,
+	direction: 'income' | 'expense',
+	title: string,
+	type: QQWalletBillType,
+	subtitle?: string
+): QQWalletBill {
+	const bill: QQWalletBill = {
+		id: uid('wallet-bill'),
+		type,
+		title,
+		subtitle,
+		amount: roundMoney(Math.abs(amount)),
+		direction,
+		day: '今天',
+		time: nowTime(),
+		serial: `QQW${String(Date.now()).slice(-12)}`,
+	}
+	qqStore.wallet.bills.unshift(bill)
+	return bill
+}
+
+/** 钱包是否够付 */
+export function walletCanAfford(amount: number) {
+	return roundMoney(amount) > 0 && roundMoney(amount) <= qqStore.wallet.balance + 0.0001
+}
+
+/** 钱包支出：成功时扣余额并写一条支出账单 */
+export function walletSpend(amount: number, title: string, type: QQWalletBillType, subtitle?: string) {
+	const value = roundMoney(amount)
+	if (!walletCanAfford(value)) return false
+	qqStore.wallet.balance = roundMoney(qqStore.wallet.balance - value)
+	addWalletBill(value, 'expense', title, type, subtitle)
+	return true
+}
+
+/** 钱包入账：增加余额并写一条收入账单 */
+export function walletReceive(amount: number, title: string, type: QQWalletBillType, subtitle?: string) {
+	const value = roundMoney(amount)
+	if (value <= 0) return false
+	qqStore.wallet.balance = roundMoney(qqStore.wallet.balance + value)
+	addWalletBill(value, 'income', title, type, subtitle)
+	return true
+}
+
+/** 充值到零钱（演示走微信支付） */
+export function rechargeWallet(amount: number) {
+	return walletReceive(amount, '充值到账', 'recharge', '微信支付（演示）')
+}
+
+/** 提现到演示银行卡 */
+export function withdrawWallet(amount: number) {
+	return walletSpend(amount, '提现到银行卡', 'withdraw', '招商银行储蓄卡（8888）')
+}
+
 /** 我发一个红包 */
 export function sendRedPacket(convId: string, amount: number, note: string) {
+	const value = roundMoney(Math.max(0.01, Number(amount) || 0))
+	const conv = findConversation(convId)
+	if (!walletSpend(value, `发红包 · ${conv?.name || '群聊'}`, 'redpacket', note.trim() || '恭喜发财，大吉大利')) {
+		return null
+	}
 	const msg: QQMessage = {
 		id: uid('msg'),
 		convId,
@@ -630,7 +701,7 @@ export function sendRedPacket(convId: string, amount: number, note: string) {
 		type: 'redpacket',
 		text: note,
 		payment: {
-			amount: Math.max(0.01, Number(amount) || 0),
+			amount: value,
 			note: note.trim() || '恭喜发财，大吉大利',
 			status: 'pending',
 		},
@@ -641,7 +712,12 @@ export function sendRedPacket(convId: string, amount: number, note: string) {
 
 /** 我发一笔转账（仅单聊） */
 export function sendTransfer(convId: string, amount: number, note: string) {
+	const value = roundMoney(Math.max(0.01, Number(amount) || 0))
 	const conv = findConversation(convId)
+	const target = conv?.type === 'single' ? findUser(conv.targetId) : null
+	if (!walletSpend(value, `转账给${target?.name || '好友'}`, 'transfer', note.trim() || '转账')) {
+		return null
+	}
 	const msg: QQMessage = {
 		id: uid('msg'),
 		convId,
@@ -649,7 +725,7 @@ export function sendTransfer(convId: string, amount: number, note: string) {
 		type: 'transfer',
 		text: note,
 		payment: {
-			amount: Math.max(0.01, Number(amount) || 0),
+			amount: value,
 			note: note.trim() || '转账',
 			status: 'pending',
 			toId: conv?.type === 'single' ? conv.targetId : undefined,
@@ -707,12 +783,19 @@ export function sendContactCard(convId: string, user: QQUser) {
 	return appendMessage(convId, msg)
 }
 
-/** 点开别人发来的红包 / 转账，标记为已领取 */
+/** 点开别人发来的红包 / 转账，标记为已领取并存入零钱 */
 export function receivePayment(convId: string, msgId: string) {
 	const msg = (qqStore.messages[convId] || []).find((item) => item.id === msgId)
 	if (!msg || !msg.payment || msg.senderId === 'me') return false
 	if (msg.payment.status === 'received') return false
 	msg.payment.status = 'received'
+	const sender = findUser(msg.senderId)
+	const amount = roundMoney(msg.payment.amount)
+	if (msg.type === 'redpacket') {
+		walletReceive(amount, `收到${sender.name}的红包`, 'redpacket', `来自${sender.name}`)
+	} else {
+		walletReceive(amount, `收到${sender.name}的转账`, 'transfer', msg.payment.note || '转账')
+	}
 	return true
 }
 

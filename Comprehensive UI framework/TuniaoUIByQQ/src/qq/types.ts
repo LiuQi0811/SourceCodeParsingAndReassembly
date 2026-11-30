@@ -333,3 +333,28 @@ export interface QQGroupCheckin {
 	board: QQGroupCheckinEntry[]
 }
 
+/** 钱包账单类型 */
+export type QQWalletBillType = 'recharge' | 'withdraw' | 'transfer' | 'redpacket' | 'payment' | 'bonus' | 'refund'
+
+/** 钱包账单 */
+export interface QQWalletBill {
+	id: string
+	type: QQWalletBillType
+	title: string
+	subtitle?: string
+	/** 正数，方向由 direction 决定 */
+	amount: number
+	direction: 'income' | 'expense'
+	day: string
+	time: string
+	serial: string
+}
+
+/** 钱包状态 */
+export interface QQWalletState {
+	/** 零钱余额 */
+	balance: number
+	bills: QQWalletBill[]
+}
+
+

@@ -554,10 +554,15 @@
 			uni.showToast({ title: '请输入正确的金额', icon: 'none' })
 			return
 		}
-		if (payKind.value === 'redpacket') {
-			sendRedPacket(conv.value.id, amount, payNote.value)
-		} else {
-			sendTransfer(conv.value.id, amount, payNote.value)
+		if (payKind.value === 'redpacket' || payKind.value === 'transfer') {
+			const sent =
+				payKind.value === 'redpacket'
+					? sendRedPacket(conv.value.id, amount, payNote.value)
+					: sendTransfer(conv.value.id, amount, payNote.value)
+			if (!sent) {
+				uni.showToast({ title: '零钱余额不足，请先去钱包充值', icon: 'none' })
+				return
+			}
 		}
 		const sentKind = payKind.value
 		payKind.value = ''

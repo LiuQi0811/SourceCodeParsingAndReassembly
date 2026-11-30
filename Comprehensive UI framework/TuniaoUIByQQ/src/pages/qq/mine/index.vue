@@ -2,7 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { logout, qqStore, totalContacts } from '@/qq/store'
-	import { goDrafts, goFavorites, goMyFiles, goScan, goSettings, goUserDetail, goZone, TAB_PATHS } from '@/qq/router'
+	import { goDrafts, goFavorites, goMyFiles, goScan, goSettings, goUserDetail, goWallet, goZone, TAB_PATHS } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
 	onLoad(() => {
@@ -32,6 +32,7 @@
 	]
 
 	function onGrid(key: string) {
+		if (key === 'wallet') return goWallet()
 		if (key === 'zone' || key === 'album') return goZone('me')
 		if (key === 'favor') return goFavorites()
 		if (key === 'file') return goMyFiles()
@@ -126,6 +127,21 @@
 			<view class="mine-stats__item mine-stats__item--last">
 				<text class="mine-stats__value">128</text>
 				<text class="mine-stats__label">访客</text>
+			</view>
+		</view>
+
+		<!-- 钱包快捷卡 -->
+		<view class="mine-wallet" @tap="goWallet">
+			<view class="mine-wallet__icon">
+				<tn-icon name="money" size="21px" color="#0E9D6C" />
+			</view>
+			<view class="mine-wallet__info">
+				<text class="mine-wallet__title">我的钱包</text>
+				<text class="mine-wallet__desc">零钱 ¥{{ qqStore.wallet.balance.toFixed(2) }} · {{ qqStore.wallet.bills.length }} 笔账单</text>
+			</view>
+			<view class="mine-wallet__action">
+				<text>查看</text>
+				<tn-icon name="right" size="13px" color="#0E9D6C" />
 			</view>
 		</view>
 
@@ -371,6 +387,57 @@
 		margin-top: 5px;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.mine-wallet {
+		position: relative;
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin: 10px 12px 0;
+		padding: 11px 13px;
+		border-radius: 12px;
+		background: linear-gradient(135deg, var(--qq-card), var(--qq-card-2));
+		border: 1px solid rgba(14, 157, 108, 0.12);
+		box-shadow: 0 4px 14px rgba(14, 157, 108, 0.08);
+	}
+
+	.mine-wallet__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 38px;
+		height: 38px;
+		border-radius: 11px;
+		background-color: rgba(14, 157, 108, 0.1);
+	}
+
+	.mine-wallet__info {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.mine-wallet__title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.mine-wallet__desc {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.mine-wallet__action {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		font-size: 10px;
+		color: #0e9d6c;
 	}
 
 	.vip-card {
