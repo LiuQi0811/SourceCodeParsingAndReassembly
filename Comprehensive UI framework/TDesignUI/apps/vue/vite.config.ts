@@ -7,6 +7,8 @@ import Components from 'unplugin-vue-components/vite';
 import { TDesignResolver } from '@tdesign-vue-next/auto-import-resolver';
 
 export default defineConfig({
+  // 演示数据从 demo-domain 的 fixtures 目录出，两端共用同一份，不在各自 public 里复制
+  publicDir: fileURLToPath(new URL('../../packages/demo-domain/fixtures', import.meta.url)),
   plugins: [
     vue(),
     vueJsx(),

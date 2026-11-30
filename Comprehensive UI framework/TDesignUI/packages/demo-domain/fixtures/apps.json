@@ -1,0 +1,66 @@
+[
+  {
+    "id": "A-2001",
+    "name": "交易中台",
+    "owner": "张立",
+    "category": "中台",
+    "status": "online",
+    "updatedAt": "2026-11-30"
+  },
+  {
+    "id": "A-2002",
+    "name": "商品详情页",
+    "owner": "李雯",
+    "category": "电商",
+    "status": "online",
+    "updatedAt": "2026-11-29"
+  },
+  {
+    "id": "A-2003",
+    "name": "优惠券中心",
+    "owner": "王卓",
+    "category": "营销",
+    "status": "building",
+    "updatedAt": "2026-11-28"
+  },
+  {
+    "id": "A-2004",
+    "name": "订单履约台",
+    "owner": "赵敏",
+    "category": "电商",
+    "status": "offline",
+    "updatedAt": "2026-11-20"
+  },
+  {
+    "id": "A-2005",
+    "name": "权限管理控制台",
+    "owner": "陈屿",
+    "category": "中台",
+    "status": "online",
+    "updatedAt": "2026-11-27"
+  },
+  {
+    "id": "A-2006",
+    "name": "数据看板",
+    "owner": "孙可",
+    "category": "工具",
+    "status": "online",
+    "updatedAt": "2026-11-26"
+  },
+  {
+    "id": "A-2007",
+    "name": "活动落地页生成器",
+    "owner": "周然",
+    "category": "营销",
+    "status": "building",
+    "updatedAt": "2026-11-30"
+  },
+  {
+    "id": "A-2008",
+    "name": "接口调试工具",
+    "owner": "吴迪",
+    "category": "工具",
+    "status": "offline",
+    "updatedAt": "2026-11-18"
+  }
+]

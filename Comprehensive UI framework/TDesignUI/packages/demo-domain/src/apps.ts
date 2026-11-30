@@ -211,6 +211,10 @@ export function nextAppId(items: readonly AppItem[]): string {
   return `A-${highestSeq(items) + 1}`;
 }
 
+export type AppListStatus = 'loading' | 'ready' | 'error';
+/** 异步数据源：真实项目里是 http 调用，测试里是一个断言函数 */
+export type AppSource = () => Promise<readonly AppItem[]>;
+
 export interface AppListSnapshot {
   filter: AppFilter;
   page: number;
@@ -218,6 +222,9 @@ export interface AppListSnapshot {
   result: PageResult<AppItem>;
   summary: Record<AppStatus, number>;
   totalItems: number;
+  status: AppListStatus;
+  /** 仅 status === 'error' 时有值，直接可展示 */
+  error: string;
 }
 
 export interface AppListStore {
@@ -231,19 +238,27 @@ export interface AppListStore {
   reset: () => void;
   addApp: (input: AppInput, today?: Date) => AppItem;
   removeApp: (id: string) => boolean;
+  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */
+  refresh: () => Promise<boolean>;
 }
 
 /**
  * 列表状态机：筛选条件、页码、派生结果都在这里算。
  * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。
+ * 传了 source 就进入「远端模式」：初始 loading，由 refresh 填充数据。
  */
 export function createAppListStore(
   initialItems: readonly AppItem[] = APP_CATALOG,
   pageSize = 4,
+  source?: AppSource,
 ): AppListStore {
-  let list: AppItem[] = [...initialItems];
+  let list: AppItem[] = source ? [] : [...initialItems];
   let filter: AppFilter = { ...DEFAULT_FILTER };
   let page = 1;
+  let status: AppListStatus = source ? 'loading' : 'ready';
+  let error = '';
+  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
+  let ticket = 0;
   // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号
   let seq = highestSeq(initialItems) + 1;
   const listeners = new Set<(snapshot: AppListSnapshot) => void>();
@@ -259,6 +274,8 @@ export function createAppListStore(
       result,
       summary: summarizeApps(filtered),
       totalItems: list.length,
+      status,
+      error,
     };
   };
 
@@ -330,11 +347,30 @@ export function createAppListStore(
       emit();
       return true;
     },
+    refresh: async () => {
+      if (!source) return true;
+      ticket += 1;
+      const current = ticket;
+      status = 'loading';
+      error = '';
+      emit();
+      try {
+        const next = await source();
+        if (current !== ticket) return false;
+        list = [...next];
+        // 远端数据可能自带更大编号，计数器跟着抬上去，避免新增时撞号
+        seq = Math.max(seq, highestSeq(next) + 1);
+        status = 'ready';
+        emit();
+        return true;
+      } catch (cause) {
+        if (current !== ticket) return false;
+        status = 'error';
+        // 失败保留旧数据：界面上还能看到上次的结果 + 一条错误提示
+        error = cause instanceof Error ? cause.message : String(cause);
+        emit();
+        return false;
+      }
+    },
   };
 }
-
-/**
- * 应用级共享单例：同一份应用里所有页面共用这一个 store，
- * 「新建应用」页写入后，列表页订阅会立刻收到新快照，不需要额外的事件总线。
- */
-export const appListStore = createAppListStore();

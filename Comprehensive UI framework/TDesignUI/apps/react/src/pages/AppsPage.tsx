@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   Divider,
@@ -26,6 +27,10 @@ export default function AppsPage() {
   const store = appListStore;
   const [snapshot, setSnapshot] = useState(store.get());
   useEffect(() => store.subscribe(setSnapshot), [store]);
+  // 数据来自远端：挂载后拉一次，失败可点重试
+  useEffect(() => {
+    void store.refresh();
+  }, [store]);
 
   const categoryText = (value: string) => (value === ALL ? '全部分类' : value);
   const statusText = (value: string) =>
@@ -109,40 +114,61 @@ export default function AppsPage() {
         </Card>
 
         <Card bordered title="列表">
-          {snapshot.result.total === 0 ? (
-            <div className="tds-empty">
-              <Empty description="没有匹配的应用，试试放宽筛选条件" />
-            </div>
+          {snapshot.status === 'loading' && snapshot.totalItems === 0 ? (
+            <Alert theme="info" message="正在加载应用数据…" />
           ) : (
-            <div className="tds-grid">
-              {snapshot.result.rows.map((row) => (
-                <div key={row.id} className="tds-item">
-                  <div className="tds-item-head">
-                    <span className="tds-item-name">{row.name}</span>
-                    <div className="tds-item-actions">
-                      <Tag theme={statusTheme(row.status)} variant="light">
-                        {statusLabel(row.status)}
-                      </Tag>
-                      <Popconfirm
-                        theme="danger"
-                        content={`删除后不可恢复，确定删除「${row.name}」？`}
-                        onConfirm={() => store.removeApp(row.id)}
-                      >
-                        <Button theme="danger" variant="text" size="small">
-                          删除
-                        </Button>
-                      </Popconfirm>
-                    </div>
-                  </div>
-                  <div className="tds-item-meta">
-                    <span>{row.id}</span>
-                    <span>{row.category}</span>
-                    <span>负责人 {row.owner}</span>
-                    <span>更新 {row.updatedAt}</span>
-                  </div>
+            <>
+              {snapshot.status === 'error' ? (
+                <Space align="center" style={{ width: '100%' }}>
+                  <Alert theme="error" message={snapshot.error} />
+                  <Button size="small" variant="outline" onClick={() => void store.refresh()}>
+                    重试
+                  </Button>
+                </Space>
+              ) : null}
+
+              {snapshot.result.total === 0 ? (
+                <div className="tds-empty">
+                  <Empty
+                    description={
+                      snapshot.status === 'error'
+                        ? '数据没加载出来，点上面的重试'
+                        : '没有匹配的应用，试试放宽筛选条件'
+                    }
+                  />
                 </div>
-              ))}
-            </div>
+              ) : (
+                <div className="tds-grid">
+                  {snapshot.result.rows.map((row) => (
+                    <div key={row.id} className="tds-item">
+                      <div className="tds-item-head">
+                        <span className="tds-item-name">{row.name}</span>
+                        <div className="tds-item-actions">
+                          <Tag theme={statusTheme(row.status)} variant="light">
+                            {statusLabel(row.status)}
+                          </Tag>
+                          <Popconfirm
+                            theme="danger"
+                            content={`删除后不可恢复，确定删除「${row.name}」？`}
+                            onConfirm={() => store.removeApp(row.id)}
+                          >
+                            <Button theme="danger" variant="text" size="small">
+                              删除
+                            </Button>
+                          </Popconfirm>
+                        </div>
+                      </div>
+                      <div className="tds-item-meta">
+                        <span>{row.id}</span>
+                        <span>{row.category}</span>
+                        <span>负责人 {row.owner}</span>
+                        <span>更新 {row.updatedAt}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
 
           <Divider />

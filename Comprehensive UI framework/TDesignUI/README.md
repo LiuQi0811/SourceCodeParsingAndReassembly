@@ -33,7 +33,7 @@ npm run dev:vue                   # 只起 Vue 端 → http://localhost:5180
 npm run dev:react                 # 只起 React 端 → http://localhost:5190
 npm run build:all                 # 两端分别构建
 npm run typecheck                 # 两端各跑一次 tsc --noEmit
-npm test                          # 跑 packages 单测（vitest，117 个用例）
+npm test                          # 跑 packages 单测（vitest，131 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -179,6 +179,30 @@ try {
 - `204 / 205` 或空 body 返回 `undefined`（不是 `null`），调用方不用猜
 - `fetchImpl` 可注入，纯粹为了测试：19 个用例覆盖超时、取消、网络失败、非 JSON 错误体、声明 JSON 却解析失败，全部用假 fetch 跑，不发真实请求
 
+## 数据从哪来：`/apps.json` + `refresh()`
+
+`packages/demo-domain/fixtures/apps.json` 是列表的数据源，两端共用同一份，所以两边的 `vite.config.ts` 都把 `publicDir` 指过去：
+
+```ts
+publicDir: fileURLToPath(new URL('../../packages/demo-domain/fixtures', import.meta.url)),
+```
+
+于是 dev 与 build 都天然有 `/apps.json`，不需要往两个 `apps/*/public` 里各复制一份 JSON（`dist/apps.json` 构建后会自动出现在产物里）。
+
+链路分三层，每层只做一件事：
+
+- `app-api.ts`：`createAppApi(http)` 只认一个路径 `APP_DATA_PATH = '/apps.json'`，拿到 JSON 后过 `parseAppsPayload` —— 不是数组、某条字段类型或分类/状态枚举不对，就**整体拒绝**并指出「第 N 条」，不让脏数据流进 store
+- `app-store.ts`：`appListStore = createAppListStore([], 4, () => appApi.fetchApps())`，真正的单例挪到这里，避免 `apps.ts` 反向依赖 http
+- `apps.ts` 的 store：多了 `status`（`loading` / `ready` / `error`）、`error` 文案和 `refresh()`
+
+`refresh()` 的三个关键行为：
+
+1. **后发胜出** —— 内部一个自增 `ticket`，响应回来时 ticket 已经变了就直接丢弃，返回 `false`，慢请求不会覆盖新结果
+2. **失败不清空** —— 状态置 `error` 但 `list` 原样保留，界面上还是上次的数据 + 一条错误提示，不会突然变成白板
+3. **初始态** —— 传了 `source` 就是远端模式：初始 `status: 'loading'`、列表为空；不传 `source` 则永远 `ready`，`refresh()` 直接返回 `true`（单测里当桩用）
+
+两端的壳因此只需要两行：挂载时 `void store.refresh()`，并在 `status === 'error'` 时渲染一条 `Alert` + 「重试」按钮。加载中、空态文案也由 `status` 决定，逻辑不在页面上。
+
 ## 样式怎么共享
 
 样式不再写在两端各自的文件里，而是收进 `packages/theme`，两端在入口 import 同一份：
@@ -264,16 +288,16 @@ useEffect(() => applyTheme(theme), [theme]);
 
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
-| 部分                                                      | 行数 | 重复情况                            |
-| --------------------------------------------------------- | ---- | ----------------------------------- |
-| shared（index / subscribe / theme / http）                | 322  | 单一来源，任何应用都能用            |
-| demo-domain（index / counter / routes / apps / app-form） | 459  | 单一来源，换示例时整包丢弃          |
-| 包级单测（6 个 test 文件，117 个用例）                    | 835  | 只测 packages，两端共用             |
-| theme（tokens / layout / index）                          | 247  | 单一来源                            |
-| Vue 壳（App / router / main / 三个页面）                  | 391  | 模板结构与 React 近似，语法必须两套 |
-| React 壳（App / main / 三个页面 tsx）                     | 430  | 同上                                |
+| 部分                                                                            | 行数 | 重复情况                            |
+| ------------------------------------------------------------------------------- | ---- | ----------------------------------- |
+| shared（index / subscribe / theme / http）                                      | 367  | 单一来源，任何应用都能用            |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 620  | 单一来源，换示例时整包丢弃          |
+| 包级单测（7 个 test 文件，131 个用例）                                          | 1168 | 只测 packages，两端共用             |
+| theme（tokens / layout / index）                                                | 290  | 单一来源                            |
+| Vue 壳（App / router / main / 三个页面）                                        | 468  | 模板结构与 React 近似，语法必须两套 |
+| React 壳（App / main / 三个页面 tsx）                                           | 493  | 同上                                |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、请求层、样式、路由表六项重复为 **0**；两端壳合计 821 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）1028 行 + 835 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表七项重复为 **0**；两端壳合计 961 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）1277 行 + 1168 行测试，是同一份真相只写一次的直接成本。
 
 ## 代码规范与 CI
 
@@ -299,6 +323,8 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 ## 待办
 
 - 编辑应用：卡片上还缺"修改"入口，可加编辑弹层，校验直接复用 `app-form.ts` 的 `validateAppDraft`（demo-domain 需要补 `updateApp`）。
+- 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
+- ui-kit（PageHeader / FilterBar / EmptyState）暂未抽包：两端目前各写一遍，等第三个应用真需要时再抽，避免建一个空包。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 

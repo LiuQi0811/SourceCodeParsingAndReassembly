@@ -13,6 +13,7 @@ import {
   statusTheme,
   summarizeApps,
   type AppInput,
+  type AppItem,
 } from './';
 
 const draftInput: AppInput = {
@@ -317,5 +318,105 @@ describe('removeApp', () => {
     const next = store.addApp(draftInput);
     expect(next.id).toBe('A-1012');
     expect(store.names().filter((name) => name === '新营销页')).toHaveLength(1);
+  });
+});
+
+describe('远端数据源', () => {
+  const remote: AppItem[] = [
+    {
+      id: 'R-1',
+      name: '远端一',
+      owner: '甲',
+      category: '工具',
+      status: 'online',
+      updatedAt: '2026-11-30',
+    },
+    {
+      id: 'R-2',
+      name: '远端二',
+      owner: '乙',
+      category: '电商',
+      status: 'offline',
+      updatedAt: '2026-11-29',
+    },
+  ];
+
+  it('传了 source 就进入 loading，列表为空', () => {
+    const store = createAppListStore([], 4, async () => remote);
+    const snap = store.get();
+    expect(snap.status).toBe('loading');
+    expect(snap.totalItems).toBe(0);
+    expect(snap.error).toBe('');
+  });
+
+  it('refresh 成功后替换数据并置为 ready', async () => {
+    const store = createAppListStore([], 4, async () => remote);
+    await expect(store.refresh()).resolves.toBe(true);
+    expect(store.get().status).toBe('ready');
+    expect(store.names()).toEqual(['远端一', '远端二']);
+    expect(store.get().summary).toEqual({ online: 1, offline: 1, building: 0 });
+  });
+
+  it('refresh 失败置 error，保留上一次的数据', async () => {
+    let shouldFail = false;
+    const source = async () => {
+      if (shouldFail) throw new Error('网关超时');
+      return remote;
+    };
+    const store = createAppListStore([], 4, source);
+    await store.refresh();
+    shouldFail = true;
+
+    await expect(store.refresh()).resolves.toBe(false);
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toBe('网关超时');
+    expect(store.get().totalItems).toBe(2);
+    expect(store.names()).toEqual(['远端一', '远端二']);
+  });
+
+  it('refresh 期间先通知 loading，数据回来后再通知 ready', async () => {
+    const statuses: string[] = [];
+    const store = createAppListStore([], 4, async () => remote);
+    store.subscribe((snap) => statuses.push(snap.status));
+    await store.refresh();
+    expect(statuses).toEqual(['loading', 'ready']);
+  });
+
+  it('并发 refresh 只认最后一次，先到的旧响应被丢弃', async () => {
+    let resolveFirst!: (rows: AppItem[]) => void;
+    const first = new Promise<AppItem[]>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let calls = 0;
+    const source = () => {
+      calls += 1;
+      return calls === 1 ? first : Promise.resolve(remote);
+    };
+    const store = createAppListStore([], 4, source);
+
+    const slow = store.refresh();
+    const fast = store.refresh();
+    await fast;
+    resolveFirst([{ ...remote[0], name: '过期数据' }]);
+
+    await expect(slow).resolves.toBe(false);
+    expect(store.names()).toEqual(['远端一', '远端二']);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('没有 source 时 status 恒为 ready，refresh 直接返回 true', async () => {
+    const store = createAppListStore();
+    expect(store.get().status).toBe('ready');
+    await expect(store.refresh()).resolves.toBe(true);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('远端模式下新增与删除仍然生效', async () => {
+    const store = createAppListStore([], 4, async () => remote);
+    await store.refresh();
+    store.addApp(draftInput);
+    expect(store.get().totalItems).toBe(3);
+    expect(store.removeApp('R-1')).toBe(true);
+    expect(store.names()).not.toContain('远端一');
   });
 });

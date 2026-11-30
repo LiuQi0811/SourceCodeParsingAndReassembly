@@ -11,3 +11,5 @@ export * from './counter';
 export * from './routes';
 export * from './apps';
 export * from './app-form';
+export * from './app-api';
+export * from './app-store';

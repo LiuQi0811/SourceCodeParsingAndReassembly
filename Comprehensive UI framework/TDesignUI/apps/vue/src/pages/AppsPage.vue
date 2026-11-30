@@ -17,6 +17,10 @@ const stop = store.subscribe((next) => {
   snapshot.value = next;
 });
 onUnmounted(stop);
+// 数据来自远端：挂载后拉一次，失败可点重试
+onMounted(() => {
+  void store.refresh();
+});
 
 const categoryText = (value: string) => (value === ALL ? '全部分类' : value);
 const statusText = (value: string) =>
@@ -97,8 +101,25 @@ function handleCurrentChange(current: number) {
       </t-card>
 
       <t-card :bordered="true" title="列表">
+        <t-alert
+          v-if="snapshot.status === 'loading' && snapshot.totalItems === 0"
+          theme="info"
+          message="正在加载应用数据…"
+        />
+
+        <t-space v-else-if="snapshot.status === 'error'" align="center" style="width: 100%">
+          <t-alert theme="error" :message="snapshot.error" />
+          <t-button size="small" variant="outline" @click="store.refresh()">重试</t-button>
+        </t-space>
+
         <div v-if="snapshot.result.total === 0" class="tds-empty">
-          <t-empty description="没有匹配的应用，试试放宽筛选条件" />
+          <t-empty
+            :description="
+              snapshot.status === 'error'
+                ? '数据没加载出来，点上面的重试'
+                : '没有匹配的应用，试试放宽筛选条件'
+            "
+          />
         </div>
 
         <div v-else class="tds-grid">
