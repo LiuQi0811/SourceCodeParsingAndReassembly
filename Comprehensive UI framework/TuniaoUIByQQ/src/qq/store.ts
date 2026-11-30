@@ -10,6 +10,7 @@ import {
 	moments,
 } from './data'
 import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-activity'
+import { initialGroupFiles } from './group-files'
 import type {
 	QQChannel,
 	QQConversation,
@@ -17,6 +18,7 @@ import type {
 	QQGroupAlbum,
 	QQGroupCard,
 	QQGroupCheckin,
+	QQGroupFile,
 	QQGroupMeta,
 	QQGroupTodo,
 	QQGroupVote,
@@ -54,6 +56,8 @@ export const qqStore = reactive({
 	groupVotes,
 	groupAlbums,
 	groupCheckins: {} as Record<string, QQGroupCheckin>,
+	// 群文件：按会话 id 保存，上传后会随演示快照持久化
+	groupFiles: initialGroupFiles,
 })
 
 let seq = 0
@@ -164,6 +168,42 @@ export function setGroupAllMuted(convId: string, allMuted: boolean) {
 
 export function setGroupApproval(convId: string, approval: boolean) {
 	groupMetaOf(convId).approval = approval
+}
+
+/* ---------------- 群文件 ---------------- */
+
+/** 取某个群的群文件列表；没有数据的群自动初始化空列表 */
+export function groupFilesOf(convId: string): QQGroupFile[] {
+	if (!qqStore.groupFiles[convId]) qqStore.groupFiles[convId] = []
+	return qqStore.groupFiles[convId]
+}
+
+/** 上传一个群文件：插入列表顶部，归属“我”，时间取当前时刻 */
+export function addGroupFile(
+	convId: string,
+	input: Omit<QQGroupFile, 'id' | 'time' | 'owner'>
+): QQGroupFile {
+	const file: QQGroupFile = {
+		...input,
+		id: uid('gf'),
+		time: `今天 ${nowTime()}`,
+		owner: '我',
+	}
+	groupFilesOf(convId).unshift(file)
+	return file
+}
+
+/** 把群文件发送到当前群聊，生成一条真实可回看的文件消息 */
+export function sendGroupFileMessage(convId: string, file: QQGroupFile) {
+	return appendMessage(convId, {
+		id: uid('msg-file'),
+		convId,
+		senderId: 'me',
+		type: 'file',
+		text: file.name,
+		file: { name: file.name, size: file.size, kind: file.kind },
+		time: nowTime(),
+	})
 }
 
 /* ---------------- 群互动 ---------------- */

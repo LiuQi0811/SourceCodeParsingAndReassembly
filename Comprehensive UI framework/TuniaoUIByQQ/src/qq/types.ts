@@ -68,6 +68,26 @@ export interface QQLocationInfo {
 	category?: string
 }
 
+/** 群文件（本地演示，上传记录会随演示快照持久化） */
+export interface QQGroupFile {
+	id: string
+	name: string
+	size: string
+	bytes: number
+	time: string
+	owner: string
+	icon: string
+	color: string
+	kind: string
+}
+
+/** 文件消息里保存的文件摘要 */
+export interface QQFileInfo {
+	name: string
+	size: string
+	kind: string
+}
+
 /** 发到群聊里的群互动卡片（待办 / 投票 / 签到） */
 export interface QQGroupCard {
 	kind: QQGroupCardKind
@@ -103,6 +123,8 @@ export interface QQMessage {
 	location?: QQLocationInfo
 	/** 名片消息（保存发送当时的好友资料快照） */
 	contactCard?: QQUser
+	/** 文件消息（保存文件名、大小与类型） */
+	file?: QQFileInfo
 	/** 群聊中这条消息是否 @ 了我 */
 	mentionsMe?: boolean
 	time: string

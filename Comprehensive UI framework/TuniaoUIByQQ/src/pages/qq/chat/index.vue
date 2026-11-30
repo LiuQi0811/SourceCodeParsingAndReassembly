@@ -657,6 +657,7 @@
 			senderId: 'me',
 			type: 'file',
 			text: '需求评审-2024Q4.pdf',
+			file: { name: '需求评审-2024Q4.pdf', size: '2.4 MB', kind: 'PDF' },
 			time: nowTime(),
 		})
 		messages.value = getMessages(conv.value.id)
@@ -1145,10 +1146,14 @@
 
 						<view
 							v-else-if="msg.type === 'file'"
-							class="chat-bubble chat-bubble--other chat-file"
+							class="chat-bubble chat-file"
+							:class="msg.senderId === 'me' ? 'chat-bubble--self' : 'chat-bubble--other'"
 						>
 							<tn-icon name="folder" size="20px" color="#4776E6" />
-							<text class="chat-file__name">{{ msg.text }}</text>
+							<view class="chat-file__main">
+								<text class="chat-file__name">{{ msg.text }}</text>
+								<text v-if="msg.file" class="chat-file__meta">{{ msg.file.size }} · {{ msg.file.kind }}</text>
+							</view>
 						</view>
 
 						<view
@@ -2160,9 +2165,29 @@
 		gap: 8px;
 	}
 
+	.chat-file__main {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
 	.chat-file__name {
 		font-size: 13px;
 		color: var(--qq-text);
+	}
+
+	.chat-file__meta {
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.chat-bubble--self .chat-file__name {
+		color: #fff;
+	}
+
+	.chat-bubble--self .chat-file__meta {
+		color: rgba(255, 255, 255, 0.72);
 	}
 
 	/* 群互动卡片消息 */

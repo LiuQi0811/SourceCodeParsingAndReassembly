@@ -1,7 +1,13 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation, nowTime } from '@/qq/store'
+	import {
+		addGroupFile,
+		findConversation,
+		groupFilesOf,
+		sendGroupFileMessage,
+	} from '@/qq/store'
+	import type { QQGroupFile } from '@/qq/types'
 
 	const convId = ref('')
 	const keyword = ref('')
@@ -15,73 +21,7 @@
 
 	const conv = computed(() => findConversation(convId.value))
 
-	interface GroupFile {
-		name: string
-		size: string
-		time: string
-		owner: string
-		icon: string
-		color: string
-		kind: string
-		bytes?: number
-	}
-
-	const files = ref<GroupFile[]>([
-		{
-			name: '需求评审-2024Q4.pdf',
-			size: '2.4 MB',
-			time: '今天 11:02',
-			owner: '林嘉禾',
-			icon: 'folder',
-			color: '#4776E6',
-			kind: 'PDF',
-		},
-		{
-			name: '原型截图合集.zip',
-			size: '18.6 MB',
-			time: '昨天 18:20',
-			owner: '苏晚',
-			icon: 'image',
-			color: '#32C48D',
-			kind: 'ZIP',
-		},
-		{
-			name: '前端小分队-第46周周报.docx',
-			size: '860 KB',
-			time: '周三 20:15',
-			owner: '陈屿',
-			icon: 'folder',
-			color: '#12B7F5',
-			kind: 'DOCX',
-		},
-		{
-			name: '设计规范-v2.sketch',
-			size: '42.8 MB',
-			time: '周二 16:40',
-			owner: '苏晚',
-			icon: 'image',
-			color: '#8E54E9',
-			kind: 'SKETCH',
-		},
-		{
-			name: '接口联调说明.md',
-			size: '36 KB',
-			time: '周一 09:12',
-			owner: '郑一诺',
-			icon: 'folder',
-			color: '#FF9F1C',
-			kind: 'MD',
-		},
-		{
-			name: '团建合照-云龙湖.jpg',
-			size: '5.1 MB',
-			time: '上周五 21:08',
-			owner: '许嘉树',
-			icon: 'image',
-			color: '#FA5151',
-			kind: 'JPG',
-		},
-	])
+	const files = computed(() => groupFilesOf(convId.value))
 
 	const filtered = computed(() => {
 		const kw = keyword.value.trim()
@@ -91,21 +31,6 @@
 		)
 	})
 
-	function sizeToBytes(size: string) {
-		const match = /^([\d.]+)\s*(TB|GB|MB|KB|B)$/i.exec(size.trim())
-		if (!match) return 0
-		const value = Number(match[1]) || 0
-		const unit = match[2].toUpperCase()
-		const factor: Record<string, number> = {
-			B: 1,
-			KB: 1024,
-			MB: 1024 ** 2,
-			GB: 1024 ** 3,
-			TB: 1024 ** 4,
-		}
-		return value * (factor[unit] || 1)
-	}
-
 	function formatSize(bytes: number) {
 		if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
 		if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
@@ -114,7 +39,7 @@
 	}
 
 	const totalSize = computed(() =>
-		formatSize(files.value.reduce((sum, file) => sum + (file.bytes || sizeToBytes(file.size)), 0))
+		formatSize(files.value.reduce((sum, file) => sum + (file.bytes || 0), 0))
 	)
 
 	function visualOf(kind: string) {
@@ -129,19 +54,17 @@
 
 	function finishUpload(name: string, bytes: number, kind: string) {
 		const visual = visualOf(kind)
-		files.value.unshift({
+		addGroupFile(convId.value, {
 			name,
 			size: formatSize(bytes),
-			time: `今天 ${nowTime()}`,
-			owner: '我',
+			bytes,
 			icon: visual.icon,
 			color: visual.color,
 			kind: kind || 'FILE',
-			bytes,
 		})
 		uploadingName.value = ''
 		uploadOpen.value = false
-		uni.showToast({ title: '文件已上传到群文件', icon: 'none' })
+		uni.showToast({ title: '文件已保存到群文件', icon: 'none' })
 	}
 
 	function beginUpload(name: string, bytes: number, kind: string) {
@@ -183,10 +106,18 @@
 		beginUpload(item.name, item.size, item.kind)
 	}
 
-	function onFile(file: GroupFile) {
+	function onFile(file: QQGroupFile) {
 		uni.showActionSheet({
 			itemList: ['预览', '发送到聊天', '下载到本地'],
 			success: (res) => {
+				if (res.tapIndex === 1) {
+					sendGroupFileMessage(convId.value, file)
+					uni.showToast({ title: '已发送到群聊', icon: 'none' })
+					setTimeout(() => {
+						uni.navigateTo({ url: `/pages/qq/chat/index?id=${convId.value}` })
+					}, 500)
+					return
+				}
 				const label = ['预览', '发送到聊天', '下载到本地'][res.tapIndex] || '操作'
 				uni.showToast({ title: `演示：${label} ${file.name}`, icon: 'none' })
 			},
@@ -231,7 +162,7 @@
 		<view v-if="filtered.length" class="files-card">
 			<view
 				v-for="file in filtered"
-				:key="file.name"
+				:key="file.id"
 				class="file-row"
 				@tap="onFile(file)"
 			>
@@ -310,11 +241,11 @@
 					</view>
 				</template>
 
-				<text class="upload-tip">演示环境不会上传到真实服务器，选择本地文件也只在当前页面生效</text>
+				<text class="upload-tip">演示环境不会上传到真实服务器，本机文件只保存名称、大小和类型</text>
 			</view>
 		</view>
 
-		<text class="files-footer">群文件数据为本地演示 · 上传仅保留在当前页面</text>
+		<text class="files-footer">群文件数据为本地演示 · 上传后自动保存</text>
 	</view>
 </template>
 

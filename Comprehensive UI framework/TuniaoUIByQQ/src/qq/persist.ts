@@ -1,6 +1,13 @@
 /* 演示数据持久化：把当前内存 store 快照到 localStorage，刷新后恢复；不接后端 */
 import { watch } from 'vue'
-import type { QQGroupAlbum, QQGroupCheckin, QQGroupMeta, QQGroupTodo, QQGroupVote } from './types'
+import type {
+	QQGroupAlbum,
+	QQGroupCheckin,
+	QQGroupFile,
+	QQGroupMeta,
+	QQGroupTodo,
+	QQGroupVote,
+} from './types'
 import { qqStore } from './store'
 
 const STORAGE_KEY = 'qq-demo-state'
@@ -21,6 +28,7 @@ interface PersistedState {
 	groupVotes: QQGroupVote[]
 	groupAlbums: QQGroupAlbum[]
 	groupCheckins: Record<string, QQGroupCheckin>
+	groupFiles: Record<string, QQGroupFile[]>
 	setting: {
 		notify: boolean
 		sound: boolean
@@ -50,6 +58,7 @@ function makeSnapshot(): PersistedState {
 		groupVotes: qqStore.groupVotes,
 		groupAlbums: qqStore.groupAlbums,
 		groupCheckins: qqStore.groupCheckins,
+		groupFiles: qqStore.groupFiles,
 		setting: {
 			notify: qqStore.setting.notify,
 			sound: qqStore.setting.sound,
@@ -116,6 +125,12 @@ function restorePersistedState() {
 		if (saved.groupCheckins && typeof saved.groupCheckins === 'object') {
 			Object.keys(qqStore.groupCheckins).forEach((key) => delete qqStore.groupCheckins[key])
 			Object.assign(qqStore.groupCheckins, saved.groupCheckins)
+		}
+
+		// 旧快照没有 groupFiles 字段时保留初始群文件，不影响已有演示进度
+		if (saved.groupFiles && typeof saved.groupFiles === 'object') {
+			Object.keys(qqStore.groupFiles).forEach((key) => delete qqStore.groupFiles[key])
+			Object.assign(qqStore.groupFiles, saved.groupFiles)
 		}
 
 		if (saved.setting) {

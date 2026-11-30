@@ -5,6 +5,7 @@
 		findConversation,
 		groupAlbumsOf,
 		groupCheckinOf,
+		groupFilesOf,
 		groupMetaOf,
 		groupTodosOf,
 		groupVotesOf,
@@ -40,10 +41,7 @@
 
 	const notice = computed(() => conv.value?.notice || '暂无群公告')
 
-	const files = [
-		{ name: '需求评审-2024Q4.pdf', size: '2.4 MB', time: '今天 11:02', icon: 'folder', color: '#4776E6' },
-		{ name: '原型截图合集.zip', size: '18.6 MB', time: '昨天 18:20', icon: 'image', color: '#32C48D' },
-	]
+	const files = computed(() => groupFilesOf(convId.value).slice(0, 3))
 
 	const todoPending = computed(() => groupTodosOf(convId.value).filter((t) => !t.joined).length)
 	const voteActive = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed).length)
@@ -205,7 +203,7 @@
 					<tn-icon name="right" size="12px" color="#9AA0A8" />
 				</view>
 			</view>
-			<view v-for="file in files" :key="file.name" class="group-file" @tap="onFile(file.name)">
+			<view v-for="file in files" :key="file.id" class="group-file" @tap="onFile(file.name)">
 				<view class="group-file__icon" :style="{ backgroundColor: `${file.color}16` }">
 					<tn-icon :name="file.icon" size="17px" :color="file.color" />
 				</view>
