@@ -21,6 +21,7 @@
 		sendText,
 		sendTransfer,
 		sendLocationMessage,
+		sendContactCard,
 		sendVideoMessage,
 		setConversationDraft,
 		sortedConversations,
@@ -37,7 +38,7 @@
 		goNotice,
 		goUserDetail,
 	} from '@/qq/router'
-	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo } from '@/qq/types'
+	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
 	const convId = ref('')
 	const conv = ref<QQConversation | undefined>()
@@ -113,6 +114,19 @@
 	const locationOpen = ref(false)
 	const locationDetail = ref<QQMessage | null>(null)
 
+	// 名片消息
+	const contactOpen = ref(false)
+	const contactKeyword = ref('')
+	const contactCandidates = computed(() => {
+		const kw = contactKeyword.value.trim().toLowerCase()
+		const list = qqStore.contacts
+		if (!kw) return list
+		return list.filter((user) => {
+			const name = `${user.remark || ''} ${user.name} ${user.qq}`.toLowerCase()
+			return name.includes(kw)
+		})
+	})
+
 	let pressTimer: ReturnType<typeof setTimeout> | null = null
 
 	const menuSenderName = computed(() => {
@@ -134,6 +148,9 @@
 		if (msg.type === 'voice') return `[语音] ${msg.duration || 0}″`
 		if (msg.type === 'video') return `[视频] ${msg.text || ''}`.trim()
 		if (msg.type === 'location') return `[位置] ${msg.location?.name || ''}`.trim()
+		if (msg.type === 'contact') {
+			return `[名片] ${msg.contactCard?.remark || msg.contactCard?.name || ''}`.trim()
+		}
 		if (msg.type === 'redpacket') return `[红包] ${msg.payment?.note || '恭喜发财'}`
 		if (msg.type === 'transfer') return `[转账] ¥${(msg.payment?.amount || 0).toFixed(2)}`
 		return msg.text || ''
@@ -446,6 +463,13 @@
 			locationOpen.value = true
 			return
 		}
+		if (label === '名片') {
+			moreOpen.value = false
+			emojiOpen.value = false
+			contactKeyword.value = ''
+			contactOpen.value = true
+			return
+		}
 		uni.showToast({ title: `演示：${label}`, icon: 'none' })
 	}
 
@@ -485,6 +509,22 @@
 
 	function navigateLocation() {
 		uni.showToast({ title: '演示：已唤起地图导航', icon: 'none' })
+	}
+
+	function sendContact(user: QQUser) {
+		if (!conv.value) return
+		sendContactCard(conv.value.id, user)
+		messages.value = getMessages(conv.value.id)
+		contactOpen.value = false
+		contactKeyword.value = ''
+		scrollToBottom()
+		scheduleReply()
+		uni.showToast({ title: '已发送名片', icon: 'none' })
+	}
+
+	function openContactCard(msg: QQMessage) {
+		if (multiMode.value || !msg.contactCard) return
+		goUserDetail(msg.contactCard.id)
 	}
 
 	function openPaySheet(kind: 'redpacket' | 'transfer') {		if (!conv.value) return
@@ -1229,6 +1269,35 @@
 							</view>
 						</view>
 						<view
+							v-else-if="msg.type === 'contact' && msg.contactCard"
+							class="chat-contact-card"
+							:class="msg.senderId === 'me' ? 'chat-contact-card--self' : 'chat-contact-card--other'"
+							@tap="openContactCard(msg)"
+						>
+							<view class="contact-card__head">
+								<qq-avatar
+									:name="msg.contactCard.remark || msg.contactCard.name"
+									:from="msg.contactCard.avatarFrom"
+									:to="msg.contactCard.avatarTo"
+									:size="42"
+								/>
+								<view class="contact-card__main">
+									<text class="contact-card__name">{{ msg.contactCard.remark || msg.contactCard.name }}</text>
+									<text class="contact-card__qq">QQ {{ msg.contactCard.qq }}</text>
+								</view>
+								<view class="contact-card__badge">
+									<tn-icon name="cardbag" size="14px" color="#7C828C" />
+								</view>
+							</view>
+							<view v-if="msg.contactCard.signature" class="contact-card__sign">
+								{{ msg.contactCard.signature }}
+							</view>
+							<view class="contact-card__foot">
+								<text>个人名片</text>
+								<text>点击查看资料</text>
+							</view>
+						</view>
+						<view
 									v-if="msg.senderId === 'me'"
 							class="chat-status"
 							:class="{ 'chat-status--sending': msg.status === 'sending' }"
@@ -1528,6 +1597,49 @@
 					</view>
 				</view>
 				<text class="loc-pick-tip">演示地点数据，不会读取真实定位</text>
+			</view>
+		</view>
+
+		<!-- 名片选择 -->
+		<view v-if="contactOpen" class="contact-pick-mask" @tap="contactOpen = false">
+			<view class="contact-pick-sheet" @tap.stop>
+				<view class="contact-pick-head">
+					<view>
+						<text class="contact-pick-head__title">发送名片</text>
+						<text class="contact-pick-head__sub">选择一位好友，把资料卡片发到当前会话</text>
+					</view>
+					<text class="contact-pick-head__cancel" @tap="contactOpen = false">取消</text>
+				</view>
+				<view class="contact-pick-search">
+					<tn-icon name="search" size="15px" color="#9AA0A8" />
+					<input
+						v-model="contactKeyword"
+						class="contact-pick-search__input"
+						placeholder="搜索好友昵称或 QQ 号"
+					/>
+				</view>
+				<scroll-view class="contact-pick-list" scroll-y>
+					<view
+						v-for="user in contactCandidates"
+						:key="user.id"
+						class="contact-pick-item"
+						@tap="sendContact(user)"
+					>
+						<qq-avatar
+							:name="user.remark || user.name"
+							:from="user.avatarFrom"
+							:to="user.avatarTo"
+							:size="36"
+						/>
+						<view class="contact-pick-item__main">
+							<text class="contact-pick-item__name">{{ user.remark || user.name }}</text>
+							<text class="contact-pick-item__qq">QQ {{ user.qq }}</text>
+						</view>
+						<tn-icon name="right" size="13px" color="#C9CDD4" />
+					</view>
+					<view v-if="!contactCandidates.length" class="contact-pick-empty">没有找到匹配的好友</view>
+				</scroll-view>
+				<text class="contact-pick-tip">名片展示发送当时的好友昵称与资料</text>
 			</view>
 		</view>
 
@@ -3146,6 +3258,211 @@
 	.loc-view-panel__tip {
 		display: block;
 		margin-top: 10px;
+		text-align: center;
+		font-size: 9px;
+		color: var(--qq-text-4);
+	}
+
+	/* 名片消息 */
+	.chat-contact-card {
+		width: 236px;
+		padding: 12px 12px 8px;
+		border-radius: 12px;
+		border: 1px solid var(--qq-line);
+		background-color: var(--qq-card);
+		box-shadow: 0 5px 16px rgba(20, 30, 40, 0.07);
+		animation: card-in 0.3s ease-out both;
+	}
+
+	.chat-contact-card--other {
+		border-top-left-radius: 4px;
+	}
+
+	.chat-contact-card--self {
+		border-top-right-radius: 4px;
+	}
+
+	.chat-contact-card:active {
+		opacity: 0.86;
+	}
+
+	.contact-card__head {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.contact-card__main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.contact-card__name {
+		display: block;
+		font-size: 14px;
+		font-weight: 600;
+		line-height: 1.35;
+		color: var(--qq-text);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.contact-card__qq {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.contact-card__badge {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 28px;
+		height: 28px;
+		border-radius: 9px;
+		background-color: var(--qq-card-2);
+	}
+
+	.contact-card__sign {
+		margin-top: 9px;
+		padding: 7px 8px;
+		border-radius: 7px;
+		background-color: var(--qq-card-2);
+		font-size: 10px;
+		line-height: 1.45;
+		color: var(--qq-text-3);
+	}
+
+	.contact-card__foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 9px;
+		padding-top: 7px;
+		border-top: 1px solid var(--qq-line);
+		font-size: 9px;
+		color: var(--qq-text-4);
+	}
+
+	/* 名片选择面板 */
+	.contact-pick-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 100%;
+		max-width: 430px;
+		z-index: 87;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.34);
+	}
+
+	.contact-pick-sheet {
+		padding: 16px 16px calc(12px + env(safe-area-inset-bottom));
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		animation: sheet-up 0.24s ease-out both;
+	}
+
+	.contact-pick-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		margin-bottom: 12px;
+	}
+
+	.contact-pick-head__title {
+		display: block;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.contact-pick-head__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.contact-pick-head__cancel {
+		font-size: 12.5px;
+		color: var(--qq-text-2);
+	}
+
+	.contact-pick-search {
+		display: flex;
+		align-items: center;
+		height: 34px;
+		padding: 0 10px;
+		border-radius: 9px;
+		background-color: var(--qq-card-2);
+	}
+
+	.contact-pick-search__input {
+		flex: 1;
+		height: 100%;
+		margin-left: 7px;
+		font-size: 12.5px;
+		color: var(--qq-text);
+	}
+
+	.contact-pick-list {
+		height: 42vh;
+		margin-top: 8px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.contact-pick-item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.contact-pick-item:active {
+		opacity: 0.72;
+	}
+
+	.contact-pick-item__main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.contact-pick-item__name {
+		display: block;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.contact-pick-item__qq {
+		display: block;
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.contact-pick-empty {
+		padding: 38px 0;
+		text-align: center;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.contact-pick-tip {
+		display: block;
+		margin-top: 8px;
 		text-align: center;
 		font-size: 9px;
 		color: var(--qq-text-4);

@@ -6,7 +6,7 @@
 
 	const convId = ref('c3')
 	const keyword = ref('')
-	const type = ref<'all' | 'text' | 'image' | 'file' | 'voice' | 'location' | 'system'>('all')
+	const type = ref<'all' | 'text' | 'image' | 'file' | 'voice' | 'location' | 'contact' | 'system'>('all')
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
@@ -57,6 +57,7 @@
 		{ key: 'file', label: '文件' },
 		{ key: 'voice', label: '语音' },
 		{ key: 'location', label: '位置' },
+		{ key: 'contact', label: '名片' },
 	] as const
 
 	const typeCount = (key: string) =>
@@ -81,6 +82,10 @@
 		if (m.type === 'redpacket') return `[红包] ${m.payment?.note || '恭喜发财'}`
 		if (m.type === 'transfer') return `[转账] ¥${(m.payment?.amount || 0).toFixed(2)}`
 		if (m.type === 'location') return `[位置] ${m.location?.name || m.text || ''}`.trim()
+		if (m.type === 'contact') {
+			const card = m.contactCard
+			return `[名片] ${card?.remark || card?.name || m.text || ''}`.trim()
+		}
 		if (m.type === 'group-card' && m.card) {
 			const label =
 				m.card.kind === 'todo' ? '群待办' : m.card.kind === 'vote' ? '群投票' : '群签到'
@@ -227,6 +232,10 @@
 						</template>
 						<template v-else-if="m.type === 'location'">
 							<tn-icon name="location" size="13px" color="#12B7F5" />
+							<text class="history-item__text">{{ typeName(m) }}</text>
+						</template>
+						<template v-else-if="m.type === 'contact'">
+							<tn-icon name="cardbag" size="13px" color="#7C828C" />
 							<text class="history-item__text">{{ typeName(m) }}</text>
 						</template>
 						<template v-else-if="m.type === 'redpacket' || m.type === 'transfer'">

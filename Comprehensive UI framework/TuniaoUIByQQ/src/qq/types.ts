@@ -54,6 +54,7 @@ export type QQMessageType =
 	| 'redpacket'
 	| 'transfer'
 	| 'location'
+	| 'contact'
 
 export type QQGroupCardKind = 'todo' | 'vote' | 'checkin'
 
@@ -100,6 +101,8 @@ export interface QQMessage {
 	video?: string
 	/** 位置消息 */
 	location?: QQLocationInfo
+	/** 名片消息（保存发送当时的好友资料快照） */
+	contactCard?: QQUser
 	/** 群聊中这条消息是否 @ 了我 */
 	mentionsMe?: boolean
 	time: string
