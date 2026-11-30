@@ -50,6 +50,13 @@
 			}
 		},
 		{
+			"path": "pages/qq/moment-detail/index",
+			"style": {
+				"navigationBarTitleText": "说说详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/mine/index",
 			"style": {
 				"navigationBarTitleText": "我的",

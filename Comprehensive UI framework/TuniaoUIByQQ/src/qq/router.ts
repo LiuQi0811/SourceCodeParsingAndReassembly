@@ -171,6 +171,13 @@ export function goPublishMoment(albumId = '') {
 	})
 }
 
+/** 说说详情与评论 */
+export function goMomentDetail(momentId: string) {
+	uni.navigateTo({
+		url: `/pages/qq/moment-detail/index?id=${encodeURIComponent(momentId)}`,
+	})
+}
+
 /** 本人空间的访客记录（仅自己可见） */
 export function goZoneVisitors() {
 	uni.navigateTo({ url: '/pages/qq/zone-visitors/index' })

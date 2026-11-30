@@ -1,0 +1,784 @@
+<script lang="ts" setup>
+	import { computed, ref } from 'vue'
+	import { onLoad } from '@dcloudio/uni-app'
+	import { addComment, findUser, qqStore, toggleLike } from '@/qq/store'
+	import { goUserDetail, goZoneAlbum } from '@/qq/router'
+
+	const momentId = ref('')
+	const draft = ref('')
+	const likesOpen = ref(false)
+	const composerFocused = ref(false)
+	const commentInput = ref<any>(null)
+
+	onLoad((options: any) => {
+		momentId.value = options?.id ? String(options.id) : ''
+	})
+
+	const moment = computed(() => qqStore.moments.find((item) => item.id === momentId.value) || null)
+	const author = computed(() => (moment.value ? findUser(moment.value.userId) : qqStore.user))
+	const contentText = computed(() => moment.value?.content.trim() || '分享了一张照片')
+	const imageLayout = computed(() => `moment-detail__images--${Math.min(4, moment.value?.images.length || 0)}`)
+	const likeSamples = computed(() => {
+		if (!moment.value || !moment.value.likes) return []
+		const others = qqStore.contacts.filter((user) => user.id !== moment.value?.userId)
+		const list = moment.value.liked ? [qqStore.user, ...others] : others
+		return list.slice(0, Math.min(6, moment.value.likes))
+	})
+	const likePreview = computed(() => likeSamples.value.slice(0, 3))
+	const likeExtra = computed(() =>
+		moment.value ? Math.max(0, moment.value.likes - likeSamples.value.length) : 0
+	)
+	const likeSummary = computed(() => {
+		const count = moment.value?.likes || 0
+		return count ? `${count} 人觉得很赞` : '还没有人点赞'
+	})
+
+	function openAuthor() {
+		if (!moment.value || moment.value.userId === 'me') return
+		goUserDetail(moment.value.userId)
+	}
+
+	function openAlbum() {
+		if (!moment.value?.albumId) return
+		goZoneAlbum(moment.value.albumId, moment.value.userId || 'me')
+	}
+
+	function previewImage(index: number) {
+		if (!moment.value) return
+		uni.previewImage({
+			urls: moment.value.images,
+			current: index,
+		})
+	}
+
+	function onLike() {
+		if (!moment.value) return
+		toggleLike(moment.value.id)
+	}
+
+	function openLikes() {
+		if (!moment.value?.likes) return
+		likesOpen.value = true
+	}
+
+	function focusComment() {
+		composerFocused.value = false
+		setTimeout(() => {
+			composerFocused.value = true
+			commentInput.value?.focus?.()
+		}, 60)
+	}
+
+	function submitComment() {
+		if (!moment.value) return
+		if (!draft.value.trim()) {
+			uni.showToast({ title: '先写一句评论', icon: 'none' })
+			return
+		}
+		addComment(moment.value.id, draft.value)
+		draft.value = ''
+		composerFocused.value = false
+		commentInput.value?.blur?.()
+	}
+
+	function openCommentUser(userId: string) {
+		if (userId === 'me') return
+		goUserDetail(userId)
+	}
+
+	function commentUser(userId: string) {
+		return findUser(userId)
+	}
+
+	function showShareToast() {
+		uni.showToast({ title: '转发功能为界面演示', icon: 'none' })
+	}
+
+	function showMoreToast() {
+		uni.showToast({ title: '更多菜单为界面演示', icon: 'none' })
+	}
+
+	function backFromMissing() {
+		uni.navigateBack({
+			fail: () => uni.reLaunch({ url: '/pages/qq/dynamic/index' }),
+		})
+	}
+</script>
+
+<template>
+	<view class="qq-page moment-detail-page">
+		<qq-navbar title="说说详情" />
+
+		<template v-if="moment">
+			<scroll-view scroll-y class="moment-detail-scroll">
+				<view class="moment-detail-card">
+					<view class="moment-detail-head">
+						<view class="moment-detail-author" @tap="openAuthor">
+							<qq-avatar
+								:name="author.name"
+								:from="author.avatarFrom"
+								:to="author.avatarTo"
+								:text="author.avatarText"
+								:size="44"
+							/>
+							<view class="moment-detail-author__meta">
+								<view class="qq-flex">
+									<text class="moment-detail-author__name">{{ author.name }}</text>
+									<text v-if="author.vip" class="qq-vip">SVIP</text>
+									<text v-if="author.online" class="moment-detail-author__online">在线</text>
+								</view>
+								<text class="moment-detail-author__time">{{ moment.time }}</text>
+							</view>
+						</view>
+						<view class="moment-detail-more" @tap="showMoreToast">
+							<tn-icon name="more-horizontal" size="19px" color="tn-grey" />
+						</view>
+					</view>
+
+					<text class="moment-detail-content">{{ contentText }}</text>
+
+					<view
+						v-if="moment.albumName"
+						class="moment-detail-album"
+						:class="{ 'moment-detail-album--link': !!moment.albumId }"
+						@tap.stop="openAlbum"
+					>
+						<tn-icon name="camera" size="13px" color="#5B8FB9" />
+						<text class="moment-detail-album__text">
+							来自相册「{{ moment.albumName }}」
+						</text>
+						<tn-icon
+							v-if="moment.albumId"
+							name="right"
+							size="10px"
+							color="#5B8FB9"
+						/>
+					</view>
+
+					<view
+						v-if="moment.images.length"
+						class="moment-detail-images"
+						:class="imageLayout"
+					>
+						<image
+							v-for="(image, index) in moment.images"
+							:key="image"
+							class="moment-detail-image"
+							:src="image"
+							mode="aspectFill"
+							@tap="previewImage(index)"
+						/>
+					</view>
+
+					<view v-if="moment.location" class="moment-detail-location">
+						<tn-icon name="location" size="13px" color="tn-blue" />
+						<text>{{ moment.location }}</text>
+					</view>
+
+					<view class="moment-detail-actions">
+						<view
+							class="moment-detail-action"
+							:class="{ 'moment-detail-action--liked': moment.liked }"
+							@tap="onLike"
+						>
+							<tn-icon
+								:name="moment.liked ? 'like-fill' : 'like'"
+								size="19px"
+								:color="moment.liked ? '#FA5151' : '#7C828C'"
+							/>
+							<text>{{ moment.likes || '点赞' }}</text>
+						</view>
+						<view class="moment-detail-action" @tap="focusComment">
+							<tn-icon name="comment" size="19px" color="#7C828C" />
+							<text>{{ moment.comments.length || '评论' }}</text>
+						</view>
+						<view class="moment-detail-action moment-detail-action--muted" @tap="showShareToast">
+							<tn-icon name="share-triangle" size="19px" color="#9AA0A8" />
+							<text>转发</text>
+						</view>
+					</view>
+				</view>
+
+				<view
+					class="moment-detail-likes"
+					:class="{ 'moment-detail-likes--empty': !moment.likes }"
+					@tap="openLikes"
+				>
+					<view v-if="likePreview.length" class="moment-detail-likes__avatars">
+						<qq-avatar
+							v-for="user in likePreview"
+							:key="user.id"
+							class="moment-detail-likes__avatar"
+							:name="user.name"
+							:from="user.avatarFrom"
+							:to="user.avatarTo"
+							:text="user.avatarText"
+							:size="24"
+						/>
+					</view>
+					<text class="moment-detail-likes__text">{{ likeSummary }}</text>
+					<text v-if="likeExtra" class="moment-detail-likes__extra">还有 {{ likeExtra }} 人</text>
+					<tn-icon
+						v-if="moment.likes"
+						name="right"
+						size="13px"
+						color="tn-grey"
+						class="moment-detail-likes__arrow"
+					/>
+				</view>
+
+				<view class="moment-detail-comments">
+					<view class="moment-detail-comments__head">
+						<text class="moment-detail-comments__title">评论</text>
+						<text class="moment-detail-comments__count">{{ moment.comments.length }}</text>
+					</view>
+
+					<view v-if="moment.comments.length" class="moment-detail-comment-list">
+						<view
+							v-for="comment in moment.comments"
+							:key="comment.id"
+							class="moment-detail-comment"
+						>
+							<view class="moment-detail-comment__avatar" @tap="openCommentUser(comment.userId)">
+								<qq-avatar
+									:name="commentUser(comment.userId).name"
+									:from="commentUser(comment.userId).avatarFrom"
+									:to="commentUser(comment.userId).avatarTo"
+									:text="commentUser(comment.userId).avatarText"
+									:size="30"
+								/>
+							</view>
+							<view class="moment-detail-comment__body">
+								<view class="moment-detail-comment__top">
+									<text class="moment-detail-comment__name" @tap="openCommentUser(comment.userId)">
+										{{ commentUser(comment.userId).name }}
+									</text>
+									<text class="moment-detail-comment__time">{{ comment.time }}</text>
+								</view>
+								<text class="moment-detail-comment__text">{{ comment.content }}</text>
+							</view>
+						</view>
+					</view>
+
+					<view v-else class="moment-detail-comment-empty">
+						<tn-icon name="comment" size="24px" color="tn-grey" />
+						<text>还没有评论，来说第一句</text>
+					</view>
+				</view>
+
+				<view class="moment-detail-footer">评论与点赞只保存在当前浏览器的演示快照里</view>
+			</scroll-view>
+
+			<view class="moment-composer">
+				<input
+					ref="commentInput"
+					v-model="draft"
+					class="moment-composer__input"
+					:focus="composerFocused"
+					confirm-type="send"
+					placeholder="说点什么…"
+					placeholder-class="moment-composer__placeholder"
+					@confirm="submitComment"
+				/>
+				<view
+					class="moment-composer__send"
+					:class="{ 'moment-composer__send--active': draft.trim() }"
+					@tap="submitComment"
+				>
+					发送
+				</view>
+			</view>
+
+			<view v-if="likesOpen" class="moment-like-mask" @tap="likesOpen = false">
+				<view class="moment-like-sheet" @tap.stop>
+					<view class="moment-like-sheet__handle" />
+					<view class="moment-like-sheet__head">
+						<text class="moment-like-sheet__title">点赞的人</text>
+						<text class="moment-like-sheet__count">{{ moment.likes }} 人</text>
+					</view>
+					<scroll-view scroll-y class="moment-like-sheet__list">
+						<view
+							v-for="user in likeSamples"
+							:key="user.id"
+							class="moment-like-person"
+							@tap="openCommentUser(user.id)"
+						>
+							<qq-avatar
+								:name="user.name"
+								:from="user.avatarFrom"
+								:to="user.avatarTo"
+								:text="user.avatarText"
+								:size="36"
+							/>
+							<view class="moment-like-person__body">
+								<text class="moment-like-person__name">{{ user.name }}</text>
+								<text class="moment-like-person__desc">
+									{{ user.id === 'me' ? '我' : '好友' }} · 赞过这条说说
+								</text>
+							</view>
+							<tn-icon name="like-fill" size="14px" color="#FA5151" />
+						</view>
+						<view v-if="likeExtra" class="moment-like-sheet__extra">
+							还有 {{ likeExtra }} 人没有展示
+						</view>
+						<text class="moment-like-sheet__note">演示环境只展示部分本地联系人</text>
+					</scroll-view>
+				</view>
+			</view>
+		</template>
+
+		<view v-else class="moment-detail-missing">
+			<qq-empty
+				icon="warning"
+				title="这条说说不存在"
+				sub="可能已经被删除，请返回动态"
+				action-text="返回"
+				@action="backFromMissing"
+			/>
+		</view>
+	</view>
+</template>
+
+<style lang="scss" scoped>
+	.moment-detail-page {
+		display: flex;
+		flex-direction: column;
+		height: 100vh;
+		overflow: hidden;
+		background-color: var(--qq-bg);
+	}
+
+	.moment-detail-scroll {
+		flex: 1;
+		height: 0;
+		box-sizing: border-box;
+		padding: 10px 12px calc(88px + env(safe-area-inset-bottom));
+	}
+
+	.moment-detail-card {
+		padding: 13px 14px 10px;
+		border-radius: 14px;
+		background-color: var(--qq-card);
+	}
+
+	.moment-detail-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.moment-detail-author {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+	}
+
+	.moment-detail-author__meta {
+		min-width: 0;
+		margin-left: 10px;
+	}
+
+	.moment-detail-author__name {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-detail-author__online {
+		margin-left: 5px;
+		font-size: 9px;
+		color: #12b7f5;
+	}
+
+	.moment-detail-author__time {
+		display: block;
+		margin-top: 3px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-detail-more {
+		padding: 5px;
+	}
+
+	.moment-detail-content {
+		display: block;
+		margin-top: 12px;
+		font-size: 15px;
+		line-height: 1.7;
+		color: var(--qq-text);
+		word-break: break-all;
+	}
+
+	.moment-detail-album {
+		display: inline-flex;
+		align-items: center;
+		margin-top: 10px;
+		padding: 4px 9px;
+		border-radius: 7px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.moment-detail-album--link {
+		cursor: pointer;
+	}
+
+	.moment-detail-album__text {
+		margin: 0 3px 0 4px;
+		font-size: 11px;
+		color: #5b8fb9;
+	}
+
+	.moment-detail-images {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: 11px;
+	}
+
+	.moment-detail-image {
+		width: calc(33.33% - 4px);
+		height: auto !important;
+		aspect-ratio: 1;
+		border-radius: 8px;
+		background-color: var(--qq-bg);
+	}
+
+	.moment-detail__images--1 .moment-detail-image {
+		width: 100%;
+		aspect-ratio: 4 / 3;
+	}
+
+	.moment-detail__images--2 .moment-detail-image,
+	.moment-detail__images--4 .moment-detail-image {
+		width: calc(50% - 3px);
+	}
+
+	.moment-detail-location {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		margin-top: 10px;
+		font-size: 11px;
+		color: #5b8fb9;
+	}
+
+	.moment-detail-actions {
+		display: flex;
+		align-items: center;
+		gap: 24px;
+		margin-top: 10px;
+		padding-top: 8px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.moment-detail-action {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 3px 0;
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.moment-detail-action--liked {
+		color: #fa5151;
+	}
+
+	.moment-detail-action--muted {
+		color: var(--qq-text-3);
+	}
+
+	.moment-detail-likes {
+		display: flex;
+		align-items: center;
+		margin-top: 10px;
+		padding: 9px 12px;
+		border-radius: 12px;
+		background-color: var(--qq-card);
+	}
+
+	.moment-detail-likes--empty {
+		opacity: 0.72;
+	}
+
+	.moment-detail-likes__avatars {
+		display: flex;
+		align-items: center;
+		margin-right: 8px;
+	}
+
+	.moment-detail-likes__avatar {
+		margin-left: -6px;
+		border: 1px solid var(--qq-card);
+	}
+
+	.moment-detail-likes__avatar:first-child {
+		margin-left: 0;
+	}
+
+	.moment-detail-likes__text {
+		font-size: 11.5px;
+		color: #5b8fb9;
+	}
+
+	.moment-detail-likes__extra {
+		margin-left: 4px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-detail-likes__arrow {
+		margin-left: auto;
+	}
+
+	.moment-detail-comments {
+		margin-top: 10px;
+		padding: 13px 14px;
+		border-radius: 14px;
+		background-color: var(--qq-card);
+	}
+
+	.moment-detail-comments__head {
+		display: flex;
+		align-items: center;
+	}
+
+	.moment-detail-comments__title {
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-detail-comments__count {
+		margin-left: 6px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-detail-comment-list {
+		margin-top: 10px;
+	}
+
+	.moment-detail-comment {
+		display: flex;
+		padding: 10px 0;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.moment-detail-comment:first-child {
+		padding-top: 0;
+		border-top: 0;
+	}
+
+	.moment-detail-comment__avatar {
+		display: flex;
+		flex-shrink: 0;
+		align-items: flex-start;
+	}
+
+	.moment-detail-comment__body {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		margin-left: 9px;
+		padding-bottom: 2px;
+	}
+
+	.moment-detail-comment__top {
+		display: flex;
+		align-items: center;
+	}
+
+	.moment-detail-comment__name {
+		font-size: 11.5px;
+		font-weight: 600;
+		color: #4f93bd;
+	}
+
+	.moment-detail-comment__time {
+		margin-left: auto;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-detail-comment__text {
+		display: block;
+		margin-top: 4px;
+		font-size: 13px;
+		line-height: 1.55;
+		color: var(--qq-text);
+		word-break: break-all;
+	}
+
+	.moment-detail-comment-empty {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 22px 0 18px;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-detail-comment-empty text {
+		margin-top: 6px;
+	}
+
+	.moment-detail-footer {
+		padding: 16px 0 6px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+		text-align: center;
+	}
+
+	.moment-detail-missing {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: calc(100vh - 160px);
+	}
+
+	.moment-composer {
+		position: fixed;
+		z-index: 20;
+		left: 50%;
+		right: auto;
+		bottom: 0;
+		display: flex;
+		align-items: center;
+		width: 100%;
+		max-width: 430px;
+		box-sizing: border-box;
+		padding: 9px 12px calc(9px + env(safe-area-inset-bottom));
+		border-top: 1px solid var(--qq-line);
+		background-color: var(--qq-card);
+		transform: translateX(-50%);
+	}
+
+	.moment-composer__input {
+		flex: 1;
+		height: 34px;
+		padding: 0 13px;
+		border-radius: 17px;
+		background-color: var(--qq-bg);
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.moment-composer__placeholder {
+		color: var(--qq-text-3);
+	}
+
+	.moment-composer__send {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 32px;
+		margin-left: 8px;
+		padding: 0 14px;
+		border-radius: 16px;
+		background-color: var(--qq-card-2);
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--qq-text-3);
+	}
+
+	.moment-composer__send--active {
+		background-color: #12b7f5;
+		color: #ffffff;
+	}
+
+	.moment-like-mask {
+		position: fixed;
+		z-index: 40;
+		inset: 0;
+		background-color: rgba(10, 12, 20, 0.38);
+	}
+
+	.moment-like-sheet {
+		position: absolute;
+		left: 50%;
+		bottom: 0;
+		width: 100%;
+		max-width: 430px;
+		max-height: 64vh;
+		box-sizing: border-box;
+		padding: 8px 14px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+		transform: translateX(-50%);
+	}
+
+	.moment-like-sheet__handle {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 10px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+	}
+
+	.moment-like-sheet__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding-bottom: 9px;
+	}
+
+	.moment-like-sheet__title {
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-like-sheet__count {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-like-sheet__list {
+		max-height: 46vh;
+	}
+
+	.moment-like-person {
+		display: flex;
+		align-items: center;
+		padding: 8px 0;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.moment-like-person__body {
+		flex: 1;
+		min-width: 0;
+		margin-left: 10px;
+	}
+
+	.moment-like-person__name {
+		display: block;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-like-person__desc {
+		display: block;
+		margin-top: 2px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-like-sheet__extra {
+		padding: 12px 0 4px;
+		border-top: 1px solid var(--qq-line);
+		font-size: 11px;
+		color: var(--qq-text-3);
+		text-align: center;
+	}
+
+	.moment-like-sheet__note {
+		display: block;
+		padding: 10px 0 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+		text-align: center;
+	}
+</style>

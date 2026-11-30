@@ -2,7 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { addComment, findUser, qqStore, toggleLike } from '@/qq/store'
 	import type { QQMoment } from '@/qq/types'
-	import { goUserDetail, goZoneAlbum } from '@/qq/router'
+	import { goMomentDetail, goUserDetail, goZoneAlbum } from '@/qq/router'
 
 	const props = defineProps<{ moment: QQMoment; showAll?: boolean }>()
 
@@ -39,6 +39,10 @@
 	function openAlbum() {
 		if (!props.moment.albumId) return
 		goZoneAlbum(props.moment.albumId, props.moment.userId || 'me')
+	}
+
+	function openDetail() {
+		goMomentDetail(props.moment.id)
 	}
 </script>
 
@@ -126,6 +130,10 @@
 			<view class="moment-card__action">
 				<tn-icon name="share-triangle" size="17px" color="#7C828C" />
 				<text class="moment-card__action-text">转发</text>
+			</view>
+			<view class="moment-card__action moment-card__detail" @tap.stop="openDetail">
+				<text class="moment-card__action-text">详情</text>
+				<tn-icon name="right" size="11px" color="#9AA0A8" />
 			</view>
 		</view>
 
@@ -313,6 +321,16 @@
 
 	.moment-card__action.liked .moment-card__action-text {
 		color: #fa5151;
+	}
+
+	.moment-card__detail {
+		margin-right: 0;
+		margin-left: auto;
+	}
+
+	.moment-card__detail .moment-card__action-text {
+		font-size: 11px;
+		color: var(--qq-text-3);
 	}
 
 	.moment-card__comments {
