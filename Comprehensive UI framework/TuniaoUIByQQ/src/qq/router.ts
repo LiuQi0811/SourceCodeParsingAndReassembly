@@ -150,10 +150,15 @@ export function goZoneAlbums() {
 	uni.navigateTo({ url: '/pages/qq/zone-albums/index' })
 }
 
-/** 单个空间相册详情；ownerId 用于查看好友相册 */
-export function goZoneAlbum(albumId: string, ownerId = 'me') {
+/** 单个空间相册详情；ownerId 用于查看好友相册，photoId 可直接打开某张照片 */
+export function goZoneAlbum(albumId: string, ownerId = 'me', photoId = '') {
+	const query = [
+		`id=${encodeURIComponent(albumId)}`,
+		`owner=${encodeURIComponent(ownerId)}`,
+	]
+	if (photoId) query.push(`photo=${encodeURIComponent(photoId)}`)
 	uni.navigateTo({
-		url: `/pages/qq/zone-album/index?id=${encodeURIComponent(albumId)}&owner=${encodeURIComponent(ownerId)}`,
+		url: `/pages/qq/zone-album/index?${query.join('&')}`,
 	})
 }
 

@@ -11,6 +11,8 @@
 		moveZonePhotos,
 		reorderZonePhotos,
 		setZoneAlbumCover,
+		shareZonePhotoToChat,
+		sortedConversations,
 		toggleZonePhotoLike,
 		zoneAlbumById,
 		zoneAlbumCover,
@@ -25,7 +27,7 @@
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
 	import { goBack } from '@/qq/router'
-	import type { QQComment, QQZonePhoto } from '@/qq/types'
+	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = ref('me')
 	const albumId = ref('')
@@ -49,10 +51,15 @@
 	const viewerIndex = ref(0)
 	const viewerMenuOpen = ref(false)
 	const photoInfoOpen = ref(false)
+	const shareOpen = ref(false)
+	const shareKeyword = ref('')
+	const routePhotoId = ref('')
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
 		albumId.value = options?.id || ''
+		routePhotoId.value = options?.photo ? String(options.photo) : ''
+		if (routePhotoId.value) setTimeout(openRoutePhoto, 0)
 	})
 
 	const isOwner = computed(() => ownerId.value === 'me')
@@ -120,6 +127,17 @@
 			sortDraftIds.value.length !== photos.value.length ||
 			sortDraftIds.value.some((id, index) => photos.value[index]?.id !== id)
 	)
+	const shareTargets = computed(() => {
+		const keyword = shareKeyword.value.trim().toLowerCase()
+		return sortedConversations.value
+			.filter((conv) => conv.type === 'single' || conv.type === 'group')
+			.filter(
+				(conv) =>
+					!keyword ||
+					conv.name.toLowerCase().includes(keyword) ||
+					(conv.groupNo || '').includes(keyword)
+			)
+	})
 
 	function toggleManage() {
 		if (!isOwner.value) return
@@ -289,11 +307,33 @@
 		viewerIndex.value = 0
 	}
 
+	/** 从聊天卡片进入时，直接打开被分享的那张照片 */
+	function openRoutePhoto() {
+		if (!routePhotoId.value) return
+		if (!album.value) {
+			uni.showToast({ title: '这个相册已被删除', icon: 'none' })
+			setTimeout(() => goBack(), 500)
+			return
+		}
+		manageMode.value = false
+		photoKeyword.value = ''
+		photoFilter.value = 'all'
+		searchOpen.value = false
+		const index = visiblePhotos.value.findIndex((photo) => photo.id === routePhotoId.value)
+		if (index < 0) {
+			uni.showToast({ title: '这张照片已被删除', icon: 'none' })
+			return
+		}
+		openViewer(index)
+	}
+
 	function openViewer(index: number) {
 		if (!visiblePhotos.value.length || manageMode.value) return
 		viewerIndex.value = Math.min(Math.max(index, 0), visiblePhotos.value.length - 1)
 		viewerMenuOpen.value = false
 		photoInfoOpen.value = false
+		shareOpen.value = false
+		shareKeyword.value = ''
 		viewerOpen.value = true
 	}
 
@@ -301,11 +341,14 @@
 		viewerOpen.value = false
 		viewerMenuOpen.value = false
 		photoInfoOpen.value = false
+		shareOpen.value = false
+		shareKeyword.value = ''
 	}
 
 	function openViewerMenu() {
 		if (!viewerOpen.value || !viewerPhoto.value) return
 		photoInfoOpen.value = false
+		shareOpen.value = false
 		viewerMenuOpen.value = true
 	}
 
@@ -320,6 +363,26 @@
 
 	function closePhotoInfo() {
 		photoInfoOpen.value = false
+	}
+
+	function openSharePanel() {
+		if (!album.value || !viewerPhoto.value) return
+		viewerMenuOpen.value = false
+		photoInfoOpen.value = false
+		shareKeyword.value = ''
+		shareOpen.value = true
+	}
+
+	function closeSharePanel() {
+		shareOpen.value = false
+		shareKeyword.value = ''
+	}
+
+	function shareTo(conv: QQConversation) {
+		if (!album.value || !viewerPhoto.value) return
+		shareZonePhotoToChat(ownerId.value, album.value, viewerPhoto.value, conv.id)
+		closeSharePanel()
+		uni.showToast({ title: `已分享到「${conv.name}」`, icon: 'none' })
 	}
 
 	function formatFileSize(bytes: number) {
@@ -578,6 +641,7 @@
 	function openViewerComments() {
 		closeViewerMenu()
 		closePhotoInfo()
+		closeSharePanel()
 		if (viewerPhoto.value) openComments(viewerPhoto.value)
 	}
 
@@ -927,13 +991,19 @@
 
 					<view
 						class="album-viewer-menu__grid"
-						:class="{ 'album-viewer-menu__grid--three': !isOwner }"
+						:class="{ 'album-viewer-menu__grid--four': !isOwner }"
 					>
 						<view class="album-viewer-menu__action" @tap="openPhotoInfo">
 							<view class="album-viewer-menu__icon album-viewer-menu__icon--blue">
 								<tn-icon name="image-text" size="18px" color="#12B7F5" />
 							</view>
 							<text>照片信息</text>
+						</view>
+						<view class="album-viewer-menu__action" @tap="openSharePanel">
+							<view class="album-viewer-menu__icon album-viewer-menu__icon--pink">
+								<tn-icon name="share-triangle" size="18px" color="#FF6B81" />
+							</view>
+							<text>分享</text>
 						</view>
 						<view class="album-viewer-menu__action" @tap="copyViewerCaption">
 							<view class="album-viewer-menu__icon album-viewer-menu__icon--purple">
@@ -965,6 +1035,79 @@
 					</view>
 
 					<view class="album-viewer-menu__cancel" @tap="closeViewerMenu">取消</view>
+				</view>
+			</view>
+
+			<!-- 分享照片到聊天 -->
+			<view v-if="shareOpen && viewerPhoto" class="album-share-mask" @tap="closeSharePanel">
+				<view class="album-share" @tap.stop>
+					<view class="album-share__grip" />
+					<view class="album-share__head">
+						<view class="album-share__head-info">
+							<text class="album-share__title">分享到聊天</text>
+							<text class="album-share__sub">选择好友或群聊，发送这张照片</text>
+						</view>
+						<view class="album-share__close" @tap="closeSharePanel">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<view class="album-share__photo">
+						<image class="album-share__thumb" :src="viewerPhoto.url" mode="aspectFill" />
+						<view class="album-share__photo-info">
+							<text class="album-share__caption">
+								{{ viewerPhoto.caption || '这张照片' }}
+							</text>
+							<text class="album-share__album">{{ ownerLabel }} · {{ album.name }}</text>
+						</view>
+						<text class="album-share__tag">空间相册</text>
+					</view>
+
+					<view class="album-share__search">
+						<tn-icon name="search" size="13px" />
+						<input
+							v-model="shareKeyword"
+							class="album-share__input"
+							confirm-type="search"
+							placeholder="搜索好友或群聊"
+							placeholder-class="album-share__placeholder"
+						/>
+						<view v-if="shareKeyword" class="album-share__clear" @tap.stop="shareKeyword = ''">
+							<tn-icon name="close" size="9px" color="#FFFFFF" />
+						</view>
+					</view>
+
+					<text class="album-share__tip">会以一张相册卡片发送，点开后直接回到这张照片。</text>
+
+					<scroll-view class="album-share__list" scroll-y :show-scrollbar="false">
+						<view
+							v-for="conv in shareTargets"
+							:key="conv.id"
+							class="album-share__row"
+							@tap="shareTo(conv)"
+						>
+							<qq-avatar
+								:name="conv.name"
+								:from="conv.avatarFrom"
+								:to="conv.avatarTo"
+								:text="conv.name.slice(0, 1)"
+								:size="38"
+							/>
+							<view class="album-share__row-main">
+								<text class="album-share__row-name">{{ conv.name }}</text>
+								<text class="album-share__row-meta">
+									{{ conv.type === 'group' ? '群聊' : '单聊' }}
+									<text v-if="conv.members"> · {{ conv.members }} 人</text>
+								</text>
+							</view>
+							<view class="album-share__send">
+								<tn-icon name="share-triangle" size="13px" color="#12B7F5" />
+							</view>
+						</view>
+						<view v-if="!shareTargets.length" class="album-share__empty">
+							没有找到相关聊天
+						</view>
+					</scroll-view>
 				</view>
 			</view>
 
@@ -2030,12 +2173,12 @@
 
 	.album-viewer-menu__grid {
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		gap: 8px;
 	}
 
-	.album-viewer-menu__grid--three {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+	.album-viewer-menu__grid--four {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 	}
 
 	.album-viewer-menu__action {
@@ -2081,6 +2224,10 @@
 		background-color: rgba(124, 92, 255, 0.11);
 	}
 
+	.album-viewer-menu__icon--pink {
+		background-color: rgba(255, 107, 129, 0.12);
+	}
+
 	.album-viewer-menu__icon--orange {
 		background-color: rgba(255, 159, 28, 0.12);
 	}
@@ -2099,6 +2246,228 @@
 		background-color: var(--qq-bg);
 		font-size: 12px;
 		color: var(--qq-text-3);
+	}
+
+	.album-share-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(4, 7, 12, 0.55);
+		animation: album-sheet-mask-in 0.18s ease-out;
+	}
+
+	.album-share {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-height: 82vh;
+		box-sizing: border-box;
+		padding: 8px 16px calc(10px + env(safe-area-inset-bottom));
+		border-radius: 22px 22px 0 0;
+		background-color: var(--qq-card);
+		animation: album-sheet-up 0.22s cubic-bezier(0.22, 0.8, 0.3, 1);
+	}
+
+	.album-share__grip {
+		width: 32px;
+		height: 4px;
+		margin: 2px auto 10px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+		align-self: center;
+	}
+
+	.album-share__head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+	}
+
+	.album-share__head-info {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.album-share__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-share__sub {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.album-share__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 50%;
+		background-color: var(--qq-bg);
+		flex-shrink: 0;
+	}
+
+	.album-share__photo {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-top: 12px;
+		padding: 9px 10px;
+		border: 1px solid var(--qq-line);
+		border-radius: 14px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-share__thumb {
+		width: 44px;
+		height: 44px;
+		border-radius: 9px;
+		flex-shrink: 0;
+	}
+
+	.album-share__photo-info {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.album-share__caption {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-share__album {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.album-share__tag {
+		padding: 2px 6px;
+		border-radius: 4px;
+		background-color: var(--qq-blue-light);
+		font-size: 9px;
+		font-weight: 600;
+		color: #12b7f5;
+		flex-shrink: 0;
+	}
+
+	.album-share__search {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		height: 34px;
+		box-sizing: border-box;
+		margin-top: 10px;
+		padding: 0 11px;
+		border-radius: 17px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-share__input {
+		flex: 1;
+		height: 34px;
+		font-size: 11.5px;
+		color: var(--qq-text);
+	}
+
+	.album-share__placeholder {
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.album-share__clear {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		border-radius: 50%;
+		background-color: var(--qq-text-4);
+		opacity: 0.7;
+	}
+
+	.album-share__tip {
+		display: block;
+		padding: 9px 2px 4px;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.album-share__list {
+		max-height: 42vh;
+		margin: 0 -4px;
+		padding: 0 4px;
+		box-sizing: border-box;
+	}
+
+	.album-share__row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 8px 2px;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.album-share__row:last-child {
+		border-bottom: none;
+	}
+
+	.album-share__row-main {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.album-share__row-name {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-size: 13px;
+		font-weight: 500;
+		color: var(--qq-text);
+	}
+
+	.album-share__row-meta {
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.album-share__send {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 50%;
+		background-color: var(--qq-blue-light);
+		flex-shrink: 0;
+	}
+
+	.album-share__empty {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 92px;
+		font-size: 11px;
+		color: var(--qq-text-4);
 	}
 
 	.album-photo-info-mask {

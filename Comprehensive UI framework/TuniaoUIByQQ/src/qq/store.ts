@@ -569,6 +569,7 @@ export function groupCardLabel(card: QQGroupCard) {
 	if (card.kind === 'vote') return '群投票'
 	if (card.kind === 'channel') return '频道'
 	if (card.kind === 'article') return '公众号文章'
+	if (card.kind === 'album') return '空间相册'
 	return '群签到'
 }
 
@@ -1288,6 +1289,34 @@ export function shareOfficialArticleToChat(article: QQOfficialArticle, convId: s
 		senderId: 'me',
 		type: 'group-card',
 		text: `[公众号文章] ${article.title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
+/** 把空间相册里的照片分享成一张聊天卡片，点开回到对应相册照片 */
+export function shareZonePhotoToChat(
+	ownerId: string,
+	album: QQZoneAlbum,
+	photo: QQZonePhoto,
+	convId: string
+) {
+	const owner = findUser(ownerId)
+	const card: QQGroupCard = {
+		kind: 'album',
+		refId: photo.id,
+		title: photo.caption?.trim() || '相册照片',
+		sub: `${ownerId === 'me' ? '我' : owner.name} · ${album.name}`,
+		albumId: album.id,
+		albumOwnerId: ownerId,
+		photoUrl: photo.url,
+	}
+	return appendMessage(convId, {
+		id: uid('msg-album'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[空间相册] ${card.title}`,
 		card,
 		time: nowTime(),
 	})

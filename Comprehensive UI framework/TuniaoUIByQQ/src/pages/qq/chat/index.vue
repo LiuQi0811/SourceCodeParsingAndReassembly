@@ -41,6 +41,7 @@
 		goNotice,
 		goOfficialArticle,
 		goUserDetail,
+		goZoneAlbum,
 	} from '@/qq/router'
 	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
@@ -744,6 +745,9 @@
 		if (card.kind === 'article') {
 			return goOfficialArticle(card.refId)
 		}
+		if (card.kind === 'album' && card.albumId) {
+			return goZoneAlbum(card.albumId, card.albumOwnerId || 'me', card.refId)
+		}
 		goGroupCheckin(conv.value.id)
 	}
 
@@ -1180,7 +1184,14 @@
 							@tap="openGroupCard(msg.card)"
 						>
 							<view class="gc-head">
+								<image
+									v-if="msg.card.kind === 'album' && msg.card.photoUrl"
+									class="gc-photo"
+									:src="msg.card.photoUrl"
+									mode="aspectFill"
+								/>
 								<view
+									v-else
 									class="gc-icon"
 									:class="`gc-icon--${msg.card.kind}`"
 								>
@@ -1191,7 +1202,10 @@
 									/>
 								</view>
 								<view class="gc-main">
-									<text class="gc-title">{{ msg.card.title }}</text>
+									<text
+										class="gc-title"
+										:class="{ 'gc-title--album': msg.card.kind === 'album' }"
+									>{{ msg.card.title }}</text>
 									<text class="gc-sub">{{ msg.card.sub }}</text>
 								</view>
 								<tn-icon name="right" size="13px" color="#C9CDD4" />
@@ -1200,7 +1214,9 @@
 								<text class="gc-foot__badge">
 									{{ groupCardLabel(msg.card) }}
 								</text>
-								<text class="gc-foot__hint">点击查看详情</text>
+								<text class="gc-foot__hint">
+									{{ msg.card.kind === 'album' ? '点击查看照片' : '点击查看详情' }}
+								</text>
 							</view>
 						</view>
 
@@ -2257,6 +2273,14 @@
 		border-radius: 10px;
 	}
 
+	.gc-photo {
+		width: 42px;
+		height: 42px;
+		border-radius: 10px;
+		flex-shrink: 0;
+		background-color: var(--qq-bg);
+	}
+
 	.gc-icon--todo {
 		background: linear-gradient(135deg, #18c0ff, #4776e6);
 	}
@@ -2277,6 +2301,10 @@
 		background: linear-gradient(135deg, #ff9a44, #fc6076);
 	}
 
+	.gc-icon--album {
+		background: linear-gradient(135deg, #ff8aa0, #4776e6);
+	}
+
 	.gc-main {
 		flex: 1;
 		min-width: 0;
@@ -2291,6 +2319,13 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+
+	.gc-title--album {
+		display: -webkit-box;
+		white-space: normal;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
 	}
 
 	.gc-sub {

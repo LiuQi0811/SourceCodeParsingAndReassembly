@@ -113,7 +113,7 @@ export type QQMessageType =
 	| 'location'
 	| 'contact'
 
-export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article'
+export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article' | 'album'
 
 /** 位置消息里保存的地点信息（本地演示，不接地图 SDK） */
 export interface QQLocationInfo {
@@ -156,6 +156,10 @@ export interface QQGroupCard {
 	channelId?: string
 	/** 公众号文章卡片记录公众号 id */
 	officialId?: string
+	/** 空间相册卡片记录相册 id、空间主人与照片地址，点卡片回到这张照片 */
+	albumId?: string
+	albumOwnerId?: string
+	photoUrl?: string
 }
 
 /** 红包 / 转账的卡片状态 */
