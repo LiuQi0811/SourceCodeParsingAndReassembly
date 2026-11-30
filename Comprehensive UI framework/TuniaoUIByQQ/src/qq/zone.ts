@@ -74,3 +74,34 @@ export function zonePhotoMatchesKeyword(photo: QQZonePhoto, keyword: string) {
 	const haystack = `${photo.caption || ''} ${photo.day || ''}`.toLowerCase()
 	return haystack.includes(text)
 }
+
+/** 查看器「照片信息」里的演示字段：只按内置图片文件名映射，不读取真实 EXIF */
+export interface ZonePhotoDemoInfo {
+	width: number
+	height: number
+	size: number
+	location: string
+	device: string
+}
+
+const zonePhotoDemoInfoByFile: Record<string, ZonePhotoDemoInfo> = {
+	'm1.jpg': { width: 800, height: 800, size: 88117, location: '窗边咖啡馆', device: 'iPhone 15 Pro' },
+	'm2.jpg': { width: 800, height: 800, size: 64330, location: '市立美术馆', device: 'iPhone 15 Pro' },
+	'm3.jpg': { width: 800, height: 800, size: 84881, location: '滨江步道', device: 'iPhone 14 Pro' },
+	'm4.jpg': { width: 800, height: 800, size: 79493, location: '山野营地', device: 'GoPro HERO12' },
+	'm5.jpg': { width: 800, height: 800, size: 104445, location: '办公室窗边', device: 'iPhone 15' },
+	'm6.jpg': { width: 800, height: 800, size: 122593, location: '海边栈道', device: 'iPhone 14' },
+}
+
+export function zonePhotoDemoInfo(photo: QQZonePhoto): ZonePhotoDemoInfo {
+	const file = String(photo.url || '').split('/').pop() || ''
+	return (
+		zonePhotoDemoInfoByFile[file] || {
+			width: 800,
+			height: 800,
+			size: 0,
+			location: '未标记地点',
+			device: '演示设备',
+		}
+	)
+}

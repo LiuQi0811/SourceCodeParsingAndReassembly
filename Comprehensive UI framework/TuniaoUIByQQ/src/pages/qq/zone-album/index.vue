@@ -21,6 +21,7 @@
 		zonePhotoTimeBucket,
 		zonePhotoMatchesKeyword,
 		zonePhotoMatchesTimeFilter,
+		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
 	import { goBack } from '@/qq/router'
@@ -46,6 +47,8 @@
 	const commentText = ref('')
 	const viewerOpen = ref(false)
 	const viewerIndex = ref(0)
+	const viewerMenuOpen = ref(false)
+	const photoInfoOpen = ref(false)
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
@@ -79,6 +82,15 @@
 	})
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
 	const viewerPhoto = computed(() => visiblePhotos.value[viewerIndex.value])
+	const viewerPhotoInfo = computed(() =>
+		viewerPhoto.value
+			? zonePhotoDemoInfo(viewerPhoto.value)
+			: { width: 0, height: 0, size: 0, location: '—', device: '—' }
+	)
+	const viewerPhotoSize = computed(() => formatFileSize(viewerPhotoInfo.value.size))
+	const viewerIsCover = computed(
+		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
+	)
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
 	const comments = computed(() => commentPhoto.value?.comments || [])
 	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 78 + 8))}px`)
@@ -280,11 +292,115 @@
 	function openViewer(index: number) {
 		if (!visiblePhotos.value.length || manageMode.value) return
 		viewerIndex.value = Math.min(Math.max(index, 0), visiblePhotos.value.length - 1)
+		viewerMenuOpen.value = false
+		photoInfoOpen.value = false
 		viewerOpen.value = true
 	}
 
 	function closeViewer() {
 		viewerOpen.value = false
+		viewerMenuOpen.value = false
+		photoInfoOpen.value = false
+	}
+
+	function openViewerMenu() {
+		if (!viewerOpen.value || !viewerPhoto.value) return
+		photoInfoOpen.value = false
+		viewerMenuOpen.value = true
+	}
+
+	function closeViewerMenu() {
+		viewerMenuOpen.value = false
+	}
+
+	function openPhotoInfo() {
+		closeViewerMenu()
+		photoInfoOpen.value = true
+	}
+
+	function closePhotoInfo() {
+		photoInfoOpen.value = false
+	}
+
+	function formatFileSize(bytes: number) {
+		if (!bytes) return '未知'
+		if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+		return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+	}
+
+	async function copyViewerCaption() {
+		const text = viewerPhoto.value?.caption?.trim() || ''
+		if (!text) {
+			uni.showToast({ title: '这张照片还没有文案', icon: 'none' })
+			return
+		}
+		let copied = false
+		try {
+			if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+				await navigator.clipboard.writeText(text)
+				copied = true
+			}
+		} catch {
+			copied = false
+		}
+		if (!copied && typeof document !== 'undefined') {
+			try {
+				const field = document.createElement('textarea')
+				field.value = text
+				field.style.position = 'fixed'
+				field.style.opacity = '0'
+				document.body.appendChild(field)
+				field.select()
+				copied = document.execCommand('copy')
+				field.remove()
+			} catch {
+				copied = false
+			}
+		}
+		if (!copied) {
+			uni.showToast({ title: '复制失败，请长按文案复制', icon: 'none' })
+			return
+		}
+		closeViewerMenu()
+		uni.showToast({ title: '文案已复制', icon: 'none' })
+	}
+
+	async function saveViewerPhoto() {
+		const photo = viewerPhoto.value
+		if (!photo) return
+		if (typeof document === 'undefined' || typeof fetch === 'undefined') {
+			uni.showToast({ title: '当前端暂不支持保存照片', icon: 'none' })
+			return
+		}
+		try {
+			const response = await fetch(photo.url)
+			if (!response.ok) throw new Error('download failed')
+			const blob = await response.blob()
+			const albumName = (album.value?.name || 'QQ相册').replace(/[\\/:*?"<>|]/g, '-')
+			const ext = photo.url.toLowerCase().endsWith('.png') ? 'png' : 'jpg'
+			const objectUrl = URL.createObjectURL(blob)
+			const link = document.createElement('a')
+			link.href = objectUrl
+			link.download = `QQ相册-${albumName}-${viewerIndex.value + 1}.${ext}`
+			document.body.appendChild(link)
+			link.click()
+			link.remove()
+			setTimeout(() => URL.revokeObjectURL(objectUrl), 1500)
+			closeViewerMenu()
+			uni.showToast({ title: '照片已开始下载', icon: 'none' })
+		} catch {
+			uni.showToast({ title: '保存失败，请稍后再试', icon: 'none' })
+		}
+	}
+
+	function setViewerCover() {
+		if (!isOwner.value || !viewerPhoto.value) return
+		if (viewerIsCover.value) {
+			uni.showToast({ title: '这张已经是封面', icon: 'none' })
+			return
+		}
+		setCover(viewerPhoto.value.id)
+		closeViewerMenu()
 	}
 
 	function onViewerChange(event: any) {
@@ -410,6 +526,10 @@
 				if (!res.confirm || !album.value) return
 				if (deleteZonePhoto(ownerId.value, album.value.id, photo.id)) {
 					uni.showToast({ title: '照片已删除', icon: 'none' })
+					if (!album.value?.photos.length) {
+						manageMode.value = false
+						exitSelectMode()
+					}
 				}
 			},
 		})
@@ -456,6 +576,8 @@
 	}
 
 	function openViewerComments() {
+		closeViewerMenu()
+		closePhotoInfo()
 		if (viewerPhoto.value) openComments(viewerPhoto.value)
 	}
 
@@ -728,7 +850,9 @@
 						<tn-icon name="left" size="17px" color="#FFFFFF" />
 					</view>
 					<text class="album-viewer__counter">{{ viewerIndex + 1 }} / {{ visiblePhotos.length }}</text>
-					<view class="album-viewer__spacer" />
+					<view class="album-viewer__more" @tap="openViewerMenu">
+						<tn-icon name="more-horizontal" size="20px" color="#FFFFFF" />
+					</view>
 				</view>
 
 				<swiper
@@ -772,6 +896,150 @@
 							<tn-icon name="comment" size="16px" color="rgba(255,255,255,0.9)" />
 							<text>评论 {{ viewerPhoto.comments?.length || 0 }}</text>
 						</view>
+					</view>
+				</view>
+			</view>
+
+			<!-- 查看器照片操作 -->
+			<view
+				v-if="viewerMenuOpen && viewerPhoto"
+				class="album-viewer-menu-mask"
+				@tap="closeViewerMenu"
+			>
+				<view class="album-viewer-menu" @tap.stop>
+					<view class="album-viewer-menu__grip" />
+					<view class="album-viewer-menu__head">
+						<image
+							class="album-viewer-menu__thumb"
+							:src="viewerPhoto.url"
+							mode="aspectFill"
+						/>
+						<view class="album-viewer-menu__head-info">
+							<text class="album-viewer-menu__title">照片操作</text>
+							<text class="album-viewer-menu__caption">
+								{{ viewerPhoto.caption || '这张照片' }}
+							</text>
+						</view>
+						<view class="album-viewer-menu__close" @tap="closeViewerMenu">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<view
+						class="album-viewer-menu__grid"
+						:class="{ 'album-viewer-menu__grid--three': !isOwner }"
+					>
+						<view class="album-viewer-menu__action" @tap="openPhotoInfo">
+							<view class="album-viewer-menu__icon album-viewer-menu__icon--blue">
+								<tn-icon name="image-text" size="18px" color="#12B7F5" />
+							</view>
+							<text>照片信息</text>
+						</view>
+						<view class="album-viewer-menu__action" @tap="copyViewerCaption">
+							<view class="album-viewer-menu__icon album-viewer-menu__icon--purple">
+								<tn-icon name="copy" size="18px" color="#7C5CFF" />
+							</view>
+							<text>复制文案</text>
+						</view>
+						<view
+							v-if="isOwner"
+							class="album-viewer-menu__action"
+							:class="{ 'album-viewer-menu__action--done': viewerIsCover }"
+							@tap="setViewerCover"
+						>
+							<view class="album-viewer-menu__icon album-viewer-menu__icon--orange">
+								<tn-icon
+									name="star-fill"
+									size="18px"
+									:color="viewerIsCover ? '#9AA0A8' : '#FF9F1C'"
+								/>
+							</view>
+							<text>{{ viewerIsCover ? '已是封面' : '设为封面' }}</text>
+						</view>
+						<view class="album-viewer-menu__action" @tap="saveViewerPhoto">
+							<view class="album-viewer-menu__icon album-viewer-menu__icon--green">
+								<tn-icon name="download" size="18px" color="#18B47B" />
+							</view>
+							<text>保存照片</text>
+						</view>
+					</view>
+
+					<view class="album-viewer-menu__cancel" @tap="closeViewerMenu">取消</view>
+				</view>
+			</view>
+
+			<!-- 照片信息面板 -->
+			<view v-if="photoInfoOpen && viewerPhoto" class="album-photo-info-mask" @tap="closePhotoInfo">
+				<view class="album-photo-info" @tap.stop>
+					<view class="album-photo-info__grip" />
+					<view class="album-photo-info__head">
+						<text class="album-photo-info__title">照片信息</text>
+						<view class="album-photo-info__close" @tap="closePhotoInfo">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+
+					<view class="album-photo-info__summary">
+						<image
+							class="album-photo-info__thumb"
+							:src="viewerPhoto.url"
+							mode="aspectFill"
+						/>
+						<view class="album-photo-info__summary-info">
+							<text class="album-photo-info__album">
+								{{ ownerLabel }} · {{ album.name }}
+							</text>
+							<text class="album-photo-info__caption">
+								{{ viewerPhoto.caption || '这张照片' }}
+							</text>
+							<text class="album-photo-info__seq">
+								第 {{ viewerIndex + 1 }} / {{ visiblePhotos.length }} 张
+							</text>
+						</view>
+					</view>
+
+					<view class="album-photo-info__grid">
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">所属相册</text>
+							<text class="album-photo-info__value">{{ album.name }}</text>
+						</view>
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">上传者</text>
+							<text class="album-photo-info__value">{{ isOwner ? '我' : owner.name }}</text>
+						</view>
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">照片时间</text>
+							<text class="album-photo-info__value">{{ viewerPhoto.day || '未标记' }}</text>
+						</view>
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">互动</text>
+							<text class="album-photo-info__value">
+								{{ viewerPhoto.likes || 0 }} 赞 ·
+								{{ viewerPhoto.comments?.length || 0 }} 评论
+							</text>
+						</view>
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">图片尺寸</text>
+							<text class="album-photo-info__value">
+								{{ viewerPhotoInfo.width }} × {{ viewerPhotoInfo.height }}
+							</text>
+						</view>
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">文件大小</text>
+							<text class="album-photo-info__value">{{ viewerPhotoSize }}</text>
+						</view>
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">拍摄地点</text>
+							<text class="album-photo-info__value">{{ viewerPhotoInfo.location }}</text>
+						</view>
+						<view class="album-photo-info__cell">
+							<text class="album-photo-info__label">拍摄设备</text>
+							<text class="album-photo-info__value">{{ viewerPhotoInfo.device }}</text>
+						</view>
+					</view>
+
+					<view class="album-photo-info__note">
+						地点、设备、尺寸和文件大小均为本地演示信息，未读取真实 EXIF。
 					</view>
 				</view>
 			</view>
@@ -1581,7 +1849,8 @@
 		background: linear-gradient(180deg, rgba(0, 0, 0, 0.64), rgba(0, 0, 0, 0));
 	}
 
-	.album-viewer__close {
+	.album-viewer__close,
+	.album-viewer__more {
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -1594,10 +1863,15 @@
 		flex-shrink: 0;
 	}
 
-	.album-viewer__spacer {
-		width: 34px;
-		height: 34px;
-		flex-shrink: 0;
+	.album-viewer__more {
+		transition:
+			background-color 0.18s ease,
+			transform 0.18s ease;
+	}
+
+	.album-viewer__more:active {
+		background-color: rgba(255, 255, 255, 0.2);
+		transform: scale(0.94);
 	}
 
 	.album-viewer__counter {
@@ -1677,6 +1951,306 @@
 		border-color: rgba(255, 107, 129, 0.35);
 		background-color: rgba(255, 107, 129, 0.16);
 		color: #ff8aa0;
+	}
+
+	.album-viewer-menu-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(4, 7, 12, 0.48);
+		animation: album-sheet-mask-in 0.18s ease-out;
+	}
+
+	.album-viewer-menu {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
+		border-radius: 22px 22px 0 0;
+		background-color: var(--qq-card);
+		animation: album-sheet-up 0.22s cubic-bezier(0.22, 0.8, 0.3, 1);
+	}
+
+	.album-viewer-menu__grip,
+	.album-photo-info__grip {
+		width: 32px;
+		height: 4px;
+		margin: 2px auto 10px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+	}
+
+	.album-viewer-menu__head {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding-bottom: 14px;
+	}
+
+	.album-viewer-menu__thumb {
+		width: 42px;
+		height: 42px;
+		border-radius: 9px;
+		flex-shrink: 0;
+	}
+
+	.album-viewer-menu__head-info {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+	}
+
+	.album-viewer-menu__title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-viewer-menu__caption {
+		margin-top: 3px;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.album-viewer-menu__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		background-color: var(--qq-bg);
+		flex-shrink: 0;
+	}
+
+	.album-viewer-menu__grid {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.album-viewer-menu__grid--three {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.album-viewer-menu__action {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-direction: column;
+		gap: 7px;
+		height: 72px;
+		border-radius: 12px;
+		background-color: var(--qq-bg);
+		font-size: 10.5px;
+		color: var(--qq-text);
+		transition:
+			background-color 0.16s ease,
+			transform 0.16s ease,
+			opacity 0.16s ease;
+	}
+
+	.album-viewer-menu__action:active {
+		background-color: var(--qq-line);
+		transform: scale(0.96);
+	}
+
+	.album-viewer-menu__action--done {
+		opacity: 0.48;
+	}
+
+	.album-viewer-menu__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 50%;
+	}
+
+	.album-viewer-menu__icon--blue {
+		background-color: rgba(18, 183, 245, 0.11);
+	}
+
+	.album-viewer-menu__icon--purple {
+		background-color: rgba(124, 92, 255, 0.11);
+	}
+
+	.album-viewer-menu__icon--orange {
+		background-color: rgba(255, 159, 28, 0.12);
+	}
+
+	.album-viewer-menu__icon--green {
+		background-color: rgba(24, 180, 123, 0.12);
+	}
+
+	.album-viewer-menu__cancel {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 38px;
+		margin-top: 8px;
+		border-radius: 10px;
+		background-color: var(--qq-bg);
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.album-photo-info-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(4, 7, 12, 0.55);
+		animation: album-sheet-mask-in 0.18s ease-out;
+	}
+
+	.album-photo-info {
+		width: 100%;
+		max-height: 86vh;
+		box-sizing: border-box;
+		overflow-y: auto;
+		-webkit-overflow-scrolling: touch;
+		padding: 8px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 22px 22px 0 0;
+		background-color: var(--qq-card);
+		animation: album-sheet-up 0.22s cubic-bezier(0.22, 0.8, 0.3, 1);
+	}
+
+	.album-photo-info__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 1px 0 12px;
+	}
+
+	.album-photo-info__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-photo-info__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 50%;
+		background-color: var(--qq-bg);
+	}
+
+	.album-photo-info__summary {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 10px;
+		border: 1px solid var(--qq-line);
+		border-radius: 14px;
+		background-color: var(--qq-bg);
+	}
+
+	.album-photo-info__thumb {
+		width: 62px;
+		height: 62px;
+		border-radius: 10px;
+		flex-shrink: 0;
+	}
+
+	.album-photo-info__summary-info {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+	}
+
+	.album-photo-info__album {
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.album-photo-info__caption {
+		margin-top: 4px;
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: var(--qq-text);
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+	}
+
+	.album-photo-info__seq {
+		margin-top: 4px;
+		font-size: 9px;
+		color: var(--qq-text-4);
+	}
+
+	.album-photo-info__grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 1px;
+		margin-top: 12px;
+		overflow: hidden;
+		border-radius: 12px;
+		background-color: var(--qq-line);
+	}
+
+	.album-photo-info__cell {
+		display: flex;
+		min-height: 52px;
+		box-sizing: border-box;
+		flex-direction: column;
+		gap: 3px;
+		padding: 9px 10px;
+		background-color: var(--qq-card);
+	}
+
+	.album-photo-info__label {
+		font-size: 9px;
+		color: var(--qq-text-4);
+	}
+
+	.album-photo-info__value {
+		font-size: 11px;
+		line-height: 1.35;
+		color: var(--qq-text);
+		word-break: break-all;
+	}
+
+	.album-photo-info__note {
+		margin-top: 10px;
+		padding: 0 2px;
+		font-size: 9.5px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	@keyframes album-sheet-mask-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes album-sheet-up {
+		from {
+			opacity: 0;
+			transform: translateY(18px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
 	}
 
 	.album-comment-mask {
