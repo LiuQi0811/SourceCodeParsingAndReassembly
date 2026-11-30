@@ -1294,7 +1294,7 @@ export function shareOfficialArticleToChat(article: QQOfficialArticle, convId: s
 	})
 }
 
-/** 把空间相册里的照片分享成一张聊天卡片，点开回到对应相册照片 */
+/** 把一张空间相册照片分享成聊天卡片，点开回到对应相册照片 */
 export function shareZonePhotoToChat(
 	ownerId: string,
 	album: QQZoneAlbum,
@@ -1310,6 +1310,31 @@ export function shareZonePhotoToChat(
 		albumId: album.id,
 		albumOwnerId: ownerId,
 		photoUrl: photo.url,
+	}
+	return appendMessage(convId, {
+		id: uid('msg-album'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[空间相册] ${card.title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
+/** 把整本空间相册分享成聊天卡片，点开回到相册照片墙 */
+export function shareZoneAlbumToChat(ownerId: string, album: QQZoneAlbum, convId: string) {
+	if (!album.photos.length) return null
+	const owner = findUser(ownerId)
+	const cover = zoneAlbumCover(album)
+	const card: QQGroupCard = {
+		kind: 'album',
+		refId: '',
+		title: album.name,
+		sub: `${ownerId === 'me' ? '我' : owner.name} · 空间相册 · ${album.photos.length} 张`,
+		albumId: album.id,
+		albumOwnerId: ownerId,
+		photoUrl: cover,
 	}
 	return appendMessage(convId, {
 		id: uid('msg-album'),

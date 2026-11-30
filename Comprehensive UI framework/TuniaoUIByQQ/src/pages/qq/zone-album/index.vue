@@ -11,6 +11,7 @@
 		moveZonePhotos,
 		reorderZonePhotos,
 		setZoneAlbumCover,
+		shareZoneAlbumToChat,
 		shareZonePhotoToChat,
 		sortedConversations,
 		toggleZonePhotoLike,
@@ -52,6 +53,7 @@
 	const viewerMenuOpen = ref(false)
 	const photoInfoOpen = ref(false)
 	const shareOpen = ref(false)
+	const shareMode = ref<'photo' | 'album'>('photo')
 	const shareKeyword = ref('')
 	const routePhotoId = ref('')
 
@@ -59,7 +61,16 @@
 		ownerId.value = options?.owner || 'me'
 		albumId.value = options?.id || ''
 		routePhotoId.value = options?.photo ? String(options.photo) : ''
-		if (routePhotoId.value) setTimeout(openRoutePhoto, 0)
+		if (routePhotoId.value) {
+			setTimeout(openRoutePhoto, 0)
+		} else {
+			// 整本相册卡片不带照片 ID，相册被删除时直接提示并返回
+			setTimeout(() => {
+				if (album.value) return
+				uni.showToast({ title: '这个相册已被删除', icon: 'none' })
+				setTimeout(() => goBack(), 500)
+			}, 0)
+		}
 	})
 
 	const isOwner = computed(() => ownerId.value === 'me')
@@ -88,6 +99,7 @@
 		]
 	})
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
+	const canShareAlbum = computed(() => !!album.value && photos.value.length > 0)
 	const viewerPhoto = computed(() => visiblePhotos.value[viewerIndex.value])
 	const viewerPhotoInfo = computed(() =>
 		viewerPhoto.value
@@ -370,17 +382,38 @@
 		viewerMenuOpen.value = false
 		photoInfoOpen.value = false
 		shareKeyword.value = ''
+		shareMode.value = 'photo'
+		shareOpen.value = true
+	}
+
+	function openAlbumSharePanel() {
+		if (!album.value) return
+		if (!canShareAlbum.value) {
+			uni.showToast({ title: '这个相册还没有照片', icon: 'none' })
+			return
+		}
+		viewerMenuOpen.value = false
+		photoInfoOpen.value = false
+		shareKeyword.value = ''
+		shareMode.value = 'album'
 		shareOpen.value = true
 	}
 
 	function closeSharePanel() {
 		shareOpen.value = false
 		shareKeyword.value = ''
+		shareMode.value = 'photo'
 	}
 
 	function shareTo(conv: QQConversation) {
-		if (!album.value || !viewerPhoto.value) return
-		shareZonePhotoToChat(ownerId.value, album.value, viewerPhoto.value, conv.id)
+		if (!album.value) return
+		if (shareMode.value === 'album') {
+			if (!canShareAlbum.value) return
+			shareZoneAlbumToChat(ownerId.value, album.value, conv.id)
+		} else {
+			if (!viewerPhoto.value) return
+			shareZonePhotoToChat(ownerId.value, album.value, viewerPhoto.value, conv.id)
+		}
 		closeSharePanel()
 		uni.showToast({ title: `已分享到「${conv.name}」`, icon: 'none' })
 	}
@@ -706,8 +739,17 @@
 
 				<qq-navbar bg="transparent" color="#ffffff" :border="false" title="相册">
 					<template #right>
-						<view v-if="isOwner" class="album-detail-manage" @tap="toggleManage">
-							{{ manageActionLabel }}
+						<view class="album-detail-head-actions">
+							<view
+								class="album-detail-share"
+								:class="{ 'album-detail-share--disabled': !canShareAlbum }"
+								@tap="openAlbumSharePanel"
+							>
+								分享
+							</view>
+							<view v-if="isOwner" class="album-detail-manage" @tap="toggleManage">
+								{{ manageActionLabel }}
+							</view>
 						</view>
 					</template>
 				</qq-navbar>
@@ -1039,13 +1081,15 @@
 			</view>
 
 			<!-- 分享照片到聊天 -->
-			<view v-if="shareOpen && viewerPhoto" class="album-share-mask" @tap="closeSharePanel">
+			<view v-if="shareOpen && album" class="album-share-mask" @tap="closeSharePanel">
 				<view class="album-share" @tap.stop>
 					<view class="album-share__grip" />
 					<view class="album-share__head">
 						<view class="album-share__head-info">
 							<text class="album-share__title">分享到聊天</text>
-							<text class="album-share__sub">选择好友或群聊，发送这张照片</text>
+							<text class="album-share__sub">
+								{{ shareMode === 'album' ? '选择好友或群聊，发送这本相册' : '选择好友或群聊，发送这张照片' }}
+							</text>
 						</view>
 						<view class="album-share__close" @tap="closeSharePanel">
 							<tn-icon name="close" size="15px" color="tn-grey" />
@@ -1053,12 +1097,18 @@
 					</view>
 
 					<view class="album-share__photo">
-						<image class="album-share__thumb" :src="viewerPhoto.url" mode="aspectFill" />
+						<image
+							class="album-share__thumb"
+							:src="shareMode === 'album' ? cover : viewerPhoto?.url"
+							mode="aspectFill"
+						/>
 						<view class="album-share__photo-info">
 							<text class="album-share__caption">
-								{{ viewerPhoto.caption || '这张照片' }}
+								{{ shareMode === 'album' ? album.name : (viewerPhoto?.caption || '这张照片') }}
 							</text>
-							<text class="album-share__album">{{ ownerLabel }} · {{ album.name }}</text>
+							<text class="album-share__album">
+								{{ shareMode === 'album' ? `${album.photos.length} 张照片 · 创建于 ${album.createdDay}` : `${ownerLabel} · ${album.name}` }}
+							</text>
 						</view>
 						<text class="album-share__tag">空间相册</text>
 					</view>
@@ -1077,7 +1127,9 @@
 						</view>
 					</view>
 
-					<text class="album-share__tip">会以一张相册卡片发送，点开后直接回到这张照片。</text>
+					<text class="album-share__tip">
+						{{ shareMode === 'album' ? '会以一张相册卡片发送，点开后直接回到这本相册。' : '会以一张相册卡片发送，点开后直接回到这张照片。' }}
+					</text>
 
 					<scroll-view class="album-share__list" scroll-y :show-scrollbar="false">
 						<view
@@ -1508,6 +1560,13 @@
 		z-index: 3;
 	}
 
+	.album-detail-head-actions {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.album-detail-share,
 	.album-detail-manage {
 		padding: 5px 12px;
 		border: 1px solid rgba(255, 255, 255, 0.28);
@@ -1515,6 +1574,10 @@
 		background-color: rgba(255, 255, 255, 0.2);
 		font-size: 11.5px;
 		color: #ffffff;
+	}
+
+	.album-detail-share--disabled {
+		opacity: 0.5;
 	}
 
 	.album-detail-hero__body {

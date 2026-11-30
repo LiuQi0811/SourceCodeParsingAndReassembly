@@ -1215,7 +1215,7 @@
 									{{ groupCardLabel(msg.card) }}
 								</text>
 								<text class="gc-foot__hint">
-									{{ msg.card.kind === 'album' ? '点击查看照片' : '点击查看详情' }}
+									{{ msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : '点击查看详情' }}
 								</text>
 							</view>
 						</view>
