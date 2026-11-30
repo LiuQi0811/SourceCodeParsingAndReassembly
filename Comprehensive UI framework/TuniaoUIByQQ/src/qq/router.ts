@@ -57,6 +57,10 @@ export function goGroupInfo(convId: string) {
 	uni.navigateTo({ url: `/pages/qq/group-info/index?id=${convId}` })
 }
 
+export function goChatInfo(convId: string) {
+	uni.navigateTo({ url: `/pages/qq/chat-info/index?id=${convId}` })
+}
+
 export function goMembers(convId: string, manage = false) {
 	uni.navigateTo({ url: `/pages/qq/members/index?id=${convId}${manage ? '&manage=1' : ''}` })
 }

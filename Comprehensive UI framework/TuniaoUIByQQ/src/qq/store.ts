@@ -722,6 +722,30 @@ export function toggleMute(convId: string) {
 	if (conv) conv.muted = !conv.muted
 }
 
+/** 清空一个会话的聊天记录，保留会话本身并留下一条系统提示 */
+export function clearConversationMessages(convId: string) {
+	const list = getMessages(convId)
+	const removed = list.length
+	list.splice(0, list.length)
+	list.push({
+		id: `clear-${Date.now()}`,
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你清空了聊天记录',
+		time: nowTime(),
+	})
+	const conv = findConversation(convId)
+	if (conv) {
+		conv.unread = 0
+		conv.time = nowTime()
+		delete conv.draft
+		delete conv.draftTime
+		syncConversationPreview(convId)
+	}
+	return removed
+}
+
 /** 删除会话（消息缓存保留，方便演示时重新进入） */
 export function removeConversation(convId: string) {
 	const index = qqStore.conversations.findIndex((c) => c.id === convId)

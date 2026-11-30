@@ -33,6 +33,7 @@
 		goCall,
 		goChannelDetail,
 		goChatHistory,
+		goChatInfo,
 		goGroupCheckin,
 		goGroupInfo,
 		goGroupTodo,
@@ -739,6 +740,7 @@
 
 	function chatInfo() {
 		if (conv.value?.type === 'group') return goGroupInfo(conv.value.id)
+		if (conv.value?.type === 'single') return goChatInfo(conv.value.id)
 		uni.showToast({ title: '演示：聊天信息设置', icon: 'none' })
 	}
 

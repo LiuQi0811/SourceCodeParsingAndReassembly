@@ -107,6 +107,13 @@
 			}
 		},
 		{
+			"path": "pages/qq/chat-info/index",
+			"style": {
+				"navigationBarTitleText": "聊天信息",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/group-info/index",
 			"style": {
 				"navigationBarTitleText": "群聊信息",
