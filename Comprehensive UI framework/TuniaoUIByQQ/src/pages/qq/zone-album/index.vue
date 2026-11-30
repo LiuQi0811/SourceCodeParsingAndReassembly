@@ -23,6 +23,8 @@
 	const selectedUrls = ref<string[]>([])
 	const commentPhotoId = ref('')
 	const commentText = ref('')
+	const viewerOpen = ref(false)
+	const viewerIndex = ref(0)
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
@@ -31,10 +33,11 @@
 
 	const isOwner = computed(() => ownerId.value === 'me')
 	const owner = computed(() => findUser(ownerId.value))
-	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name} 的相册`))
+	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name}的相册`))
 	const album = computed(() => zoneAlbumById(ownerId.value, albumId.value))
 	const photos = computed(() => album.value?.photos || [])
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
+	const viewerPhoto = computed(() => photos.value[viewerIndex.value])
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
 	const comments = computed(() => commentPhoto.value?.comments || [])
 	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 64))}px`)
@@ -44,17 +47,25 @@
 		manageMode.value = !manageMode.value
 	}
 
-	function preview(index: number) {
-		if (!photos.value.length) return
-		uni.previewImage({
-			urls: photos.value.map((photo) => photo.url),
-			current: index,
-		})
+	function openViewer(index: number) {
+		if (!photos.value.length || manageMode.value) return
+		viewerIndex.value = Math.min(Math.max(index, 0), photos.value.length - 1)
+		viewerOpen.value = true
+	}
+
+	function closeViewer() {
+		viewerOpen.value = false
+	}
+
+	function onViewerChange(event: any) {
+		const current = Number(event?.detail?.current ?? 0)
+		if (Number.isNaN(current)) return
+		viewerIndex.value = Math.min(Math.max(current, 0), Math.max(photos.value.length - 1, 0))
 	}
 
 	function onPhotoTap(photo: QQZonePhoto, index: number) {
 		if (!isOwner.value || !manageMode.value) {
-			preview(index)
+			openViewer(index)
 			return
 		}
 		uni.showActionSheet({
@@ -122,6 +133,14 @@
 	function toggleLike(photo: QQZonePhoto) {
 		if (!album.value || manageMode.value) return
 		toggleZonePhotoLike(ownerId.value, album.value.id, photo.id)
+	}
+
+	function toggleViewerLike() {
+		if (viewerPhoto.value) toggleLike(viewerPhoto.value)
+	}
+
+	function openViewerComments() {
+		if (viewerPhoto.value) openComments(viewerPhoto.value)
 	}
 
 	function openComments(photo: QQZonePhoto) {
@@ -265,6 +284,61 @@
 
 			<view class="album-detail-footer">
 				{{ isOwner ? '照片、点赞和评论只保存在当前浏览器的演示快照里，不会上传服务器' : '这是 TA 的相册，不能修改；点赞和评论只保存在当前浏览器' }}
+			</view>
+
+			<!-- 全屏照片查看器 -->
+			<view v-if="viewerOpen && viewerPhoto" class="album-viewer">
+				<view class="album-viewer__top">
+					<view class="album-viewer__close" @tap="closeViewer">
+						<tn-icon name="left" size="17px" color="#FFFFFF" />
+					</view>
+					<text class="album-viewer__counter">{{ viewerIndex + 1 }} / {{ photos.length }}</text>
+					<view class="album-viewer__spacer" />
+				</view>
+
+				<swiper
+					class="album-viewer__swiper"
+					:current="viewerIndex"
+					:circular="false"
+					:duration="240"
+					@change="onViewerChange"
+				>
+					<swiper-item
+						v-for="photo in photos"
+						:key="photo.id"
+						class="album-viewer__slide"
+					>
+						<image class="album-viewer__image" :src="photo.url" mode="aspectFit" />
+					</swiper-item>
+				</swiper>
+
+				<view class="album-viewer__bottom">
+					<text class="album-viewer__owner">{{ ownerLabel }} · {{ album.name }}</text>
+					<text class="album-viewer__caption">{{ viewerPhoto.caption || '这张照片' }}</text>
+					<view class="album-viewer__meta">
+						<text>{{ viewerPhoto.day }}</text>
+						<view class="album-viewer__dot" />
+						<text>第 {{ viewerIndex + 1 }} 张</text>
+					</view>
+					<view class="album-viewer__actions">
+						<view
+							class="album-viewer__action"
+							:class="{ 'album-viewer__action--active': viewerPhoto.liked }"
+							@tap="toggleViewerLike"
+						>
+							<tn-icon
+								:name="viewerPhoto.liked ? 'like-fill' : 'like'"
+								size="16px"
+								:color="viewerPhoto.liked ? '#FF8AA0' : 'rgba(255,255,255,0.9)'"
+							/>
+							<text>{{ viewerPhoto.liked ? '已赞' : '点赞' }} {{ viewerPhoto.likes || 0 }}</text>
+						</view>
+						<view class="album-viewer__action" @tap="openViewerComments">
+							<tn-icon name="comment" size="16px" color="rgba(255,255,255,0.9)" />
+							<text>评论 {{ viewerPhoto.comments?.length || 0 }}</text>
+						</view>
+					</view>
+				</view>
 			</view>
 
 			<!-- 照片评论面板 -->
@@ -630,6 +704,156 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.album-viewer {
+		position: fixed;
+		inset: 0;
+		z-index: 11000;
+		overflow: hidden;
+		background-color: #07080c;
+		color: #ffffff;
+		animation: album-viewer-in 0.2s ease-out;
+	}
+
+	@keyframes album-viewer-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	.album-viewer__swiper {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+
+	.album-viewer__slide {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.album-viewer__image {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	.album-viewer__top {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		z-index: 3;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		box-sizing: border-box;
+		padding: calc(env(safe-area-inset-top) + 10px) 16px 22px;
+		background: linear-gradient(180deg, rgba(0, 0, 0, 0.64), rgba(0, 0, 0, 0));
+	}
+
+	.album-viewer__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border: 1px solid rgba(255, 255, 255, 0.18);
+		border-radius: 50%;
+		background-color: rgba(255, 255, 255, 0.12);
+		backdrop-filter: blur(8px);
+		flex-shrink: 0;
+	}
+
+	.album-viewer__spacer {
+		width: 34px;
+		height: 34px;
+		flex-shrink: 0;
+	}
+
+	.album-viewer__counter {
+		flex: 1;
+		text-align: center;
+		font-size: 12px;
+		letter-spacing: 0.6px;
+		color: rgba(255, 255, 255, 0.78);
+	}
+
+	.album-viewer__bottom {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 3;
+		box-sizing: border-box;
+		padding: 54px 20px calc(16px + env(safe-area-inset-bottom));
+		background: linear-gradient(180deg, rgba(7, 8, 12, 0), rgba(7, 8, 12, 0.86) 34%, #07080c);
+	}
+
+	.album-viewer__owner {
+		display: block;
+		margin-bottom: 7px;
+		font-size: 9.5px;
+		letter-spacing: 0.4px;
+		color: rgba(255, 255, 255, 0.56);
+	}
+
+	.album-viewer__caption {
+		display: block;
+		font-size: 16px;
+		font-weight: 600;
+		line-height: 1.45;
+		color: #ffffff;
+		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+	}
+
+	.album-viewer__meta {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		margin-top: 7px;
+		font-size: 10px;
+		color: rgba(255, 255, 255, 0.62);
+	}
+
+	.album-viewer__dot {
+		width: 3px;
+		height: 3px;
+		border-radius: 50%;
+		background-color: rgba(255, 255, 255, 0.36);
+	}
+
+	.album-viewer__actions {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin-top: 15px;
+	}
+
+	.album-viewer__action {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 38px;
+		padding: 0 14px;
+		border: 1px solid rgba(255, 255, 255, 0.13);
+		border-radius: 19px;
+		background-color: rgba(255, 255, 255, 0.1);
+		font-size: 11px;
+		color: rgba(255, 255, 255, 0.9);
+		backdrop-filter: blur(10px);
+	}
+
+	.album-viewer__action--active {
+		border-color: rgba(255, 107, 129, 0.35);
+		background-color: rgba(255, 107, 129, 0.16);
+		color: #ff8aa0;
 	}
 
 	.album-comment-mask {
