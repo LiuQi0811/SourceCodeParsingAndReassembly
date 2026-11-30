@@ -76,7 +76,7 @@ export type QQMessageType =
 	| 'location'
 	| 'contact'
 
-export type QQGroupCardKind = 'todo' | 'vote' | 'checkin'
+export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel'
 
 /** 位置消息里保存的地点信息（本地演示，不接地图 SDK） */
 export interface QQLocationInfo {
@@ -115,6 +115,8 @@ export interface QQGroupCard {
 	title: string
 	sub: string
 	badge?: string
+	/** 频道卡片额外记录频道 id，点卡片时回到频道详情 */
+	channelId?: string
 }
 
 /** 红包 / 转账的卡片状态 */
@@ -163,6 +165,8 @@ export interface QQMessage {
 export interface QQComment {
 	id: string
 	userId: string
+	/** 频道等场景里展示固定昵称，避免依赖联系人表 */
+	name?: string
 	content: string
 	time: string
 }
@@ -188,6 +192,24 @@ export interface QQChannel {
 	from: string
 	to: string
 	joined?: boolean
+	tags?: string[]
+}
+
+/** 频道动态 */
+export interface QQChannelPost {
+	id: string
+	channelId: string
+	authorName: string
+	authorFrom: string
+	authorTo: string
+	content: string
+	images: string[]
+	time: string
+	likes: number
+	liked: boolean
+	comments: QQComment[]
+	pinned?: boolean
+	tag?: string
 }
 
 /** 新的朋友申请 */

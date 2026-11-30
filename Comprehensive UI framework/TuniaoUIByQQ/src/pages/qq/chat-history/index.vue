@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation, getMessages, setChatFocus } from '@/qq/store'
+	import { findConversation, getMessages, groupCardLabel, setChatFocus } from '@/qq/store'
 	import type { QQMessage } from '@/qq/types'
 
 	const convId = ref('c3')
@@ -87,9 +87,7 @@
 			return `[名片] ${card?.remark || card?.name || m.text || ''}`.trim()
 		}
 		if (m.type === 'group-card' && m.card) {
-			const label =
-				m.card.kind === 'todo' ? '群待办' : m.card.kind === 'vote' ? '群投票' : '群签到'
-			return `[${label}] ${m.card.title}`
+			return `[${groupCardLabel(m.card)}] ${m.card.title}`
 		}
 		if (m.type === 'system') return '[系统消息]'
 		return m.text || ''

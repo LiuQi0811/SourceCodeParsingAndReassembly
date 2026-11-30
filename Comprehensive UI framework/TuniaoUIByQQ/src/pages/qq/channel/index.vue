@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { qqStore, toggleChannel } from '@/qq/store'
-	import { goSearch } from '@/qq/router'
+	import { qqStore, toggleChannel, createChannel } from '@/qq/store'
+	import { goSearch, goChannelDetail } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
 	onLoad(() => {
@@ -30,7 +30,28 @@
 	}
 
 	function openChannel(channel: (typeof qqStore.channels)[number]) {
-		uni.showToast({ title: `演示：进入频道「${channel.name}」`, icon: 'none' })
+		goChannelDetail(channel.id)
+	}
+
+	const createOpen = ref(false)
+	const newName = ref('')
+	const newDesc = ref('')
+
+	function openCreate() {
+		newName.value = ''
+		newDesc.value = ''
+		createOpen.value = true
+	}
+
+	function submitCreate() {
+		if (!newName.value.trim()) {
+			uni.showToast({ title: '先给频道起个名字', icon: 'none' })
+			return
+		}
+		const channel = createChannel(newName.value, newDesc.value)
+		createOpen.value = false
+		uni.showToast({ title: '频道已创建', icon: 'none' })
+		setTimeout(() => goChannelDetail(channel.id), 240)
 	}
 </script>
 
@@ -45,7 +66,7 @@
 					<view class="channel-header__icon" @tap="goSearch">
 						<tn-icon name="search" size="19px" color="tn-grey-dark" />
 					</view>
-					<view class="channel-header__icon">
+					<view class="channel-header__icon" @tap="openCreate">
 						<tn-icon name="add" size="21px" color="tn-grey-dark" />
 					</view>
 				</view>
@@ -134,6 +155,39 @@
 		</view>
 
 		<view class="channel-footer">频道内容为演示数据</view>
+
+		<!-- 创建频道面板 -->
+		<view v-if="createOpen" class="channel-mask" @tap="createOpen = false">
+			<view class="channel-sheet" @tap.stop>
+				<view class="channel-sheet__handle" />
+				<view class="channel-sheet__hd">
+					<text class="channel-sheet__title">创建频道</text>
+					<text class="channel-sheet__close" @tap="createOpen = false">取消</text>
+				</view>
+				<text class="channel-sheet__tip">频道用来长期沉淀同一主题的内容，创建后会直接进入详情页。</text>
+				<view class="channel-field">
+					<text class="channel-field__label">频道名称</text>
+					<input
+						v-model="newName"
+						class="channel-field__input"
+						placeholder="例如：周末散步计划"
+						:maxlength="16"
+					/>
+				</view>
+				<view class="channel-field">
+					<text class="channel-field__label">一句话介绍</text>
+					<textarea
+						v-model="newDesc"
+						class="channel-field__textarea"
+						placeholder="这个频道会分享什么？"
+						:maxlength="48"
+					/>
+				</view>
+				<view class="channel-sheet__submit" @tap="submitCreate">
+					<text class="channel-sheet__submit-text">创建并进入</text>
+				</view>
+			</view>
+		</view>
 
 		<qq-tabbar active="channel" />
 	</view>
@@ -385,5 +439,114 @@
 		text-align: center;
 		font-size: 11px;
 		color: var(--qq-text-3);
+	}
+
+	.channel-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 100%;
+		max-width: 430px;
+		z-index: 95;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.36);
+	}
+
+	.channel-sheet {
+		padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		animation: channel-sheet-up 0.24s ease-out both;
+	}
+
+	@keyframes channel-sheet-up {
+		from {
+			transform: translateY(30px);
+		}
+		to {
+			transform: translateY(0);
+		}
+	}
+
+	.channel-sheet__handle {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 10px;
+		border-radius: 2px;
+		background-color: rgba(0, 0, 0, 0.12);
+	}
+
+	.channel-sheet__hd {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.channel-sheet__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.channel-sheet__close {
+		font-size: 12.5px;
+		color: var(--qq-text-3);
+	}
+
+	.channel-sheet__tip {
+		display: block;
+		margin-top: 6px;
+		font-size: 11.5px;
+		line-height: 1.6;
+		color: var(--qq-text-3);
+	}
+
+	.channel-field {
+		margin-top: 14px;
+		padding: 10px 12px;
+		border-radius: 12px;
+		background-color: var(--qq-bg);
+	}
+
+	.channel-field__label {
+		display: block;
+		font-size: 11.5px;
+		color: var(--qq-text-3);
+	}
+
+	.channel-field__input {
+		height: 34px;
+		margin-top: 2px;
+		font-size: 14px;
+		color: var(--qq-text);
+	}
+
+	.channel-field__textarea {
+		width: 100%;
+		height: 58px;
+		margin-top: 4px;
+		font-size: 13px;
+		line-height: 1.5;
+		color: var(--qq-text);
+	}
+
+	.channel-sheet__submit {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 42px;
+		margin-top: 18px;
+		border-radius: 21px;
+		background: linear-gradient(135deg, #18c0ff, #0a9ed8);
+	}
+
+	.channel-sheet__submit-text {
+		font-size: 14px;
+		font-weight: 600;
+		color: #ffffff;
 	}
 </style>

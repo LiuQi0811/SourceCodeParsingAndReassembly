@@ -2,6 +2,7 @@
 import { computed, reactive } from 'vue'
 import {
 	channels,
+	channelPosts,
 	contacts,
 	conversations,
 	currentUser,
@@ -13,6 +14,7 @@ import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-act
 import { initialGroupFiles } from './group-files'
 import type {
 	QQChannel,
+	QQChannelPost,
 	QQConversation,
 	QQFriendRequest,
 	QQGroupAlbum,
@@ -39,6 +41,7 @@ export const qqStore = reactive({
 	conversations,
 	moments,
 	channels,
+	channelPosts,
 	messages,
 	friendRequests,
 	setting: {
@@ -449,10 +452,17 @@ function previewOf(msg: QQMessage) {
 		return `[名片] ${card?.remark || card?.name || msg.text || ''}`.trim()
 	}
 	if (msg.type === 'group-card' && msg.card) {
-		const label = msg.card.kind === 'todo' ? '群待办' : msg.card.kind === 'vote' ? '群投票' : '群签到'
-		return `[${label}] ${msg.card.title}`
+		return `[${groupCardLabel(msg.card)}] ${msg.card.title}`
 	}
 	return msg.text || ''
+}
+
+/** 群卡片（含频道卡片）在列表、聊天记录与预览里的统一标签 */
+export function groupCardLabel(card: QQGroupCard) {
+	if (card.kind === 'todo') return '群待办'
+	if (card.kind === 'vote') return '群投票'
+	if (card.kind === 'channel') return '频道'
+	return '群签到'
 }
 
 /** 模拟自己消息的送达过程：发送中 → 已送达 → 单聊已读 */
@@ -934,6 +944,98 @@ export function addMoment(content: string, images: string[] = [], location?: str
 /** 频道加入 / 退出 */
 export function toggleChannel(channel: QQChannel) {
 	channel.joined = !channel.joined
+}
+
+/** 某个频道的动态，置顶优先，其余保持发布顺序 */
+export function channelPostsOf(channelId: string) {
+	return qqStore.channelPosts.filter((post) => post.channelId === channelId).sort((a, b) => Number(b.pinned) - Number(a.pinned))
+}
+
+export function channelPostOf(postId: string) {
+	return qqStore.channelPosts.find((post) => post.id === postId)
+}
+
+/** 点赞 / 取消点赞频道动态 */
+export function toggleChannelPostLike(post: QQChannelPost) {
+	post.liked = !post.liked
+	post.likes += post.liked ? 1 : -1
+	if (post.likes < 0) post.likes = 0
+}
+
+/** 我在频道动态下发表评论 */
+export function addChannelComment(postId: string, content: string) {
+	const post = channelPostOf(postId)
+	const text = content.trim()
+	if (!post || !text) return null
+	const comment = {
+		id: uid('ch-comment'),
+		userId: 'me',
+		name: qqStore.user.name,
+		content: text,
+		time: nowTime(),
+	}
+	post.comments.push(comment)
+	return comment
+}
+
+/** 在频道里发布一条动态（不选图片时按纯文字发布） */
+export function publishChannelPost(channelId: string, content: string, images: string[] = []) {
+	const text = content.trim()
+	if (!text && !images.length) return null
+	const post: QQChannelPost = {
+		id: uid('ch-post'),
+		channelId,
+		authorName: qqStore.user.name,
+		authorFrom: qqStore.user.avatarFrom,
+		authorTo: qqStore.user.avatarTo,
+		content: text || '分享了一张图片',
+		images: [...images],
+		time: nowTime(),
+		likes: 0,
+		liked: false,
+		comments: [],
+	}
+	qqStore.channelPosts.unshift(post)
+	return post
+}
+
+/** 把频道动态分享成一张聊天卡片 */
+export function shareChannelPostToChat(post: QQChannelPost, convId: string) {
+	const channel = qqStore.channels.find((item) => item.id === post.channelId)
+	const card: QQGroupCard = {
+		kind: 'channel',
+		refId: post.id,
+		channelId: post.channelId,
+		title: channel?.name || '频道动态',
+		sub: post.content.length > 42 ? `${post.content.slice(0, 42)}…` : post.content,
+		badge: post.tag,
+	}
+	return appendMessage(convId, {
+		id: uid('msg-channel'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[频道] ${card.title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
+/** 创建一个演示频道，加入并置顶展示 */
+export function createChannel(name: string, desc: string) {
+	const channel: QQChannel = {
+		id: uid('ch'),
+		name: name.trim() || '我的频道',
+		desc: desc.trim() || '记录值得分享的日常。',
+		members: '1',
+		emoji: '✨',
+		from: '#5b8def',
+		to: '#7c5cff',
+		joined: true,
+		tags: ['新频道'],
+	}
+	qqStore.channels.unshift(channel)
+	return channel
 }
 
 export function momentsOfUser(userId: string): QQMoment[] {

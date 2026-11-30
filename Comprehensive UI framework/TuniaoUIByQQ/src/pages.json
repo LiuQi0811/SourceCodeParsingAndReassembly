@@ -36,6 +36,13 @@
 			}
 		},
 		{
+			"path": "pages/qq/channel-detail/index",
+			"style": {
+				"navigationBarTitleText": "频道详情",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/dynamic/index",
 			"style": {
 				"navigationBarTitleText": "动态",

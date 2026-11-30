@@ -10,6 +10,7 @@
 		forwardMessages,
 		getMessages,
 		groupMetaOf,
+		groupCardLabel,
 		markConversationRead,
 		nowTime,
 		qqStore,
@@ -30,6 +31,7 @@
 	import {
 		goBack,
 		goCall,
+		goChannelDetail,
 		goChatHistory,
 		goGroupCheckin,
 		goGroupInfo,
@@ -729,6 +731,9 @@
 		if (multiMode.value || !conv.value) return
 		if (card.kind === 'todo') return goGroupTodo(conv.value.id)
 		if (card.kind === 'vote') return goGroupVote(conv.value.id)
+		if (card.kind === 'channel' && card.channelId) {
+			return goChannelDetail(card.channelId, card.refId)
+		}
 		goGroupCheckin(conv.value.id)
 	}
 
@@ -1169,7 +1174,7 @@
 									:class="`gc-icon--${msg.card.kind}`"
 								>
 									<tn-icon
-										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : 'check'"
+										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : 'check'"
 										size="18px"
 										color="#FFFFFF"
 									/>
@@ -1182,7 +1187,7 @@
 							</view>
 							<view class="gc-foot">
 								<text class="gc-foot__badge">
-									{{ msg.card.kind === 'todo' ? '群待办' : msg.card.kind === 'vote' ? '群投票' : '群签到' }}
+									{{ groupCardLabel(msg.card) }}
 								</text>
 								<text class="gc-foot__hint">点击查看详情</text>
 							</view>
@@ -2251,6 +2256,10 @@
 
 	.gc-icon--checkin {
 		background: linear-gradient(135deg, #32c48d, #12b7f5);
+	}
+
+	.gc-icon--channel {
+		background: linear-gradient(135deg, #355c7d, #6c5b7b);
 	}
 
 	.gc-main {

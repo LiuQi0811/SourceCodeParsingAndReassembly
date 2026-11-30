@@ -2,6 +2,7 @@
 import { watch } from 'vue'
 import type {
 	QQChatBackground,
+	QQChannelPost,
 	QQDevice,
 	QQDynamicScope,
 	QQFontScale,
@@ -29,6 +30,7 @@ interface PersistedState {
 	messages: typeof qqStore.messages
 	moments: typeof qqStore.moments
 	channels: typeof qqStore.channels
+	channelPosts?: QQChannelPost[]
 	friendRequests: typeof qqStore.friendRequests
 	groupMeta: Record<string, QQGroupMeta>
 	groupTodos: QQGroupTodo[]
@@ -66,6 +68,7 @@ function makeSnapshot(): PersistedState {
 		messages: qqStore.messages,
 		moments: qqStore.moments,
 		channels: qqStore.channels,
+		channelPosts: qqStore.channelPosts,
 		friendRequests: qqStore.friendRequests,
 		groupMeta: qqStore.groupMeta,
 		groupTodos: qqStore.groupTodos,
@@ -138,6 +141,7 @@ function restorePersistedState() {
 		replaceArray(qqStore.conversations, saved.conversations)
 		replaceArray(qqStore.moments, saved.moments)
 		replaceArray(qqStore.channels, saved.channels)
+		if (Array.isArray(saved.channelPosts)) replaceArray(qqStore.channelPosts, saved.channelPosts)
 		replaceArray(qqStore.friendRequests, saved.friendRequests)
 		replaceArray(qqStore.groupTodos, saved.groupTodos)
 		replaceArray(qqStore.groupVotes, saved.groupVotes)

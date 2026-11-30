@@ -109,6 +109,12 @@ export function goDrafts() {
 	uni.navigateTo({ url: '/pages/qq/drafts/index' })
 }
 
+export function goChannelDetail(channelId: string, postId?: string) {
+	const query = [`id=${encodeURIComponent(channelId)}`]
+	if (postId) query.push(`post=${encodeURIComponent(postId)}`)
+	uni.navigateTo({ url: `/pages/qq/channel-detail/index?${query.join('&')}` })
+}
+
 export function goZone(userId: string) {
 	uni.navigateTo({ url: `/pages/qq/zone/index?id=${userId}` })
 }
