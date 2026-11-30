@@ -37,6 +37,15 @@ export interface QQUser {
 	tags?: string[]
 }
 
+/** 好友分组（本地演示，一个好友可以同时在多个分组） */
+export interface QQContactGroup {
+	id: string
+	name: string
+	/** 分组主题色，用于圆点和头部渐变 */
+	color: string
+	memberIds: string[]
+}
+
 export type QQConvType = 'single' | 'group' | 'service'
 
 /** 公众号文章（本地演示） */

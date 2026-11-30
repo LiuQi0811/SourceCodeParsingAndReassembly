@@ -28,17 +28,18 @@ npm run dev:h5
 ```
 src/
 ├─ main.ts                 # 全量注册 TnXxx 组件为 tn-xxx
-├─ pages.json              # 35 个页面 + easycom（qq-* 自动引入）
+├─ pages.json              # 37 个页面 + easycom（qq-* 自动引入）
 ├─ uni.scss / styles/qq.scss  # 主题变量与 QQ 色板、手机壳、角标、VIP 等通用样式
 ├─ qq/
 │  ├─ types.ts             # 数据类型（User / Conversation / Message / Moment ...）
 │  ├─ data.ts              # 全部 mock 数据（好友、会话、消息、动态、频道、频道动态、公众号与文章、群）
-│  ├─ store.ts             # reactive 全局 store + 业务方法（发消息/收消息/已读/置顶/免打扰/删除/批量删除/转发/建群/点赞/评论/登录/群互动/频道发布与分享/公众号已读与分享/钱包收支）
+│  ├─ store.ts             # reactive 全局 store + 业务方法（发消息/收消息/已读/置顶/免打扰/删除/批量删除/转发/建群/点赞/评论/登录/群互动/频道发布与分享/公众号已读与分享/钱包收支/好友分组）
 │  ├─ persist.ts           # 演示数据持久化：160ms 节流快照到 localStorage，启动先恢复再监听
 │  ├─ wallet.ts            # 钱包初始余额与账单流水
+│  ├─ contact-groups.ts    # 好友分组种子数据与新建分组主题色
 │  ├─ zone.ts              # QQ 空间访客记录与留言板种子数据
 │  ├─ group-activity.ts    # 群待办 / 群投票 / 群相册 / 群签到的演示数据
-│  └─ router.ts            # goTab / goPage / goChat / goUserDetail / goSearch / goSettings / goScan / goNewGroup / goZone / goZoneVisitors / goGuestbook / goWallet / goMembers / goGroupFiles / goGroupManage / goGroupTodo / goGroupVote / goGroupAlbum / goGroupCheckin / goCall / goNotice / goChatHistory / goFavorites / goMyFiles / goDrafts / goChannelDetail / goBack
+│  └─ router.ts            # goTab / goPage / goChat / goUserDetail / goSearch / goSettings / goScan / goNewGroup / goNewFriends / goContactGroups / goContactGroup / goZone / goZoneVisitors / goGuestbook / goWallet / goMembers / goGroupFiles / goGroupManage / goGroupTodo / goGroupVote / goGroupAlbum / goGroupCheckin / goCall / goNotice / goChatHistory / goFavorites / goMyFiles / goDrafts / goChannelDetail / goBack
 ├─ styles/qq.scss        # 全局主题变量（--qq-*）与 html.qq-dark 深色皮肤
 ├─ components/
 │  ├─ qq-avatar/           # 文字头像（按名字取渐变色，可带在线点 / 群标识 / 尺寸）
@@ -52,7 +53,9 @@ src/
 ├─ pages/qq/
 │  ├─ login/               # 登录（渐变蓝 + 企鹅 + 协议勾选）
 │  ├─ message/             # 消息：分组会话、置顶、未读、左滑操作
-│  ├─ contact/             # 联系人：字母索引、标签筛选、新的朋友 / 群聊 / 频道入口
+│  ├─ contact/             # 联系人：字母索引、标签筛选、分组筛选面板、新的朋友 / 群聊 / 频道入口
+│  ├─ contact-groups/      # 分组管理：分组总览、新建 / 重命名 / 删除、成员预览
+│  ├─ contact-group/       # 分组好友：搜索并勾选成员、清空分组、即时保存
 │  ├─ channel/             # 频道：推荐频道流、加入/退出、已加入横滑、创建频道
 │  ├─ channel-detail/      # 频道详情：渐变头图、动态流、发动态、点赞/评论/分享到聊天、本人动态编辑/删除
 │  ├─ official/            # 公众号：渐变头部、账号卡筛选、未读角标、文章推送流
@@ -158,10 +161,13 @@ src/
 66. 空间访客：在「我的 → 我的空间」点顶部「128 访客」进入——今日访客 4 人、总访客 128，按今天 / 昨天 / 前天 / 更早分组；点任意访客进入 TA 的 QQ 空间。访客记录仅空间主人可看，好友空间点访客只会提示“仅主人可见”；总访客数由 116 条历史基数加 12 条演示访客得出。
 67. 空间留言板：QQ 空间新增「留言」Tab，显示最新 3 条留言和总数；点「去留言」或「查看全部」进入留言板。可写 80 字以内留言，按日期分组查看，点头像 / 名字进资料页，点「回复」直接跳到和对方的聊天；主人可删除自家空间任意留言，访客只能删除自己留下的。
 68. 留言联动与持久化：在本人空间留言后，空间 Tab 的角标会从 8 变成 9；留言写入 `qq-demo-state`，刷新后仍在。空留言板会显示引导态，写第一条后立刻出现；在好友空板留言、刷新、删除的流程都已实测。
+69. 好友分组：联系人页点左上角「我的好友」标题行（带下拉箭头）打开底部「切换分组」面板——可选全部好友或任意分组，每项显示成员数、主题色和当前勾选；选择后联系人列表只显示该分组，标题变成分组名并变蓝，右侧计数变成「组内人数 / 全部好友」。标签筛选会同步清空，避免分组和标签叠加后看到空列表。
+70. 分组管理：分组筛选面板底部「管理分组」进入分组列表——顶部渐变卡显示分组数和好友数，下面每个分组展示成员头像、成员数与「…」菜单。点卡片进入成员勾选页，点「…」可重命名、管理成员或删除分组（删除只移除分组，不删好友）；底部「新建分组」创建后直接进入成员勾选页。
+71. 分组成员编辑：分组详情页顶部渐变随分组主题色变化，显示组名、已选人数和「完成」；下方搜索框可按昵称 / QQ 号过滤全部好友，点任意好友即时加入或移出，已加入右侧显示蓝色勾选；「清空分组」二次确认后把该组好友全部移出。所有改动写入 `qq-demo-state`，刷新后分组、成员、名称都保留。
 
 ## 想改成真实数据
 
-- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，空间访客与留言板种子在 `src/qq/zone.ts`，按 `types.ts` 里的结构替换即可。
+- 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，空间访客与留言板种子在 `src/qq/zone.ts`，好友分组种子在 `src/qq/contact-groups.ts`，按 `types.ts` 里的结构替换即可。
 - 本地演示快照的字段白名单、版本号和恢复逻辑在 `src/qq/persist.ts`；改结构后把 `VERSION` 加一即可让旧快照自动失效。
 - 所有状态读写集中在 `src/qq/store.ts`：`sendMessage()` 里现在用 `setTimeout` 造自动回复，接后端时把这里换成接口调用/WebSocket 推送，并调用 `receiveMessage()` 更新会话。
 - 路由跳转统一走 `src/qq/router.ts`，改页面路径只需改这里。
@@ -198,3 +204,4 @@ src/
 - 删除好友会移除联系人关系和单聊会话，历史消息仍留在内存缓存里但不再展示；重新添加会新建会话，不会恢复旧聊天记录。
 - 空间访客是本地演示：只保存 12 条固定访客和 116 的展示基数，不会随时间产生新访客；「仅自己可见」只是界面提示，没有真实权限校验。好友空间的总访客数按 QQ 号生成一个稳定演示值，并不代表真实访问量。
 - 空间留言板只支持文字（最多 80 字），不会校验敏感词，也不支持图片 / 表情包；留言只保存在当前浏览器的 `qq-demo-state`，不跨设备同步。删除权限为演示规则：主人可删自家空间全部留言，访客只能删自己留的那条；「回复」只是跳转到单聊，不会把留言引用进聊天。
+- 好友分组是本地演示：默认 4 个分组，一个好友可同时属于多个分组，分组只影响联系人筛选，不改好友关系；删除好友后，其 id 仍留在分组里但不会显示，重新添加同 id 好友会重新出现在组内。分组最多 8 个字，不能重名；分组数据的持久化字段是可选字段，旧快照会继续使用默认分组。分组筛选只作用于联系人页，不改变消息列表、群成员列表或搜索范围。

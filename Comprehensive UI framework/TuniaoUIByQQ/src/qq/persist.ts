@@ -3,6 +3,7 @@ import { watch } from 'vue'
 import type {
 	QQChatBackground,
 	QQChannelPost,
+	QQContactGroup,
 	QQDevice,
 	QQDynamicScope,
 	QQFontScale,
@@ -30,6 +31,7 @@ interface PersistedState {
 	/** 当前登录用户的可编辑资料 */
 	user?: QQUser
 	contacts: typeof qqStore.contacts
+	contactGroups?: QQContactGroup[]
 	conversations: typeof qqStore.conversations
 	messages: typeof qqStore.messages
 	moments: typeof qqStore.moments
@@ -72,6 +74,7 @@ function makeSnapshot(): PersistedState {
 		savedAt: new Date().toISOString(),
 		user: { ...qqStore.user },
 		contacts: qqStore.contacts,
+		contactGroups: qqStore.contactGroups,
 		conversations: qqStore.conversations,
 		messages: qqStore.messages,
 		moments: qqStore.moments,
@@ -150,6 +153,7 @@ function restorePersistedState() {
 		}
 
 		replaceArray(qqStore.contacts, saved.contacts)
+		if (Array.isArray(saved.contactGroups)) replaceArray(qqStore.contactGroups, saved.contactGroups)
 		replaceArray(qqStore.conversations, saved.conversations)
 		replaceArray(qqStore.moments, saved.moments)
 		replaceArray(qqStore.channels, saved.channels)

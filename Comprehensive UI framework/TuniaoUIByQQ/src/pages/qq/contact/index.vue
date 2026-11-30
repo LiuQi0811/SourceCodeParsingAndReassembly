@@ -1,8 +1,23 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { qqStore, pendingFriendCount, officialUnreadTotal, totalContacts } from '@/qq/store'
-	import { goNewFriends, goNewGroup, goOfficial, goSearch, goTab, goUserDetail } from '@/qq/router'
+	import {
+		contactGroupCount,
+		findContactGroup,
+		qqStore,
+		pendingFriendCount,
+		officialUnreadTotal,
+		totalContacts,
+	} from '@/qq/store'
+	import {
+		goContactGroups,
+		goNewFriends,
+		goNewGroup,
+		goOfficial,
+		goSearch,
+		goTab,
+		goUserDetail,
+	} from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const statusBarHeight = ref(0)
@@ -20,6 +35,12 @@
 
 	const topPad = computed(() => (statusBarHeight.value ? statusBarHeight.value : 8))
 	const activeTag = ref('')
+	const activeGroupId = ref('')
+	const groupSheetOpen = ref(false)
+
+	const activeGroup = computed(() =>
+		activeGroupId.value ? findContactGroup(activeGroupId.value) : null
+	)
 
 	const allTags = computed(() =>
 		Array.from(
@@ -28,9 +49,31 @@
 	)
 
 	const visibleContacts = computed(() => {
-		if (!activeTag.value) return qqStore.contacts
-		return qqStore.contacts.filter((contact) => contact.tags?.includes(activeTag.value))
+		let list = qqStore.contacts
+		if (activeGroup.value) {
+			const ids = new Set(activeGroup.value.memberIds)
+			list = list.filter((contact) => ids.has(contact.id))
+		}
+		if (activeTag.value) {
+			list = list.filter((contact) => contact.tags?.includes(activeTag.value))
+		}
+		return list
 	})
+
+	function openGroupSheet() {
+		groupSheetOpen.value = true
+	}
+
+	function selectGroup(groupId: string) {
+		activeGroupId.value = groupId
+		activeTag.value = ''
+		groupSheetOpen.value = false
+	}
+
+	function manageGroups() {
+		groupSheetOpen.value = false
+		goContactGroups()
+	}
 
 	/** 索引列表高度 = 可视高度 - 顶部总占用（标题栏 + 搜索 + 快捷入口 + 分组标题 + 标签行 + Tabbar） */
 	const listHeight = computed(() => {
@@ -115,9 +158,16 @@
 		<!-- 好友列表（字母索引） -->
 		<view class="contact-list">
 			<view class="contact-list__title">
-				<text class="contact-list__label">我的好友</text>
+				<view
+					class="contact-list__heading"
+					:class="{ 'contact-list__heading--active': activeGroup }"
+					@tap="openGroupSheet"
+				>
+					<text class="contact-list__label">{{ activeGroup ? activeGroup.name : '我的好友' }}</text>
+					<view class="contact-list__arrow" />
+				</view>
 				<text class="contact-list__count">
-					{{ activeTag ? `${visibleContacts.length} / ${totalContacts} 位` : `共 ${totalContacts} 位` }}
+					{{ activeGroup || activeTag ? `${visibleContacts.length} / ${totalContacts} 位` : `共 ${totalContacts} 位` }}
 				</text>
 			</view>
 
@@ -171,8 +221,79 @@
 				</template>
 			</tn-index-list>
 			<view v-else class="contact-empty">
-				<text class="contact-empty__title">这个标签下还没有好友</text>
-				<text class="contact-empty__desc">换一个标签，或点「全部」查看所有联系人</text>
+				<text class="contact-empty__title">
+					{{ activeGroup && activeTag ? '这个分组下没有该标签的好友' : activeGroup ? '这个分组还没有好友' : '这个标签下还没有好友' }}
+				</text>
+				<text class="contact-empty__desc">
+					{{ activeGroup && !activeTag ? '点左上角分组名切换，或去分组管理添加成员' : '换一个标签，或点「全部」查看所有联系人' }}
+				</text>
+			</view>
+		</view>
+
+		<!-- 分组筛选面板 -->
+		<view v-if="groupSheetOpen" class="contact-sheet-mask" @tap="groupSheetOpen = false">
+			<view class="contact-sheet" @tap.stop>
+				<view class="contact-sheet__grip" />
+				<view class="contact-sheet__head">
+					<text class="contact-sheet__title">切换分组</text>
+					<view class="contact-sheet__close" @tap="groupSheetOpen = false">
+						<tn-icon name="close" size="15px" color="tn-grey" />
+					</view>
+				</view>
+				<text class="contact-sheet__sub">选择后只显示该分组的好友，标签筛选会同步清空</text>
+
+				<scroll-view class="contact-sheet__list" scroll-y :show-scrollbar="false">
+					<view
+						class="contact-sheet__item"
+						:class="{ 'contact-sheet__item--active': !activeGroupId }"
+						@tap="selectGroup('')"
+					>
+						<view class="contact-sheet__dot contact-sheet__dot--all">
+							<tn-icon name="team" size="15px" color="tn-grey" />
+						</view>
+						<view class="contact-sheet__item-info">
+							<text class="contact-sheet__name">全部好友</text>
+							<text class="contact-sheet__count">{{ totalContacts }} 位</text>
+						</view>
+						<tn-icon
+							v-if="!activeGroupId"
+							name="check"
+							size="16px"
+							color="tn-blue"
+						/>
+					</view>
+
+					<view
+						v-for="group in qqStore.contactGroups"
+						:key="group.id"
+						class="contact-sheet__item"
+						:class="{ 'contact-sheet__item--active': activeGroupId === group.id }"
+						@tap="selectGroup(group.id)"
+					>
+						<view
+							class="contact-sheet__dot"
+							:style="{ backgroundColor: `${group.color}18` }"
+						>
+							<view class="contact-sheet__dot-inner" :style="{ backgroundColor: group.color }" />
+						</view>
+						<view class="contact-sheet__item-info">
+							<text class="contact-sheet__name">{{ group.name }}</text>
+							<text class="contact-sheet__count">{{ contactGroupCount(group.id) }} 位</text>
+						</view>
+						<tn-icon
+							v-if="activeGroupId === group.id"
+							name="check"
+							size="16px"
+							color="tn-blue"
+						/>
+					</view>
+				</scroll-view>
+
+				<view class="contact-sheet__manage" @tap="manageGroups">
+					<tn-icon name="menu-set" size="16px" color="tn-blue" />
+					<text>管理分组</text>
+					<tn-icon name="right" size="13px" color="tn-grey" />
+				</view>
 			</view>
 		</view>
 
@@ -321,6 +442,30 @@
 		color: var(--qq-text);
 	}
 
+	.contact-list__heading {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 4px 2px 0;
+	}
+
+	.contact-list__heading--active .contact-list__label {
+		color: #12b7f5;
+	}
+
+	.contact-list__arrow {
+		width: 0;
+		height: 0;
+		margin-top: 2px;
+		border-left: 4px solid transparent;
+		border-right: 4px solid transparent;
+		border-top: 5px solid var(--qq-text-3);
+	}
+
+	.contact-list__heading--active .contact-list__arrow {
+		border-top-color: #12b7f5;
+	}
+
 	.contact-list__count {
 		font-size: 11px;
 		color: var(--qq-text-3);
@@ -414,5 +559,139 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+
+	.contact-sheet-mask {
+		position: fixed;
+		inset: 0;
+		/* 联系人页索引条的 z-index 为 99999，面板必须盖在它上面 */
+		z-index: 200000;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(12, 18, 20, 0.46);
+	}
+
+	.contact-sheet {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
+		border-radius: 20px 20px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.contact-sheet__grip {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 9px;
+		border-radius: 2px;
+		background-color: var(--qq-line-strong);
+		opacity: 0.55;
+	}
+
+	.contact-sheet__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.contact-sheet__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.contact-sheet__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		background-color: var(--qq-card-2);
+	}
+
+	.contact-sheet__sub {
+		display: block;
+		margin-top: 5px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.contact-sheet__list {
+		max-height: 310px;
+		margin-top: 9px;
+	}
+
+	.contact-sheet__item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		height: 47px;
+		padding: 0 5px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.contact-sheet__list .contact-sheet__item:first-child {
+		border-top: none;
+	}
+
+	.contact-sheet__item--active {
+		border-radius: 9px;
+		background-color: rgba(18, 183, 245, 0.07);
+	}
+
+	.contact-sheet__dot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
+		border-radius: 9px;
+		flex-shrink: 0;
+	}
+
+	.contact-sheet__dot--all {
+		background-color: var(--qq-card-2);
+	}
+
+	.contact-sheet__dot-inner {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+	}
+
+	.contact-sheet__item-info {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.contact-sheet__name {
+		display: block;
+		font-size: 13.5px;
+		font-weight: 500;
+		color: var(--qq-text);
+	}
+
+	.contact-sheet__count {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.contact-sheet__manage {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 46px;
+		margin-top: 5px;
+		padding: 0 5px;
+		border-top: 1px solid var(--qq-line);
+		font-size: 12px;
+		color: var(--qq-text);
+	}
+
+	.contact-sheet__manage text {
+		flex: 1;
 	}
 </style>

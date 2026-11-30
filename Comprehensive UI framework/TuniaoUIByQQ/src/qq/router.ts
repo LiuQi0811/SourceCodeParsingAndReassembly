@@ -53,6 +53,16 @@ export function goNewFriends() {
 	uni.navigateTo({ url: '/pages/qq/new-friends/index' })
 }
 
+/** 好友分组管理列表 */
+export function goContactGroups() {
+	uni.navigateTo({ url: '/pages/qq/contact-groups/index' })
+}
+
+/** 单个分组的成员编辑 */
+export function goContactGroup(groupId: string) {
+	uni.navigateTo({ url: `/pages/qq/contact-group/index?id=${encodeURIComponent(groupId)}` })
+}
+
 export function goGroupInfo(convId: string) {
 	uni.navigateTo({ url: `/pages/qq/group-info/index?id=${convId}` })
 }

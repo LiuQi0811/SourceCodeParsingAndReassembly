@@ -107,6 +107,20 @@
 			}
 		},
 		{
+			"path": "pages/qq/contact-groups/index",
+			"style": {
+				"navigationBarTitleText": "分组管理",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/qq/contact-group/index",
+			"style": {
+				"navigationBarTitleText": "分组好友",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/chat-info/index",
 			"style": {
 				"navigationBarTitleText": "聊天信息",

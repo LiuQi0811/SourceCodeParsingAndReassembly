@@ -14,6 +14,7 @@ import {
 import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-activity'
 import { initialGroupFiles } from './group-files'
 import { walletSeed } from './wallet'
+import { initialContactGroups, contactGroupColors } from './contact-groups'
 import { initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
 import type {
 	QQChannel,
@@ -41,12 +42,14 @@ import type {
 	QQWalletBillType,
 	QQGuestbookEntry,
 	QQZoneVisitor,
+	QQContactGroup,
 } from './types'
 
 export const qqStore = reactive({
 	loggedIn: false,
 	user: currentUser,
 	contacts,
+	contactGroups: initialContactGroups,
 	conversations,
 	moments,
 	channels,
@@ -123,6 +126,74 @@ export const sortedConversations = computed(() =>
 )
 
 export const totalContacts = computed(() => qqStore.contacts.length)
+
+/* ---------------- 好友分组 ---------------- */
+
+export const totalContactGroups = computed(() => qqStore.contactGroups.length)
+
+export function findContactGroup(groupId: string) {
+	return qqStore.contactGroups.find((group) => group.id === groupId)
+}
+
+/** 分组内的好友；删除好友后成员 id 仍会保留，但不会出现在列表里 */
+export function contactsInGroup(groupId: string): QQUser[] {
+	const group = findContactGroup(groupId)
+	if (!group) return []
+	return qqStore.contacts.filter((contact) => group.memberIds.includes(contact.id))
+}
+
+export function contactGroupCount(groupId: string) {
+	return contactsInGroup(groupId).length
+}
+
+export function isContactInGroup(groupId: string, userId: string) {
+	return !!findContactGroup(groupId)?.memberIds.includes(userId)
+}
+
+/** 新建分组，空名称或重名时返回 null */
+export function createContactGroup(name: string): QQContactGroup | null {
+	const text = name.trim().slice(0, 8)
+	if (!text || qqStore.contactGroups.some((group) => group.name === text)) return null
+	const group: QQContactGroup = {
+		id: uid('cg'),
+		name: text,
+		color: contactGroupColors[qqStore.contactGroups.length % contactGroupColors.length],
+		memberIds: [],
+	}
+	qqStore.contactGroups.push(group)
+	return group
+}
+
+/** 重命名分组，空名称或重名时返回 false */
+export function renameContactGroup(groupId: string, name: string) {
+	const group = findContactGroup(groupId)
+	const text = name.trim().slice(0, 8)
+	if (!group || !text || qqStore.contactGroups.some((item) => item.id !== groupId && item.name === text)) {
+		return false
+	}
+	group.name = text
+	return true
+}
+
+export function deleteContactGroup(groupId: string) {
+	const index = qqStore.contactGroups.findIndex((group) => group.id === groupId)
+	if (index < 0) return false
+	qqStore.contactGroups.splice(index, 1)
+	return true
+}
+
+/** 勾选 / 取消分组里的好友，返回操作后是否在组内 */
+export function toggleContactGroupMember(groupId: string, userId: string) {
+	const group = findContactGroup(groupId)
+	if (!group || !qqStore.contacts.some((contact) => contact.id === userId)) return false
+	const index = group.memberIds.indexOf(userId)
+	if (index > -1) {
+		group.memberIds.splice(index, 1)
+		return false
+	}
+	group.memberIds.push(userId)
+	return true
+}
 
 /** 待处理的好友申请数（联系人页角标） */
 export const pendingFriendCount = computed(
