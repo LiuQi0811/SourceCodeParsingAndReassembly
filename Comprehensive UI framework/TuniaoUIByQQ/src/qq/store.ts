@@ -1119,8 +1119,8 @@ export function toggleLike(momentId: string) {
 	moment.likes += moment.liked ? 1 : -1
 }
 
-/** 评论动态 */
-export function addComment(momentId: string, content: string) {
+/** 评论动态；replyToId 有值时作为一级回复挂在指定评论下 */
+export function addComment(momentId: string, content: string, replyToId = '') {
 	const moment = qqStore.moments.find((m) => m.id === momentId)
 	const text = content.trim()
 	if (!moment || !text) return
@@ -1129,7 +1129,19 @@ export function addComment(momentId: string, content: string) {
 		userId: 'me',
 		content: text,
 		time: '刚刚',
+		replyToId: replyToId || undefined,
 	})
+}
+
+/** 删除评论；删除父评论时一并移除它的一级回复 */
+export function removeComment(momentId: string, commentId: string) {
+	const moment = qqStore.moments.find((m) => m.id === momentId)
+	if (!moment) return
+	const target = moment.comments.find((comment) => comment.id === commentId)
+	if (!target) return
+	moment.comments = moment.comments.filter(
+		(comment) => comment.id !== commentId && comment.replyToId !== commentId
+	)
 }
 
 /** 发布一条自己的动态 */

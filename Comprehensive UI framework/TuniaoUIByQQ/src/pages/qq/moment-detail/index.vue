@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { addComment, findUser, qqStore, toggleLike } from '@/qq/store'
+	import { addComment, findUser, qqStore, removeComment, toggleLike } from '@/qq/store'
+	import type { QQComment } from '@/qq/types'
 	import { goUserDetail, goZoneAlbum } from '@/qq/router'
 
 	const momentId = ref('')
@@ -9,6 +10,7 @@
 	const likesOpen = ref(false)
 	const composerFocused = ref(false)
 	const commentInput = ref<any>(null)
+	const replyTarget = ref<{ commentId: string; userId: string; name: string } | null>(null)
 
 	onLoad((options: any) => {
 		momentId.value = options?.id ? String(options.id) : ''
@@ -31,6 +33,18 @@
 	const likeSummary = computed(() => {
 		const count = moment.value?.likes || 0
 		return count ? `${count} 人觉得很赞` : '还没有人点赞'
+	})
+	const composerPlaceholder = computed(() => (replyTarget.value ? `回复 ${replyTarget.value.name}…` : '说点什么…'))
+	const canDeleteAllComments = computed(() => moment.value?.userId === 'me')
+	const commentThreads = computed(() => {
+		if (!moment.value) return []
+		const comments = moment.value.comments
+		return comments
+			.filter((comment) => !comment.replyToId)
+			.map((comment) => ({
+				comment,
+				replies: comments.filter((reply) => reply.replyToId === comment.id),
+			}))
 	})
 
 	function openAuthor() {
@@ -69,14 +83,50 @@
 		}, 60)
 	}
 
+	function startReply(comment: QQComment) {
+		replyTarget.value = {
+			commentId: comment.replyToId || comment.id,
+			userId: comment.userId,
+			name: commentUser(comment.userId).name,
+		}
+		focusComment()
+	}
+
+	function cancelReply() {
+		replyTarget.value = null
+	}
+
+	function canDeleteComment(comment: QQComment) {
+		return comment.userId === 'me' || canDeleteAllComments.value
+	}
+
+	function deleteComment(comment: QQComment) {
+		if (!moment.value || !canDeleteComment(comment)) return
+		uni.showModal({
+			title: '删除评论',
+			content: `确定删除「${commentUser(comment.userId).name}」的这条评论？`,
+			confirmText: '删除',
+			confirmColor: '#FA5151',
+			success: (result) => {
+				if (!result.confirm || !moment.value) return
+				removeComment(moment.value.id, comment.id)
+				if (replyTarget.value?.commentId === comment.id) replyTarget.value = null
+				uni.showToast({ title: '评论已删除', icon: 'none' })
+			},
+		})
+	}
+
 	function submitComment() {
 		if (!moment.value) return
 		if (!draft.value.trim()) {
 			uni.showToast({ title: '先写一句评论', icon: 'none' })
 			return
 		}
-		addComment(moment.value.id, draft.value)
+		const text = draft.value.trim()
+		const content = replyTarget.value ? `回复 @${replyTarget.value.name}：${text}` : text
+		addComment(moment.value.id, content, replyTarget.value?.commentId)
 		draft.value = ''
+		replyTarget.value = null
 		composerFocused.value = false
 		commentInput.value?.blur?.()
 	}
@@ -233,29 +283,78 @@
 						<text class="moment-detail-comments__count">{{ moment.comments.length }}</text>
 					</view>
 
-					<view v-if="moment.comments.length" class="moment-detail-comment-list">
+					<view v-if="commentThreads.length" class="moment-detail-comment-list">
 						<view
-							v-for="comment in moment.comments"
-							:key="comment.id"
-							class="moment-detail-comment"
+							v-for="thread in commentThreads"
+							:key="thread.comment.id"
+							class="moment-detail-comment-thread"
 						>
-							<view class="moment-detail-comment__avatar" @tap="openCommentUser(comment.userId)">
-								<qq-avatar
-									:name="commentUser(comment.userId).name"
-									:from="commentUser(comment.userId).avatarFrom"
-									:to="commentUser(comment.userId).avatarTo"
-									:text="commentUser(comment.userId).avatarText"
-									:size="30"
-								/>
-							</view>
-							<view class="moment-detail-comment__body">
-								<view class="moment-detail-comment__top">
-									<text class="moment-detail-comment__name" @tap="openCommentUser(comment.userId)">
-										{{ commentUser(comment.userId).name }}
-									</text>
-									<text class="moment-detail-comment__time">{{ comment.time }}</text>
+							<view class="moment-detail-comment">
+								<view class="moment-detail-comment__avatar" @tap="openCommentUser(thread.comment.userId)">
+									<qq-avatar
+										:name="commentUser(thread.comment.userId).name"
+										:from="commentUser(thread.comment.userId).avatarFrom"
+										:to="commentUser(thread.comment.userId).avatarTo"
+										:text="commentUser(thread.comment.userId).avatarText"
+										:size="30"
+									/>
 								</view>
-								<text class="moment-detail-comment__text">{{ comment.content }}</text>
+								<view class="moment-detail-comment__body">
+									<view class="moment-detail-comment__top">
+										<text class="moment-detail-comment__name" @tap="openCommentUser(thread.comment.userId)">
+											{{ commentUser(thread.comment.userId).name }}
+										</text>
+										<text class="moment-detail-comment__time">{{ thread.comment.time }}</text>
+									</view>
+									<text class="moment-detail-comment__text">{{ thread.comment.content }}</text>
+									<view class="moment-detail-comment__actions">
+										<text class="moment-detail-comment__action" @tap.stop="startReply(thread.comment)">回复</text>
+										<text
+											v-if="canDeleteComment(thread.comment)"
+											class="moment-detail-comment__action moment-detail-comment__action--danger"
+											@tap.stop="deleteComment(thread.comment)"
+										>
+											删除
+										</text>
+									</view>
+								</view>
+							</view>
+
+							<view v-if="thread.replies.length" class="moment-detail-replies">
+								<view
+									v-for="reply in thread.replies"
+									:key="reply.id"
+									class="moment-detail-comment moment-detail-comment--reply"
+								>
+									<view class="moment-detail-comment__avatar" @tap="openCommentUser(reply.userId)">
+										<qq-avatar
+											:name="commentUser(reply.userId).name"
+											:from="commentUser(reply.userId).avatarFrom"
+											:to="commentUser(reply.userId).avatarTo"
+											:text="commentUser(reply.userId).avatarText"
+											:size="24"
+										/>
+									</view>
+									<view class="moment-detail-comment__body">
+										<view class="moment-detail-comment__top">
+											<text class="moment-detail-comment__name" @tap="openCommentUser(reply.userId)">
+												{{ commentUser(reply.userId).name }}
+											</text>
+											<text class="moment-detail-comment__time">{{ reply.time }}</text>
+										</view>
+										<text class="moment-detail-comment__text">{{ reply.content }}</text>
+										<view class="moment-detail-comment__actions">
+											<text class="moment-detail-comment__action" @tap.stop="startReply(reply)">回复</text>
+											<text
+												v-if="canDeleteComment(reply)"
+												class="moment-detail-comment__action moment-detail-comment__action--danger"
+												@tap.stop="deleteComment(reply)"
+											>
+												删除
+											</text>
+										</view>
+									</view>
+								</view>
 							</view>
 						</view>
 					</view>
@@ -270,22 +369,32 @@
 			</scroll-view>
 
 			<view class="moment-composer">
-				<input
-					ref="commentInput"
-					v-model="draft"
-					class="moment-composer__input"
-					:focus="composerFocused"
-					confirm-type="send"
-					placeholder="说点什么…"
-					placeholder-class="moment-composer__placeholder"
-					@confirm="submitComment"
-				/>
-				<view
-					class="moment-composer__send"
-					:class="{ 'moment-composer__send--active': draft.trim() }"
-					@tap="submitComment"
-				>
-					发送
+				<view v-if="replyTarget" class="moment-composer__reply">
+					<text class="moment-composer__reply-text">
+						正在回复 <text class="moment-composer__reply-name">@{{ replyTarget.name }}</text>
+					</text>
+					<view class="moment-composer__reply-close" @tap="cancelReply">
+						<tn-icon name="close" size="11px" color="tn-grey" />
+					</view>
+				</view>
+				<view class="moment-composer__row">
+					<input
+						ref="commentInput"
+						v-model="draft"
+						class="moment-composer__input"
+						:focus="composerFocused"
+						confirm-type="send"
+						:placeholder="composerPlaceholder"
+						placeholder-class="moment-composer__placeholder"
+						@confirm="submitComment"
+					/>
+					<view
+						class="moment-composer__send"
+						:class="{ 'moment-composer__send--active': draft.trim() }"
+						@tap="submitComment"
+					>
+						发送
+					</view>
 				</view>
 			</view>
 
@@ -557,18 +666,22 @@
 	}
 
 	.moment-detail-comment-list {
-		margin-top: 10px;
+		margin-top: 8px;
 	}
 
-	.moment-detail-comment {
-		display: flex;
+	.moment-detail-comment-thread {
 		padding: 10px 0;
 		border-top: 1px solid var(--qq-line);
 	}
 
-	.moment-detail-comment:first-child {
+	.moment-detail-comment-thread:first-child {
 		padding-top: 0;
 		border-top: 0;
+	}
+
+	.moment-detail-comment {
+		display: flex;
+		padding: 0;
 	}
 
 	.moment-detail-comment__avatar {
@@ -611,6 +724,48 @@
 		word-break: break-all;
 	}
 
+	.moment-detail-comment__actions {
+		display: flex;
+		align-items: center;
+		margin-top: 4px;
+	}
+
+	.moment-detail-comment__action {
+		margin-right: 13px;
+		font-size: 10px;
+		color: #5b8fb9;
+	}
+
+	.moment-detail-comment__action--danger {
+		color: #fa5151;
+	}
+
+	.moment-detail-replies {
+		margin-top: 7px;
+		margin-left: 39px;
+		padding: 8px 10px;
+		border-radius: 10px;
+		background-color: var(--qq-bg);
+	}
+
+	.moment-detail-comment--reply {
+		padding: 7px 0;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.moment-detail-comment--reply:first-child {
+		padding-top: 0;
+		border-top: 0;
+	}
+
+	.moment-detail-comment--reply:last-child {
+		padding-bottom: 0;
+	}
+
+	.moment-detail-comment--reply .moment-detail-comment__text {
+		font-size: 12.5px;
+	}
+
 	.moment-detail-comment-empty {
 		display: flex;
 		flex-direction: column;
@@ -645,7 +800,8 @@
 		right: auto;
 		bottom: 0;
 		display: flex;
-		align-items: center;
+		flex-direction: column;
+		align-items: stretch;
 		width: 100%;
 		max-width: 430px;
 		box-sizing: border-box;
@@ -653,6 +809,47 @@
 		border-top: 1px solid var(--qq-line);
 		background-color: var(--qq-card);
 		transform: translateX(-50%);
+	}
+
+	.moment-composer__reply {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		box-sizing: border-box;
+		margin-bottom: 7px;
+		padding: 5px 9px;
+		border-radius: 9px;
+		background-color: rgba(18, 183, 245, 0.08);
+	}
+
+	.moment-composer__reply-text {
+		flex: 1;
+		min-width: 0;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-composer__reply-name {
+		color: #5b8fb9;
+		font-weight: 600;
+	}
+
+	.moment-composer__reply-close {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 18px;
+		height: 18px;
+		margin-left: 8px;
+		border-radius: 9px;
+		background-color: var(--qq-card-2);
+	}
+
+	.moment-composer__row {
+		display: flex;
+		align-items: center;
+		width: 100%;
 	}
 
 	.moment-composer__input {

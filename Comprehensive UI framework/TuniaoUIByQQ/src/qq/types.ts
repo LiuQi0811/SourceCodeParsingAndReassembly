@@ -212,6 +212,8 @@ export interface QQComment {
 	name?: string
 	content: string
 	time: string
+	/** 回复某条评论时记录父评论 id（只支持一级回复） */
+	replyToId?: string
 }
 
 export interface QQMoment {
