@@ -5,3 +5,4 @@ export { default as TagPicker } from './TagPicker.vue';
 export { default as EmptyState } from './EmptyState.vue';
 export { default as ErrorState } from './ErrorState.vue';
 export { default as ErrorBoundary } from './ErrorBoundary.vue';
+export { default as AppShell } from './AppShell.vue';

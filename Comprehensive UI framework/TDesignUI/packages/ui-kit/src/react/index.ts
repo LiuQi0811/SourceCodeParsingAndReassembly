@@ -5,3 +5,4 @@ export { TagPicker, type TagPickerProps } from './TagPicker';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorState, type ErrorStateReactProps } from './ErrorState';
 export { ErrorBoundary, type ErrorBoundaryReactProps } from './ErrorBoundary';
+export { AppShell, type AppShellReactProps } from './AppShell';

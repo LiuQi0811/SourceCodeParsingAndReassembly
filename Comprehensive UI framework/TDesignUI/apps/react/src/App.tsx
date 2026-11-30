@@ -1,10 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Switch } from 'tdesign-react';
 import { NavLink, Route, Routes } from 'react-router-dom';
 import type { ComponentType } from 'react';
-import { applyTheme, themeLabel, themeStore } from '@tdesignui/shared';
+import { AppShell } from '@tdesignui/ui-kit/react';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
-import { ErrorBoundary } from '@tdesignui/ui-kit/react';
 import HomePage from './pages/HomePage';
 import AppsPage from './pages/AppsPage';
 import CreatePage from './pages/CreatePage';
@@ -17,17 +14,14 @@ const pages: Record<string, ComponentType> = {
   create: CreatePage,
 };
 
+// 壳（导航、主题开关、页脚、错误边界）由 ui-kit 提供；这里只说「品牌叫什么、链接指哪、页面是什么」
 export default function App() {
-  // 主题状态来自 shared 的共享单例，切一次全站生效（含 TDesign 组件）
-  const [theme, setTheme] = useState(themeStore.get());
-  useEffect(() => themeStore.subscribe(setTheme), []);
-  useEffect(() => applyTheme(theme), [theme]);
-
   return (
-    <div className="tds-shell">
-      <header className="tds-nav">
-        <div className="tds-brand">{APP_SPEC.product}</div>
-        <nav className="tds-links">
+    <AppShell
+      product={APP_SPEC.product}
+      stackLabel="React 版"
+      nav={
+        <>
           {ROUTES.map((route) => (
             <NavLink
               key={route.key}
@@ -38,27 +32,16 @@ export default function App() {
               {route.navLabel}
             </NavLink>
           ))}
-        </nav>
-        <span className="tds-theme-label">{themeLabel(theme)}</span>
-        <Switch
-          value={theme === 'dark'}
-          onChange={(value) => themeStore.set(value ? 'dark' : 'light')}
-        />
-        <span className="tds-badge">React 版</span>
-      </header>
-
-      <main className="tds-main">
-        {/* 页面抛错不会白屏：边界换成 ErrorState，重试重新挂载当前页 */}
-        <ErrorBoundary>
-          <Routes>
-            {ROUTES.map((route) => {
-              const Page = pages[route.key];
-              return <Route key={route.key} path={route.path} element={<Page />} />;
-            })}
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </ErrorBoundary>
-      </main>
-    </div>
+        </>
+      }
+    >
+      <Routes>
+        {ROUTES.map((route) => {
+          const Page = pages[route.key];
+          return <Route key={route.key} path={route.path} element={<Page />} />;
+        })}
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </AppShell>
   );
 }

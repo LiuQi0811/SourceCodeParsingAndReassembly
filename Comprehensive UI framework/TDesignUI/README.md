@@ -20,7 +20,7 @@ TDesignUI/
 └── packages/
     ├── shared/              领域无关：订阅原语、主题系统、存储适配（禁止 import 框架与 demo 领域）
     ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储
-    ├── ui-kit/              Vue / React 两份展示件，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState / ErrorState / ErrorBoundary）
+    ├── ui-kit/              Vue / React 两份展示件与壳，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState / ErrorState / ErrorBoundary / AppShell）
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
 
@@ -56,9 +56,10 @@ npm run gen:app -- billing --stack both --title 账单中心   # → apps/billin
 生成的目录只含骨架，不含任何 demo 业务：
 
 - `index.html`（含首帧主题脚本）、`vite.config.ts`（端口自动分配 + `strictPort`）、`tsconfig.json`、`vite-env.d.ts`
-- `src/main`（挂载前 `applyTheme`）、`App` 壳（导航 + 主题开关）、一条空白路由 + `pages/HomePage`
+- `src/main`（挂载前 `applyTheme` + 全局错误日志）、`App.vue`（20 行：`AppShell` + 导航插槽 + `router-view`）、路由表 + `pages/HomePage` + `pages/NotFoundPage`
 - 依赖只有 `@tdesignui/shared`、`@tdesignui/theme`、`@tdesignui/ui-kit`，**不引入 demo-domain** —— 新应用从第一天起就不欠 demo 的债
 - `HomePage` 直接用 ui-kit 的 `PageHero`（`align="center"`），所以生成出来就带统一标题区；要列表 / 表单页风格就换成默认的 `align="left"`
+- 导航、主题开关、页脚、错误边界、404 路由全部就位，加页面只需要：写一个 `pages/XxxPage`、在 `router.ts` 的 `ROUTES` 里登记一行
 
 端口从现有应用实测到的最大值 +10 开始分配（现在是 5200 起），`both` 时两端相差 10，不会撞 5180 / 5190。
 
@@ -234,6 +235,7 @@ publicDir: fileURLToPath(new URL('../../packages/demo-domain/fixtures', import.m
 | `EmptyState`    | `description`                                                                                | 列表空态 / 加载失败的兜底文案        |
 | `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                            | 404 页、渲染崩溃页                   |
 | `ErrorBoundary` | `title?` / `description?`（包住子树，Vue 用 `onErrorCaptured`、React 用类组件）              | 两端 `App` 里包住 `router-view`      |
+| `AppShell`      | `product` / `stackLabel?` / `hint?` + 导航插槽 + 内容插槽                                    | 应用外壳：导航、主题开关、页脚、边界 |
 
 ```ts
 // 两端入口不同，组件名与 props 完全一样
@@ -250,6 +252,37 @@ import type { StatItem } from '@tdesignui/ui-kit/contract';
 - `inline` 控制布局：筛选区一行（标签与选项并排），表单里两行（标签在上、选项在下并各自换行）
 - 组件本身没有单测：展示件的行为就是 TDesign 组件的行为，测它等于测组件库。风险在「props 契约有没有跑偏」，靠两端页面同时被 `typecheck` 与真实浏览器截图兜住
 - 回调命名同样按框架习惯：`ErrorState` 的按钮在 Vue 是 `@action`、React 是 `onAction`；`ErrorBoundary` 的重试是组件内部的事，调用方不用管
+
+## 应用外壳：`AppShell` 把壳收成组件，应用只剩「声明」
+
+在此之前，每个应用的 `App` 都要自己写导航栏、主题订阅、开关、徽标、错误边界、页脚——两端的壳各自 60 多行，模板抄一遍，新应用再抄一遍。现在这些都进了 `AppShell`：
+
+```vue
+<!-- Vue：应用 App.vue 的全文 -->
+<AppShell :product="APP_SPEC.product" stack-label="Vue 版">
+  <template #nav>
+    <router-link v-for="route in ROUTES" :key="route.key" :to="route.path" class="tds-link">
+      {{ route.navLabel }}
+    </router-link>
+  </template>
+  <router-view />
+</AppShell>
+```
+
+```tsx
+// React：同样是「品牌 + 导航 + 内容」三件事
+<AppShell product={APP_SPEC.product} stackLabel="React 版" nav={<>{ROUTES.map(...)}</>}>
+  <Routes>…</Routes>
+</AppShell>
+```
+
+几个刻意的取舍：
+
+- **壳不知道路由库是谁**：导航链接由调用方以插槽 / `nav` 元素传入，所以 ui-kit 不用依赖 `vue-router` 或 `react-router-dom`，也就没有把路由绑进展示件包。
+- **主题只在壳里订阅一次**：`themeStore.subscribe` + `applyTheme` + 开关都在 `AppShell` 内，页面不需要再关心主题。
+- **错误边界在内容区里面**：`AppShell` 用 `ErrorBoundary` 包住内容插槽，页面抛错时导航栏还在、只有内容区换成 `ErrorState`，重试仍然有效。
+- **页脚是可选装饰**：传 `hint` 才渲染，文案固定为 `当前主题：<浅色/深色> · <hint>`；演示应用不传就没有页脚，模板传「骨架由 gen:app 生成」。
+- **stackLabel 兼容**：演示应用显示「Vue 版 / React 版」便于对照，真实业务不传就不会出现这块徽标。
 
 ## 出错兜底：404 与渲染崩溃都落到同一个 `ErrorState`
 
@@ -296,20 +329,16 @@ import '@tdesignui/theme/styles.css';
 
 状态本身也放 shared（`packages/shared/src/theme.ts`）：`themeStore` 单例 + `toggle/set/get/subscribe`，外加一个 `applyTheme()`，它是全项目唯一碰 DOM 的地方 —— 用结构类型而不是 DOM 类型实现，测试在 Node 里也能跑。
 
-两端壳（`App.vue` / `App.tsx`）只做三件事：
+主题的订阅与 `applyTheme` 现在只写在 `AppShell` 里（Vue 一份、React 一份），应用侧不再各写一遍：
 
 ```ts
-// Vue
+// packages/ui-kit/src/vue/AppShell.vue 内部
 const theme = ref(themeStore.get());
-themeStore.subscribe((next) => {
+const stop = themeStore.subscribe((next) => {
   theme.value = next;
   applyTheme(next);
 });
-
-// React
-const [theme, setTheme] = useState(themeStore.get());
-useEffect(() => themeStore.subscribe(setTheme), []);
-useEffect(() => applyTheme(theme), [theme]);
+onUnmounted(stop);
 ```
 
 导航栏右侧一个 `Switch` + 当前主题文案。切换后首页、列表页、新建页、表格、卡片、输入框一起变 —— 因为这些组件全部读 token 或 TDesign 变量，没有一处写死颜色。
@@ -353,13 +382,13 @@ useEffect(() => applyTheme(theme), [theme]);
 | ------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / http / error）                              | 416  | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 593  | 单一来源，换示例时整包丢弃       |
-| ui-kit（6 组件的 Vue + React 两份实现 + contract）                              | 331  | props 契约单一来源，渲染各写一份 |
+| ui-kit（6 组件的 Vue + React 两份实现 + contract）                              | 438  | props 契约单一来源，渲染各写一份 |
 | 包级单测（8 个 test 文件，153 个用例）                                          | 1209 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                | 310  | 单一来源                         |
-| Vue 壳（App / router / main / 四个页面）                                        | 532  | 页面组合 + 一条 404 路由         |
-| React 壳（App / main / 四个页面 tsx）                                           | 551  | 同上                             |
+| theme（tokens / layout / index）                                                | 306  | 单一来源                         |
+| Vue 壳（App / router / main / 四个页面）                                        | 509  | 导航与主题都已进 AppShell        |
+| React 壳（App / main / 四个页面 tsx）                                           | 536  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表、页面骨架、**出错兜底**九项重复为 **0**（兜底链路只在 shared + ui-kit 各写一次，两端壳只做接线）。两端壳合计 1083 行；共享部分（shared + demo-domain + ui-kit + theme）1650 行 + 1209 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表、页面骨架、**出错兜底、应用外壳**十项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。两端壳合计 1045 行；共享部分（shared + demo-domain + ui-kit + theme）1753 行 + 1209 行测试，是同一份真相只写一次的直接成本。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 
@@ -389,7 +418,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 - 写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留。接真后端时在 `updateApp` 后面补一个 `PUT` 调用即可，规则层不用改。
 - 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
-- 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`）与兜底（`ErrorBoundary` 包 `router-view`/`<Routes>`、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/not-here` 均 200，404 页正常）全通过。
+- 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。
 - 冒烟完删掉生成目录要清三处，`npm install` 都清不掉：① lock 里 `apps/<name>` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。删完跑 `npm install --package-lock-only` 复核，再 `npm ls --workspaces --depth 0` 确认没有 `extraneous`。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。

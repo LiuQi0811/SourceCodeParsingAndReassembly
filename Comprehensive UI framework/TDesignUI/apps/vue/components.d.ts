@@ -23,7 +23,6 @@ declare module 'vue' {
     TPagination: typeof import('tdesign-vue-next')['Pagination']
     TPopconfirm: typeof import('tdesign-vue-next')['Popconfirm']
     TSpace: typeof import('tdesign-vue-next')['Space']
-    TSwitch: typeof import('tdesign-vue-next')['Switch']
     TTag: typeof import('tdesign-vue-next')['Tag']
   }
 }
@@ -41,6 +40,5 @@ declare global {
   const TPagination: typeof import('tdesign-vue-next')['Pagination']
   const TPopconfirm: typeof import('tdesign-vue-next')['Popconfirm']
   const TSpace: typeof import('tdesign-vue-next')['Space']
-  const TSwitch: typeof import('tdesign-vue-next')['Switch']
   const TTag: typeof import('tdesign-vue-next')['Tag']
 }

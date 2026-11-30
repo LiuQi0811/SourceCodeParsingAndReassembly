@@ -65,11 +65,6 @@
   color: var(--tds-color-text-tertiary);
 }
 
-.tds-theme-label {
-  font-size: var(--tds-font-meta);
-  color: var(--tds-color-text-tertiary);
-}
-
 .tds-main {
   padding: var(--tds-space-page);
 }
