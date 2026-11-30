@@ -14,6 +14,10 @@
   --tds-color-brand-surface: #f2f3f5;
   --tds-color-error: #d54941;
   --tds-color-error-weak: #fdecee;
+  --tds-color-success: #2ba471;
+  --tds-color-success-weak: #e3f9e9;
+  --tds-color-warning: #e37318;
+  --tds-color-warning-weak: #fff1e9;
 
   /* 圆角 */
   --tds-radius-sm: 4px;
@@ -48,6 +52,10 @@
   --tds-color-brand-surface: #2b2b2b;
   --tds-color-error: #e34d59;
   --tds-color-error-weak: #3b2222;
+  --tds-color-success: #4ac57a;
+  --tds-color-success-weak: #1c3325;
+  --tds-color-warning: #ff9a3c;
+  --tds-color-warning-weak: #3a2a1d;
 
   /* 深色下阴影要更重才看得出来 */
   --tds-shadow-brand: 0 2px 10px rgba(0, 0, 0, 0.55);

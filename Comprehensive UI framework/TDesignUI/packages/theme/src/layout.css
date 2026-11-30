@@ -140,6 +140,68 @@
   color: var(--tds-color-text-tertiary);
 }
 
+/* ---------- 概览条（StatBar）：小标题 + 大数字，主题色只用在左边框和数字上 ---------- */
+.tds-statbar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.tds-stat {
+  --stat-accent: var(--tds-color-text-secondary);
+  --stat-accent-weak: var(--tds-color-brand-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--tds-color-border);
+  border-left: 3px solid var(--stat-accent);
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-surface);
+}
+
+.tds-stat[data-theme='primary'] {
+  --stat-accent: var(--tds-color-brand);
+  --stat-accent-weak: var(--tds-color-brand-weak);
+}
+
+.tds-stat[data-theme='success'] {
+  --stat-accent: var(--tds-color-success);
+  --stat-accent-weak: var(--tds-color-success-weak);
+}
+
+.tds-stat[data-theme='warning'] {
+  --stat-accent: var(--tds-color-warning);
+  --stat-accent-weak: var(--tds-color-warning-weak);
+}
+
+.tds-stat[data-theme='danger'] {
+  --stat-accent: var(--tds-color-error);
+  --stat-accent-weak: var(--tds-color-error-weak);
+}
+
+/* variant='outline' 表示「弱化的次要指标」：灰色边框、数字回归正文色 */
+.tds-stat[data-variant='outline'] {
+  --stat-accent: var(--tds-color-text-tertiary);
+}
+
+.tds-stat[data-variant='outline'] .tds-stat-value {
+  color: var(--tds-color-text);
+}
+
+.tds-stat-label {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-stat-value {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--stat-accent);
+}
+
 .tds-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -147,6 +209,8 @@
 }
 
 .tds-item {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--tds-color-border);
   border-radius: var(--tds-radius-md);
   padding: 12px 14px;
@@ -181,10 +245,27 @@
   flex-shrink: 0;
 }
 
+/* 卡片里的主角数字（账单金额这类）与它右侧的操作按钮同一行，避免和标题挤在一起 */
+.tds-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.tds-item-amount {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--tds-color-text);
+}
+
 .tds-item-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
+  margin-top: auto;
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
 }

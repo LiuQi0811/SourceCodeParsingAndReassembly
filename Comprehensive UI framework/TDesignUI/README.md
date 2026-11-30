@@ -16,10 +16,13 @@ TDesignUI/
 ├── templates/              vue / react 两套模板，文件里带 __TOKEN__ 占位符
 ├── apps/
 │   ├── vue/                Vue 3.5 + Vite 8 + TDesign Vue Next   → 端口 5180
-│   └── react/              React 19 + Vite 7 + TDesign React      → 端口 5190
+│   ├── react/              React 19 + Vite 7 + TDesign React      → 端口 5190
+│   ├── billing-vue/        用 gen:app 生成的「账单中心」Vue 端    → 端口 5200
+│   └── billing-react/      「账单中心」React 端                   → 端口 5210
 └── packages/
-    ├── shared/              领域无关：订阅原语、主题系统、存储适配（禁止 import 框架与 demo 领域）
+    ├── shared/              领域无关：订阅原语、主题系统、存储适配、错误收敛（禁止 import 框架与 demo 领域）
     ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储
+    ├── billing-domain/       「账单中心」示例领域：账单数据、状态筛选、收款汇总（含单测）
     ├── ui-kit/              Vue / React 两份展示件与壳，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState / ErrorState / ErrorBoundary / AppShell）
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
@@ -61,18 +64,38 @@ npm run gen:app -- billing --stack both --title 账单中心   # → apps/billin
 - `HomePage` 直接用 ui-kit 的 `PageHero`（`align="center"`），所以生成出来就带统一标题区；要列表 / 表单页风格就换成默认的 `align="left"`
 - 导航、主题开关、页脚、错误边界、404 路由全部就位，加页面只需要：写一个 `pages/XxxPage`、在 `router.ts` 的 `ROUTES` 里登记一行
 
-端口从现有应用实测到的最大值 +10 开始分配（现在是 5200 起），`both` 时两端相差 10，不会撞 5180 / 5190。
+端口从现有应用实测到的最大值 +10 开始分配（5180/5190 是演示应用，5200/5210 已被 billing 占用，下一个应用从 5300 起），`both` 时两端相差 10，不会撞已有端口。
 
 生成后：
 
 ```bash
 npm install
-npm run dev --workspace=@tdesignui/billing
+npm run dev --workspace=@tdesignui/billing-vue
+npm run dev --workspace=@tdesignui/billing-react
 ```
 
-`build:all`、`typecheck` 用的是 `--workspaces --if-present`，新应用自动纳入，根配置一个字都不用改。
+`build:all`、`typecheck` 用的是 `--workspaces --if-present`，新应用自动纳入，根配置一个字都不用改。`eslint.config.js` 的 Vue / React 规则也已通配 `apps/*`，新应用直接被检查，不用补配置。
 
 模板在 `templates/vue` / `templates/react`，文件里带 `__APP_NAME__`、`__PACKAGE_NAME__`、`__APP_TITLE__`、`__PORT__` 四个占位符，由 `scripts/gen-app.mjs` 替換。这几个模板故意排除在 lint / prettier 之外：占位符会被静态检查当成未定义变量误报，正确做法是生成后跑检查（冒烟验证时就是这么做的）。
+
+## 第一个用脚手架长出来的业务应用：账单中心
+
+`apps/billing-vue` / `apps/billing-react` 不是手工搭的，是 `npm run gen:app -- billing --stack both --title 账单中心` 直接生成后只加了一个页面 —— 这一步是为了验证「基座到底够不够用」，结论是够：**从生成到跑起来，真正动手的只有 5 处**。
+
+1. `packages/billing-domain/`（新包，`npm install` 自动认领）：`Bill` 类型、6 条种子数据、`createBillStore()`（筛选 / 标记已收 / 汇总 / 订阅）、`formatAmount()`（分转元 + 千分位）、`statusLabel()` / `statusTheme()`，外加 12 个单测
+2. `apps/billing-vue/src/pages/BillsPage.vue` + `apps/billing-react/src/pages/BillsPage.tsx`：各自订阅同一个 `billStore` 单例，用 `PageHero` / `StatBar` / `TagPicker` / `EmptyState` 拼出来
+3. 两端路由表各加一行（Vue 的 `router.ts`、React 的 `routes.ts` 与 `App.tsx` 的 `pages` 映射）
+4. 两端 `package.json` 加 `@tdesignui/billing-domain` 依赖
+5. 两端 `HomePage` 改两行文案
+
+不需要动的：壳（`AppShell` 已带导航 / 主题 / 页脚 / 边界）、主题样式（`tds-item` 那套直接复用，只补了一个 `.tds-item-amount`）、404、错误兜底、lint 配置、根脚本。
+
+这就是「共享逻辑基座 + 双份壳」的实际形状：**业务规则只有一份（`billing-domain`，有单测），渲染有两份（各自最擅长的方式），壳和兜底零重复**。
+
+```bash
+npm run dev --workspace=@tdesignui/billing-vue     # http://localhost:5200/bills
+npm run dev --workspace=@tdesignui/billing-react   # http://localhost:5210/bills
+```
 
 ## 共享状态怎么用
 
@@ -230,7 +253,7 @@ publicDir: fileURLToPath(new URL('../../packages/demo-domain/fixtures', import.m
 | 组件            | props                                                                                        | 用在哪儿                             |
 | --------------- | -------------------------------------------------------------------------------------------- | ------------------------------------ |
 | `PageHero`      | `title` / `subtitle?`                                                                        | 三个页面的标题区                     |
-| `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                     | 列表页概览条                         |
+| `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                     | 页面顶部的数字概览（一栏多块）       |
 | `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调 | 筛选区、新建页、编辑弹层的分类与状态 |
 | `EmptyState`    | `description`                                                                                | 列表空态 / 加载失败的兜底文案        |
 | `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                            | 404 页、渲染崩溃页                   |

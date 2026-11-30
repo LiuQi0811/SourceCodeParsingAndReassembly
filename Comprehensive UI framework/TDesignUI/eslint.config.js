@@ -33,10 +33,10 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
 
-  // Vue 应用
+  // Vue 应用（通配 apps/*，新脚手架生成的应用自动纳入检查）
   ...vue.configs['flat/recommended'],
   {
-    files: ['apps/vue/**/*.{ts,vue}'],
+    files: ['apps/*/src/**/*.{ts,vue}'],
     languageOptions: {
       globals: { ...globals.browser, ...autoImports },
       parserOptions: {
@@ -67,9 +67,9 @@ export default tseslint.config(
     },
   },
 
-  // React 应用
+  // React 应用（同样通配 apps/*）
   {
-    files: ['apps/react/**/*.{ts,tsx}'],
+    files: ['apps/*/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: { ...reactHooks.configs.recommended.rules },
     languageOptions: {
