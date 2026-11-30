@@ -36,9 +36,7 @@
 	const conv = computed(() => findConversation(convId.value))
 	const meta = computed(() => groupMetaOf(convId.value))
 
-	const adminRows = computed(() =>
-		meta.value.admins.map((id) => qqStore.contacts.find((u) => u.id === id)).filter(Boolean)
-	)
+	const adminRows = computed(() => meta.value.admins.flatMap((id) => qqStore.contacts.filter((u) => u.id === id)))
 
 	const todoPending = computed(() => groupTodosOf(convId.value).filter((t) => !t.joined).length)
 	const voteActive = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed).length)

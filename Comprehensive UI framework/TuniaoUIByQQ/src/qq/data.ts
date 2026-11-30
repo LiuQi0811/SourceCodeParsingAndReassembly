@@ -354,6 +354,15 @@ export const messages: Record<string, QQMessage[]> = {
 		{ id: 'c1-5', convId: 'c1', senderId: 'u_linjiahe', type: 'text', text: '周末有空吗？新开的美术馆有个新媒体艺术展。', time: '14:18' },
 		{ id: 'c1-6', convId: 'c1', senderId: 'u_linjiahe', type: 'image', image: '/static/qq/m2.jpg', text: '就是这个展', time: '14:19' },
 		{ id: 'c1-7', convId: 'c1', senderId: 'u_linjiahe', type: 'text', text: '我抢到两张票，一起去？', time: '14:20' },
+		{
+			id: 'c1-file-1',
+			convId: 'c1',
+			senderId: 'me',
+			type: 'file',
+			text: '周末看展攻略.pdf',
+			file: { name: '周末看展攻略.pdf', size: '3.6 MB', kind: 'PDF' },
+			time: '14:16',
+		},
 	],
 	c2: [
 		{ id: 'c2-1', convId: 'c2', senderId: 'u_suwan', type: 'text', text: '在吗？有个事想问你。', time: '13:57' },
@@ -411,6 +420,25 @@ export const messages: Record<string, QQMessage[]> = {
 			text: '露营随手拍',
 			time: '12:46',
 		},
+		{
+			id: 'c3-file-1',
+			convId: 'c3',
+			senderId: 'u_chenyu',
+			senderName: '陈屿',
+			type: 'file',
+			text: '需求评审纪要-1128.pdf',
+			file: { name: '需求评审纪要-1128.pdf', size: '1.8 MB', kind: 'PDF' },
+			time: '12:09',
+		},
+		{
+			id: 'c3-file-2',
+			convId: 'c3',
+			senderId: 'me',
+			type: 'file',
+			text: '首页改版走查表.xlsx',
+			file: { name: '首页改版走查表.xlsx', size: '640 KB', kind: 'XLSX' },
+			time: '12:08',
+		},
 	],
 	c4: [
 		{ id: 'c4-1', convId: 'c4', senderId: 'u_zhengyinuo', type: 'text', text: '刚给你发了段语音，注意查收～', time: '11:28' },
@@ -432,6 +460,16 @@ export const messages: Record<string, QQMessage[]> = {
 	],
 	c6: [
 		{ id: 'c6-1', convId: 'c6', senderId: 'u_yansiyuan', type: 'text', text: '文件已发你邮箱，注意查收。', time: '18:20' },
+		{
+			id: 'c6-file-1',
+			convId: 'c6',
+			senderId: 'u_yansiyuan',
+			senderName: '严思远',
+			type: 'file',
+			text: '品牌视觉规范-v3.pdf',
+			file: { name: '品牌视觉规范-v3.pdf', size: '8.6 MB', kind: 'PDF' },
+			time: '18:19',
+		},
 	],
 	c7: [
 		{ id: 'c7-1', convId: 'c7', senderId: 'u_songqinghe', type: 'text', text: '那家新开的咖啡馆周末一起去？听说手冲不错。', time: '20:31' },

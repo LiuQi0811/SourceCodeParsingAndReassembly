@@ -2,7 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { logout, qqStore, totalContacts } from '@/qq/store'
-	import { goFavorites, goScan, goSettings, goUserDetail, goZone, TAB_PATHS } from '@/qq/router'
+	import { goDrafts, goFavorites, goMyFiles, goScan, goSettings, goUserDetail, goZone, TAB_PATHS } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
 	onLoad(() => {
@@ -34,6 +34,8 @@
 	function onGrid(key: string) {
 		if (key === 'zone' || key === 'album') return goZone('me')
 		if (key === 'favor') return goFavorites()
+		if (key === 'file') return goMyFiles()
+		if (key === 'draft') return goDrafts()
 		uni.showToast({ title: `演示：打开${gridItems.find((i) => i.key === key)?.label}`, icon: 'none' })
 	}
 

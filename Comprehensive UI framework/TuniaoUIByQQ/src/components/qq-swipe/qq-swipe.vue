@@ -75,7 +75,8 @@
 		if (!dragging) return
 		dragging = false
 		offset.value = offset.value < -actionsWidth() / 2 ? -actionsWidth() : 0
-		emit(offset.value !== 0 ? 'open' : 'close')
+		if (offset.value !== 0) emit('open')
+		else emit('close')
 	}
 
 	function onDocMove(e: MouseEvent) {
@@ -142,7 +143,11 @@
 		class="qq-swipe"
 		:data-qq-swipe="uid"
 	>
-		<view class="qq-swipe__actions" :style="{ width: `${actionsWidth()}px` }">
+		<view
+			class="qq-swipe__actions"
+			:class="{ 'qq-swipe__actions--open': offset !== 0 }"
+			:style="{ width: `${actionsWidth()}px` }"
+		>
 			<view
 				v-for="option in options"
 				:key="option.text"
@@ -189,6 +194,12 @@
 		right: 0;
 		height: 100%;
 		display: flex;
+		opacity: 0;
+		transition: opacity 0.12s ease-out;
+	}
+
+	.qq-swipe__actions--open {
+		opacity: 1;
 	}
 
 	.qq-swipe__action {
@@ -209,6 +220,7 @@
 		position: relative;
 		z-index: 2;
 		width: 100%;
+		background-color: var(--qq-card);
 		transition: transform 0.18s ease-out;
 	}
 

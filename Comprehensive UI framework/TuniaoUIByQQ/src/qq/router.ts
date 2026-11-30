@@ -101,6 +101,14 @@ export function goFavorites() {
 	uni.navigateTo({ url: '/pages/qq/favorites/index' })
 }
 
+export function goMyFiles() {
+	uni.navigateTo({ url: '/pages/qq/my-files/index' })
+}
+
+export function goDrafts() {
+	uni.navigateTo({ url: '/pages/qq/drafts/index' })
+}
+
 export function goZone(userId: string) {
 	uni.navigateTo({ url: `/pages/qq/zone/index?id=${userId}` })
 }

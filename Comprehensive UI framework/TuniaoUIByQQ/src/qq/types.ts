@@ -55,6 +55,8 @@ export interface QQConversation {
 	online?: boolean
 	members?: number
 	draft?: string
+	/** 草稿最近编辑时间，用于草稿箱展示 */
+	draftTime?: string
 	/** 群公告 */
 	notice?: string
 	/** 群号 */

@@ -185,6 +185,20 @@
 			}
 		},
 		{
+			"path": "pages/qq/my-files/index",
+			"style": {
+				"navigationBarTitleText": "我的文件",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/qq/drafts/index",
+			"style": {
+				"navigationBarTitleText": "草稿箱",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/zone/index",
 			"style": {
 				"navigationBarTitleText": "QQ空间",

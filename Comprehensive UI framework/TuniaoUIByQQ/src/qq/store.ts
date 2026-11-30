@@ -415,7 +415,14 @@ export function conversationDraftOf(convId: string) {
 export function setConversationDraft(convId: string, text: string) {
 	const conv = findConversation(convId)
 	if (!conv) return
+	if (!text.trim()) {
+		delete conv.draft
+		delete conv.draftTime
+		return
+	}
+	if (conv.draft === text && conv.draftTime) return
 	conv.draft = text
+	conv.draftTime = nowTime()
 }
 
 /** 群聊中 @ 我的消息（消息列表用 hasUnreadMention 结合未读数判断是否显示 @我 徽标） */

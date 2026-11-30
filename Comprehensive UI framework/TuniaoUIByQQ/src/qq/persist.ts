@@ -144,8 +144,8 @@ function restorePersistedState() {
 		replaceArray(qqStore.groupAlbums, saved.groupAlbums)
 
 		if (saved.messages && typeof saved.messages === 'object') {
-			Object.keys(qqStore.messages).forEach((key) => delete qqStore.messages[key])
-			Object.assign(qqStore.messages, saved.messages)
+			// 直接替换引用，避免改动 data.ts 里作为基线的 messages 对象
+			qqStore.messages = saved.messages
 		}
 
 		if (saved.groupMeta && typeof saved.groupMeta === 'object') {
