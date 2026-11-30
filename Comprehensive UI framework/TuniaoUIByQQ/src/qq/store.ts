@@ -711,6 +711,24 @@ export function removeConversation(convId: string) {
 	if (index > -1) qqStore.conversations.splice(index, 1)
 }
 
+/** 更新当前登录用户的个人资料（演示环境只改本地 store，并随快照持久化） */
+export function updateProfile(patch: Partial<Pick<QQUser, 'name' | 'signature' | 'region' | 'avatarFrom' | 'avatarTo' | 'gender'>>) {
+	const user = qqStore.user
+	if (typeof patch.name === 'string') {
+		const name = patch.name.trim().slice(0, 12)
+		if (name) user.name = name
+	}
+	if (typeof patch.signature === 'string') user.signature = patch.signature.trim().slice(0, 40)
+	if (typeof patch.region === 'string') {
+		const region = patch.region.trim().slice(0, 20)
+		if (region) user.region = region
+	}
+	if (typeof patch.avatarFrom === 'string') user.avatarFrom = patch.avatarFrom
+	if (typeof patch.avatarTo === 'string') user.avatarTo = patch.avatarTo
+	if (patch.gender === 'male' || patch.gender === 'female') user.gender = patch.gender
+	return user
+}
+
 /** 设置 / 清除好友备注，并同步单聊会话标题 */
 export function updateContactRemark(userId: string, remark: string) {
 	const user = qqStore.contacts.find((u) => u.id === userId)

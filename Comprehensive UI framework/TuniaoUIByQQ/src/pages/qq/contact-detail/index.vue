@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, reactive, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		acceptFriendRequest,
@@ -11,6 +11,7 @@
 		qqStore,
 		updateContactRemark,
 		updateContactTags,
+		updateProfile,
 	} from '@/qq/store'
 	import { goChatWithUser, goZone, TAB_PATHS } from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
@@ -26,6 +27,82 @@
 	const tagOpen = ref(false)
 	const tagDraft = ref<string[]>([])
 	const customTag = ref('')
+	const editOpen = ref(false)
+	const cardOpen = ref(false)
+	const profileDraft = ref({
+		name: '',
+		signature: '',
+		region: '',
+		gender: 'male' as 'male' | 'female',
+		avatarFrom: '',
+		avatarTo: '',
+	})
+
+	const avatarPresets = [
+		{ from: '#4facfe', to: '#00c6fb', label: '海盐蓝' },
+		{ from: '#ff9a8b', to: '#ff6a88', label: '珊瑚粉' },
+		{ from: '#43e97b', to: '#38f9d7', label: '薄荷绿' },
+		{ from: '#a18cd1', to: '#fbc2eb', label: '暮光紫' },
+		{ from: '#f6d365', to: '#fda085', label: '落日橙' },
+		{ from: '#667eea', to: '#764ba2', label: '夜航蓝' },
+	]
+
+	const regionPresets = ['江苏 徐州', '上海', '北京', '浙江 杭州', '广东 深圳']
+
+	/** 用 QQ 号和昵称生成稳定的演示二维码矩阵；不是真实可扫码的二维码 */
+	const qrSvg = computed(() => {
+		const n = 25
+		const quiet = 2
+		let seed = 2166136261
+		const text = `${qqStore.user.qq}-${qqStore.user.name}`
+		for (let i = 0; i < text.length; i++) {
+			seed ^= text.charCodeAt(i)
+			seed = Math.imul(seed, 16777619)
+		}
+		const rand = () => {
+			seed = Math.imul(seed + 0x6d2b79f5, 1)
+			let t = seed
+			t = Math.imul(t ^ (t >>> 15), t | 1)
+			t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+			return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+		}
+		const cells: boolean[][] = Array.from({ length: n }, () =>
+			Array.from({ length: n }, () => rand() > 0.48)
+		)
+		const setFinder = (ox: number, oy: number) => {
+			for (let y = -1; y <= 7; y++) {
+				for (let x = -1; x <= 7; x++) {
+					const px = ox + x
+					const py = oy + y
+					if (px < 0 || py < 0 || px >= n || py >= n) continue
+					if (x < 0 || y < 0 || x > 6 || y > 6) {
+						cells[py][px] = false
+					} else {
+						const edge = x === 0 || y === 0 || x === 6 || y === 6
+						const core = x >= 2 && x <= 4 && y >= 2 && y <= 4
+						cells[py][px] = edge || core
+					}
+				}
+			}
+		}
+		setFinder(0, 0)
+		setFinder(n - 7, 0)
+		setFinder(0, n - 7)
+		for (let i = 8; i < n - 8; i++) {
+			cells[6][i] = i % 2 === 0
+			cells[i][6] = i % 2 === 0
+		}
+
+		let rects = ''
+		cells.forEach((row, y) => {
+			row.forEach((on, x) => {
+				if (on) rects += `<rect x="${x + quiet}" y="${y + quiet}" width="1" height="1"/>`
+			})
+		})
+		const total = n + quiet * 2
+		const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#ffffff"/><g fill="#16212b">${rects}</g></svg>`
+		return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+	})
 
 	const tagSuggestions = computed(() =>
 		Array.from(
@@ -55,7 +132,7 @@
 
 	function onChat() {
 		if (isSelf.value) {
-			uni.reLaunch({ url: TAB_PATHS.mine })
+			goZone('me')
 			return
 		}
 		goChatWithUser(user.value.id)
@@ -65,8 +142,57 @@
 		uni.showToast({ title: `演示：发起${label}`, icon: 'none' })
 	}
 
+	function openProfileEdit() {
+		const me = qqStore.user
+		profileDraft.value = {
+			name: me.name,
+			signature: me.signature || '',
+			region: me.region || '',
+			gender: me.gender === 'female' ? 'female' : 'male',
+			avatarFrom: me.avatarFrom,
+			avatarTo: me.avatarTo,
+		}
+		editOpen.value = true
+	}
+
+	function pickAvatar(item: { from: string; to: string }) {
+		profileDraft.value.avatarFrom = item.from
+		profileDraft.value.avatarTo = item.to
+	}
+
+	function saveProfile() {
+		const draft = profileDraft.value
+		if (!draft.name.trim()) {
+			uni.showToast({ title: '昵称不能为空', icon: 'none' })
+			return
+		}
+		updateProfile({
+			name: draft.name,
+			signature: draft.signature,
+			region: draft.region,
+			gender: draft.gender,
+			avatarFrom: draft.avatarFrom,
+			avatarTo: draft.avatarTo,
+		})
+		editOpen.value = false
+		uni.showToast({ title: '资料已保存', icon: 'none' })
+	}
+
+	function openMyCard() {
+		cardOpen.value = true
+	}
+
 	function onMore() {
-		if (isSelf.value) return
+		if (isSelf.value) {
+			uni.showActionSheet({
+				itemList: ['编辑资料', '我的名片'],
+				success: (res) => {
+					if (res.tapIndex === 0) openProfileEdit()
+					else if (res.tapIndex === 1) openMyCard()
+				},
+			})
+			return
+		}
 		const items = isFriend.value
 			? ['设置备注', '管理标签', '举报该用户', '删除好友']
 			: ['举报该用户']
@@ -223,10 +349,24 @@
 		</view>
 
 		<!-- 操作按钮 -->
-		<view v-if="isFriend || isSelf" class="detail-actions">
+		<view v-if="isSelf" class="detail-actions">
+			<view class="detail-action" @tap="onChat">
+				<tn-icon name="moments" size="20px" color="#12B7F5" />
+				<text class="detail-action__label">我的空间</text>
+			</view>
+			<view class="detail-action" @tap="openProfileEdit">
+				<tn-icon name="edit" size="20px" color="#32C48D" />
+				<text class="detail-action__label">编辑资料</text>
+			</view>
+			<view class="detail-action" @tap="openMyCard">
+				<tn-icon name="qr-code-circle" size="20px" color="#8E54E9" />
+				<text class="detail-action__label">我的名片</text>
+			</view>
+		</view>
+		<view v-else-if="isFriend" class="detail-actions">
 			<view class="detail-action" @tap="onChat">
 				<tn-icon name="message" size="20px" color="#12B7F5" />
-				<text class="detail-action__label">{{ isSelf ? '我的空间' : '发消息' }}</text>
+				<text class="detail-action__label">发消息</text>
 			</view>
 			<view class="detail-action" @tap="onCall('语音通话')">
 				<tn-icon name="phone" size="20px" color="#32C48D" />
@@ -252,7 +392,11 @@
 		<view class="detail-card">
 			<view class="detail-card__head">
 				<text class="detail-card__title">个性签名</text>
-				<view v-if="isFriend && !isSelf" class="detail-edit" @tap="openTags">
+				<view v-if="isSelf" class="detail-edit" @tap="openProfileEdit">
+					<tn-icon name="edit" size="13px" color="#12B7F5" />
+					<text>编辑资料</text>
+				</view>
+				<view v-else-if="isFriend" class="detail-edit" @tap="openTags">
 					<tn-icon name="edit" size="13px" color="#12B7F5" />
 					<text>编辑标签</text>
 				</view>
@@ -383,6 +527,159 @@
 				<view class="detail-sheet__actions">
 					<view class="detail-sheet__btn" @tap="tagOpen = false">取消</view>
 					<view class="detail-sheet__btn detail-sheet__btn--primary" @tap="saveTags">保存</view>
+				</view>
+			</view>
+		</view>
+		<!-- 编辑本人资料 -->
+		<view v-if="editOpen" class="detail-mask" @tap="editOpen = false">
+			<view class="detail-sheet profile-sheet" @tap.stop>
+				<view class="detail-sheet__head">
+					<text class="detail-sheet__title">编辑资料</text>
+					<text class="detail-sheet__sub">保存后全站同步</text>
+				</view>
+				<scroll-view class="profile-scroll" scroll-y>
+					<view class="profile-preview">
+						<qq-avatar
+							:name="profileDraft.name || qqStore.user.name"
+							:from="profileDraft.avatarFrom"
+							:to="profileDraft.avatarTo"
+							:size="58"
+						/>
+						<view class="profile-preview__info">
+							<text class="profile-preview__name">{{ profileDraft.name || '未命名' }}</text>
+							<text class="profile-preview__hint">头像文字会跟随昵称自动变化</text>
+						</view>
+					</view>
+
+					<text class="profile-label">头像配色</text>
+					<view class="avatar-presets">
+						<view
+							v-for="item in avatarPresets"
+							:key="item.from"
+							class="avatar-preset"
+							:class="{
+								'avatar-preset--active':
+									profileDraft.avatarFrom === item.from && profileDraft.avatarTo === item.to,
+							}"
+							:style="{ backgroundImage: `linear-gradient(140deg, ${item.from}, ${item.to})` }"
+							@tap="pickAvatar(item)"
+						>
+							<tn-icon
+								v-if="profileDraft.avatarFrom === item.from && profileDraft.avatarTo === item.to"
+								name="check"
+								size="14px"
+								color="tn-white"
+							/>
+						</view>
+					</view>
+
+					<text class="profile-label">昵称</text>
+					<input
+						v-model="profileDraft.name"
+						class="profile-input"
+						placeholder="输入 1~12 个字"
+						:maxlength="12"
+					/>
+
+					<text class="profile-label">个性签名</text>
+					<input
+						v-model="profileDraft.signature"
+						class="profile-input"
+						placeholder="写一句想说的话"
+						:maxlength="40"
+					/>
+
+					<text class="profile-label">所在地</text>
+					<input
+						v-model="profileDraft.region"
+						class="profile-input"
+						placeholder="例如：江苏 徐州"
+						:maxlength="20"
+					/>
+					<view class="profile-chips">
+						<text
+							v-for="region in regionPresets"
+							:key="region"
+							class="profile-chip"
+							:class="{ 'profile-chip--active': profileDraft.region === region }"
+							@tap="profileDraft.region = region"
+						>
+							{{ region }}
+						</text>
+					</view>
+
+					<text class="profile-label">性别</text>
+					<view class="profile-gender">
+						<view
+							class="profile-gender__item"
+							:class="{ 'profile-gender__item--active': profileDraft.gender === 'male' }"
+							@tap="profileDraft.gender = 'male'"
+						>
+							男
+						</view>
+						<view
+							class="profile-gender__item"
+							:class="{ 'profile-gender__item--active': profileDraft.gender === 'female' }"
+							@tap="profileDraft.gender = 'female'"
+						>
+							女
+						</view>
+					</view>
+				</scroll-view>
+				<view class="detail-sheet__actions">
+					<view class="detail-sheet__btn" @tap="editOpen = false">取消</view>
+					<view class="detail-sheet__btn detail-sheet__btn--primary" @tap="saveProfile">保存资料</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 我的名片 -->
+		<view v-if="cardOpen" class="detail-mask" @tap="cardOpen = false">
+			<view class="detail-sheet mycard-sheet" @tap.stop>
+				<view class="detail-sheet__head">
+					<text class="detail-sheet__title">我的名片</text>
+					<text class="detail-sheet__sub">演示名片码</text>
+				</view>
+				<view
+					class="mycard"
+					:style="{
+						backgroundImage: `linear-gradient(155deg, ${qqStore.user.avatarFrom} 0%, ${qqStore.user.avatarTo} 100%)`,
+					}"
+				>
+					<view class="mycard__top">
+						<qq-avatar
+							:name="qqStore.user.name"
+							:from="qqStore.user.avatarFrom"
+							:to="qqStore.user.avatarTo"
+							:size="56"
+						/>
+						<view class="mycard__info">
+							<view class="mycard__name-row">
+								<text class="mycard__name">{{ qqStore.user.name }}</text>
+								<text v-if="qqStore.user.vip" class="mycard__vip">SVIP</text>
+							</view>
+							<text class="mycard__qq">QQ {{ qqStore.user.qq }}</text>
+							<text class="mycard__region">{{ qqStore.user.region }}</text>
+						</view>
+					</view>
+					<text class="mycard__sign">{{ qqStore.user.signature || '这个人很懒，什么都没有留下。' }}</text>
+					<view class="mycard__qr">
+						<image class="mycard__qr-img" :src="qrSvg" mode="aspectFit" />
+						<view class="mycard__qr-logo">
+							<qq-avatar
+								:name="qqStore.user.name"
+								:from="qqStore.user.avatarFrom"
+								:to="qqStore.user.avatarTo"
+								:size="34"
+							/>
+						</view>
+					</view>
+					<text class="mycard__tip">扫一扫，加我为好友</text>
+					<text class="mycard__note">仅用于交互演示，不支持真实扫描</text>
+				</view>
+				<view class="detail-sheet__actions">
+					<view class="detail-sheet__btn" @tap="copyQQ">复制 QQ 号</view>
+					<view class="detail-sheet__btn detail-sheet__btn--primary" @tap="cardOpen = false">收好名片</view>
 				</view>
 			</view>
 		</view>
@@ -804,5 +1101,262 @@
 		background-color: #12b7f5;
 		color: #ffffff;
 		font-weight: 600;
+	}
+
+	/* 本人资料编辑 */
+	.profile-sheet {
+		max-height: 88vh;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.profile-scroll {
+		height: 340px;
+		margin: 0 -2px;
+	}
+
+	.profile-preview {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 12px;
+		border-radius: 12px;
+		background-color: var(--qq-card);
+	}
+
+	.profile-preview__info {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.profile-preview__name {
+		display: block;
+		font-size: 18px;
+		font-weight: 700;
+		color: var(--qq-text);
+	}
+
+	.profile-preview__hint {
+		display: block;
+		margin-top: 4px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-label {
+		display: block;
+		margin: 14px 2px 7px;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.avatar-presets {
+		display: flex;
+		justify-content: space-between;
+		padding: 0 4px;
+	}
+
+	.avatar-preset {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		box-shadow: 0 4px 10px rgba(20, 50, 80, 0.16);
+		border: 2px solid transparent;
+		box-sizing: border-box;
+	}
+
+	.avatar-preset--active {
+		border-color: #ffffff;
+		box-shadow:
+			0 0 0 2px #12b7f5,
+			0 4px 10px rgba(20, 50, 80, 0.16);
+	}
+
+	.profile-input {
+		height: 42px;
+		padding: 0 12px;
+		border-radius: 10px;
+		background-color: var(--qq-card);
+		font-size: 13px;
+		color: var(--qq-text);
+		box-sizing: border-box;
+	}
+
+	.profile-chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 7px;
+		margin-top: 8px;
+	}
+
+	.profile-chip {
+		padding: 5px 10px;
+		border-radius: 12px;
+		background-color: var(--qq-card);
+		font-size: 10.5px;
+		color: var(--qq-text-2);
+	}
+
+	.profile-chip--active {
+		background-color: rgba(18, 183, 245, 0.12);
+		color: #12b7f5;
+	}
+
+	.profile-gender {
+		display: flex;
+		overflow: hidden;
+		border-radius: 10px;
+		background-color: var(--qq-card);
+	}
+
+	.profile-gender__item {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 38px;
+		font-size: 12.5px;
+		color: var(--qq-text-2);
+	}
+
+	.profile-gender__item--active {
+		background-color: rgba(18, 183, 245, 0.12);
+		color: #12b7f5;
+		font-weight: 600;
+	}
+
+	/* 我的名片 */
+	.mycard-sheet {
+		background-color: var(--qq-bg);
+	}
+
+	.mycard {
+		position: relative;
+		padding: 18px;
+		border-radius: 16px;
+		overflow: hidden;
+	}
+
+	.mycard::after {
+		content: '';
+		position: absolute;
+		right: -46px;
+		top: -52px;
+		width: 150px;
+		height: 150px;
+		border-radius: 50%;
+		background-color: rgba(255, 255, 255, 0.12);
+		pointer-events: none;
+	}
+
+	.mycard__top {
+		display: flex;
+		align-items: center;
+		position: relative;
+		z-index: 1;
+	}
+
+	.mycard__info {
+		flex: 1;
+		min-width: 0;
+		margin-left: 12px;
+	}
+
+	.mycard__name-row {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.mycard__name {
+		font-size: 19px;
+		font-weight: 700;
+		color: #ffffff;
+	}
+
+	.mycard__vip {
+		padding: 2px 5px;
+		border-radius: 4px;
+		background: linear-gradient(135deg, #ffe2a1, #f0bb4d);
+		font-size: 8px;
+		font-weight: 700;
+		color: #4a3410;
+	}
+
+	.mycard__qq {
+		display: block;
+		margin-top: 4px;
+		font-size: 11px;
+		color: rgba(255, 255, 255, 0.82);
+	}
+
+	.mycard__region {
+		display: block;
+		margin-top: 2px;
+		font-size: 10.5px;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.mycard__sign {
+		position: relative;
+		z-index: 1;
+		display: block;
+		margin-top: 12px;
+		font-size: 11.5px;
+		line-height: 1.5;
+		color: rgba(255, 255, 255, 0.88);
+	}
+
+	.mycard__qr {
+		position: relative;
+		width: 156px;
+		height: 156px;
+		margin: 16px auto 0;
+		padding: 9px;
+		border-radius: 14px;
+		background-color: #ffffff;
+		box-sizing: content-box;
+		box-shadow: 0 10px 24px rgba(15, 50, 80, 0.2);
+	}
+
+	.mycard__qr-img {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	.mycard__qr-logo {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
+		padding: 3px;
+		border-radius: 8px;
+		background-color: #ffffff;
+	}
+
+	.mycard__tip {
+		display: block;
+		width: fit-content;
+		margin: 12px auto 0;
+		padding: 5px 12px;
+		border-radius: 12px;
+		background-color: rgba(18, 30, 48, 0.32);
+		text-align: center;
+		font-size: 11.5px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.mycard__note {
+		display: block;
+		margin-top: 5px;
+		text-align: center;
+		font-size: 9.5px;
+		color: rgba(255, 255, 255, 0.78);
+		text-shadow: 0 1px 3px rgba(20, 30, 50, 0.35);
 	}
 </style>

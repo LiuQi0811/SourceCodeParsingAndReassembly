@@ -2,7 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { logout, qqStore, totalContacts } from '@/qq/store'
-	import { goFavorites, goScan, goSettings, goZone, TAB_PATHS } from '@/qq/router'
+	import { goFavorites, goScan, goSettings, goUserDetail, goZone, TAB_PATHS } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
 	onLoad(() => {
@@ -80,7 +80,7 @@
 				</view>
 			</view>
 
-			<view class="mine-hero__profile">
+			<view class="mine-hero__profile" @tap="goUserDetail('me')">
 				<qq-avatar
 					:name="qqStore.user.name"
 					:from="qqStore.user.avatarFrom"
@@ -98,6 +98,9 @@
 						<view class="mine-hero__dot" />
 						<text class="mine-hero__status-text">在线 · {{ qqStore.user.region }}</text>
 					</view>
+				</view>
+				<view class="mine-hero__arrow">
+					<tn-icon name="right" size="16px" color="rgba(255,255,255,0.7)" />
 				</view>
 			</view>
 
@@ -257,6 +260,16 @@
 		display: flex;
 		align-items: center;
 		margin-top: 8px;
+	}
+
+	.mine-hero__arrow {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		margin-left: 4px;
+		flex-shrink: 0;
 	}
 
 	.mine-hero__info {

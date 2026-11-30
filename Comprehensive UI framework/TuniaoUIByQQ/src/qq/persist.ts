@@ -11,6 +11,7 @@ import type {
 	QQGroupMeta,
 	QQGroupTodo,
 	QQGroupVote,
+	QQUser,
 } from './types'
 import { qqStore } from './store'
 
@@ -21,6 +22,8 @@ const SAVE_DELAY = 160
 interface PersistedState {
 	version: number
 	savedAt: string
+	/** 当前登录用户的可编辑资料 */
+	user?: QQUser
 	contacts: typeof qqStore.contacts
 	conversations: typeof qqStore.conversations
 	messages: typeof qqStore.messages
@@ -57,6 +60,7 @@ function makeSnapshot(): PersistedState {
 	return {
 		version: VERSION,
 		savedAt: new Date().toISOString(),
+		user: { ...qqStore.user },
 		contacts: qqStore.contacts,
 		conversations: qqStore.conversations,
 		messages: qqStore.messages,
@@ -119,6 +123,17 @@ function restorePersistedState() {
 
 	restoring = true
 	try {
+		// 个人资料按字段恢复，旧快照没有 user 时保留初始 mock
+		if (saved.user && typeof saved.user === 'object') {
+			const user = saved.user
+			if (typeof user.name === 'string' && user.name.trim()) qqStore.user.name = user.name
+			if (typeof user.signature === 'string') qqStore.user.signature = user.signature
+			if (typeof user.region === 'string' && user.region.trim()) qqStore.user.region = user.region
+			if (typeof user.avatarFrom === 'string') qqStore.user.avatarFrom = user.avatarFrom
+			if (typeof user.avatarTo === 'string') qqStore.user.avatarTo = user.avatarTo
+			if (user.gender === 'male' || user.gender === 'female') qqStore.user.gender = user.gender
+		}
+
 		replaceArray(qqStore.contacts, saved.contacts)
 		replaceArray(qqStore.conversations, saved.conversations)
 		replaceArray(qqStore.moments, saved.moments)
