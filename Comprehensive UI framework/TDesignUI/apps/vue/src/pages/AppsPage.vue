@@ -1,12 +1,22 @@
 <script lang="ts" setup>
 import {
   ALL,
+  APP_CATEGORIES,
+  APP_STATUSES,
   CATEGORY_OPTIONS,
   STATUS_OPTIONS,
   appListStore,
+  createEmptyDraft,
+  isDraftValid,
   statusLabel,
   statusTheme,
+  toAppDraft,
+  toAppInput,
+  validateAppDraft,
   type AppCategory,
+  type AppDraft,
+  type AppDraftErrors,
+  type AppItem,
   type AppStatus,
 } from '@tdesignui/demo-domain';
 
@@ -31,6 +41,58 @@ const pickStatus = (value: string) => store.setStatus(value as AppStatus | typeo
 
 function handleCurrentChange(current: number) {
   store.setPage(current);
+}
+
+/*
+ * 编辑弹层：规则与文案仍来自 demo-domain，页面只负责「什么时候显示错误」。
+ * 校验时把自己的名字排除（names(editingId)），否则不改名也会被判重名。
+ */
+const editVisible = ref(false);
+const editingId = ref('');
+const editDraft = ref<AppDraft>(createEmptyDraft());
+const editErrors = ref<AppDraftErrors>({});
+const editAttempted = ref(false);
+const editShown = computed(() => (editAttempted.value ? editErrors.value : {}));
+
+function openEdit(row: AppItem) {
+  editingId.value = row.id;
+  editDraft.value = toAppDraft(row);
+  editErrors.value = {};
+  editAttempted.value = false;
+  editVisible.value = true;
+}
+
+function closeEdit() {
+  editVisible.value = false;
+  editingId.value = '';
+}
+
+function revalidateEdit() {
+  editErrors.value = validateAppDraft(editDraft.value, store.names(editingId.value));
+}
+
+function onEditChanged() {
+  if (editAttempted.value) revalidateEdit();
+}
+
+function pickEditCategory(value: AppCategory) {
+  editDraft.value = { ...editDraft.value, category: value };
+  onEditChanged();
+}
+
+function pickEditStatus(value: AppStatus) {
+  editDraft.value = { ...editDraft.value, status: value };
+  onEditChanged();
+}
+
+function saveEdit() {
+  editAttempted.value = true;
+  revalidateEdit();
+  if (!isDraftValid(editErrors.value)) return;
+
+  // 编号与位置不动，改完列表订阅立刻刷新
+  store.updateApp(editingId.value, toAppInput(editDraft.value));
+  closeEdit();
 }
 </script>
 
@@ -130,6 +192,9 @@ function handleCurrentChange(current: number) {
                 <t-tag :theme="statusTheme(row.status)" variant="light">
                   {{ statusLabel(row.status) }}
                 </t-tag>
+                <t-button theme="primary" variant="text" size="small" @click="openEdit(row)">
+                  修改
+                </t-button>
                 <t-popconfirm
                   theme="danger"
                   :content="`删除后不可恢复，确定删除「${row.name}」？`"
@@ -163,5 +228,76 @@ function handleCurrentChange(current: number) {
         </div>
       </t-card>
     </div>
+
+    <t-dialog
+      v-if="editVisible"
+      visible
+      :header="`编辑应用 · ${editingId}`"
+      :footer="false"
+      width="520px"
+      @close="closeEdit"
+    >
+      <t-space direction="vertical" size="16px" style="width: 100%">
+        <t-input
+          v-model="editDraft.name"
+          label="应用名"
+          placeholder="2-20 个字，不能与已有应用重名"
+          clearable
+          :status="editShown.name ? 'error' : 'default'"
+          :tips="editShown.name || '应用名必填，2-20 个字'"
+          @change="onEditChanged"
+        />
+
+        <t-input
+          v-model="editDraft.owner"
+          label="负责人"
+          placeholder="最多 10 个字"
+          clearable
+          :status="editShown.owner ? 'error' : 'default'"
+          :tips="editShown.owner || '填写实际负责人，列表页会展示'"
+          @change="onEditChanged"
+        />
+
+        <div class="tds-field">
+          <span class="tds-field-label">分类</span>
+          <t-space align="center" size="8px" break-line>
+            <t-tag
+              v-for="item in APP_CATEGORIES"
+              :key="item"
+              :theme="editDraft.category === item ? 'primary' : 'default'"
+              :variant="editDraft.category === item ? 'light' : 'outline'"
+              class="tds-pickable"
+              @click="pickEditCategory(item)"
+            >
+              {{ item }}
+            </t-tag>
+          </t-space>
+          <span v-if="editShown.category" class="tds-field-error">{{ editShown.category }}</span>
+        </div>
+
+        <div class="tds-field">
+          <span class="tds-field-label">状态</span>
+          <t-space align="center" size="8px" break-line>
+            <t-tag
+              v-for="item in APP_STATUSES"
+              :key="item"
+              :theme="editDraft.status === item ? 'primary' : 'default'"
+              :variant="editDraft.status === item ? 'light' : 'outline'"
+              class="tds-pickable"
+              @click="pickEditStatus(item)"
+            >
+              {{ statusLabel(item) }}
+            </t-tag>
+          </t-space>
+          <span v-if="editShown.status" class="tds-field-error">{{ editShown.status }}</span>
+        </div>
+
+        <t-space align="center">
+          <t-button theme="primary" @click="saveEdit">保存</t-button>
+          <t-button theme="default" variant="outline" @click="closeEdit">取消</t-button>
+          <span class="tds-hint">编号与列表顺序不变，更新日期刷新为今天</span>
+        </t-space>
+      </t-space>
+    </t-dialog>
   </div>
 </template>

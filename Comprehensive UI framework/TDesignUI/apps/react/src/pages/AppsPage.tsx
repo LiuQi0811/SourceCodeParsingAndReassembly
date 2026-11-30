@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Card,
+  Dialog,
   Divider,
   Empty,
   Input,
@@ -13,11 +14,22 @@ import {
 } from 'tdesign-react';
 import {
   ALL,
+  APP_CATEGORIES,
+  APP_STATUSES,
   CATEGORY_OPTIONS,
   STATUS_OPTIONS,
   appListStore,
+  createEmptyDraft,
+  isDraftValid,
   statusLabel,
   statusTheme,
+  toAppDraft,
+  toAppInput,
+  validateAppDraft,
+  type AppCategory,
+  type AppDraft,
+  type AppDraftErrors,
+  type AppItem,
   type AppStatus,
   type CategoryFilter,
 } from '@tdesignui/demo-domain';
@@ -35,6 +47,45 @@ export default function AppsPage() {
   const categoryText = (value: string) => (value === ALL ? '全部分类' : value);
   const statusText = (value: string) =>
     value === ALL ? '全部状态' : statusLabel(value as AppStatus);
+
+  /*
+   * 编辑弹层：规则与文案仍来自 demo-domain，页面只负责「什么时候显示错误」。
+   * 校验时把自己的名字排除（names(editing.id)），否则不改名也会被判重名。
+   */
+  const [editing, setEditing] = useState<AppItem | null>(null);
+  const [editDraft, setEditDraft] = useState<AppDraft>(createEmptyDraft());
+  const [editErrors, setEditErrors] = useState<AppDraftErrors>({});
+  const [editAttempted, setEditAttempted] = useState(false);
+  const editShown = editAttempted ? editErrors : {};
+
+  const openEdit = (row: AppItem) => {
+    setEditing(row);
+    setEditDraft(toAppDraft(row));
+    setEditErrors({});
+    setEditAttempted(false);
+  };
+
+  const closeEdit = () => {
+    setEditing(null);
+  };
+
+  const changeEdit = (patch: Partial<AppDraft>) => {
+    const merged = { ...editDraft, ...patch };
+    setEditDraft(merged);
+    if (editAttempted) setEditErrors(validateAppDraft(merged, store.names(editing?.id)));
+  };
+
+  const saveEdit = () => {
+    if (!editing) return;
+    const nextErrors = validateAppDraft(editDraft, store.names(editing.id));
+    setEditAttempted(true);
+    setEditErrors(nextErrors);
+    if (!isDraftValid(nextErrors)) return;
+
+    // 编号与位置不动，改完列表订阅立刻刷新
+    store.updateApp(editing.id, toAppInput(editDraft));
+    closeEdit();
+  };
 
   return (
     <div className="tds-page">
@@ -147,6 +198,14 @@ export default function AppsPage() {
                           <Tag theme={statusTheme(row.status)} variant="light">
                             {statusLabel(row.status)}
                           </Tag>
+                          <Button
+                            theme="primary"
+                            variant="text"
+                            size="small"
+                            onClick={() => openEdit(row)}
+                          >
+                            修改
+                          </Button>
                           <Popconfirm
                             theme="danger"
                             content={`删除后不可恢复，确定删除「${row.name}」？`}
@@ -185,6 +244,88 @@ export default function AppsPage() {
           </div>
         </Card>
       </div>
+
+      {editing ? (
+        <Dialog
+          visible
+          header={`编辑应用 · ${editing.id}`}
+          footer={false}
+          width={520}
+          onClose={closeEdit}
+        >
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Input
+              label="应用名"
+              value={editDraft.name}
+              placeholder="2-20 个字，不能与已有应用重名"
+              clearable
+              status={editShown.name ? 'error' : 'default'}
+              tips={editShown.name || '应用名必填，2-20 个字'}
+              onChange={(value) => changeEdit({ name: value })}
+            />
+
+            <Input
+              label="负责人"
+              value={editDraft.owner}
+              placeholder="最多 10 个字"
+              clearable
+              status={editShown.owner ? 'error' : 'default'}
+              tips={editShown.owner || '填写实际负责人，列表页会展示'}
+              onChange={(value) => changeEdit({ owner: value })}
+            />
+
+            <div className="tds-field">
+              <span className="tds-field-label">分类</span>
+              <Space align="center" size={8} breakLine>
+                {APP_CATEGORIES.map((item) => (
+                  <Tag
+                    key={item}
+                    className="tds-pickable"
+                    theme={editDraft.category === item ? 'primary' : 'default'}
+                    variant={editDraft.category === item ? 'light' : 'outline'}
+                    onClick={() => changeEdit({ category: item as AppCategory })}
+                  >
+                    {item}
+                  </Tag>
+                ))}
+              </Space>
+              {editShown.category ? (
+                <span className="tds-field-error">{editShown.category}</span>
+              ) : null}
+            </div>
+
+            <div className="tds-field">
+              <span className="tds-field-label">状态</span>
+              <Space align="center" size={8} breakLine>
+                {APP_STATUSES.map((item) => (
+                  <Tag
+                    key={item}
+                    className="tds-pickable"
+                    theme={editDraft.status === item ? 'primary' : 'default'}
+                    variant={editDraft.status === item ? 'light' : 'outline'}
+                    onClick={() => changeEdit({ status: item as AppStatus })}
+                  >
+                    {statusLabel(item)}
+                  </Tag>
+                ))}
+              </Space>
+              {editShown.status ? (
+                <span className="tds-field-error">{editShown.status}</span>
+              ) : null}
+            </div>
+
+            <Space align="center">
+              <Button theme="primary" onClick={saveEdit}>
+                保存
+              </Button>
+              <Button theme="default" variant="outline" onClick={closeEdit}>
+                取消
+              </Button>
+              <span className="tds-hint">编号与列表顺序不变，更新日期刷新为今天</span>
+            </Space>
+          </Space>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

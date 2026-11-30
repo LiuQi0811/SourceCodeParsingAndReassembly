@@ -19,7 +19,7 @@ TDesignUI/
 │   └── react/              React 19 + Vite 7 + TDesign React      → 端口 5190
 └── packages/
     ├── shared/              领域无关：订阅原语、主题系统、存储适配（禁止 import 框架与 demo 领域）
-    ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验
+    ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
 
@@ -33,7 +33,7 @@ npm run dev:vue                   # 只起 Vue 端 → http://localhost:5180
 npm run dev:react                 # 只起 React 端 → http://localhost:5190
 npm run build:all                 # 两端分别构建
 npm run typecheck                 # 两端各跑一次 tsc --noEmit
-npm test                          # 跑 packages 单测（vitest，131 个用例）
+npm test                          # 跑 packages 单测（vitest，141 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -130,6 +130,23 @@ useEffect(() => appListStore.subscribe(setSnapshot), []);
 ```
 
 所以「新建应用」提交后，切回列表页（或列表页正开着）会直接看到新条目，不需要事件总线或全局 state 库。`createAppListStore()` 仍然保留，方便测试里造独立实例。
+
+## 写操作：新建、修改、删除共用一套规则
+
+三个写入口都落在 `appListStore` 上，页面只负责「什么时候弹窗、什么时候显示错误」：
+
+| 操作 | store 方法                     | 返回值            | 关键约定                                                                            |
+| ---- | ------------------------------ | ----------------- | ----------------------------------------------------------------------------------- |
+| 新建 | `addApp(input, today?)`        | 新 `AppItem`      | 编号只增不减，落在列表最前，页码回到 1                                              |
+| 修改 | `updateApp(id, input, today?)` | `AppItem \| null` | 编号与列表顺序不变，只换四个可改字段，日期刷新为今天；id 不存在返回 `null` 且不广播 |
+| 删除 | `removeApp(id)`                | `boolean`         | 二次确认归壳；页码不重置，超出总页数自动回夹                                        |
+
+编辑弹层的关键是**校验时把自己的名字排除**：`store.names(excludeId)` 会跳过这一条，否则「不改名直接保存」也会被判成重名。草稿由 `toAppDraft(item)` 铺出来（原样不 trim，编辑时不该偷偷改用户看到的值），保存前 `validateAppDraft(draft, names(id))` → `toAppInput(draft)` → `updateApp`。
+
+两个容易踩的点，前两轮已经定死：
+
+1. `status === 'error'` 时列表数据**保留**（见「数据从哪来」一节），所以错误提示和旧卡片可以同时出现
+2. 弹层用 `v-if` / 条件渲染按需挂载，而不是只切 `visible` 属性 —— TDesign 的弹层依赖过渡结束才卸载，过渡被外部样式打断时会卡在 `leave-active` 上不消失，`v-if` 直接卸载没有这个问题
 
 ## 删除：确认框归壳，规则归 demo-domain
 
@@ -291,13 +308,13 @@ useEffect(() => applyTheme(theme), [theme]);
 | 部分                                                                            | 行数 | 重复情况                            |
 | ------------------------------------------------------------------------------- | ---- | ----------------------------------- |
 | shared（index / subscribe / theme / http）                                      | 367  | 单一来源，任何应用都能用            |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 620  | 单一来源，换示例时整包丢弃          |
-| 包级单测（7 个 test 文件，131 个用例）                                          | 1168 | 只测 packages，两端共用             |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 655  | 单一来源，换示例时整包丢弃          |
+| 包级单测（7 个 test 文件，141 个用例）                                          | 1278 | 只测 packages，两端共用             |
 | theme（tokens / layout / index）                                                | 290  | 单一来源                            |
-| Vue 壳（App / router / main / 三个页面）                                        | 468  | 模板结构与 React 近似，语法必须两套 |
-| React 壳（App / main / 三个页面 tsx）                                           | 493  | 同上                                |
+| Vue 壳（App / router / main / 三个页面）                                        | 604  | 模板结构与 React 近似，语法必须两套 |
+| React 壳（App / main / 三个页面 tsx）                                           | 634  | 同上                                |
 
-结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表七项重复为 **0**；两端壳合计 961 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）1277 行 + 1168 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机与持久化、请求层、数据源接线、样式、路由表七项重复为 **0**；两端壳合计 1238 行，全是「模板 vs JSX」的语法差异 + 各页面组合方式。共享部分（shared + demo-domain + theme）1312 行 + 1278 行测试，是同一份真相只写一次的直接成本。
 
 ## 代码规范与 CI
 
@@ -322,7 +339,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 编辑应用：卡片上还缺"修改"入口，可加编辑弹层，校验直接复用 `app-form.ts` 的 `validateAppDraft`（demo-domain 需要补 `updateApp`）。
+- 写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留。接真后端时在 `updateApp` 后面补一个 `PUT` 调用即可，规则层不用改。
 - 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
 - ui-kit（PageHeader / FilterBar / EmptyState）暂未抽包：两端目前各写一遍，等第三个应用真需要时再抽，避免建一个空包。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。

@@ -419,4 +419,80 @@ describe('远端数据源', () => {
     expect(store.removeApp('R-1')).toBe(true);
     expect(store.names()).not.toContain('远端一');
   });
+
+  it('远端模式下也能编辑，编号不变', async () => {
+    const store = createAppListStore([], 4, async () => remote);
+    await store.refresh();
+    const updated = store.updateApp(
+      'R-2',
+      { ...draftInput, name: '远端三' },
+      new Date(2026, 10, 30),
+    );
+    expect(updated?.id).toBe('R-2');
+    expect(store.names()).toEqual(['远端一', '远端三']);
+  });
+});
+
+describe('updateApp', () => {
+  it('只替换四个可改字段，编号与位置不动，日期刷新为今天', () => {
+    const store = createAppListStore();
+    const before = store.get().result.rows.map((row) => row.id);
+    const updated = store.updateApp(
+      'A-1002',
+      { ...draftInput, name: '商品详情页 2.0' },
+      new Date(2026, 10, 30),
+    );
+
+    expect(updated).toMatchObject({
+      id: 'A-1002',
+      name: '商品详情页 2.0',
+      owner: '测试',
+      category: '营销',
+      status: 'building',
+      updatedAt: '2026-11-30',
+    });
+    expect(store.get().result.rows.map((row) => row.id)).toEqual(before);
+  });
+
+  it('编号找不到时返回 null，并且不通知订阅者', () => {
+    const store = createAppListStore();
+    let calls = 0;
+    store.subscribe(() => {
+      calls += 1;
+    });
+    expect(store.updateApp('A-9999', draftInput)).toBeNull();
+    expect(calls).toBe(0);
+  });
+
+  it('改成别的分类后，当前筛选结果跟着变', () => {
+    const store = createAppListStore();
+    store.setCategory('电商');
+    const totalBefore = store.get().result.total;
+
+    store.updateApp('A-1002', { ...draftInput, name: '商品详情页' }, new Date(2026, 10, 30));
+    expect(store.get().result.total).toBe(totalBefore - 1);
+    expect(store.names()).toContain('商品详情页');
+  });
+
+  it('每次修改都广播一次，页面能立刻拿到新快照', () => {
+    const store = createAppListStore();
+    const snapshots: number[] = [];
+    store.subscribe((snap) => snapshots.push(snap.result.total));
+    store.updateApp('A-1001', draftInput);
+    expect(snapshots).toHaveLength(1);
+  });
+
+  it('names(excludeId) 排除自己，编辑时不算自己撞名', () => {
+    const store = createAppListStore();
+    expect(store.names('A-1001')).not.toContain('交易中台');
+    expect(store.names('A-1001')).toHaveLength(9);
+    expect(store.names()).toHaveLength(10);
+  });
+
+  it('编辑后再新建，编号继续往后走，不复活旧编号', () => {
+    const store = createAppListStore();
+    store.updateApp('A-1010', draftInput, new Date(2026, 10, 30));
+    const created = store.addApp(draftInput, new Date(2026, 10, 30));
+    expect(created.id).toBe('A-1011');
+  });
 });

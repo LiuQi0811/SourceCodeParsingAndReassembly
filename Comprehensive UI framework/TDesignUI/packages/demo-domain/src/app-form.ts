@@ -93,3 +93,18 @@ export function toAppInput(draft: AppDraft): AppInput {
     status: draft.status as AppStatus,
   };
 }
+
+/** 反向：把一条已存在的应用铺成表单草稿，编辑弹层打开时用它填初值 */
+export function toAppDraft(item: {
+  name: string;
+  owner: string;
+  category: string;
+  status: string;
+}): AppDraft {
+  return {
+    name: item.name,
+    owner: item.owner,
+    category: item.category,
+    status: item.status,
+  };
+}

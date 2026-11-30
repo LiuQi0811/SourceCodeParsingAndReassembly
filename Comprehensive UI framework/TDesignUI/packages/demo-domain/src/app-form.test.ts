@@ -8,6 +8,7 @@ import {
   isDraftEmpty,
   isDraftValid,
   toAppInput,
+  toAppDraft,
   validateAppDraft,
   type AppDraft,
 } from './';
@@ -117,5 +118,38 @@ describe('toAppInput', () => {
       category: '营销',
       status: 'online',
     });
+  });
+});
+
+describe('toAppDraft', () => {
+  it('从已有应用铺出草稿，值完全对得上', () => {
+    const draft = toAppDraft({
+      name: '交易中台',
+      owner: '张立',
+      category: '中台',
+      status: 'online',
+    });
+    expect(draft).toEqual({ name: '交易中台', owner: '张立', category: '中台', status: 'online' });
+  });
+
+  it('原样不 trim：编辑时不该偷偷改用户看到的值', () => {
+    expect(
+      toAppDraft({ name: ' 空格 ', owner: '甲', category: '工具', status: 'offline' }).name,
+    ).toBe(' 空格 ');
+  });
+
+  it('铺出来的草稿能通过校验，换成别的应用名才会撞名', () => {
+    const draft = toAppDraft({
+      name: '交易中台',
+      owner: '张立',
+      category: '中台',
+      status: 'online',
+    });
+    // 编辑自己：校验时把自己的名字排除掉
+    expect(validateAppDraft(draft, ['商品详情页'])).toEqual({});
+    // 改成别人的名字：要报重名
+    expect(validateAppDraft({ ...draft, name: '商品详情页' }, ['商品详情页']).name).toBe(
+      DRAFT_ERROR_TEXT.nameDuplicated,
+    );
   });
 });

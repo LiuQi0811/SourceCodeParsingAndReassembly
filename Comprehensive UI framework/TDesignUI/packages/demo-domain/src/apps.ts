@@ -230,13 +230,15 @@ export interface AppListSnapshot {
 export interface AppListStore {
   get: () => AppListSnapshot;
   subscribe: (listener: (snapshot: AppListSnapshot) => void) => Unsubscribe;
-  names: () => string[];
+  names: (excludeId?: string) => string[];
   setKeyword: (keyword: string) => void;
   setCategory: (category: CategoryFilter) => void;
   setStatus: (status: StatusFilter) => void;
   setPage: (page: number) => void;
   reset: () => void;
   addApp: (input: AppInput, today?: Date) => AppItem;
+  /** 改一条已有应用：编号与位置不变，updatedAt 刷新为今天；找不到返回 null */
+  updateApp: (id: string, input: AppInput, today?: Date) => AppItem | null;
   removeApp: (id: string) => boolean;
   /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */
   refresh: () => Promise<boolean>;
@@ -297,7 +299,7 @@ export function createAppListStore(
         listeners.delete(listener);
       };
     },
-    names: () => list.map((item) => item.name),
+    names: (excludeId) => list.filter((item) => item.id !== excludeId).map((item) => item.name),
     setKeyword: (keyword) => {
       filter = { ...filter, keyword };
       resetPage();
@@ -334,6 +336,24 @@ export function createAppListStore(
       seq += 1;
       list = [item, ...list];
       resetPage();
+      emit();
+      return item;
+    },
+    updateApp: (id, input, today = new Date()) => {
+      const index = list.findIndex((item) => item.id === id);
+      if (index === -1) {
+        return null;
+      }
+      // 编号、位置都不动；只替换用户能改的四个字段，日期按今天刷新
+      const item: AppItem = {
+        id: list[index].id,
+        name: input.name,
+        owner: input.owner,
+        category: input.category,
+        status: input.status,
+        updatedAt: formatDate(today),
+      };
+      list = [...list.slice(0, index), item, ...list.slice(index + 1)];
       emit();
       return item;
     },
