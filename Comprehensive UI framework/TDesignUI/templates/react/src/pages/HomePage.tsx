@@ -1,4 +1,5 @@
 import { Alert, Card, Space, Tag } from 'tdesign-react';
+import { PageHero } from '@tdesignui/ui-kit/react';
 
 const steps = [
   '在 src/pages 下新建页面',
@@ -9,10 +10,11 @@ const steps = [
 export default function HomePage() {
   return (
     <div className="tds-page">
-      <header className="tds-hero">
-        <h1>__APP_TITLE__</h1>
-        <p>这是一个由 gen:app 生成的空白应用，只带壳、主题和一条路由</p>
-      </header>
+      <PageHero
+        align="center"
+        title="__APP_TITLE__"
+        subtitle="这是一个由 gen:app 生成的空白应用，只带壳、主题和一条路由"
+      />
 
       <div className="tds-stack">
         <Card bordered title="接下来做什么">

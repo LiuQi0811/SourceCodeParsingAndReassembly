@@ -57,7 +57,8 @@ npm run gen:app -- billing --stack both --title 账单中心   # → apps/billin
 
 - `index.html`（含首帧主题脚本）、`vite.config.ts`（端口自动分配 + `strictPort`）、`tsconfig.json`、`vite-env.d.ts`
 - `src/main`（挂载前 `applyTheme`）、`App` 壳（导航 + 主题开关）、一条空白路由 + `pages/HomePage`
-- 依赖只有 `@tdesignui/shared` 与 `@tdesignui/theme`，**不引入 demo-domain** —— 新应用从第一天起就不欠 demo 的债
+- 依赖只有 `@tdesignui/shared`、`@tdesignui/theme`、`@tdesignui/ui-kit`，**不引入 demo-domain** —— 新应用从第一天起就不欠 demo 的债
+- `HomePage` 直接用 ui-kit 的 `PageHero`（`align="center"`），所以生成出来就带统一标题区；要列表 / 表单页风格就换成默认的 `align="left"`
 
 端口从现有应用实测到的最大值 +10 开始分配（现在是 5200 起），`both` 时两端相差 10，不会撞 5180 / 5190。
 
@@ -370,7 +371,8 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 - 写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留。接真后端时在 `updateApp` 后面补一个 `PUT` 调用即可，规则层不用改。
 - 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
-- 脚手架模板（`templates/vue` / `templates/react`）还没接 ui-kit：新应用生成后要手动加 `@tdesignui/ui-kit` 依赖才能用 `PageHero` 这类展示件。下一步应该把两套模板的首页改成用 `PageHero`，让 `gen:app` 出来就直接带骨架。
+- 脚手架模板已接上 ui-kit（`templates/*` 的 `HomePage` 用 `PageHero`，依赖里带 `@tdesignui/ui-kit`），最近一次冒烟：`gen:app tpl-check --stack both` 生成后 typecheck / build / dev 200 全通过。
+- 冒烟完删掉生成目录时注意：lock 会留下 `apps/<name>` 的 `"extraneous"` 条目，`npm install` 清不掉，得用脚本删键（`node -e` 读 JSON、删 `apps/<name>` 开头键、再写回），删完跑一次 `npm install --package-lock-only` 复核。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 

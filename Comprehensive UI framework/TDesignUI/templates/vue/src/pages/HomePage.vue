@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import { PageHero } from '@tdesignui/ui-kit/vue';
+
 // ref / computed / onUnmounted 由 unplugin-auto-import 自动注入，无需手动 import
 
 const steps = [
@@ -10,10 +12,11 @@ const steps = [
 
 <template>
   <div class="tds-page">
-    <header class="tds-hero">
-      <h1>__APP_TITLE__</h1>
-      <p>这是一个由 gen:app 生成的空白应用，只带壳、主题和一条路由</p>
-    </header>
+    <PageHero
+      align="center"
+      title="__APP_TITLE__"
+      subtitle="这是一个由 gen:app 生成的空白应用，只带壳、主题和一条路由"
+    />
 
     <div class="tds-stack">
       <t-card :bordered="true" title="接下来做什么">
