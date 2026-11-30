@@ -135,6 +135,16 @@ export function goZone(userId: string) {
 	uni.navigateTo({ url: `/pages/qq/zone/index?id=${userId}` })
 }
 
+/** 本人空间的访客记录（仅自己可见） */
+export function goZoneVisitors() {
+	uni.navigateTo({ url: '/pages/qq/zone-visitors/index' })
+}
+
+/** 指定用户的留言板，默认本人 */
+export function goGuestbook(userId: string = 'me') {
+	uni.navigateTo({ url: `/pages/qq/zone-guestbook/index?id=${encodeURIComponent(userId)}` })
+}
+
 /** 返回上一页，没有页面栈时回消息首页 */
 export function goBack(fallback: string = TAB_PATHS.message) {
 	const pages = getCurrentPages()

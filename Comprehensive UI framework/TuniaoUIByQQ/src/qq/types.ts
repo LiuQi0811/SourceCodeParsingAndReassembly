@@ -213,6 +213,27 @@ export interface QQMoment {
 	comments: QQComment[]
 }
 
+/** QQ 空间访客记录（本地演示） */
+export interface QQZoneVisitor {
+	id: string
+	userId: string
+	/** 今天 / 昨天 / 前天 / 更早 */
+	day: string
+	time: string
+	/** 来访来源：手机QQ / QQ空间 / 电脑QQ */
+	source: string
+}
+
+/** QQ 空间留言板条目 */
+export interface QQGuestbookEntry {
+	id: string
+	userId: string
+	content: string
+	/** 今天 / 昨天 / 更早 */
+	day: string
+	time: string
+}
+
 export interface QQChannel {
 	id: string
 	name: string

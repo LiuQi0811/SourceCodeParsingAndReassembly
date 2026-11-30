@@ -14,6 +14,7 @@ import {
 import { groupAlbums, groupTodos, groupVotes, initialCheckin } from './group-activity'
 import { initialGroupFiles } from './group-files'
 import { walletSeed } from './wallet'
+import { initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -38,6 +39,8 @@ import type {
 	QQFontScale,
 	QQWalletBill,
 	QQWalletBillType,
+	QQGuestbookEntry,
+	QQZoneVisitor,
 } from './types'
 
 export const qqStore = reactive({
@@ -90,6 +93,9 @@ export const qqStore = reactive({
 	groupFiles: initialGroupFiles,
 	// 钱包余额与账单（本地演示，充值 / 提现 / 红包转账共用）
 	wallet: walletSeed,
+	// QQ 空间访客与各用户的留言板
+	zoneVisitors: initialZoneVisitors,
+	zoneBoards: initialZoneBoards,
 })
 
 let seq = 0
@@ -1228,6 +1234,69 @@ export function createChannel(name: string, desc: string) {	const channel: QQCha
 
 export function momentsOfUser(userId: string): QQMoment[] {
 	return qqStore.moments.filter((m) => m.userId === userId)
+}
+
+/* ---------------- QQ 空间访客与留言板 ---------------- */
+
+export const zoneVisitorTotal = computed(() => zoneVisitorBaseTotal + qqStore.zoneVisitors.length)
+
+/** 某个空间展示的总访客数：本人用真实演示数据，好友空间用 QQ 号生成稳定的演示数值 */
+export function zoneVisitorTotalOf(userId: string) {
+	if (userId === 'me') return zoneVisitorTotal.value
+	const user = findUser(userId)
+	const seed = (user.qq || user.id).split('').reduce((sum, char) => sum + char.charCodeAt(0), 0)
+	return 50 + (seed % 160)
+}
+
+export const todayVisitorCount = computed(
+	() => qqStore.zoneVisitors.filter((visitor) => visitor.day === '今天').length
+)
+
+/** 按今天 / 昨天 / 前天 / 更早分组，空分组直接略过 */
+export const zoneVisitorGroups = computed(() => {
+	const order = ['今天', '昨天', '前天', '更早']
+	return order
+		.map((day) => ({
+			day,
+			list: qqStore.zoneVisitors.filter((visitor) => visitor.day === day),
+		}))
+		.filter((group) => group.list.length)
+})
+
+/** 某个用户空间的留言，按存储顺序展示 */
+export function guestbookOf(userId: string): QQGuestbookEntry[] {
+	return qqStore.zoneBoards[userId] || []
+}
+
+/** 留言板上“今天”的留言数 */
+export function todayGuestbookCount(userId: string) {
+	return guestbookOf(userId).filter((entry) => entry.day === '今天').length
+}
+
+/** 在指定用户的空间留言 */
+export function addGuestbookEntry(userId: string, content: string): QQGuestbookEntry | null {
+	const text = content.trim()
+	if (!text) return null
+	const entry: QQGuestbookEntry = {
+		id: uid('gb'),
+		userId: 'me',
+		content: text,
+		day: '今天',
+		time: '刚刚',
+	}
+	if (!qqStore.zoneBoards[userId]) qqStore.zoneBoards[userId] = []
+	qqStore.zoneBoards[userId].unshift(entry)
+	return entry
+}
+
+/** 删除一条留言，返回是否删除成功 */
+export function deleteGuestbookEntry(userId: string, entryId: string) {
+	const list = qqStore.zoneBoards[userId]
+	if (!list) return false
+	const index = list.findIndex((entry) => entry.id === entryId)
+	if (index < 0) return false
+	list.splice(index, 1)
+	return true
 }
 
 /** 登录态写入本地缓存，刷新页面仍保持登录 */

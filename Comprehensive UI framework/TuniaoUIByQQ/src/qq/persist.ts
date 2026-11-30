@@ -12,9 +12,11 @@ import type {
 	QQGroupMeta,
 	QQGroupTodo,
 	QQGroupVote,
+	QQGuestbookEntry,
 	QQOfficialAccount,
 	QQUser,
 	QQWalletState,
+	QQZoneVisitor,
 } from './types'
 import { qqStore } from './store'
 
@@ -35,6 +37,8 @@ interface PersistedState {
 	officialAccounts?: QQOfficialAccount[]
 	channelPosts?: QQChannelPost[]
 	wallet?: QQWalletState
+	zoneVisitors?: QQZoneVisitor[]
+	zoneBoards?: Record<string, QQGuestbookEntry[]>
 	friendRequests: typeof qqStore.friendRequests
 	groupMeta: Record<string, QQGroupMeta>
 	groupTodos: QQGroupTodo[]
@@ -75,6 +79,8 @@ function makeSnapshot(): PersistedState {
 		officialAccounts: qqStore.officialAccounts,
 		channelPosts: qqStore.channelPosts,
 		wallet: qqStore.wallet,
+		zoneVisitors: qqStore.zoneVisitors,
+		zoneBoards: qqStore.zoneBoards,
 		friendRequests: qqStore.friendRequests,
 		groupMeta: qqStore.groupMeta,
 		groupTodos: qqStore.groupTodos,
@@ -152,6 +158,14 @@ function restorePersistedState() {
 		if (saved.wallet && typeof saved.wallet.balance === 'number' && Array.isArray(saved.wallet.bills)) {
 			qqStore.wallet.balance = saved.wallet.balance
 			replaceArray(qqStore.wallet.bills, saved.wallet.bills)
+		}
+		if (Array.isArray(saved.zoneVisitors)) replaceArray(qqStore.zoneVisitors, saved.zoneVisitors)
+		// 旧快照没有留言板字段时保留初始演示留言
+		if (saved.zoneBoards && typeof saved.zoneBoards === 'object') {
+			Object.keys(qqStore.zoneBoards).forEach((key) => delete qqStore.zoneBoards[key])
+			Object.entries(saved.zoneBoards).forEach(([userId, entries]) => {
+				if (Array.isArray(entries)) qqStore.zoneBoards[userId] = entries
+			})
 		}
 		replaceArray(qqStore.friendRequests, saved.friendRequests)
 		replaceArray(qqStore.groupTodos, saved.groupTodos)

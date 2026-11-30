@@ -1,13 +1,19 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findUser, qqStore } from '@/qq/store'
-	import { goChatWithUser } from '@/qq/router'
+	import {
+		findUser,
+		guestbookOf,
+		qqStore,
+		todayGuestbookCount,
+		zoneVisitorTotalOf,
+	} from '@/qq/store'
+	import { goChatWithUser, goGuestbook, goZoneVisitors } from '@/qq/router'
 	import type { QQMoment, QQUser } from '@/qq/types'
 
 	const userId = ref('me')
 	const user = ref<QQUser>(qqStore.user)
-	const tab = ref<'feed' | 'album'>('feed')
+	const tab = ref<'feed' | 'album' | 'guestbook'>('feed')
 
 	onLoad((options: any) => {
 		userId.value = options?.id || 'me'
@@ -24,12 +30,28 @@
 		qqStore.moments.filter((m) => m.userId === userId.value).flatMap((m) => m.images)
 	)
 
+	const guestbook = computed(() => guestbookOf(userId.value))
+	const guestbookToday = computed(() => todayGuestbookCount(userId.value))
+	const visitorTotal = computed(() => zoneVisitorTotalOf(userId.value))
+
 	function onPublish() {
 		uni.reLaunch({ url: '/pages/qq/dynamic/index?publish=1' })
 	}
 
 	function onMessage() {
 		goChatWithUser(user.value.id)
+	}
+
+	function onVisitors() {
+		if (!isSelf.value) {
+			uni.showToast({ title: '访客记录仅空间主人可见', icon: 'none' })
+			return
+		}
+		goZoneVisitors()
+	}
+
+	function onGuestbook() {
+		goGuestbook(userId.value)
 	}
 
 	function preview(index: number) {
@@ -69,9 +91,12 @@
 			</view>
 
 			<view class="zone-head__stats">
-				<view class="zone-stat">
-					<text class="zone-stat__value">128</text>
-					<text class="zone-stat__label">访客</text>
+				<view class="zone-stat zone-stat--link" @tap="onVisitors">
+					<text class="zone-stat__value">{{ visitorTotal }}</text>
+					<view class="zone-stat__label-line">
+						<text class="zone-stat__label">访客</text>
+						<tn-icon name="right" size="9px" color="rgba(255,255,255,0.7)" />
+					</view>
 				</view>
 				<view class="zone-stat">
 					<text class="zone-stat__value">{{ feed.length }}</text>
@@ -103,6 +128,14 @@
 			>
 				相册
 			</view>
+			<view
+				class="zone-tab"
+				:class="{ 'zone-tab--active': tab === 'guestbook' }"
+				@tap="tab = 'guestbook'"
+			>
+				留言
+				<text v-if="guestbook.length" class="zone-tab__badge">{{ guestbook.length }}</text>
+			</view>
 			<text class="zone-tabs__hint">{{ isSelf ? '我的空间' : `${user.name} 的空间` }}</text>
 		</view>
 
@@ -123,7 +156,7 @@
 		</view>
 
 		<!-- 相册 -->
-		<view v-else class="zone-album">
+		<view v-else-if="tab === 'album'" class="zone-album">
 			<view v-if="photos.length" class="album-grid">
 				<image
 					v-for="(photo, index) in photos"
@@ -140,6 +173,66 @@
 				</tn-empty>
 			</view>
 			<view class="zone-footer">{{ photos.length }} 张照片</view>
+		</view>
+
+		<!-- 留言 -->
+		<view v-else class="zone-guestbook">
+			<view class="zone-guestbook__compose" @tap="onGuestbook">
+				<qq-avatar
+					:name="qqStore.user.name"
+					:from="qqStore.user.avatarFrom"
+					:to="qqStore.user.avatarTo"
+					:size="34"
+				/>
+				<text class="zone-guestbook__compose-text">
+					{{ isSelf ? '给自己的空间留一句话…' : `给 ${user.name} 留言…` }}
+				</text>
+				<view class="zone-guestbook__compose-btn">去留言</view>
+			</view>
+
+			<view v-if="guestbook.length" class="zone-guestbook__card">
+				<view class="zone-guestbook__head">
+					<text class="zone-guestbook__title">最新留言</text>
+					<text class="zone-guestbook__count">共 {{ guestbook.length }} 条 · 今天 {{ guestbookToday }} 条</text>
+				</view>
+
+				<view
+					v-for="entry in guestbook.slice(0, 3)"
+					:key="entry.id"
+					class="zone-guestbook__item"
+				>
+					<qq-avatar
+						:name="findUser(entry.userId).name"
+						:from="findUser(entry.userId).avatarFrom"
+						:to="findUser(entry.userId).avatarTo"
+						:size="32"
+					/>
+					<view class="zone-guestbook__item-body">
+						<view class="zone-guestbook__item-line">
+							<text class="zone-guestbook__item-name">
+								{{ entry.userId === 'me' ? qqStore.user.name : findUser(entry.userId).name }}
+							</text>
+							<text class="zone-guestbook__item-time">{{ entry.day }} {{ entry.time }}</text>
+						</view>
+						<text class="zone-guestbook__item-content">{{ entry.content }}</text>
+					</view>
+				</view>
+
+				<view class="zone-guestbook__more" @tap="onGuestbook">
+					查看全部 {{ guestbook.length }} 条留言
+					<tn-icon name="right" size="12px" color="tn-grey" />
+				</view>
+			</view>
+
+			<view v-else class="zone-empty">
+				<qq-empty
+					icon="comment"
+					title="留言板还是空的"
+					:sub="isSelf ? '等朋友来踩踩，或者自己先写一句' : '来踩踩，留下第一句话'"
+				/>
+			</view>
+
+			<view class="zone-footer">留言板为本地演示，内容会保存在当前浏览器</view>
 		</view>
 	</view>
 </template>
@@ -240,6 +333,21 @@
 		flex-direction: column;
 	}
 
+	.zone-stat--link {
+		position: relative;
+	}
+
+	.zone-stat__label-line {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		margin-top: 4px;
+	}
+
+	.zone-stat__label-line .zone-stat__label {
+		margin-top: 0;
+	}
+
 	.zone-stat__value {
 		font-size: 16px;
 		font-weight: 700;
@@ -296,6 +404,15 @@
 		background: linear-gradient(90deg, #18c0ff, #0a9ed8);
 	}
 
+	.zone-tab__badge {
+		margin-left: 3px;
+		padding: 0 4px;
+		border-radius: 7px;
+		background-color: var(--qq-line);
+		font-size: 9px;
+		color: var(--qq-text-3);
+	}
+
 	.zone-tabs__hint {
 		margin-left: auto;
 		font-size: 10.5px;
@@ -337,5 +454,112 @@
 		text-align: center;
 		font-size: 10.5px;
 		color: var(--qq-text-4);
+	}
+
+	.zone-guestbook {
+		padding: 0 12px;
+	}
+
+	.zone-guestbook__compose {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 10px 12px;
+		background-color: var(--qq-card);
+		border-radius: 12px;
+	}
+
+	.zone-guestbook__compose-text {
+		flex: 1;
+		min-width: 0;
+		font-size: 12px;
+		color: var(--qq-text-4);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.zone-guestbook__compose-btn {
+		padding: 5px 12px;
+		border-radius: 11px;
+		background: linear-gradient(135deg, #12b7f5, #0a9ddb);
+		font-size: 11px;
+		color: #ffffff;
+	}
+
+	.zone-guestbook__card {
+		margin-top: 10px;
+		padding: 2px 13px 4px;
+		background-color: var(--qq-card);
+		border-radius: 12px;
+	}
+
+	.zone-guestbook__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 10px 1px 4px;
+	}
+
+	.zone-guestbook__title {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.zone-guestbook__count {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.zone-guestbook__item {
+		display: flex;
+		gap: 9px;
+		padding: 9px 0;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.zone-guestbook__item-body {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.zone-guestbook__item-line {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.zone-guestbook__item-name {
+		font-size: 12px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.zone-guestbook__item-time {
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.zone-guestbook__item-content {
+		display: block;
+		margin-top: 3px;
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--qq-text);
+		word-break: break-word;
+	}
+
+	.zone-guestbook__more {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		margin-top: 2px;
+		padding: 9px 0;
+		border-top: 1px solid var(--qq-line);
+		font-size: 11px;
+		color: var(--qq-text-3);
 	}
 </style>

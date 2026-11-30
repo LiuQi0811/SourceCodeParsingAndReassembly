@@ -239,6 +239,20 @@
 				"navigationBarTitleText": "QQ空间",
 				"navigationStyle": "custom"
 			}
+		},
+		{
+			"path": "pages/qq/zone-visitors/index",
+			"style": {
+				"navigationBarTitleText": "空间访客",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/qq/zone-guestbook/index",
+			"style": {
+				"navigationBarTitleText": "留言板",
+				"navigationStyle": "custom"
+			}
 		}
 	],
 	"globalStyle": {
