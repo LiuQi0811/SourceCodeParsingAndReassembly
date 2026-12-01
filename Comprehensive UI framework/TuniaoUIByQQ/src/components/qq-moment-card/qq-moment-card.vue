@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { addComment, findUser, momentVisibilityLabel, qqStore, toggleLike } from '@/qq/store'
+	import { addComment, findUser, momentVisibilityLabel, qqStore, toggleLike, zoneAlbumById, zoneAlbumCover } from '@/qq/store'
 	import type { QQMoment } from '@/qq/types'
 	import { goMomentDetail, goUserDetail, goZoneAlbum } from '@/qq/router'
 
@@ -15,11 +15,19 @@
 		() => !!props.moment.visibility && props.moment.visibility !== 'all'
 	)
 	const visibilityLabel = computed(() => momentVisibilityLabel(props.moment.visibility))
-	const albumSourceText = computed(() =>
-		props.moment.albumDeleted
-			? `原相册「${props.moment.albumName}」已删除`
-			: `来自相册「${props.moment.albumName}」`
+	const sourceAlbum = computed(() =>
+		props.moment.albumId
+			? zoneAlbumById(props.moment.userId || 'me', props.moment.albumId)
+			: undefined
 	)
+	const albumSourceCover = computed(() => (sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : ''))
+	const albumSourceText = computed(() => {
+		if (props.moment.albumDeleted) return `原相册「${props.moment.albumName}」已删除`
+		if (sourceAlbum.value) {
+			return `来自「${props.moment.albumName}」 · ${sourceAlbum.value.photos.length} 张`
+		}
+		return `来自相册「${props.moment.albumName}」`
+	})
 
 	const visibleComments = computed(() =>
 		showComments.value ? props.moment.comments : props.moment.comments.slice(0, 2)
@@ -114,7 +122,14 @@
 			}"
 			@tap.stop="openAlbum"
 		>
+			<image
+				v-if="albumSourceCover && !moment.albumDeleted"
+				class="moment-card__album-cover"
+				:src="albumSourceCover"
+				mode="aspectFill"
+			/>
 			<tn-icon
+				v-else
 				name="camera"
 				size="12px"
 				:color="moment.albumDeleted ? '#9AA0A8' : '#5B8FB9'"
@@ -337,6 +352,14 @@
 		margin-left: 4px;
 		font-size: 10.5px;
 		color: #5b8fb9;
+	}
+
+	.moment-card__album-cover {
+		flex-shrink: 0;
+		width: 16px;
+		height: 16px;
+		border-radius: 4px;
+		background-color: var(--qq-card-2);
 	}
 
 	.moment-card__album--deleted {

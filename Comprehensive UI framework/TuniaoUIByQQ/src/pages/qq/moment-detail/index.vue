@@ -14,6 +14,8 @@
 		sortedConversations,
 		toggleCommentLike,
 		toggleLike,
+		zoneAlbumById,
+		zoneAlbumCover,
 	} from '@/qq/store'
 	import type { QQComment, QQConversation, QQDynamicScope } from '@/qq/types'
 	import { goUserDetail, goZoneAlbum } from '@/qq/router'
@@ -135,11 +137,20 @@
 	const showVisibility = computed(
 		() => !!moment.value?.visibility && moment.value.visibility !== 'all'
 	)
-	const albumSourceText = computed(() =>
-		moment.value?.albumDeleted
-			? `原相册「${moment.value.albumName}」已删除`
-			: `来自相册「${moment.value?.albumName}」`
+	const albumSourceText = computed(() => {
+		if (!moment.value) return ''
+		if (moment.value.albumDeleted) return `原相册「${moment.value.albumName}」已删除`
+		if (sourceAlbum.value) {
+			return `来自相册「${moment.value.albumName}」 · ${sourceAlbum.value.photos.length} 张`
+		}
+		return `来自相册「${moment.value.albumName}」`
+	})
+	const sourceAlbum = computed(() =>
+		moment.value?.albumId
+			? zoneAlbumById(moment.value.userId || 'me', moment.value.albumId)
+			: undefined
 	)
+	const albumSourceCover = computed(() => (sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : ''))
 	const visibilityLabel = computed(() => momentVisibilityLabel(moment.value?.visibility))
 	const scopeDraftLabel = computed(() => momentVisibilityLabel(scopeDraft.value))
 	const canViewMoment = computed(
@@ -464,7 +475,14 @@
 						}"
 						@tap.stop="openAlbum"
 					>
+						<image
+							v-if="albumSourceCover && !moment.albumDeleted"
+							class="moment-detail-album-cover"
+							:src="albumSourceCover"
+							mode="aspectFill"
+						/>
 						<tn-icon
+							v-else
 							name="camera"
 							size="13px"
 							:color="moment.albumDeleted ? '#9AA0A8' : '#5B8FB9'"
@@ -1179,6 +1197,14 @@
 		margin: 0 3px 0 4px;
 		font-size: 11px;
 		color: #5b8fb9;
+	}
+
+	.moment-detail-album-cover {
+		flex-shrink: 0;
+		width: 18px;
+		height: 18px;
+		border-radius: 5px;
+		background-color: var(--qq-card-2);
 	}
 
 	.moment-detail-album--deleted {
