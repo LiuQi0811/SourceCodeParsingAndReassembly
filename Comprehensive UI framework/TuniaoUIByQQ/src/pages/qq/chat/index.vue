@@ -28,6 +28,8 @@
 		setConversationDraft,
 		sortedConversations,
 		takeChatFocus,
+		zoneAlbumById,
+		zoneAlbumCover,
 	} from '@/qq/store'
 	import {
 		goBack,
@@ -764,6 +766,49 @@
 		goGroupCheckin(conv.value.id)
 	}
 
+	function momentAlbumOf(card: QQGroupCard) {
+		if (card.kind !== 'moment' || !card.albumId || !card.albumName) return null
+		const ownerId = card.albumOwnerId || 'me'
+		const album = zoneAlbumById(ownerId, card.albumId)
+		const photo = album?.photos.find((item) => item.url === card.photoUrl)
+		return {
+			id: card.albumId,
+			ownerId,
+			name: album?.name || card.albumName,
+			count: album?.photos.length || 0,
+			photoId: photo?.id || '',
+			thumb: photo?.url || (album ? zoneAlbumCover(album) : card.photoUrl || ''),
+			deleted: !!card.albumDeleted || !album,
+		}
+	}
+
+	function momentAlbumText(card: QQGroupCard) {
+		const info = momentAlbumOf(card)
+		if (!info) return ''
+		if (info.deleted) return `原相册「${info.name}」已删除`
+		return `来自「${info.name}」 · 共 ${info.count} 张`
+	}
+
+	function momentAlbumMissing(card: QQGroupCard) {
+		return !!momentAlbumOf(card)?.deleted
+	}
+
+	function momentAlbumThumb(card: QQGroupCard) {
+		return momentAlbumOf(card)?.thumb || ''
+	}
+
+	function openMomentAlbum(card: QQGroupCard, e?: Event) {
+		e?.stopPropagation()
+		if (multiMode.value) return
+		const info = momentAlbumOf(card)
+		if (!info) return
+		if (info.deleted) {
+			uni.showToast({ title: '原相册已删除', icon: 'none' })
+			return
+		}
+		goZoneAlbum(info.id, info.ownerId, info.photoId)
+	}
+
 	function chatInfo() {
 		if (conv.value?.type === 'group') return goGroupInfo(conv.value.id)
 		if (conv.value?.type === 'single') return goChatInfo(conv.value.id)
@@ -1265,6 +1310,27 @@
 									color="#C9CDD4"
 								/>
 								<tn-icon v-else name="warning" size="13px" color="#C9CDD4" />
+							</view>
+							<view
+								v-if="msg.card.kind === 'moment' && !msg.card.deleted && momentAlbumOf(msg.card)"
+								class="gc-source"
+								:class="{ 'gc-source--deleted': momentAlbumMissing(msg.card) }"
+								@tap.stop="openMomentAlbum(msg.card, $event)"
+							>
+								<view class="gc-source__thumb">
+									<image
+										class="gc-source__img"
+										:src="momentAlbumThumb(msg.card)"
+										mode="aspectFill"
+									/>
+								</view>
+								<text class="gc-source__text">{{ momentAlbumText(msg.card) }}</text>
+								<tn-icon
+									v-if="!momentAlbumMissing(msg.card)"
+									name="right"
+									size="11px"
+									color="#12B7F5"
+								/>
 							</view>
 							<view class="gc-foot">
 								<text
@@ -2453,6 +2519,58 @@
 		word-break: break-all;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;
+	}
+
+	.gc-source {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 8px;
+		padding: 5px 7px;
+		border-radius: 8px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.gc-source--deleted {
+		background-color: rgba(124, 130, 140, 0.08);
+	}
+
+	.gc-source__thumb {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 18px;
+		height: 18px;
+		border-radius: 4px;
+		overflow: hidden;
+		background-color: var(--qq-card);
+	}
+
+	.gc-source__img {
+		width: 100%;
+		height: 100%;
+	}
+
+	.gc-source__text {
+		flex: 1;
+		min-width: 0;
+		font-size: 9.5px;
+		font-weight: 500;
+		color: #12b7f5;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.gc-source--deleted .gc-source__text {
+		color: var(--qq-text-3);
+		font-weight: 400;
+	}
+
+	.gc-source--deleted .gc-source__thumb {
+		filter: grayscale(1);
+		opacity: 0.65;
 	}
 
 	.gc-foot {

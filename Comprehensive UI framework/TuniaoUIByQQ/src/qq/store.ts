@@ -1549,13 +1549,11 @@ export function momentCardTitle(moment: QQMoment) {
 	return moment.content.trim() || '分享了一张照片'
 }
 
-/** 说说卡片副标题：作者、时间、来源相册与编辑标记 */
+/** 说说卡片副标题：作者、时间与编辑标记；相册来源改用卡片内的来源胶囊 */
 export function momentCardSub(moment: QQMoment) {
 	const author = findUser(moment.userId)
 	const parts = [moment.userId === 'me' ? '我' : author.name, moment.time]
 	if (moment.edited) parts.push('已编辑')
-	if (moment.albumDeleted) parts.push('原相册已删除')
-	else if (moment.albumName) parts.push(`来自「${moment.albumName}」`)
 	return parts.join(' · ')
 }
 
@@ -1578,6 +1576,18 @@ export function syncMomentChatCards(moment: QQMoment) {
 			message.card.title = title
 			message.card.sub = sub
 			message.card.photoUrl = photoUrl
+			if (moment.albumId && moment.albumName) {
+				message.card.albumId = moment.albumId
+				message.card.albumOwnerId = moment.userId
+				message.card.albumName = moment.albumName
+				if (moment.albumDeleted) message.card.albumDeleted = true
+				else delete message.card.albumDeleted
+			} else {
+				delete message.card.albumId
+				delete message.card.albumOwnerId
+				delete message.card.albumName
+				delete message.card.albumDeleted
+			}
 			message.text = `[说说] ${title}`
 			touched.add(convId)
 		}
@@ -1597,6 +1607,12 @@ export function shareMomentToChat(moment: QQMoment, convId: string) {
 		momentId: moment.id,
 		momentOwnerId: moment.userId,
 		photoUrl: moment.images[0] || '',
+	}
+	if (moment.albumId && moment.albumName) {
+		card.albumId = moment.albumId
+		card.albumOwnerId = moment.userId
+		card.albumName = moment.albumName
+		if (moment.albumDeleted) card.albumDeleted = true
 	}
 	return appendMessage(convId, {
 		id: uid('msg-moment'),

@@ -165,6 +165,9 @@ export interface QQGroupCard {
 	/** 说说卡片记录说说 id，点卡片回到说说详情 */
 	momentId?: string
 	momentOwnerId?: string
+	/** 说说来源相册，用于聊天卡片内的来源胶囊 */
+	albumName?: string
+	albumDeleted?: boolean
 	/** 原内容已删除时置为 true，卡片保留但不再跳转 */
 	deleted?: boolean
 	/** 失效卡片的说明文案；不填时按说说默认处理 */
