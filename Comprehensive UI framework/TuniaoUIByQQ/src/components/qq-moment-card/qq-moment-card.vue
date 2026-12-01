@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { addComment, findUser, momentVisibilityLabel, qqStore, toggleLike, zoneAlbumById, zoneAlbumCover } from '@/qq/store'
+	import { addComment, findUser, momentVisibilityLabel, qqStore, toggleLike, zoneAlbumById, zoneAlbumCover, zoneAlbumPhotoByUrl } from '@/qq/store'
 	import type { QQMoment } from '@/qq/types'
 	import { goMomentDetail, goUserDetail, goZoneAlbum } from '@/qq/router'
 
@@ -20,18 +20,27 @@
 			? zoneAlbumById(props.moment.userId || 'me', props.moment.albumId)
 			: undefined
 	)
-	const sourceAlbumPhoto = computed(() => {
-		const album = sourceAlbum.value
-		if (!album || !props.moment.images.length) return undefined
-		return album.photos.find((photo) => photo.url === props.moment.images[0])
+	const sourceCurrentPhoto = computed(() => {
+		if (!props.moment.images.length) return undefined
+		return zoneAlbumPhotoByUrl(props.moment.userId || 'me', props.moment.images[0])
+	})
+	const sourceRelocatedAlbum = computed(() => {
+		const current = sourceCurrentPhoto.value?.album
+		if (!sourceAlbum.value || !current || current.id === sourceAlbum.value.id) return undefined
+		return current
 	})
 	const albumSourceCover = computed(
-		() => sourceAlbumPhoto.value?.url || (sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : '')
+		() =>
+			sourceCurrentPhoto.value?.photo.url ||
+			(sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : '')
 	)
 	const albumSourceText = computed(() => {
 		if (props.moment.albumDeleted) return `原相册「${props.moment.albumName}」已删除`
 		if (sourceAlbum.value) {
-			return `来自「${props.moment.albumName}」 · 共 ${sourceAlbum.value.photos.length} 张`
+			if (sourceRelocatedAlbum.value) {
+				return `来自「${sourceAlbum.value.name}」·移至「${sourceRelocatedAlbum.value.name}」`
+			}
+			return `来自「${sourceAlbum.value.name}」 · 共 ${sourceAlbum.value.photos.length} 张`
 		}
 		return `来自相册「${props.moment.albumName}」`
 	})
@@ -72,7 +81,9 @@
 			return
 		}
 		if (!props.moment.albumId) return
-		goZoneAlbum(props.moment.albumId, props.moment.userId || 'me', sourceAlbumPhoto.value?.id || '')
+		const targetAlbum = sourceRelocatedAlbum.value || sourceAlbum.value
+		if (!targetAlbum) return
+		goZoneAlbum(targetAlbum.id, props.moment.userId || 'me', sourceCurrentPhoto.value?.photo.id || '')
 	}
 
 	function openDetail() {

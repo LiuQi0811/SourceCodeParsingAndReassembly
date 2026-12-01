@@ -30,6 +30,7 @@
 		takeChatFocus,
 		zoneAlbumById,
 		zoneAlbumCover,
+		zoneAlbumPhotoByUrl,
 	} from '@/qq/store'
 	import {
 		goBack,
@@ -771,13 +772,18 @@
 		const ownerId = card.albumOwnerId || 'me'
 		const album = zoneAlbumById(ownerId, card.albumId)
 		const photo = album?.photos.find((item) => item.url === card.photoUrl)
+		const current = card.photoUrl ? zoneAlbumPhotoByUrl(ownerId, card.photoUrl) : undefined
+		const relocated = album && current && current.album.id !== album.id ? current.album : undefined
 		return {
-			id: card.albumId,
+			id: (relocated || album)?.id || card.albumId,
 			ownerId,
 			name: album?.name || card.albumName,
+			relocatedName: relocated?.name || '',
 			count: album?.photos.length || 0,
-			photoId: photo?.id || '',
-			thumb: photo?.url || (album ? zoneAlbumCover(album) : card.photoUrl || ''),
+			photoId: (relocated ? current?.photo.id : photo?.id) || '',
+			thumb:
+				(relocated ? current?.photo.url : photo?.url) ||
+				(album ? zoneAlbumCover(album) : card.photoUrl || ''),
 			deleted: !!card.albumDeleted || !album,
 		}
 	}
@@ -786,6 +792,7 @@
 		const info = momentAlbumOf(card)
 		if (!info) return ''
 		if (info.deleted) return `原相册「${info.name}」已删除`
+		if (info.relocatedName) return `来自「${info.name}」·移至「${info.relocatedName}」`
 		return `来自「${info.name}」 · 共 ${info.count} 张`
 	}
 
