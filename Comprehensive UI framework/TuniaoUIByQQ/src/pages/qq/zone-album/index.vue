@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { onLoad, onUnload } from '@dcloudio/uni-app'
 	import {
 		addZonePhotoComment,
 		addZonePhotos,
@@ -16,6 +16,7 @@
 		sortedConversations,
 		qqStore,
 		toggleZonePhotoLike,
+		undoZonePhotoMove,
 		updateZonePhotoCaption,
 		zoneAlbumById,
 		zoneAlbumCover,
@@ -62,6 +63,8 @@
 	const captionDraft = ref('')
 	const captionPhotoId = ref('')
 	const routePhotoId = ref('')
+	const moveUndoHint = ref<{ count: number; targetName: string; synced: number } | null>(null)
+	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
@@ -77,6 +80,10 @@
 				setTimeout(() => goBack(), 500)
 			}, 0)
 		}
+	})
+
+	onUnload(() => {
+		if (moveUndoTimer) clearTimeout(moveUndoTimer)
 	})
 
 	const isOwner = computed(() => ownerId.value === 'me')
@@ -751,6 +758,34 @@
 		moveTargetId.value = ''
 	}
 
+	function dismissMoveUndo() {
+		if (moveUndoTimer) clearTimeout(moveUndoTimer)
+		moveUndoTimer = null
+		moveUndoHint.value = null
+	}
+
+	function showMoveUndo(count: number, targetName: string, synced: number) {
+		dismissMoveUndo()
+		moveUndoHint.value = { count, targetName, synced }
+		moveUndoTimer = setTimeout(() => {
+			moveUndoHint.value = null
+			moveUndoTimer = null
+		}, 8000)
+	}
+
+	function applyMoveUndo() {
+		const result = undoZonePhotoMove()
+		dismissMoveUndo()
+		if (!result) {
+			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
+			return
+		}
+		uni.showToast({
+			title: `已撤销，${result.restored} 张照片已回到「${result.fromName}」`,
+			icon: 'none',
+		})
+	}
+
 	function pickMoveTarget(albumIdValue: string) {
 		moveTargetId.value = albumIdValue
 	}
@@ -771,10 +806,7 @@
 		}
 		const result = moveZonePhotos(ownerId.value, album.value.id, target.id, selectedIds.value)
 		if (!result.moved) return
-		const title = result.syncedMoments
-			? `已移动 ${result.moved} 张，${result.syncedMoments} 条说说来源已同步`
-			: `已移动 ${result.moved} 张照片`
-		uni.showToast({ title, icon: 'none' })
+		showMoveUndo(result.moved, target.name, result.syncedMoments)
 		closeMovePicker()
 		exitSelectMode()
 		if (!album.value?.photos.length) manageMode.value = false
@@ -1846,6 +1878,26 @@
 				@action="goBack()"
 			/>
 		</view>
+
+		<view v-if="moveUndoHint" class="album-undo" @tap.stop>
+			<view class="album-undo__icon">
+				<tn-icon name="check" size="14px" color="#FFFFFF" />
+			</view>
+			<view class="album-undo__body">
+				<text class="album-undo__title">
+					已移动 {{ moveUndoHint.count }} 张到「{{ moveUndoHint.targetName }}」
+				</text>
+				<text class="album-undo__sub">
+					{{
+						moveUndoHint.synced
+							? `${moveUndoHint.synced} 条说说来源已同步`
+							: '照片与相册信息已保存'
+					}}
+				</text>
+			</view>
+			<text class="album-undo__action" @tap.stop="applyMoveUndo">撤销</text>
+			<text class="album-undo__close" @tap.stop="dismissMoveUndo">×</text>
+		</view>
 	</view>
 </template>
 
@@ -2396,6 +2448,80 @@
 
 	.album-batch-bar__btn--disabled {
 		opacity: 0.36;
+	}
+
+	.album-undo {
+		position: fixed;
+		left: 50%;
+		bottom: calc(20px + env(safe-area-inset-bottom));
+		z-index: 6100;
+		display: flex;
+		align-items: center;
+		width: min(398px, calc(100vw - 32px));
+		box-sizing: border-box;
+		padding: 11px 12px;
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 15px;
+		background-color: rgba(31, 35, 44, 0.95);
+		box-shadow: 0 12px 30px rgba(15, 19, 26, 0.22);
+		transform: translateX(-50%);
+		backdrop-filter: blur(16px);
+	}
+
+	.album-undo__icon {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 25px;
+		height: 25px;
+		margin-right: 9px;
+		border-radius: 50%;
+		background-color: #12b7f5;
+	}
+
+	.album-undo__body {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	.album-undo__title {
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.45;
+		color: #ffffff;
+		word-break: break-all;
+	}
+
+	.album-undo__sub {
+		font-size: 9.5px;
+		line-height: 1.45;
+		color: rgba(255, 255, 255, 0.62);
+	}
+
+	.album-undo__action {
+		flex: none;
+		margin-left: 10px;
+		padding: 4px 7px;
+		font-size: 10.5px;
+		font-weight: 600;
+		color: #8cddff;
+	}
+
+	.album-undo__close {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		margin-left: 2px;
+		font-size: 16px;
+		line-height: 1;
+		color: rgba(255, 255, 255, 0.55);
 	}
 
 	.album-detail-footer {

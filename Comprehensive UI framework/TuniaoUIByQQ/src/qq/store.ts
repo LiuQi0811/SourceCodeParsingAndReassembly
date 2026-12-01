@@ -1868,6 +1868,29 @@ export function deleteZonePhotos(userId: string, albumId: string, photoIds: stri
 	return before - after
 }
 
+interface ZoneMoveUndoRecord {
+	userId: string
+	fromAlbumId: string
+	toAlbumId: string
+	photoIds: string[]
+	fromPhotoIds: string[]
+	toPhotoIds: string[]
+	fromCoverPhotoId?: string
+	toCoverPhotoId?: string
+}
+
+/** 只保留最近一次相册移动，供页面上的“撤销”使用；其他相册操作仍走原有持久化 */
+let lastZoneMoveUndo: ZoneMoveUndoRecord | null = null
+
+function orderZonePhotos(photos: QQZonePhoto[], orderedIds: string[]) {
+	const byId = new Map(photos.map((photo) => [photo.id, photo]))
+	const ordered = orderedIds
+		.map((id) => byId.get(id))
+		.filter((photo): photo is QQZonePhoto => !!photo)
+	const extras = photos.filter((photo) => !orderedIds.includes(photo.id))
+	return [...ordered, ...extras]
+}
+
 /** 在空间内的相册之间移动照片，返回实际移动数量；照片的点赞和评论原样保留 */
 export function moveZonePhotos(
 	userId: string,
@@ -1883,6 +1906,16 @@ export function moveZonePhotos(
 	const ids = new Set(photoIds)
 	const moving = from.photos.filter((photo) => ids.has(photo.id))
 	if (!moving.length) return empty
+	lastZoneMoveUndo = {
+		userId,
+		fromAlbumId,
+		toAlbumId,
+		photoIds: moving.map((photo) => photo.id),
+		fromPhotoIds: from.photos.map((photo) => photo.id),
+		toPhotoIds: to.photos.map((photo) => photo.id),
+		fromCoverPhotoId: from.coverPhotoId,
+		toCoverPhotoId: to.coverPhotoId,
+	}
 	from.photos = from.photos.filter((photo) => !ids.has(photo.id))
 	if (!from.photos.some((photo) => photo.id === from.coverPhotoId)) {
 		from.coverPhotoId = from.photos[0]?.id
@@ -1916,6 +1949,48 @@ export function moveZonePhotos(
 		}
 	}
 	return { moved: moving.length, syncedMoments, keptMoments }
+}
+
+/**
+ * 撤销最近一次相册移动：把照片移回原相册，并按移动前的快照恢复两本相册的照片顺序和封面。
+ * 说说来源与聊天卡由反向移动重新同步；若照片已被再次移动或删除，则放弃撤销。
+ */
+export function undoZonePhotoMove() {
+	const undo = lastZoneMoveUndo
+	if (!undo) return null
+	const from = zoneAlbumById(undo.userId, undo.fromAlbumId)
+	const to = zoneAlbumById(undo.userId, undo.toAlbumId)
+	const stillInTarget = !!to && undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
+	if (!from || !to || !stillInTarget) {
+		lastZoneMoveUndo = null
+		return null
+	}
+	const result = moveZonePhotos(undo.userId, undo.toAlbumId, undo.fromAlbumId, undo.photoIds)
+	if (!result.moved) {
+		lastZoneMoveUndo = null
+		return null
+	}
+	from.photos = orderZonePhotos(from.photos, undo.fromPhotoIds)
+	to.photos = orderZonePhotos(to.photos, undo.toPhotoIds)
+	if (undo.fromCoverPhotoId && from.photos.some((photo) => photo.id === undo.fromCoverPhotoId)) {
+		from.coverPhotoId = undo.fromCoverPhotoId
+	} else if (!undo.fromCoverPhotoId) {
+		from.coverPhotoId = undefined
+	}
+	if (undo.toCoverPhotoId && to.photos.some((photo) => photo.id === undo.toCoverPhotoId)) {
+		to.coverPhotoId = undo.toCoverPhotoId
+	} else if (!undo.toCoverPhotoId) {
+		to.coverPhotoId = undefined
+	}
+	syncZoneAlbumChatCards(undo.userId, from)
+	syncZoneAlbumChatCards(undo.userId, to)
+	lastZoneMoveUndo = null
+	return {
+		restored: result.moved,
+		syncedMoments: result.syncedMoments,
+		fromName: from.name,
+		toName: to.name,
+	}
 }
 
 /** 按给定的完整照片 ID 顺序重排相册，返回是否成功；封面按 ID 绑定，不随顺序改变 */
