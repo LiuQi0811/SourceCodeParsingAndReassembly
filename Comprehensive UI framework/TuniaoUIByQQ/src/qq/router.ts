@@ -178,6 +178,18 @@ export function goDynamicByAlbum(albumId: string, ownerId = 'me') {
 	})
 }
 
+/** 按单张照片反查用过它的说说 */
+export function goDynamicByPhoto(albumId: string, photoId: string, ownerId = 'me') {
+	const query = [
+		`album=${encodeURIComponent(albumId)}`,
+		`owner=${encodeURIComponent(ownerId)}`,
+		`photo=${encodeURIComponent(photoId)}`,
+	].join('&')
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?${query}`,
+	})
+}
+
 /** 说说详情与评论 */
 export function goMomentDetail(momentId: string) {
 	uni.navigateTo({

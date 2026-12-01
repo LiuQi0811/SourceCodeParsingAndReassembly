@@ -29,7 +29,7 @@
 		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
-	import { goBack, goDynamicByAlbum, goPublishMoment } from '@/qq/router'
+	import { goBack, goDynamicByAlbum, goDynamicByPhoto, goPublishMoment } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = ref('me')
@@ -126,6 +126,18 @@
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
 	)
+	const viewerRelatedMoments = computed(() => {
+		const photo = viewerPhoto.value
+		if (!album.value || !photo) return []
+		return qqStore.moments.filter(
+			(moment) =>
+				moment.userId === ownerId.value &&
+				moment.albumId === album.value?.id &&
+				moment.images.includes(photo.url) &&
+				(moment.userId === 'me' || moment.visibility !== 'self')
+		)
+	})
+	const viewerRelatedMomentCount = computed(() => viewerRelatedMoments.value.length)
 	const captionPhoto = computed(() => photos.value.find((photo) => photo.id === captionPhotoId.value))
 	const captionCanSave = computed(() => {
 		const photo = captionPhoto.value
@@ -468,6 +480,12 @@
 	function openRelatedMoments() {
 		if (!album.value || !relatedMomentCount.value) return
 		goDynamicByAlbum(album.value.id, ownerId.value)
+	}
+
+	function openViewerRelatedMoments() {
+		const photo = viewerPhoto.value
+		if (!album.value || !photo || !viewerRelatedMomentCount.value) return
+		goDynamicByPhoto(album.value.id, photo.id, ownerId.value)
 	}
 
 	function closeSharePanel() {
@@ -1102,6 +1120,15 @@
 				<view class="album-viewer__bottom">
 					<text class="album-viewer__owner">{{ ownerLabel }} · {{ album.name }}</text>
 					<text class="album-viewer__caption">{{ viewerPhoto.caption || '这张照片' }}</text>
+					<view
+						v-if="viewerRelatedMomentCount"
+						class="album-viewer__related"
+						@tap.stop="openViewerRelatedMoments"
+					>
+						<tn-icon name="message" size="12px" color="#FFFFFF" />
+						<text>{{ viewerRelatedMomentCount }} 条说说用了这张照片</text>
+						<tn-icon name="right" size="10px" color="rgba(255,255,255,0.72)" />
+					</view>
 					<view class="album-viewer__meta">
 						<text>{{ viewerPhoto.day }}</text>
 						<view class="album-viewer__dot" />
@@ -2368,6 +2395,19 @@
 		line-height: 1.45;
 		color: #ffffff;
 		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+	}
+
+	.album-viewer__related {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-top: 7px;
+		padding: 4px 8px;
+		border: 1px solid rgba(255, 255, 255, 0.2);
+		border-radius: 11px;
+		background-color: rgba(255, 255, 255, 0.13);
+		font-size: 10px;
+		color: #ffffff;
 	}
 
 	.album-viewer__meta {

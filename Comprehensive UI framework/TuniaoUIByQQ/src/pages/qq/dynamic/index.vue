@@ -6,7 +6,21 @@
 	import { goZone } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
-	const albumFilter = ref<{ id: string; ownerId: string; name: string } | null>(null)
+	const albumFilter = ref<{
+		id: string
+		ownerId: string
+		name: string
+		photoUrl?: string
+		photoLabel?: string
+	} | null>(null)
+	const decodeParam = (value: any) => {
+		if (!value) return ''
+		try {
+			return decodeURIComponent(String(value))
+		} catch (e) {
+			return String(value)
+		}
+	}
 	onLoad((options: any) => {
 		try {
 			statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
@@ -20,7 +34,24 @@
 		if (options?.album) {
 			const ownerId = options?.owner ? String(options.owner) : 'me'
 			const album = zoneAlbumById(ownerId, String(options.album))
-			if (album) albumFilter.value = { id: album.id, ownerId, name: album.name }
+			if (album) {
+				const photoId = decodeParam(options?.photo)
+				const photoUrlParam = decodeParam(options?.photoUrl)
+				const photo =
+					album.photos.find((item) => item.id === photoId) ||
+					(photoUrlParam ? album.photos.find((item) => item.url === photoUrlParam) : undefined)
+				albumFilter.value = {
+					id: album.id,
+					ownerId,
+					name: album.name,
+					...(photo
+						? {
+								photoUrl: photo.url,
+								photoLabel: photo.caption?.trim() || '这张照片',
+							}
+						: {}),
+				}
+			}
 		}
 	})
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))
@@ -45,6 +76,9 @@
 			list = list.filter(
 				(moment) => moment.userId === target.ownerId && moment.albumId === target.id
 			)
+			if (target.photoUrl) {
+				list = list.filter((moment) => moment.images.includes(target.photoUrl as string))
+			}
 		}
 		if (filter.value === 'photo') return list.filter((m) => m.images.length > 0)
 		if (filter.value === 'friend')
@@ -296,11 +330,29 @@
 
 		<view v-if="albumFilter" class="dynamic-album-filter">
 			<view class="dynamic-album-filter__icon">
-				<tn-icon name="image" size="16px" color="#12B7F5" />
+				<image
+					v-if="albumFilter.photoUrl"
+					class="dynamic-album-filter__thumb"
+					:src="albumFilter.photoUrl"
+					mode="aspectFill"
+				/>
+				<tn-icon v-else name="image" size="16px" color="#12B7F5" />
 			</view>
 			<view class="dynamic-album-filter__body">
-				<text class="dynamic-album-filter__label">来自相册「{{ albumFilter.name }}」</text>
-				<text class="dynamic-album-filter__hint">只显示这本相册发布的说说 · {{ feed.length }} 条</text>
+				<text class="dynamic-album-filter__label">
+					{{
+						albumFilter.photoUrl
+							? `照片「${albumFilter.photoLabel}」`
+							: `来自相册「${albumFilter.name}」`
+					}}
+				</text>
+				<text class="dynamic-album-filter__hint">
+					{{
+						albumFilter.photoUrl
+							? `来自相册「${albumFilter.name}」 · ${feed.length} 条`
+							: `只显示这本相册发布的说说 · ${feed.length} 条`
+					}}
+				</text>
 			</view>
 			<view class="dynamic-album-filter__close" @tap.stop="clearAlbumFilter">
 				<tn-icon name="close" size="12px" color="tn-grey" />
@@ -686,7 +738,13 @@
 		width: 30px;
 		height: 30px;
 		border-radius: 8px;
+		overflow: hidden;
 		background-color: var(--qq-card);
+	}
+
+	.dynamic-album-filter__thumb {
+		width: 100%;
+		height: 100%;
 	}
 
 	.dynamic-album-filter__body {
