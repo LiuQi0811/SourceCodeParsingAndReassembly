@@ -1993,21 +1993,40 @@ export function undoZonePhotoMove() {
 	}
 }
 
-/** 查询指定相册是否处在最近一次移动的任一端；来源和目标相册都能拿到撤销摘要 */
-export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
+/** 最近一次移动是否仍可撤销：两本相册都在且照片仍在目标相册 */
+function liveZoneMoveUndo(userId: string) {
 	const undo = lastZoneMoveUndo
 	if (!undo || undo.userId !== userId) return null
-	if (albumId !== undo.fromAlbumId && albumId !== undo.toAlbumId) return null
 	const from = zoneAlbumById(userId, undo.fromAlbumId)
 	const to = zoneAlbumById(userId, undo.toAlbumId)
 	if (!from || !to) return null
 	const stillInTarget = undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
 	if (!stillInTarget) return null
+	return { undo, from, to }
+}
+
+/** 查询指定相册是否处在最近一次移动的任一端；来源和目标相册都能拿到撤销摘要 */
+export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
+	const live = liveZoneMoveUndo(userId)
+	if (!live) return null
+	const { undo, from, to } = live
+	if (albumId !== undo.fromAlbumId && albumId !== undo.toAlbumId) return null
 	return {
 		count: undo.photoIds.length,
 		fromName: from.name,
 		toName: to.name,
 		role: albumId === from.id ? ('from' as const) : ('to' as const),
+	}
+}
+
+/** 相册列表用的最近移动摘要：不限定某一端，只保留仍可撤销的记录 */
+export function zonePhotoMoveUndoOverview(userId: string) {
+	const live = liveZoneMoveUndo(userId)
+	if (!live) return null
+	return {
+		count: live.undo.photoIds.length,
+		fromName: live.from.name,
+		toName: live.to.name,
 	}
 }
 

@@ -1,13 +1,16 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
+	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import {
 		createZoneAlbum,
 		deleteZoneAlbum,
 		qqStore,
+		undoZonePhotoMove,
 		updateZoneAlbumInfo,
 		zoneAlbumCover,
 		zoneAlbumPhotoCount,
 		zoneAlbumsOf,
+		zonePhotoMoveUndoOverview,
 	} from '@/qq/store'
 	import { goDynamicByAlbumReferences, goZoneAlbum } from '@/qq/router'
 	import type { QQZoneAlbum } from '@/qq/types'
@@ -15,6 +18,28 @@
 	const ownerId = 'me'
 	const albums = computed(() => zoneAlbumsOf(ownerId))
 	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
+	const lastMoveUndo = ref<{ count: number; fromName: string; toName: string } | null>(null)
+
+	function refreshLastMoveUndo() {
+		lastMoveUndo.value = zonePhotoMoveUndoOverview(ownerId)
+	}
+
+	onLoad(() => refreshLastMoveUndo())
+	onShow(() => refreshLastMoveUndo())
+
+	function applyListUndo() {
+		const result = undoZonePhotoMove()
+		refreshLastMoveUndo()
+		if (!result) {
+			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
+			return
+		}
+		uni.showToast({
+			title: `已撤销，${result.restored} 张照片回到「${result.fromName}」`,
+			icon: 'none',
+		})
+	}
+
 	const albumMomentCounts = computed<Record<string, number>>(() => {
 		const counts: Record<string, number> = {}
 		albums.value.forEach((album) => {
@@ -163,6 +188,7 @@
 			success: (res) => {
 				if (!res.confirm) return
 				if (deleteZoneAlbum(ownerId, album.id)) {
+					refreshLastMoveUndo()
 					uni.showToast({ title: '相册已删除', icon: 'none' })
 				}
 			}
@@ -200,6 +226,17 @@
 					<text class="albums-hero__label">张照片</text>
 				</view>
 			</view>
+		</view>
+
+		<view v-if="lastMoveUndo" class="albums-undo">
+			<view class="albums-undo__icon">
+				<text class="albums-undo__glyph">↺</text>
+			</view>
+			<view class="albums-undo__body">
+				<text class="albums-undo__title">最近一次移动 · {{ lastMoveUndo.count }} 张</text>
+				<text class="albums-undo__desc">「{{ lastMoveUndo.fromName }}」→「{{ lastMoveUndo.toName }}」</text>
+			</view>
+			<view class="albums-undo__action" @tap="applyListUndo">撤销</view>
 		</view>
 
 		<view class="albums-section">
@@ -387,6 +424,68 @@
 		width: 1px;
 		height: 18px;
 		background-color: rgba(255, 255, 255, 0.25);
+	}
+
+	.albums-undo {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin: 10px 12px 0;
+		padding: 9px 10px;
+		border: 1px solid rgba(124, 92, 255, 0.14);
+		border-radius: 12px;
+		background-color: var(--qq-card);
+		box-shadow: 0 2px 10px rgba(30, 36, 48, 0.04);
+	}
+
+	.albums-undo__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 30px;
+		height: 30px;
+		border-radius: 9px;
+		background-color: rgba(124, 92, 255, 0.1);
+	}
+
+	.albums-undo__glyph {
+		font-size: 16px;
+		font-weight: 600;
+		line-height: 1;
+		color: #7c5cff;
+	}
+
+	.albums-undo__body {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.albums-undo__title {
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: var(--qq-text);
+	}
+
+	.albums-undo__desc {
+		font-size: 9.5px;
+		line-height: 1.45;
+		word-break: break-all;
+		color: var(--qq-text-3);
+	}
+
+	.albums-undo__action {
+		flex: none;
+		padding: 5px 10px;
+		border-radius: 999px;
+		font-size: 10px;
+		font-weight: 600;
+		color: #7c5cff;
+		background-color: rgba(124, 92, 255, 0.1);
 	}
 
 	.albums-section {
