@@ -110,12 +110,30 @@
 		).length
 	}
 
+	function albumOtherPhotoReferencedMomentCount(album: QQZoneAlbum) {
+		const photoUrls = new Set(album.photos.map((photo) => photo.url))
+		if (!photoUrls.size) return 0
+		return qqStore.moments.filter(
+			(moment) =>
+				moment.userId === ownerId &&
+				moment.albumId !== album.id &&
+				(moment.userId === 'me' || moment.visibility !== 'self') &&
+				moment.images.some((url) => photoUrls.has(url))
+		).length
+	}
+
 	function confirmDelete(album: QQZoneAlbum) {
 		const relatedCount = albumRelatedMomentCount(album)
+		const otherReferencedCount = albumOtherPhotoReferencedMomentCount(album)
 		const base = `确定删除「${album.name}」吗？相册里的 ${album.photos.length} 张照片会一起移除。`
-		const content = relatedCount
-			? `${base} 有 ${relatedCount} 条说说以这本相册为来源，删除后来源会标记失效，说说正文和图片仍会保留。`
-			: base
+		let content = base
+		if (relatedCount && otherReferencedCount) {
+			content = `${base} 有 ${relatedCount} 条说说以相册为来源，另有 ${otherReferencedCount} 条说说引用了其中的照片。删除后来源标记和照片墙的相关入口都会失效，说说正文与图片仍会保留。`
+		} else if (relatedCount) {
+			content = `${base} 有 ${relatedCount} 条说说以这本相册为来源，删除后来源会标记失效，说说正文和图片仍会保留。`
+		} else if (otherReferencedCount) {
+			content = `${base} 有 ${otherReferencedCount} 条说说引用了其中的照片。删除后照片墙的相关入口会失效，说说正文与图片仍会保留。`
+		}
 		uni.showModal({
 			title: '删除相册',
 			content,
