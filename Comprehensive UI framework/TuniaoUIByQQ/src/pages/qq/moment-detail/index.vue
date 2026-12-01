@@ -26,6 +26,7 @@
 	const moreMode = ref<'menu' | 'report'>('menu')
 	const shareOpen = ref(false)
 	const shareKeyword = ref('')
+	const shareSelected = ref<string[]>([])
 	const composerFocused = ref(false)
 	const commentInput = ref<any>(null)
 	const replyTarget = ref<{ commentId: string; userId: string; name: string } | null>(null)
@@ -247,24 +248,48 @@
 		likesOpen.value = false
 		moreOpen.value = false
 		shareKeyword.value = ''
+		shareSelected.value = []
 		shareOpen.value = true
 	}
 
 	function closeSharePanel() {
 		shareOpen.value = false
 		shareKeyword.value = ''
+		shareSelected.value = []
 	}
 
-	function shareTo(conv: QQConversation) {
+	function toggleShareTarget(conv: QQConversation) {
+		const index = shareSelected.value.indexOf(conv.id)
+		if (index >= 0) {
+			shareSelected.value.splice(index, 1)
+			return
+		}
+		shareSelected.value.push(conv.id)
+	}
+
+	function sendShareTargets() {
 		if (!moment.value) return
-		const card = shareMomentToChat(moment.value, conv.id)
-		if (!card) {
+		if (!shareSelected.value.length) {
+			uni.showToast({ title: '先选择要转发的聊天', icon: 'none' })
+			return
+		}
+		const names: string[] = []
+		for (const convId of shareSelected.value) {
+			const conv = sortedConversations.value.find((item) => item.id === convId)
+			if (!conv) continue
+			const card = shareMomentToChat(moment.value, convId)
+			if (card) names.push(conv.name)
+		}
+		if (!names.length) {
 			closeSharePanel()
 			uni.showToast({ title: '仅自己可见的说说不能转发', icon: 'none' })
 			return
 		}
 		closeSharePanel()
-		uni.showToast({ title: `已转发到「${conv.name}」`, icon: 'none' })
+		uni.showToast({
+			title: names.length === 1 ? `已转发到「${names[0]}」` : `已转发到 ${names.length} 个聊天`,
+			icon: 'none',
+		})
 	}
 
 	function openMore() {
@@ -693,7 +718,7 @@
 					<view class="moment-share-sheet__head">
 						<view class="moment-share-sheet__head-info">
 							<text class="moment-share-sheet__title">转发这条说说</text>
-							<text class="moment-share-sheet__sub">选择好友或群聊，发送这条说说</text>
+							<text class="moment-share-sheet__sub">可多选聊天，确认后一起发送</text>
 						</view>
 						<view class="moment-share-sheet__close" @tap="closeSharePanel">
 							<tn-icon name="close" size="15px" color="tn-grey" />
@@ -738,7 +763,8 @@
 							v-for="conv in shareTargets"
 							:key="conv.id"
 							class="moment-share-row"
-							@tap="shareTo(conv)"
+							:class="{ 'moment-share-row--selected': shareSelected.includes(conv.id) }"
+							@tap="toggleShareTarget(conv)"
 						>
 							<qq-avatar
 								:name="conv.name"
@@ -754,14 +780,38 @@
 									<text v-if="conv.members"> · {{ conv.members }} 人</text>
 								</text>
 							</view>
-							<view class="moment-share-row__send">
-								<tn-icon name="share-triangle" size="13px" color="#12B7F5" />
+							<view
+								class="moment-share-check"
+								:class="{ 'moment-share-check--on': shareSelected.includes(conv.id) }"
+							>
+								<tn-icon
+									v-if="shareSelected.includes(conv.id)"
+									name="check"
+									size="12px"
+									color="#FFFFFF"
+								/>
 							</view>
 						</view>
 						<view v-if="!shareTargets.length" class="moment-share-empty">
 							没有找到相关聊天
 						</view>
 					</scroll-view>
+
+					<view class="moment-share-foot">
+						<view class="moment-share-foot__info">
+							<text class="moment-share-foot__count">
+								{{ shareSelected.length ? `已选 ${shareSelected.length} 个聊天` : '选择要转发的聊天' }}
+							</text>
+							<text class="moment-share-foot__hint">搜索不会清空已选</text>
+						</view>
+						<view
+							class="moment-share-foot__btn"
+							:class="{ 'moment-share-foot__btn--disabled': !shareSelected.length }"
+							@tap="sendShareTargets"
+						>
+							转发
+						</view>
+					</view>
 				</view>
 			</view>
 
@@ -1741,8 +1791,14 @@
 	.moment-share-row {
 		display: flex;
 		align-items: center;
-		padding: 8px 1px;
+		padding: 8px 6px;
 		border-top: 1px solid var(--qq-line);
+		border-radius: 9px;
+	}
+
+	.moment-share-row--selected {
+		border-top-color: transparent;
+		background-color: var(--qq-blue-light);
 	}
 
 	.moment-share-row__main {
@@ -1768,15 +1824,68 @@
 		color: var(--qq-text-3);
 	}
 
-	.moment-share-row__send {
+	.moment-share-check {
 		display: flex;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		width: 28px;
-		height: 28px;
-		border-radius: 14px;
-		background-color: var(--qq-blue-light);
+		width: 25px;
+		height: 25px;
+		box-sizing: border-box;
+		border: 1.5px solid var(--qq-line-strong);
+		border-radius: 50%;
+	}
+
+	.moment-share-check--on {
+		border-color: #12b7f5;
+		background-color: #12b7f5;
+	}
+
+	.moment-share-foot {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 10px;
+		margin-top: 6px;
+		padding-top: 10px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.moment-share-foot__info {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.moment-share-foot__count {
+		display: block;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-share-foot__hint {
+		display: block;
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-share-foot__btn {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 92px;
+		height: 38px;
+		border-radius: 19px;
+		background: linear-gradient(135deg, #18c0ff, #0a9ed8);
+		font-size: 13.5px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.moment-share-foot__btn--disabled {
+		opacity: 0.42;
 	}
 
 	.moment-share-empty {
