@@ -1993,6 +1993,22 @@ export function undoZonePhotoMove() {
 	}
 }
 
+/** 查询当前相册是否还有可撤销的移动；只返回来源相册页可直接展示的摘要 */
+export function zonePhotoMoveUndoSummary(userId: string, fromAlbumId: string) {
+	const undo = lastZoneMoveUndo
+	if (!undo || undo.userId !== userId || undo.fromAlbumId !== fromAlbumId) return null
+	const from = zoneAlbumById(userId, fromAlbumId)
+	const to = zoneAlbumById(userId, undo.toAlbumId)
+	if (!from || !to) return null
+	const stillInTarget = undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
+	if (!stillInTarget) return null
+	return {
+		count: undo.photoIds.length,
+		fromName: from.name,
+		toName: to.name,
+	}
+}
+
 /** 按给定的完整照片 ID 顺序重排相册，返回是否成功；封面按 ID 绑定，不随顺序改变 */
 export function reorderZonePhotos(userId: string, albumId: string, photoIds: string[]) {
 	const album = zoneAlbumById(userId, albumId)

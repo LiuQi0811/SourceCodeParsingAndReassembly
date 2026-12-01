@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad, onUnload } from '@dcloudio/uni-app'
+	import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 	import {
 		addZonePhotoComment,
 		addZonePhotos,
@@ -21,6 +21,7 @@
 		zoneAlbumById,
 		zoneAlbumCover,
 		zoneAlbumsOf,
+		zonePhotoMoveUndoSummary,
 	} from '@/qq/store'
 	import {
 		zonePhotoOptions,
@@ -66,12 +67,14 @@
 	const moveUndoHint = ref<{ count: number; targetName: string; synced: number; kept: number } | null>(
 		null
 	)
+	const lastMoveUndo = ref<{ count: number; targetName: string } | null>(null)
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
 		albumId.value = options?.id || ''
 		routePhotoId.value = options?.photo ? String(options.photo) : ''
+		refreshLastMoveUndo()
 		if (routePhotoId.value) {
 			setTimeout(openRoutePhoto, 0)
 		} else {
@@ -86,6 +89,10 @@
 
 	onUnload(() => {
 		if (moveUndoTimer) clearTimeout(moveUndoTimer)
+	})
+
+	onShow(() => {
+		refreshLastMoveUndo()
 	})
 
 	const isOwner = computed(() => ownerId.value === 'me')
@@ -768,6 +775,17 @@
 		moveTargetId.value = ''
 	}
 
+	function refreshLastMoveUndo() {
+		if (!isOwner.value || !album.value) {
+			lastMoveUndo.value = null
+			return
+		}
+		const summary = zonePhotoMoveUndoSummary(ownerId.value, album.value.id)
+		lastMoveUndo.value = summary
+			? { count: summary.count, targetName: summary.toName }
+			: null
+	}
+
 	function dismissMoveUndo() {
 		if (moveUndoTimer) clearTimeout(moveUndoTimer)
 		moveUndoTimer = null
@@ -777,6 +795,7 @@
 	function showMoveUndo(count: number, targetName: string, synced: number, kept: number) {
 		dismissMoveUndo()
 		moveUndoHint.value = { count, targetName, synced, kept }
+		lastMoveUndo.value = { count, targetName }
 		moveUndoTimer = setTimeout(() => {
 			moveUndoHint.value = null
 			moveUndoTimer = null
@@ -784,8 +803,10 @@
 	}
 
 	function applyMoveUndo() {
-		const result = undoZonePhotoMove()
+		const valid = !!album.value && !!zonePhotoMoveUndoSummary(ownerId.value, album.value.id)
+		const result = valid ? undoZonePhotoMove() : null
 		dismissMoveUndo()
+		lastMoveUndo.value = null
 		if (!result) {
 			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
 			return
@@ -1168,6 +1189,14 @@
 						:action-text="isOwner ? '添加照片' : ''"
 						@action="openPicker"
 					/>
+					<view
+						v-if="isOwner && lastMoveUndo && !moveUndoHint"
+						class="album-empty-undo"
+						@tap="applyMoveUndo"
+					>
+						<tn-icon name="undo" size="14px" color="#7c5cff" />
+						<text>撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.targetName }}」</text>
+					</view>
 				</view>
 			</view>
 
@@ -1215,7 +1244,17 @@
 				<text>添加照片</text>
 			</view>
 			<view v-else-if="isOwner && manageMode && !selectMode" class="album-manage-tip">
-				管理模式：点照片可设封面或删除；「排序」调整顺序，「批量选择」批量设封面、移动或删除
+				<text class="album-manage-tip__text">
+					管理模式：点照片可设封面或删除；「排序」调整顺序，「批量选择」批量设封面、移动或删除
+				</text>
+				<view
+					v-if="lastMoveUndo && !moveUndoHint"
+					class="album-manage-tip__undo"
+					@tap="applyMoveUndo"
+				>
+					<tn-icon name="undo" size="13px" color="#7c5cff" />
+					<text>撤销上次移动：{{ lastMoveUndo.count }} 张到「{{ lastMoveUndo.targetName }}」</text>
+				</view>
 			</view>
 
 			<view class="album-detail-footer">
@@ -2374,6 +2413,34 @@
 	.album-manage-tip {
 		margin: 11px 16px 0;
 		padding: 9px 11px;
+		border-radius: 9px;
+		background-color: rgba(124, 92, 255, 0.09);
+		font-size: 10px;
+		line-height: 1.5;
+		color: #7c5cff;
+	}
+
+	.album-manage-tip__text {
+		display: block;
+	}
+
+	.album-manage-tip__undo {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		margin-top: 7px;
+		padding-top: 7px;
+		border-top: 1px solid rgba(124, 92, 255, 0.18);
+		font-weight: 600;
+	}
+
+	.album-empty-undo {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		margin: 12px 16px 0;
+		padding: 9px 12px;
 		border-radius: 9px;
 		background-color: rgba(124, 92, 255, 0.09);
 		font-size: 10px;
