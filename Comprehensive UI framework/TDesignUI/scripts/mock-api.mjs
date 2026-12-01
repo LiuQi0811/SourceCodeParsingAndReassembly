@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// 本地联调用的假后端：支持筛选 / 分页 / 统计，GET / POST / PUT / DELETE，数据存在内存里，重启即清空。
+// 本地联调用的假后端：按集合（collection）提供筛选 / 分页 / 统计与 GET / POST / PUT / DELETE，数据在内存里，重启即清空。
 // 用法：npm run mock:api（默认 8099），然后给应用配 VITE_API_BASE=http://localhost:8099/api
+// 加一个实体只要往 collections 里再放一份配置：字段名、枚举、搜索列都在配置里，不再改路由代码。
 import { createServer } from 'node:http';
 
 const port = Number(process.argv[2] ?? 8099);
@@ -8,20 +9,21 @@ const port = Number(process.argv[2] ?? 8099);
 const ALL = 'all';
 
 // 两个演示账号：admin 能读能写，viewer 只能读 —— 用来现场看按钮级权限
+// 权限按「实体:动作」命名，和 gen:feature 产出的 <ENTITY>_PERMISSION_WRITE 对齐
 const accounts = {
   admin: {
     id: 'u-admin',
     password: 'admin',
     name: '管理员',
     roles: ['admin'],
-    permissions: ['tickets:read', 'tickets:write'],
+    permissions: ['tickets:read', 'tickets:write', 'customers:read', 'customers:write'],
   },
   viewer: {
     id: 'u-viewer',
     password: 'viewer',
     name: '只读访客',
     roles: ['viewer'],
-    permissions: ['tickets:read'],
+    permissions: ['tickets:read', 'customers:read'],
   },
 };
 
@@ -40,7 +42,9 @@ const currentUser = (req) => {
   return Object.values(accounts).find((user) => `mock-${user.id}` === token) ?? null;
 };
 
-const titles = [
+/* ------------------------------- 种子数据 ------------------------------- */
+
+const ticketTitles = [
   ['登录页偶发白屏', '陈默', 'p0', 'doing'],
   ['列表分页在深色模式下错位', '林一', 'p1', 'open'],
   ['导出 Excel 缺表头', '周舟', 'p2', 'done'],
@@ -57,7 +61,7 @@ const titles = [
   ['导出超过 1 万行超时', '林一', 'p0', 'done'],
 ];
 
-const seed = titles.map(([title, owner, priority, status], index) => ({
+const ticketSeed = ticketTitles.map(([title, owner, priority, status], index) => ({
   id: `T-${index + 1}`,
   title,
   owner,
@@ -70,8 +74,115 @@ const seed = titles.map(([title, owner, priority, status], index) => ({
   updatedAt: `2026-11-${String(14 + index).padStart(2, '0')}`,
 }));
 
-let rows = [...seed];
-let seq = seed.length + 1;
+const customerSeed = [
+  {
+    id: 'C-1001',
+    name: '徐州云仓供应链有限公司',
+    owner: '张立',
+    level: 'strategic',
+    status: 'active',
+    creditLimit: 2000000,
+    signedAt: '2024-03-12',
+    note: '月结 60 天，季度对账',
+    updatedAt: '2026-11-28',
+  },
+  {
+    id: 'C-1002',
+    name: '苏州蓝湾商贸',
+    owner: '李雯',
+    level: 'major',
+    status: 'active',
+    creditLimit: 800000,
+    signedAt: '2025-01-06',
+    note: '',
+    updatedAt: '2026-11-25',
+  },
+  {
+    id: 'C-1003',
+    name: '杭州拾光文化传媒',
+    owner: '王卓',
+    level: 'normal',
+    status: 'pending',
+    creditLimit: 120000,
+    signedAt: '2026-10-30',
+    note: '合同法务审核中',
+    updatedAt: '2026-11-20',
+  },
+  {
+    id: 'C-1004',
+    name: '南京恒晟建材集团',
+    owner: '赵敏',
+    level: 'strategic',
+    status: 'active',
+    creditLimit: 5000000,
+    signedAt: '2023-07-18',
+    note: '战略框架协议，年框采购',
+    updatedAt: '2026-11-18',
+  },
+  {
+    id: 'C-1005',
+    name: '合肥新禾生鲜',
+    owner: '陈屿',
+    level: 'major',
+    status: 'paused',
+    creditLimit: 300000,
+    signedAt: '2025-05-21',
+    note: '回款逾期，暂停发货',
+    updatedAt: '2026-11-12',
+  },
+  {
+    id: 'C-1006',
+    name: '上海远洲物流',
+    owner: '孙可',
+    level: 'normal',
+    status: 'active',
+    creditLimit: 450000,
+    signedAt: '2025-09-09',
+    note: '',
+    updatedAt: '2026-11-06',
+  },
+];
+
+/* ------------------------------- 集合配置 ------------------------------- */
+// texts / numbers 决定写接口怎么收字段；enums 里 status: true 的那一项用于顶部统计；
+// searchKeys 是关键字搜索聊覆盖的列，filters 是允许出现在查询串里的枚举参数。
+const collections = {
+  tickets: {
+    idPrefix: 'T-',
+    texts: ['title', 'owner', 'note'],
+    numbers: ['hours'],
+    enums: [
+      { key: 'priority', fallback: 'p0', values: ['p0', 'p1', 'p2'] },
+      { key: 'status', fallback: 'open', status: true, values: ['open', 'doing', 'done'] },
+    ],
+    filters: ['priority', 'status'],
+    searchKeys: ['title', 'owner', 'note'],
+    seed: ticketSeed,
+  },
+  customers: {
+    idPrefix: 'C-',
+    texts: ['name', 'owner', 'note'],
+    numbers: ['creditLimit'],
+    enums: [
+      { key: 'level', fallback: 'normal', values: ['strategic', 'major', 'normal'] },
+      { key: 'status', fallback: 'pending', status: true, values: ['active', 'pending', 'paused'] },
+    ],
+    filters: ['level', 'status'],
+    searchKeys: ['name', 'owner', 'note'],
+    seed: customerSeed,
+  },
+};
+
+/** 每个集合一个可变状态：rows 是内存表，seq 只增不减（删掉最大编号再新建也不复活旧号） */
+const state = Object.fromEntries(
+  Object.entries(collections).map(([name, config]) => {
+    const maxSeq = config.seed.reduce((acc, row) => {
+      const num = Number.parseInt(String(row.id).replace(config.idPrefix, ''), 10);
+      return Number.isNaN(num) ? acc : Math.max(acc, num);
+    }, 0);
+    return [name, { rows: [...config.seed], seq: maxSeq + 1 }];
+  }),
+);
 
 const json = (res, status, body) => {
   res.writeHead(status, {
@@ -100,26 +211,48 @@ const readBody = (req) =>
     req.on('error', reject);
   });
 
-/** 关键字打标题、负责人和备注，priority / status 支持 all */
-const filterRows = (params) => {
+const statusEnum = (config) => config.enums.find((item) => item.status) ?? config.enums[0];
+
+const filterRows = (config, rows, params) => {
   const keyword = (params.get('keyword') ?? '').trim().toLowerCase();
-  const priority = params.get('priority') ?? ALL;
-  const status = params.get('status') ?? ALL;
+  const wanted = config.filters
+    .map((key) => [key, params.get(key) ?? ALL])
+    .filter(([, value]) => value !== ALL);
   return rows.filter((row) => {
-    if (keyword && !`${row.title} ${row.owner} ${row.note}`.toLowerCase().includes(keyword))
-      return false;
-    if (priority !== ALL && row.priority !== priority) return false;
-    if (status !== ALL && row.status !== status) return false;
-    return true;
+    if (keyword) {
+      const haystack = config.searchKeys
+        .map((key) => String(row[key] ?? ''))
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(keyword)) return false;
+    }
+    return wanted.every(([key, value]) => row[key] === value);
   });
 };
 
-const summarize = (list) => {
-  const summary = { open: 0, doing: 0, done: 0 };
-  for (const row of list) {
-    if (summary[row.status] !== undefined) summary[row.status] += 1;
+/** 顶部统计：按状态枚举计数，口径与前端 summarize 一致 */
+const summarize = (config, rows) => {
+  const meta = statusEnum(config);
+  const summary = Object.fromEntries(meta.values.map((value) => [value, 0]));
+  for (const row of rows) {
+    if (summary[row[meta.key]] !== undefined) summary[row[meta.key]] += 1;
   }
   return summary;
+};
+
+const pick = (config, body, base = {}) => {
+  const record = { ...base };
+  for (const key of config.texts) {
+    record[key] = body[key] === undefined ? (base[key] ?? '') : String(body[key]).trim();
+  }
+  for (const key of config.numbers) {
+    record[key] = body[key] === undefined ? (base[key] ?? 0) : Number(body[key]) || 0;
+  }
+  for (const item of config.enums) {
+    const value = body[item.key];
+    record[item.key] = value === undefined ? (base[item.key] ?? item.fallback) : String(value);
+  }
+  return record;
 };
 
 const server = createServer(async (req, res) => {
@@ -149,72 +282,64 @@ const server = createServer(async (req, res) => {
     return json(res, 404, { message: `没有这个接口：${path}` });
   }
 
-  if (resource !== 'tickets') return json(res, 404, { message: `没有这个接口：${path}` });
+  const config = collections[resource];
+  if (!config) return json(res, 404, { message: `没有这个接口：${path}` });
+  const store = state[resource];
 
   // 业务接口都要求登录：前端收到 401 会自动清会话并跳登录页
   const user = currentUser(req);
   if (!user) return json(res, 401, { message: '请先登录' });
 
+  // 写操作看权限：viewer 只能读，按钮在前端已经藏了，这里再兜一层
+  const needWrite = req.method !== 'GET';
+  if (needWrite && !user.permissions.includes(`${resource}:write`)) {
+    return json(res, 403, { message: `没有 ${resource}:write 权限` });
+  }
+
   if (req.method === 'GET' && !id) {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
-    const filtered = filterRows(url.searchParams);
+    const filtered = filterRows(config, store.rows, url.searchParams);
     const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || filtered.length || 10);
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
     const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), totalPages);
     const start = (page - 1) * pageSize;
-    const pageRows = filtered.slice(start, start + pageSize);
     return json(res, 200, {
-      rows: pageRows,
+      rows: filtered.slice(start, start + pageSize),
       total: filtered.length,
       page,
       pageSize,
-      summary: summarize(filtered),
+      summary: summarize(config, filtered),
     });
   }
 
   if (req.method === 'POST' && !id) {
     const body = await readBody(req);
     const item = {
-      id: `T-${seq++}`,
-      title: String(body.title ?? '').trim(),
-      owner: String(body.owner ?? '').trim(),
-      priority: body.priority ?? 'p0',
-      status: body.status ?? 'open',
-      // 数字原样收（JSON 里就是 number），日期与备注按字符串收
-      hours: Number(body.hours) || 0,
-      dueAt: String(body.dueAt ?? ''),
-      note: String(body.note ?? '').trim(),
+      id: `${config.idPrefix}${store.seq++}`,
+      ...pick(config, body),
       updatedAt: new Date().toISOString().slice(0, 10),
     };
-    rows = [item, ...rows];
+    store.rows = [item, ...store.rows];
     return json(res, 201, item);
   }
 
-  const index = rows.findIndex((row) => row.id === id);
-  if (index === -1) return json(res, 404, { message: `没有这条工单：${id}` });
+  const index = store.rows.findIndex((row) => row.id === id);
+  if (index === -1) return json(res, 404, { message: `没有这条记录：${id}` });
 
   if (req.method === 'PUT' || req.method === 'PATCH') {
     const body = await readBody(req);
-    rows = rows.map((row, i) =>
-      i === index
-        ? {
-            ...row,
-            title: String(body.title ?? row.title).trim(),
-            owner: String(body.owner ?? row.owner).trim(),
-            priority: body.priority ?? row.priority,
-            status: body.status ?? row.status,
-            hours: body.hours === undefined ? row.hours : Number(body.hours) || 0,
-            dueAt: body.dueAt === undefined ? row.dueAt : String(body.dueAt),
-            note: body.note === undefined ? row.note : String(body.note).trim(),
-            updatedAt: new Date().toISOString().slice(0, 10),
-          }
-        : row,
-    );
-    return json(res, 200, rows[index]);
+    const current = store.rows[index];
+    const item = {
+      ...current,
+      ...pick(config, body, current),
+      updatedAt: new Date().toISOString().slice(0, 10),
+    };
+    store.rows = store.rows.map((row, i) => (i === index ? item : row));
+    return json(res, 200, item);
   }
 
   if (req.method === 'DELETE') {
-    rows = rows.filter((_, i) => i !== index);
+    store.rows = store.rows.filter((_, i) => i !== index);
     return json(res, 204, undefined);
   }
 
@@ -222,7 +347,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, () => {
-  console.log(`假后端已启动：http://localhost:${port}/api/tickets`);
+  console.log(`假后端已启动：http://localhost:${port}/api`);
+  console.log(`可用集合：${Object.keys(collections).join(' / ')}`);
   console.log(`给应用配置：VITE_API_BASE=http://localhost:${port}/api`);
-  console.log(`共 ${rows.length} 条种子数据，默认每页 10 条`);
 });

@@ -19,6 +19,7 @@ import CreatePage from './pages/CreatePage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 // gen:feature imports —— 生成页面的 import 会插在这行下面
+import CustomersPage from './pages/CustomersPage';
 import TicketsPage from './pages/TicketsPage';
 
 // 路径来自 demo-domain 的路由表，组件在这里映射 —— 与 Vue 端共用同一份路径定义
@@ -27,6 +28,7 @@ const pages: Record<string, ComponentType> = {
   apps: AppsPage,
   create: CreatePage,
   // gen:feature pages —— 生成的页面映射会插在这行下面
+  customers: CustomersPage,
   tickets: TicketsPage,
 };
 

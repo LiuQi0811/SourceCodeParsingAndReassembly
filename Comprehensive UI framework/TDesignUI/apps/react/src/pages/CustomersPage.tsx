@@ -1,0 +1,347 @@
+import { useEffect, useState } from 'react';
+import { Button, Dialog } from 'tdesign-react';
+import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import type {
+  FormField,
+  ListAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
+import {
+  CUSTOMER_ALL,
+  CUSTOMER_LEVEL_OPTIONS,
+  CUSTOMER_STATUS_OPTIONS,
+  CUSTOMER_LEVEL_FILTER_OPTIONS,
+  CUSTOMER_STATUS_FILTER_OPTIONS,
+  customerListStore,
+  createEmptyCustomerDraft,
+  isCustomerDraftValid,
+  CUSTOMER_PERMISSION_WRITE,
+  toCustomerDraft,
+  toCustomerInput,
+  validateCustomerDraft,
+  customerLevelLabel,
+  customerStatusLabel,
+  customerStatusTheme,
+  type CustomerDraft,
+  type CustomerDraftErrors,
+  type CustomerItem,
+  type CustomerLevel,
+  type CustomerStatus,
+  type CustomerLevelFilter,
+  type CustomerStatusFilter,
+} from '@tdesignui/demo-domain';
+import { allows } from '@tdesignui/shared';
+import { useAuth } from '../useAuth';
+
+/** 客户中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
+export default function CustomersPage() {
+  const store = customerListStore;
+  const [snapshot, setSnapshot] = useState(() => store.get());
+
+  useEffect(() => store.subscribe(setSnapshot), [store]);
+  useEffect(() => {
+    void store.refresh();
+  }, [store]);
+
+  // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
+  const canWrite = allows(useAuth(), CUSTOMER_PERMISSION_WRITE);
+
+  const stats: StatItem[] = [
+    { key: 'total', label: '共', value: `${snapshot.totalItems} 个客户`, theme: 'primary' },
+    {
+      key: 'active',
+      label: '合作中',
+      value: snapshot.summaryKnown ? snapshot.summary['active'] : '—',
+      theme: 'success',
+    },
+    {
+      key: 'pending',
+      label: '待签约',
+      value: snapshot.summaryKnown ? snapshot.summary['pending'] : '—',
+      theme: 'warning',
+    },
+    {
+      key: 'paused',
+      label: '已暂停',
+      value: snapshot.summaryKnown ? snapshot.summary['paused'] : '—',
+      theme: 'default',
+    },
+    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+  ];
+
+  const levelText = (value: string) =>
+    value === CUSTOMER_ALL ? '全部客户等级' : customerLevelLabel(value as CustomerLevel);
+
+  const statusText = (value: string) =>
+    value === CUSTOMER_ALL ? '全部合作状态' : customerStatusLabel(value as CustomerStatus);
+
+  const filters: QueryField[] = [
+    {
+      key: 'keyword',
+      type: 'input',
+      value: snapshot.filter.keyword,
+      placeholder: '搜索客户名称 / 负责人 / 备注',
+    },
+    {
+      key: 'level',
+      type: 'tags',
+      label: '客户等级',
+      options: CUSTOMER_LEVEL_FILTER_OPTIONS,
+      value: snapshot.filter.level,
+      text: levelText,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '合作状态',
+      options: CUSTOMER_STATUS_FILTER_OPTIONS,
+      value: snapshot.filter.status,
+      text: statusText,
+    },
+  ];
+
+  const columns: ListColumn<CustomerItem>[] = [
+    { key: 'id', label: '编号', width: '96px' },
+    { key: 'name', label: '客户名称' },
+    { key: 'owner', label: '负责人' },
+    {
+      key: 'level',
+      label: '客户等级',
+      text: (row) => customerLevelLabel(row.level),
+    },
+    {
+      key: 'status',
+      label: '合作状态',
+      tag: (row) => ({
+        text: customerStatusLabel(row.status),
+        theme: customerStatusTheme(row.status),
+      }),
+    },
+    {
+      key: 'creditLimit',
+      label: '授信额度（元）',
+      align: 'right',
+      text: (row) => String(row.creditLimit),
+    },
+    { key: 'signedAt', label: '签约日期' },
+    { key: 'note', label: '合作备注' },
+    { key: 'updatedAt', label: '更新' },
+  ];
+
+  // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
+  const actions: ListAction<CustomerItem>[] = canWrite
+    ? [
+        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        {
+          key: 'delete',
+          label: '删除',
+          theme: 'danger',
+          variant: 'text',
+          confirm: (row) => `删除后不可恢复，确定删除「${row.name}」？`,
+        },
+      ]
+    : [];
+
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [editingId, setEditingId] = useState('');
+  const [draft, setDraft] = useState<CustomerDraft>(() => createEmptyCustomerDraft());
+  const [draftErrors, setDraftErrors] = useState<CustomerDraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const shown: CustomerDraftErrors = attempted ? draftErrors : {};
+
+  const openCreate = () => {
+    if (!canWrite) return;
+    setEditingId('');
+    setDraft(createEmptyCustomerDraft());
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const openEdit = (row: CustomerItem) => {
+    setEditingId(row.id);
+    setDraft(toCustomerDraft(row));
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const closeDialog = () => {
+    setDialogVisible(false);
+    setEditingId('');
+    setSaveError('');
+  };
+
+  const onFilter = (key: string, value: string) => {
+    if (key === 'keyword') store.setKeyword(value);
+    else if (key === 'level') store.setLevel(value as CustomerLevelFilter);
+    else if (key === 'status') store.setStatus(value as CustomerStatusFilter);
+  };
+
+  const onAction = (key: string, row: CustomerItem) => {
+    if (!canWrite) return;
+    if (key === 'edit') openEdit(row);
+    else if (key === 'delete') void store.removeCustomer(row.id);
+  };
+
+  const formFields: FormField[] = [
+    {
+      key: 'name',
+      type: 'input',
+
+      label: '客户名称',
+      value: draft.name,
+      placeholder: '公司全称，2-30 个字',
+      hint: '客户名称必填，不能与已有客户重名',
+      error: shown.name,
+    },
+    {
+      key: 'owner',
+      type: 'input',
+
+      label: '负责人',
+      value: draft.owner,
+      placeholder: '最多 10 个字',
+      hint: '商务对接人，可不填',
+      error: shown.owner,
+    },
+    {
+      key: 'level',
+      type: 'tags',
+      label: '客户等级',
+      options: CUSTOMER_LEVEL_OPTIONS.map((option) => option.value),
+      value: draft.level,
+      text: (value) => customerLevelLabel(value as CustomerLevel),
+      error: shown.level,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '合作状态',
+      options: CUSTOMER_STATUS_OPTIONS.map((option) => option.value),
+      value: draft.status,
+      text: (value) => customerStatusLabel(value as CustomerStatus),
+      error: shown.status,
+    },
+    {
+      key: 'creditLimit',
+      type: 'input',
+      inputType: 'number',
+      label: '授信额度（元）',
+      value: draft.creditLimit,
+      placeholder: '0-5000000 之间，按元填',
+      hint: '含税授信上限，超出需走审批',
+      error: shown.creditLimit,
+    },
+    {
+      key: 'signedAt',
+      type: 'input',
+      inputType: 'date',
+      label: '签约日期',
+      value: draft.signedAt,
+      placeholder: '',
+      hint: '合同首次签署日期',
+      error: shown.signedAt,
+    },
+    {
+      key: 'note',
+      type: 'input',
+      inputType: 'textarea',
+      label: '合作备注',
+      value: draft.note,
+      placeholder: '合作背景、付款习惯，最多 200 个字',
+      hint: '多行文本，可不填',
+      error: shown.note,
+    },
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const merged = { ...draft, [key]: value } as CustomerDraft;
+    setDraft(merged);
+    if (attempted) setDraftErrors(validateCustomerDraft(merged, store.names(editingId)));
+  };
+
+  const save = async () => {
+    setAttempted(true);
+    const errors = validateCustomerDraft(draft, store.names(editingId));
+    setDraftErrors(errors);
+    if (!isCustomerDraftValid(errors) || saving) return;
+
+    setSaving(true);
+    setSaveError('');
+    const input = toCustomerInput(draft);
+    const result =
+      editingId === ''
+        ? await store.addCustomer(input)
+        : await store.updateCustomer(editingId, input);
+    setSaving(false);
+
+    if (!result) {
+      setSaveError(store.get().error || '保存失败，请稍后重试');
+      return;
+    }
+    closeDialog();
+  };
+
+  return (
+    <>
+      <ListPage
+        title="客户中心"
+        subtitle="客户档案：等级、授信与签约信息，规则全在 customers.ts，两端只声明展示"
+        stats={stats}
+        query={filters}
+        filterResetLabel="重置条件"
+        listTitle="客户列表"
+        columns={columns}
+        rows={snapshot.result.rows}
+        rowKey={(row) => row.id}
+        actions={actions}
+        page={snapshot.page}
+        pageSize={snapshot.pageSize}
+        total={snapshot.result.total}
+        status={snapshot.status}
+        error={snapshot.error}
+        emptyText="没有匹配的客户，试试放宽筛选条件"
+        onFilterChange={onFilter}
+        onFilterReset={() => store.reset()}
+        onPageChange={(page) => store.setPage(page)}
+        onRetry={() => void store.refresh()}
+        onAction={onAction}
+        toolbar={
+          canWrite ? (
+            <Button theme="primary" onClick={openCreate}>
+              新建客户
+            </Button>
+          ) : null
+        }
+      />
+
+      {dialogVisible ? (
+        <Dialog
+          visible
+          header={editingId === '' ? '新建客户' : `编辑客户 · ${editingId}`}
+          footer={false}
+          width="520px"
+          onClose={closeDialog}
+        >
+          <FormSection
+            fields={formFields}
+            hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+            error={saveError}
+            submitting={saving}
+            onChange={onFieldChange}
+            onSubmit={save}
+            onCancel={closeDialog}
+          />
+        </Dialog>
+      ) : null}
+    </>
+  );
+}

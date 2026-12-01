@@ -8,6 +8,7 @@ import CreatePage from './pages/CreatePage.vue';
 import LoginPage from './pages/LoginPage.vue';
 import NotFoundPage from './pages/NotFoundPage.vue';
 // gen:feature imports —— 生成页面的 import 会插在这行下面
+import CustomersPage from './pages/CustomersPage.vue';
 import TicketsPage from './pages/TicketsPage.vue';
 
 // 路径来自 demo-domain 的路由表，组件在这里映射 —— 两端共享路径，各自选择实现
@@ -16,6 +17,7 @@ const components: Record<string, unknown> = {
   apps: AppsPage,
   create: CreatePage,
   // gen:feature pages —— 生成的页面映射会插在这行下面
+  customers: CustomersPage,
   tickets: TicketsPage,
 };
 

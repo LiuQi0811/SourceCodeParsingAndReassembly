@@ -1,0 +1,103 @@
+// 数据源：配了后端地址才会被 store 用上（见 customers-store.ts），没配就是纯样例演示
+import { api, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
+import {
+  CUSTOMER_ALL,
+  CUSTOMER_LEVEL_OPTIONS,
+  CUSTOMER_STATUS_OPTIONS,
+  type CustomerInput,
+  type CustomerItem,
+  type CustomerPage,
+  type CustomerQuery,
+} from './customers';
+
+/** 后端路径：按自己的接口改这一行，页面不用动 */
+export const CUSTOMER_API_PATH = '/customers';
+
+function asText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return value === null || value === undefined ? '' : String(value);
+}
+
+/** 后端可能把数字给成字符串（表单提交、DECIMAL 序列化都常见），这里统一兜成 number */
+function asNumber(value: unknown, fallback = 0): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function asEnum<T extends string>(
+  value: unknown,
+  options: readonly { value: T }[],
+  fallback: T,
+): T {
+  return options.some((option) => option.value === value) ? (value as T) : fallback;
+}
+
+/** 后端字段名 / 类型对不上时按默认值兜住，别让页面拿到 undefined */
+export function toCustomerItem(raw: unknown): CustomerItem {
+  const record = (raw ?? {}) as Record<string, unknown>;
+  return {
+    id: asText(record.id),
+    name: asText(record.name),
+    owner: asText(record.owner),
+    note: asText(record.note),
+    signedAt: asText(record.signedAt),
+    creditLimit: asNumber(record.creditLimit),
+    level: asEnum(record.level, CUSTOMER_LEVEL_OPTIONS, 'strategic'),
+    status: asEnum(record.status, CUSTOMER_STATUS_OPTIONS, 'active'),
+    updatedAt: asText(record.updatedAt),
+  };
+}
+
+/** 列表筛选 → 查询串：「全部」是界面占位词，不属于后端语义，发请求时直接省掉 */
+function toCustomerQuery(query: CustomerQuery): QueryParams {
+  const params: QueryParams = {
+    page: query.page,
+    pageSize: query.pageSize,
+    keyword: query.keyword,
+  };
+  if (query.level !== CUSTOMER_ALL) params.level = query.level;
+  if (query.status !== CUSTOMER_ALL) params.status = query.status;
+  return params;
+}
+
+/**
+ * 拉一页：query 原样进查询串，回包用 readRows / readTotal 容错。
+ * 后端额外给 summary（各状态计数）就用它，这样服务端分页时顶部统计才是全量口径。
+ */
+export async function fetchCustomers(query?: CustomerQuery): Promise<CustomerPage> {
+  const payload = await api.get<unknown>(
+    CUSTOMER_API_PATH,
+    query ? { query: toCustomerQuery(query) } : undefined,
+  );
+  const rows = readRows(payload).map(toCustomerItem);
+  return { rows, total: readTotal(payload, rows.length), summary: readCustomerSummary(payload) };
+}
+
+function readCustomerSummary(payload: unknown): CustomerPage['summary'] {
+  const raw = (payload as { summary?: unknown } | null)?.summary;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const record = raw as Record<string, unknown>;
+  const pick = (key: string): number => {
+    const value = Number(record[key]);
+    return Number.isFinite(value) ? value : 0;
+  };
+  return { active: pick('active'), pending: pick('pending'), paused: pick('paused') };
+}
+
+/** 新增：body 用领域包的 Input（页面已经 trim 过）；后端回 body 就用它，不回就返回 null */
+export async function createCustomer(input: CustomerInput): Promise<CustomerItem | null> {
+  const payload = await api.post<unknown>(CUSTOMER_API_PATH, input);
+  return payload ? toCustomerItem(payload) : null;
+}
+
+export async function updateCustomer(
+  id: string,
+  input: CustomerInput,
+): Promise<CustomerItem | null> {
+  const payload = await api.put<unknown>(`${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`, input);
+  return payload ? toCustomerItem(payload) : null;
+}
+
+export async function removeCustomer(id: string): Promise<void> {
+  await api.del<unknown>(`${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`);
+}
