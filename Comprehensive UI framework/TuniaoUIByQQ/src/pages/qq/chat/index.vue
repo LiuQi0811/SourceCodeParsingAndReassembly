@@ -747,7 +747,7 @@
 	function openGroupCard(card: QQGroupCard) {
 		if (multiMode.value || !conv.value) return
 		if (card.deleted) {
-			uni.showToast({ title: '原内容已被删除', icon: 'none' })
+			uni.showToast({ title: card.deletedHint || '原内容已被删除', icon: 'none' })
 			return
 		}
 		if (card.kind === 'todo') return goGroupTodo(conv.value.id)
@@ -1252,7 +1252,7 @@
 										}"
 									>{{ msg.card.title }}</text>
 									<text class="gc-sub">
-										{{ msg.card.deleted ? '原说说已被作者删除' : msg.card.sub }}
+										{{ msg.card.deleted ? (msg.card.deletedSub || '原说说已被作者删除') : msg.card.sub }}
 									</text>
 								</view>
 								<tn-icon
@@ -1268,10 +1268,10 @@
 									class="gc-foot__badge"
 									:class="{ 'gc-foot__badge--deleted': msg.card.deleted }"
 								>
-									{{ msg.card.deleted ? '说说 · 已删除' : groupCardLabel(msg.card) }}
+									{{ msg.card.deleted ? (msg.card.deletedBadge || '说说 · 已删除') : groupCardLabel(msg.card) }}
 								</text>
 								<text class="gc-foot__hint">
-									{{ msg.card.deleted ? '原内容已删除' : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
+									{{ msg.card.deleted ? (msg.card.deletedHint || '原内容已删除') : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
 								</text>
 							</view>
 						</view>

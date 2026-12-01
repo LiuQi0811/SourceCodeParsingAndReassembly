@@ -165,6 +165,10 @@ export interface QQGroupCard {
 	momentOwnerId?: string
 	/** 原内容已删除时置为 true，卡片保留但不再跳转 */
 	deleted?: boolean
+	/** 失效卡片的说明文案；不填时按说说默认处理 */
+	deletedSub?: string
+	deletedBadge?: string
+	deletedHint?: string
 }
 
 /** 红包 / 转账的卡片状态 */
