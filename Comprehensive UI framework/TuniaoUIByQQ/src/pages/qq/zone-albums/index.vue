@@ -133,6 +133,7 @@
 			uni.showToast({ title: '名称不能为空或重复', icon: 'none' })
 			return
 		}
+		refreshLastMoveUndo()
 		closeSheet()
 		uni.showToast({ title: '相册信息已更新', icon: 'none' })
 	}
