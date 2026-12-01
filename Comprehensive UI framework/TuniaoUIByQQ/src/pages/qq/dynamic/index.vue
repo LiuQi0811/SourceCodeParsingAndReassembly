@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad, onShow } from '@dcloudio/uni-app'
-	import { addMoment, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumsOf } from '@/qq/store'
+	import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
+	import { addMoment, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumPhotoById, zoneAlbumsOf } from '@/qq/store'
 	import type { QQDynamicScope, QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 	import { goZone, goZoneAlbum } from '@/qq/router'
 
@@ -21,7 +21,9 @@
 			return String(value)
 		}
 	}
+	const photoRelocated = ref(false)
 	onLoad((options: any) => {
+		photoRelocated.value = false
 		try {
 			statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
 		} catch (e) {
@@ -33,20 +35,22 @@
 		}
 		if (options?.album) {
 			const ownerId = options?.owner ? String(options.owner) : 'me'
-			const album = zoneAlbumById(ownerId, String(options.album))
-			if (album) {
-				const photoId = decodeParam(options?.photo)
-				const photoUrlParam = decodeParam(options?.photoUrl)
-				const photo =
-					album.photos.find((item) => item.id === photoId) ||
-					(photoUrlParam ? album.photos.find((item) => item.url === photoUrlParam) : undefined)
-				const references = options?.refs === '1' && !photo
-				albumFilter.value = {
-					id: album.id,
-					ownerId,
-					...(photo ? { photoId: photo.id } : {}),
-					...(references ? { mode: 'references' as const } : {}),
-				}
+			const albumId = String(options.album)
+			const album = zoneAlbumById(ownerId, albumId)
+			const photoId = decodeParam(options?.photo)
+			const photoUrlParam = decodeParam(options?.photoUrl)
+			const photo =
+				album?.photos.find((item) => item.id === photoId) ||
+				(album && photoUrlParam
+					? album.photos.find((item) => item.url === photoUrlParam)
+					: undefined)
+			const references = options?.refs === '1' && !photoId
+			albumFilter.value = {
+				id: album?.id || albumId,
+				ownerId,
+				// 保留原始照片 ID，照片被移到其他相册时仍能在 onReady / onShow 按当前位置续接
+				...(photo ? { photoId: photo.id } : photoId ? { photoId } : {}),
+				...(references ? { mode: 'references' as const } : {}),
 			}
 		}
 	})
@@ -85,7 +89,10 @@
 		return `引用了「${filterAlbumName.value}」照片的说说`
 	})
 	const filterHint = computed(() => {
-		if (filterPhoto.value) return `含这张照片 · ${feed.value.length} 条`
+		if (filterPhoto.value) {
+			const relocated = photoRelocated.value ? ` · 已移至「${filterAlbumName.value}」` : ''
+			return `含这张照片 · ${feed.value.length} 条${relocated}`
+		}
 		if (!filterReferences.value) {
 			return `只显示这本相册发布的说说 · ${feed.value.length} 条`
 		}
@@ -101,18 +108,43 @@
 	function reconcileAlbumFilter() {
 		const target = albumFilter.value
 		if (!target) return
+		const relocated = target.photoId
+			? zoneAlbumPhotoById(target.ownerId, target.photoId)
+			: undefined
+		if (relocated && relocated.album.id !== target.id) {
+			albumFilter.value = { ...target, id: relocated.album.id }
+			photoRelocated.value = true
+			syncFilterRoute()
+			// 首屏路由可能在 onReady 后才定型，再补一次地址替换，避免旧相册参数留在地址栏
+			setTimeout(() => {
+				if (
+					albumFilter.value?.id === relocated.album.id &&
+					albumFilter.value?.photoId === target.photoId
+				) {
+					syncFilterRoute()
+				}
+			}, 120)
+			uni.showToast({ title: `照片已移至「${relocated.album.name}」`, icon: 'none' })
+			return
+		}
 		if (!filterAlbum.value) {
 			albumFilter.value = null
+			photoRelocated.value = false
 			syncDynamicRoute()
 			uni.showToast({ title: '原相册已删除', icon: 'none' })
 			return
 		}
 		if (target.photoId && !filterPhoto.value) {
 			albumFilter.value = { id: target.id, ownerId: target.ownerId }
+			photoRelocated.value = false
 			syncFilterRoute()
 			uni.showToast({ title: '原照片已删除', icon: 'none' })
 		}
 	}
+
+	onReady(() => {
+		reconcileAlbumFilter()
+	})
 
 	onShow(() => {
 		reconcileAlbumFilter()
@@ -167,11 +199,13 @@
 	function selectFilter(key: 'all' | 'friend' | 'photo') {
 		filter.value = key
 		albumFilter.value = null
+		photoRelocated.value = false
 		syncDynamicRoute()
 	}
 
 	function clearAlbumFilter() {
 		albumFilter.value = null
+		photoRelocated.value = false
 		syncDynamicRoute()
 	}
 

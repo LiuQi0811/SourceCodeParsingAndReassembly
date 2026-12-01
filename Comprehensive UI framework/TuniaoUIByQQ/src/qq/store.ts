@@ -1727,6 +1727,16 @@ export function zoneAlbumPhotoByUrl(userId: string, url: string) {
 	return undefined
 }
 
+/** 按照片 ID 在某个空间的全部相册里查找当前位置 */
+export function zoneAlbumPhotoById(userId: string, photoId: string) {
+	if (!photoId) return undefined
+	for (const album of zoneAlbumsOf(userId)) {
+		const photo = album.photos.find((item) => item.id === photoId)
+		if (photo) return { album, photo }
+	}
+	return undefined
+}
+
 /** 某个空间全部相册里的照片总数 */
 export function zoneAlbumPhotoCount(userId: string) {
 	return zoneAlbumsOf(userId).reduce((sum, album) => sum + album.photos.length, 0)
