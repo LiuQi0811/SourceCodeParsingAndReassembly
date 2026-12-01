@@ -3,6 +3,7 @@
 	import { onLoad, onReady, onShow, onUnload } from '@dcloudio/uni-app'
 	import {
 		appendMessage,
+		clearDeletedMomentCards,
 		conversationDraftOf,
 		conversationMentionMessages,
 		findConversation,
@@ -83,6 +84,13 @@
 	const deleteConfirmOpen = ref(false)
 	const forwardOpen = ref(false)
 	const selectedCount = computed(() => selectedIds.value.length)
+	const cleanConfirmOpen = ref(false)
+	const deletedCardCount = computed(
+		() =>
+			messages.value.filter(
+				(msg) => msg.type === 'group-card' && msg.card?.kind === 'moment' && msg.card.deleted
+			).length
+	)
 	const forwardTargets = computed(() =>
 		sortedConversations.value.filter((item) => item.id !== convId.value)
 	)
@@ -924,6 +932,28 @@
 		uni.showToast({ title: `已删除 ${count} 条消息`, icon: 'none' })
 	}
 
+	/* ---------------- 失效说说卡片清理 ---------------- */
+
+	function openCleanConfirm() {
+		if (!deletedCardCount.value) return
+		cleanConfirmOpen.value = true
+	}
+
+	function closeCleanConfirm() {
+		cleanConfirmOpen.value = false
+	}
+
+	function confirmCleanDeletedCards() {
+		if (!conv.value || !deletedCardCount.value) return
+		const count = clearDeletedMomentCards(conv.value.id)
+		messages.value = getMessages(conv.value.id)
+		cleanConfirmOpen.value = false
+		if (count) {
+			uni.showToast({ title: `已清理 ${count} 张失效卡片`, icon: 'none' })
+			scrollToBottom()
+		}
+	}
+
 	function openForwardPicker() {
 		if (!selectedCount.value) return
 		forwardOpen.value = true
@@ -1409,6 +1439,13 @@
 
 		<!-- 输入栏 -->
 		<view v-else class="chat-input" :class="{ 'chat-input--panel': emojiOpen || moreOpen }">
+			<view v-if="deletedCardCount" class="chat-clean" @tap="openCleanConfirm">
+				<view class="chat-clean__icon">
+					<tn-icon name="warning" size="13px" color="#FF9F1C" />
+				</view>
+				<text class="chat-clean__text">{{ deletedCardCount }} 张说说卡片已失效</text>
+				<text class="chat-clean__action">清理</text>
+			</view>
 			<view v-if="quote" class="chat-quote">
 				<view class="chat-quote__bar" />
 				<text class="chat-quote__text">回复 {{ quote.name }}：{{ quote.text }}</text>
@@ -1816,6 +1853,18 @@
 				<view class="confirm-box__actions">
 					<view class="confirm-box__btn" @tap="closeDeleteConfirm">取消</view>
 					<view class="confirm-box__btn confirm-box__btn--danger" @tap="confirmDeleteSelected">删除</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 失效说说卡片清理确认 -->
+		<view v-if="cleanConfirmOpen" class="confirm-mask" @tap="closeCleanConfirm">
+			<view class="confirm-box" @tap.stop>
+				<text class="confirm-box__title">清理 {{ deletedCardCount }} 张失效卡片？</text>
+				<text class="confirm-box__sub">这些说说的原内容已被作者删除，仅移除聊天里的卡片，清理后不可恢复。</text>
+				<view class="confirm-box__actions">
+					<view class="confirm-box__btn" @tap="closeCleanConfirm">取消</view>
+					<view class="confirm-box__btn confirm-box__btn--danger" @tap="confirmCleanDeletedCards">清理</view>
 				</view>
 			</view>
 		</view>
@@ -2481,6 +2530,50 @@
 		background-color: var(--qq-card-2);
 		border-top: 1px solid var(--qq-line);
 		padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+	}
+
+	.chat-clean {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		margin-bottom: 8px;
+		padding: 7px 9px;
+		border: 1px solid rgba(255, 159, 28, 0.18);
+		border-radius: 9px;
+		background-color: rgba(255, 159, 28, 0.07);
+	}
+
+	.chat-clean:active {
+		opacity: 0.82;
+	}
+
+	.chat-clean__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		background-color: rgba(255, 159, 28, 0.14);
+		flex-shrink: 0;
+	}
+
+	.chat-clean__text {
+		flex: 1;
+		min-width: 0;
+		font-size: 11.5px;
+		line-height: 1.35;
+		color: var(--qq-text-2);
+	}
+
+	.chat-clean__action {
+		padding: 3px 7px;
+		border-radius: 6px;
+		background-color: rgba(255, 159, 28, 0.13);
+		font-size: 11.5px;
+		font-weight: 600;
+		color: #e68a00;
+		flex-shrink: 0;
 	}
 
 	.chat-input__row {

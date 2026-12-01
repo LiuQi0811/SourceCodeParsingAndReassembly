@@ -649,6 +649,14 @@ export function removeMessages(convId: string, msgIds: string[]) {
 	return removed
 }
 
+/** 清理当前会话里原说说已被删除的卡片，返回实际清理数量 */
+export function clearDeletedMomentCards(convId: string) {
+	const ids = getMessages(convId)
+		.filter((msg) => msg.type === 'group-card' && msg.card?.kind === 'moment' && msg.card.deleted)
+		.map((msg) => msg.id)
+	return removeMessages(convId, ids)
+}
+
 /**
  * 把多条消息转发到另一个会话。
  * 转发后以“我”的身份出现在目标会话，引用关系和 @ 状态不带走。
