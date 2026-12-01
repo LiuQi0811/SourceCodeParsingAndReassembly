@@ -171,6 +171,13 @@ export function goPublishMoment(albumId = '') {
 	})
 }
 
+/** 按相册来源筛选动态流 */
+export function goDynamicByAlbum(albumId: string, ownerId = 'me') {
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?album=${encodeURIComponent(albumId)}&owner=${encodeURIComponent(ownerId)}`,
+	})
+}
+
 /** 说说详情与评论 */
 export function goMomentDetail(momentId: string) {
 	uni.navigateTo({

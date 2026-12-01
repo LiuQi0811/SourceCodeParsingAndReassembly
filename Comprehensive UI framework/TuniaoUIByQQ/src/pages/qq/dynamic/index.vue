@@ -1,18 +1,27 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { addMoment, qqStore, zoneAlbumCover, zoneAlbumsOf } from '@/qq/store'
+	import { addMoment, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumsOf } from '@/qq/store'
 	import type { QQDynamicScope, QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 	import { goZone } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
+	const albumFilter = ref<{ id: string; ownerId: string; name: string } | null>(null)
 	onLoad((options: any) => {
 		try {
 			statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
 		} catch (e) {
 			statusBarHeight.value = 0
 		}
-		if (options?.publish === '1') openPublish(options?.album ? String(options.album) : '')
+		if (options?.publish === '1') {
+			openPublish(options?.album ? String(options.album) : '')
+			return
+		}
+		if (options?.album) {
+			const ownerId = options?.owner ? String(options.owner) : 'me'
+			const album = zoneAlbumById(ownerId, String(options.album))
+			if (album) albumFilter.value = { id: album.id, ownerId, name: album.name }
+		}
 	})
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))
 
@@ -30,11 +39,44 @@
 	)
 
 	const feed = computed(() => {
-		if (filter.value === 'photo') return visibleMoments.value.filter((m) => m.images.length > 0)
+		let list = visibleMoments.value
+		if (albumFilter.value) {
+			const target = albumFilter.value
+			list = list.filter(
+				(moment) => moment.userId === target.ownerId && moment.albumId === target.id
+			)
+		}
+		if (filter.value === 'photo') return list.filter((m) => m.images.length > 0)
 		if (filter.value === 'friend')
-			return visibleMoments.value.filter((m) => qqStore.contacts.some((c) => c.id === m.userId))
-		return visibleMoments.value
+			return list.filter((m) => qqStore.contacts.some((c) => c.id === m.userId))
+		return list
 	})
+
+	function selectFilter(key: 'all' | 'friend' | 'photo') {
+		filter.value = key
+		albumFilter.value = null
+		syncDynamicRoute()
+	}
+
+	function clearAlbumFilter() {
+		albumFilter.value = null
+		syncDynamicRoute()
+	}
+
+	function syncDynamicRoute() {
+		if (albumFilter.value) return
+		try {
+			if (typeof window !== 'undefined' && window.location.hash.includes('?')) {
+				window.history.replaceState(
+					null,
+					'',
+					`${window.location.pathname}${window.location.search}#/pages/qq/dynamic/index`
+				)
+			}
+		} catch (e) {
+			// 路由参数仅用于首屏筛选，替换失败不影响页面交互
+		}
+	}
 
 	/* ---------- 发布动态 ---------- */
 
@@ -105,7 +147,9 @@
 		withLocation.value = true
 		publishScope.value = qqStore.setting.dynamicScope
 		publishSource.value = 'demo'
-		const requestedAlbum = myAlbums.value.find((album) => album.id === albumId) || null
+		const preferredAlbumId =
+			albumId || (albumFilter.value?.ownerId === 'me' ? albumFilter.value.id : '')
+		const requestedAlbum = myAlbums.value.find((album) => album.id === preferredAlbumId) || null
 		if (requestedAlbum) {
 			publishSource.value = 'album'
 			publishAlbumId.value = requestedAlbum.id
@@ -174,6 +218,8 @@
 		)
 		closePublish()
 		filter.value = 'all'
+		albumFilter.value = null
+		syncDynamicRoute()
 		uni.showToast({ title: '已发布到 QQ 空间', icon: 'none' })
 	}
 </script>
@@ -241,11 +287,24 @@
 				:key="item.key"
 				class="dynamic-filter__item"
 				:class="{ 'dynamic-filter__item--active': filter === item.key }"
-				@tap="filter = item.key"
+				@tap="selectFilter(item.key)"
 			>
 				{{ item.label }}
 			</view>
 			<text class="dynamic-filter__count">{{ feed.length }} 条动态</text>
+		</view>
+
+		<view v-if="albumFilter" class="dynamic-album-filter">
+			<view class="dynamic-album-filter__icon">
+				<tn-icon name="image" size="16px" color="#12B7F5" />
+			</view>
+			<view class="dynamic-album-filter__body">
+				<text class="dynamic-album-filter__label">来自相册「{{ albumFilter.name }}」</text>
+				<text class="dynamic-album-filter__hint">只显示这本相册发布的说说 · {{ feed.length }} 条</text>
+			</view>
+			<view class="dynamic-album-filter__close" @tap.stop="clearAlbumFilter">
+				<tn-icon name="close" size="12px" color="tn-grey" />
+			</view>
 		</view>
 
 		<!-- 动态流 -->
@@ -606,6 +665,59 @@
 		margin-left: auto;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.dynamic-album-filter {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin: 0 12px 10px;
+		padding: 9px 10px;
+		border: 1px solid rgba(18, 183, 245, 0.16);
+		border-radius: 11px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.dynamic-album-filter__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 30px;
+		height: 30px;
+		border-radius: 8px;
+		background-color: var(--qq-card);
+	}
+
+	.dynamic-album-filter__body {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.dynamic-album-filter__label {
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--qq-text);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.dynamic-album-filter__hint {
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.dynamic-album-filter__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 24px;
+		height: 24px;
 	}
 
 	.dynamic-feed {

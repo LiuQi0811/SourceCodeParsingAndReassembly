@@ -14,6 +14,7 @@
 		shareZoneAlbumToChat,
 		shareZonePhotoToChat,
 		sortedConversations,
+		qqStore,
 		toggleZonePhotoLike,
 		updateZonePhotoCaption,
 		zoneAlbumById,
@@ -28,7 +29,7 @@
 		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
-	import { goBack, goPublishMoment } from '@/qq/router'
+	import { goBack, goDynamicByAlbum, goPublishMoment } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = ref('me')
@@ -82,6 +83,16 @@
 	const owner = computed(() => findUser(ownerId.value))
 	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name}的相册`))
 	const album = computed(() => zoneAlbumById(ownerId.value, albumId.value))
+	const relatedMoments = computed(() => {
+		if (!album.value) return []
+		return qqStore.moments.filter(
+			(moment) =>
+				moment.userId === ownerId.value &&
+				moment.albumId === album.value?.id &&
+				(moment.userId === 'me' || moment.visibility !== 'self')
+		)
+	})
+	const relatedMomentCount = computed(() => relatedMoments.value.length)
 	const photos = computed(() => album.value?.photos || [])
 	const keywordPhotos = computed(() =>
 		photos.value.filter((photo) => zonePhotoMatchesKeyword(photo, photoKeyword.value))
@@ -452,6 +463,11 @@
 	function publishMomentFromAlbum() {
 		if (!isOwner.value || !album.value || !photos.value.length) return
 		goPublishMoment(album.value.id)
+	}
+
+	function openRelatedMoments() {
+		if (!album.value || !relatedMomentCount.value) return
+		goDynamicByAlbum(album.value.id, ownerId.value)
 	}
 
 	function closeSharePanel() {
@@ -846,6 +862,15 @@
 						<text>{{ album.photos.length }} 张照片</text>
 						<view class="album-detail-hero__dot" />
 						<text>创建于 {{ album.createdDay }}</text>
+					</view>
+					<view
+						v-if="relatedMomentCount"
+						class="album-detail-hero__moments"
+						@tap.stop="openRelatedMoments"
+					>
+						<tn-icon name="message" size="12px" color="#FFFFFF" />
+						<text>{{ relatedMomentCount }} 条说说用了这本相册</text>
+						<tn-icon name="right" size="10px" color="rgba(255,255,255,0.72)" />
 					</view>
 				</view>
 			</view>
@@ -1797,6 +1822,20 @@
 		height: 3px;
 		border-radius: 50%;
 		background-color: rgba(255, 255, 255, 0.42);
+	}
+
+	.album-detail-hero__moments {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-top: 10px;
+		padding: 4px 8px;
+		border: 1px solid rgba(255, 255, 255, 0.22);
+		border-radius: 11px;
+		background-color: rgba(255, 255, 255, 0.13);
+		font-size: 10px;
+		color: #ffffff;
+		backdrop-filter: blur(6px);
 	}
 
 	.album-moment-entry {
