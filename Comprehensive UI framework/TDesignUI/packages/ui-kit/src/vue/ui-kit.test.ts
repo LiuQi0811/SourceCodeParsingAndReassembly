@@ -10,6 +10,10 @@ import EmptyState from './EmptyState.vue';
 import ErrorState from './ErrorState.vue';
 import ErrorBoundary from './ErrorBoundary.vue';
 import AppShell from './AppShell.vue';
+import QueryBar from './QueryBar.vue';
+import ListPage from './ListPage.vue';
+import FormSection from './FormSection.vue';
+import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
 // 主题是全局单例，每个用例结束都复位，避免用例之间串味
 afterEach(() => {
@@ -179,6 +183,17 @@ describe('AppShell', () => {
     expect(wrapper.find('.tds-footer').exists()).toBe(false);
   });
 
+  it('传了 user 才显示用户名与退出按钮，点了 emit logout', async () => {
+    const wrapper = mount(AppShell, { props: { product: '登录态' } });
+    expect(wrapper.find('.tds-user').exists()).toBe(false);
+
+    await wrapper.setProps({ product: '登录态', user: '管理员' });
+    expect(wrapper.find('.tds-user').text()).toBe('管理员');
+    const logout = wrapper.findAll('button').at(-1);
+    await logout!.trigger('click');
+    expect(wrapper.emitted('logout')).toHaveLength(1);
+  });
+
   it('主题单例一变，文案与 html 属性一起变', async () => {
     const wrapper = mount(AppShell, { props: { product: '主题' } });
     themeStore.set('dark');
@@ -198,5 +213,241 @@ describe('AppShell', () => {
     wrapper.findComponent(Switch).vm.$emit('change', false);
     await wrapper.vm.$nextTick();
     expect(themeStore.get()).toBe('light');
+  });
+});
+
+describe('QueryBar', () => {
+  const fields: QueryField[] = [
+    { key: 'keyword', type: 'input', value: '', placeholder: '搜索应用' },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: ['all', 'paid'],
+      value: 'all',
+      text: (value: string) => (value === 'paid' ? '已收款' : '全部账单'),
+    },
+  ];
+
+  it('输入框与标签按字段类型渲染', () => {
+    const wrapper = mount(QueryBar, { props: { fields } });
+    expect(wrapper.find('input').attributes('placeholder')).toBe('搜索应用');
+    expect(wrapper.findAll('.tds-pickable').map((tag) => tag.text())).toEqual([
+      '全部账单',
+      '已收款',
+    ]);
+  });
+
+  it('点标签把字段 key 与值一起 emit', async () => {
+    const wrapper = mount(QueryBar, { props: { fields } });
+    await wrapper.findAll('.tds-pickable')[1]!.trigger('click');
+    expect(wrapper.emitted('change')?.[0]).toEqual(['status', 'paid']);
+  });
+
+  it('没有 resetLabel 就不渲染重置按钮，传了才渲染并 emit reset', async () => {
+    const plain = mount(QueryBar, { props: { fields } });
+    expect(plain.find('.tds-query-actions').exists()).toBe(false);
+
+    const wrapper = mount(QueryBar, { props: { fields, resetLabel: '重置条件' } });
+    await wrapper.find('.tds-query-actions button').trigger('click');
+    expect(wrapper.emitted('reset')).toHaveLength(1);
+  });
+});
+
+describe('ListPage', () => {
+  interface Row {
+    id: string;
+    title: string;
+    amount: number;
+    status: 'paid' | 'pending';
+  }
+
+  const rows: Row[] = [
+    { id: 'B-1', title: '三月服务费', amount: 128000, status: 'paid' },
+    { id: 'B-2', title: '数据订阅', amount: 960000, status: 'pending' },
+  ];
+  const columns: ListColumn<Row>[] = [
+    { key: 'title', label: '账单' },
+    { key: 'amount', label: '金额', align: 'right', text: (row) => `¥${row.amount}` },
+    {
+      key: 'status',
+      label: '状态',
+      tag: (row) => ({
+        text: row.status === 'paid' ? '已收' : '待收',
+        theme: row.status === 'paid' ? 'success' : 'warning',
+      }),
+    },
+  ];
+  const baseProps = {
+    title: '账单中心',
+    listTitle: '账单',
+    columns,
+    rows,
+    rowKey: (row: Row) => row.id,
+  };
+
+  it('表头、单元格文案、标签与对齐都来自列定义', () => {
+    const wrapper = mount(ListPage, { props: baseProps });
+    expect(wrapper.find('h1').text()).toBe('账单中心');
+    expect(wrapper.findAll('th').map((th) => th.text())).toEqual(['账单', '金额', '状态']);
+
+    const cells = wrapper.findAll('tbody tr')[0]!.findAll('td');
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2);
+    expect(cells[0]!.text()).toBe('三月服务费');
+    expect(cells[1]!.text()).toBe('¥128000');
+    expect(cells[1]!.attributes('data-align')).toBe('right');
+    expect(cells[2]!.find('.t-tag').text()).toBe('已收');
+  });
+
+  it('when 不满足的行不渲染按钮，点了 emit action 并带上整行', async () => {
+    const actions: ListAction<Row>[] = [
+      { key: 'markPaid', label: '标记已收', when: (row) => row.status !== 'paid' },
+    ];
+    const wrapper = mount(ListPage, { props: { ...baseProps, actions } });
+
+    const buttons = wrapper.findAll('.tds-row-actions button');
+    expect(buttons.map((button) => button.text())).toEqual(['标记已收']);
+    await buttons[0]!.trigger('click');
+    expect(wrapper.emitted('action')?.[0]).toEqual(['markPaid', rows[1]]);
+  });
+
+  it('空数据显示空态，加载中只显示提示不显示空态', () => {
+    const empty = mount(ListPage, { props: { ...baseProps, rows: [] } });
+    expect(empty.find('.tds-empty').exists()).toBe(true);
+
+    const loading = mount(ListPage, { props: { ...baseProps, rows: [], status: 'loading' } });
+    expect(loading.text()).toContain('正在加载数据');
+    expect(loading.find('.tds-empty').exists()).toBe(false);
+  });
+
+  it('错误时旧数据保留，错误提示与重试同屏', async () => {
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, status: 'error', error: '接口 500' },
+    });
+    expect(wrapper.text()).toContain('接口 500');
+    // 失败不清空：表还在，只是上面多了一条错误提示
+    expect(wrapper.find('.tds-table').exists()).toBe(true);
+    await wrapper.find('.tds-alert-row button').trigger('click');
+    expect(wrapper.emitted('retry')).toHaveLength(1);
+  });
+
+  it('错误且没有任何数据时不渲染空表，只留提示与重试', () => {
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, rows: [], status: 'error', error: '接口 500' },
+    });
+    expect(wrapper.find('.tds-table').exists()).toBe(false);
+    expect(wrapper.find('.tds-empty').exists()).toBe(false);
+  });
+
+  it('超过一页才渲染分页，页码信息来自 props', () => {
+    const single = mount(ListPage, { props: { ...baseProps, total: 2, pageSize: 10 } });
+    expect(single.find('.tds-list-pager').exists()).toBe(false);
+
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, total: 12, pageSize: 10, page: 2 },
+    });
+    expect(wrapper.find('.tds-hint').text()).toContain('第 2 / 2 页，共 12 条');
+  });
+});
+
+describe('FormSection', () => {
+  const fields: FormField[] = [
+    {
+      key: 'name',
+      type: 'input',
+      label: '应用名',
+      value: '交易中台',
+      placeholder: '2-20 个字',
+      hint: '应用名必填',
+      error: '应用名不能为空',
+    },
+    {
+      key: 'owner',
+      type: 'input',
+      label: '负责人',
+      value: '',
+      placeholder: '最多 10 个字',
+      hint: '负责人说明',
+    },
+    { key: 'category', type: 'tags', label: '分类', options: ['电商', '工具'], value: '电商' },
+  ];
+
+  it('输入框与标签按字段类型渲染，label 与 placeholder 都在', () => {
+    const wrapper = mount(FormSection, { props: { fields } });
+    expect(wrapper.findAll('input')).toHaveLength(2);
+    expect(wrapper.find('input').attributes('placeholder')).toBe('2-20 个字');
+    expect(wrapper.findAll('.tds-pickable').map((tag) => tag.text())).toEqual(['电商', '工具']);
+  });
+
+  it('错误文案顶替 hint 显示，没错误的字段显示 hint', () => {
+    const wrapper = mount(FormSection, { props: { fields } });
+    expect(wrapper.text()).toContain('应用名不能为空');
+    expect(wrapper.text()).toContain('负责人说明');
+    expect(wrapper.text()).not.toContain('应用名必填');
+  });
+
+  it('保存中按钮转圈，整段错误显示在字段上方', () => {
+    const wrapper = mount(FormSection, { props: { fields, submitting: true, error: '后端 500' } });
+    expect(wrapper.text()).toContain('后端 500');
+    expect(wrapper.find('.tds-form-actions button').classes()).toContain('t-is-loading');
+  });
+
+  it('标签选择回传字段 key 与值，保存与取消各自 emit', async () => {
+    const wrapper = mount(FormSection, { props: { fields, hint: '编号不变' } });
+    await wrapper.findAll('.tds-pickable')[1]!.trigger('click');
+    expect(wrapper.emitted('change')?.[0]).toEqual(['category', '工具']);
+
+    const buttons = wrapper.findAll('.tds-form-actions button');
+    await buttons[0]!.trigger('click');
+    await buttons[1]!.trigger('click');
+    expect(wrapper.emitted('submit')).toHaveLength(1);
+    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    expect(wrapper.text()).toContain('编号不变');
+  });
+
+  it('inputType=password 时渲染密码框，默认仍是文本框', () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          { key: 'username', type: 'input', label: '账号', value: 'admin' },
+          { key: 'password', type: 'input', label: '密码', value: 'admin', inputType: 'password' },
+        ],
+      },
+    });
+    const inputs = wrapper.findAll('input');
+    expect(inputs.map((input) => input.attributes('type'))).toEqual(['text', 'password']);
+  });
+
+  it('number 落到数字输入、date 用日期选择器、textarea 用多行控件', async () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          { key: 'hours', type: 'input', label: '工时', value: '2', inputType: 'number' },
+          {
+            key: 'dueAt',
+            type: 'input',
+            label: '截止日期',
+            value: '2026-12-01',
+            inputType: 'date',
+          },
+          {
+            key: 'note',
+            type: 'input',
+            label: '备注',
+            value: '先复现再修',
+            inputType: 'textarea',
+            hint: '最多 200 个字',
+          },
+        ],
+      },
+    });
+    expect(wrapper.find('input').attributes('type')).toBe('number');
+    expect(wrapper.find('.t-date-picker').exists()).toBe(true);
+    expect(wrapper.find('textarea').exists()).toBe(true);
+    expect(wrapper.findAll('.tds-form-label').map((label) => label.text())).toEqual(['备注']);
+    expect(wrapper.text()).toContain('最多 200 个字');
+
+    await wrapper.find('textarea').setValue('先复现再修，补一条回归');
+    expect(wrapper.emitted('change')?.[0]).toEqual(['note', '先复现再修，补一条回归']);
   });
 });

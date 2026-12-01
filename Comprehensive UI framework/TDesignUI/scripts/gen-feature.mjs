@@ -1,0 +1,2121 @@
+#!/usr/bin/env node
+/*
+ * 一份 spec → 领域模块 + 单测 + 两端页面 + 两端路由登记
+ *
+ * 用法：
+ *   npm run gen:feature -- scripts/features/tickets.spec.mjs [--stack both|vue|react]
+ *
+ * spec 是「一个列表页需要什么」的纯数据描述：
+ *   key            路由片段 / 文件名 / store 名（小写复数）
+ *   entity         类型前缀（大驼峰，如 Ticket）
+ *   title          页面标题；navLabel 导航文案（默认取 title 去掉「中心/列表」）
+ *   subtitle       页面副标题
+ *   entityLabel    实体中文名（工单），用于「新建工单」「删除后不可恢复…」
+ *   unit           统计单位（个工单）
+ *   idPrefix/idStart  编号规则，如 T- / 3001
+ *   pageSize       每页条数
+ *   keywordHint    搜索框 placeholder
+ *   nameField      作为「名称」的文本字段（重名校验、删除确认、统计都用它）
+ *   ownerField     负责人字段（可省略）
+ *   fields         [{ key, label, type: 'text'|'textarea'|'number'|'date'|'enum',
+ *                     required?, min?, max?, default?, placeholder?, hint?, options?, status? }]
+ *                  text / textarea 的 min / max 是字数；number 的 min / max 是数值范围
+ *   seed           初始数据（id / 各字段 / updatedAt）
+ *
+ * 生成物都带「gen:feature」标记，重复执行会拒绝覆盖；路由与导出靠标记行注入，幂等。
+ */
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { format, resolveConfig } from 'prettier';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function usage() {
+  console.log(`用法:
+  npm run gen:feature -- <spec.mjs|spec.json> [--stack both|vue|react]
+
+示例:
+  npm run gen:feature -- scripts/features/tickets.spec.mjs
+  npm run gen:feature -- scripts/features/tickets.spec.mjs --stack vue`);
+}
+
+/* ------------------------------- 参数与 spec ------------------------------- */
+
+function parseArgs(argv) {
+  const flags = {};
+  const rest = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg.startsWith('--')) {
+      const key = arg.slice(2);
+      const value = argv[i + 1];
+      if (!value || value.startsWith('--')) throw new Error(`参数 --${key} 缺少取值`);
+      flags[key] = value;
+      i += 1;
+    } else {
+      rest.push(arg);
+    }
+  }
+  return { specPath: rest[0], flags };
+}
+
+async function loadSpec(specPath) {
+  if (!specPath || specPath === 'help') {
+    usage();
+    process.exit(0);
+  }
+  const absolute = path.resolve(rootDir, specPath);
+  if (absolute.endsWith('.json')) {
+    return JSON.parse(await readFile(absolute, 'utf8'));
+  }
+  const module = await import(pathToFileURL(absolute).href);
+  return module.default ?? module.spec;
+}
+
+const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+const q = (text) => `'${String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+
+/** 把 spec 里的简写补全，同时做一遍结构校验 —— 生成器宁可早报错，也不要产出半成品 */
+const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum'];
+
+/** 把字段按类型分组：领域模块、api、页面、单测都从这几组派生，避免各处重复判断 */
+function groupFields(fields) {
+  const enumFields = fields.filter((field) => field.type === 'enum');
+  return {
+    enumFields,
+    textFields: fields.filter((field) => field.type === 'text'),
+    textareaFields: fields.filter((field) => field.type === 'textarea'),
+    // 参与关键字搜索与字数校验的那一类（多行文本也算文本）
+    textLikeFields: fields.filter((field) => field.type === 'text' || field.type === 'textarea'),
+    numberFields: fields.filter((field) => field.type === 'number'),
+    dateFields: fields.filter((field) => field.type === 'date'),
+    // 需要用户填写的字段（枚举靠点选，其余都是输入框）
+    inputFields: fields.filter((field) => field.type !== 'enum'),
+  };
+}
+
+function normalize(spec) {
+  if (!spec || typeof spec !== 'object') throw new Error('spec 不是对象');
+  const required = ['key', 'title', 'fields', 'seed'];
+  for (const key of required) {
+    if (!spec[key]) throw new Error(`spec 缺字段：${key}`);
+  }
+  if (!/^[a-z][a-z0-9]*$/.test(spec.key)) {
+    throw new Error(`key 只能是小写字母/数字，且以字母开头：${spec.key}`);
+  }
+  const entity = spec.entity ?? cap(spec.key.replace(/s$/, ''));
+  if (!/^[A-Z][A-Za-z0-9]*$/.test(entity)) throw new Error(`entity 必须是大驼峰：${entity}`);
+
+  const fields = spec.fields.map((field) => {
+    if (!field.key || !field.label) throw new Error('fields 每项都要有 key / label');
+    if (!FIELD_TYPES.includes(field.type)) {
+      throw new Error(`字段 ${field.key} 的 type 只能是 ${FIELD_TYPES.join(' / ')}`);
+    }
+    if (field.type === 'enum' && !Array.isArray(field.options)) {
+      throw new Error(`枚举字段 ${field.key} 缺少 options`);
+    }
+    if (field.type !== 'enum' && field.options) {
+      throw new Error(`字段 ${field.key} 不是枚举，不该有 options`);
+    }
+    for (const bound of ['min', 'max']) {
+      if (field[bound] !== undefined && !Number.isFinite(field[bound])) {
+        throw new Error(`字段 ${field.key} 的 ${bound} 必须是数字`);
+      }
+    }
+    if (field.min !== undefined && field.max !== undefined && field.min > field.max) {
+      throw new Error(`字段 ${field.key} 的 min 不能大于 max`);
+    }
+    return field;
+  });
+
+  const statusFields = fields.filter((field) => field.status);
+  if (statusFields.length !== 1) {
+    throw new Error(`必须且只能有一个字段标 status: true（现在是 ${statusFields.length} 个）`);
+  }
+  const nameField = spec.nameField ?? fields.find((field) => field.type === 'text')?.key;
+  if (!nameField) throw new Error('spec 至少要有一个 text 字段作为名称');
+  if (!fields.some((field) => field.key === nameField))
+    throw new Error(`nameField 不存在：${nameField}`);
+
+  const pageComponent = `${cap(spec.key)}Page`;
+  return {
+    ...spec,
+    entity,
+    entityLabel: spec.entityLabel ?? spec.title,
+    unit: spec.unit ?? `个${spec.entityLabel ?? spec.title}`,
+    navLabel: spec.navLabel ?? spec.title,
+    subtitle: spec.subtitle ?? '',
+    idPrefix: spec.idPrefix ?? `${entity.charAt(0)}-`,
+    idStart: spec.idStart ?? 1001,
+    pageSize: spec.pageSize ?? 5,
+    keywordHint: spec.keywordHint ?? '搜索名称 / 编号',
+    apiPath: spec.apiPath ?? `/${spec.key}`,
+    nameField,
+    ownerField: spec.ownerField ?? '',
+    statusField: statusFields[0].key,
+    fields,
+    groups: groupFields(fields),
+    pageComponent,
+    fileBase: spec.key,
+    storeName: `${lowerFirst(entity)}ListStore`,
+    draftName: `${entity}Draft`,
+  };
+}
+
+/* --------------------------------- 领域模块 -------------------------------- */
+
+const THEME_UNION = `'default' | 'primary' | 'success' | 'warning' | 'danger'`;
+
+function enumConstName(n, field) {
+  return `${n.entity.toUpperCase()}_${field.key.toUpperCase()}_OPTIONS`;
+}
+function enumTypeName(n, field) {
+  return `${n.entity}${cap(field.key)}`;
+}
+function enumFilterTypeName(n, field) {
+  return `${n.entity}${cap(field.key)}Filter`;
+}
+function enumLabelFn(n, field) {
+  return `${lowerFirst(n.entity)}${cap(field.key)}Label`;
+}
+
+function domainSource(n) {
+  const { entity, fields, statusField, nameField, pageSize } = n;
+  const statusFieldMeta = fields.find((field) => field.key === statusField);
+  const { enumFields, textLikeFields } = n.groups;
+  const statusValues = statusFieldMeta.options.map((option) => option.value);
+  const idPrefixPattern = n.idPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** 字段在 TS 里的类型：数字字段是真 number，其余都是字符串 */
+  const fieldType = (field) =>
+    field.type === 'enum' ? enumTypeName(n, field) : field.type === 'number' ? 'number' : 'string';
+
+  const optionLiteral = (field) =>
+    field.options
+      .map(
+        (option) =>
+          `  { value: ${q(option.value)}, label: ${q(option.label)}, theme: ${q(option.theme ?? 'default')} },`,
+      )
+      .join('\n');
+
+  const lines = [];
+  lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
+  lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
+  lines.push(
+    `import { formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
+  );
+  lines.push('');
+  lines.push(`export const ${n.entity.toUpperCase()}_ALL = '全部' as const;`);
+
+  for (const field of enumFields) {
+    const constName = enumConstName(n, field);
+    lines.push('');
+    lines.push(`/** ${field.label}的合法取值：类型、选项、筛选、校验都从这一份派生 */`);
+    lines.push(`export const ${constName} = [`);
+    lines.push(optionLiteral(field));
+    lines.push(`] as const;`);
+    lines.push('');
+    lines.push(`export type ${enumTypeName(n, field)} = (typeof ${constName})[number]['value'];`);
+  }
+
+  lines.push('');
+  lines.push(`export interface ${entity}Item {`);
+  lines.push('  id: string;');
+  for (const field of fields) {
+    lines.push(`  ${field.key}: ${fieldType(field)};`);
+  }
+  lines.push('  updatedAt: string;');
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`/** 新建 / 修改时需要用户填写的那部分 */`);
+  lines.push(
+    `export type ${entity}Input = Pick<${entity}Item, ${fields.map((field) => q(field.key)).join(' | ')}>;`,
+  );
+
+  lines.push('');
+  lines.push(`export const ${n.entity.toUpperCase()}_CATALOG: readonly ${entity}Item[] = [`);
+  for (const row of n.seed) {
+    lines.push('  {');
+    lines.push(`    id: ${q(row.id ?? `${n.idPrefix}${n.idStart}`)},`);
+    for (const field of fields) {
+      const value = field.type === 'number' ? `${row[field.key] ?? 0}` : q(row[field.key] ?? '');
+      lines.push(`    ${field.key}: ${value},`);
+    }
+    lines.push(`    updatedAt: ${q(row.updatedAt ?? '2026-01-01')},`);
+    lines.push('  },');
+  }
+  lines.push('];');
+
+  for (const field of enumFields) {
+    const constName = enumConstName(n, field);
+    const filterType = enumFilterTypeName(n, field);
+    const values = field.options.map((option) => option.value);
+    lines.push('');
+    lines.push(
+      `export type ${filterType} = ${enumTypeName(n, field)} | typeof ${n.entity.toUpperCase()}_ALL;`,
+    );
+    lines.push(
+      `export const ${constName.replace('_OPTIONS', '_FILTER_OPTIONS')}: readonly ${filterType}[] = [${[n.entity.toUpperCase() + '_ALL', ...values.map((value) => q(value))].join(', ')}];`,
+    );
+  }
+
+  lines.push('');
+  lines.push(`export interface ${entity}Filter {`);
+  lines.push('  keyword: string;');
+  for (const field of enumFields) {
+    lines.push(`  ${field.key}: ${enumFilterTypeName(n, field)};`);
+  }
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`export const DEFAULT_${n.entity.toUpperCase()}_FILTER: ${entity}Filter = {`);
+  lines.push(`  keyword: '',`);
+  for (const field of enumFields) {
+    lines.push(`  ${field.key}: ${n.entity.toUpperCase()}_ALL,`);
+  }
+  lines.push('};');
+
+  for (const field of enumFields) {
+    const constName = enumConstName(n, field);
+    const metaName = `${field.key.toUpperCase()}_META`;
+    const labelFn = enumLabelFn(n, field);
+    lines.push('');
+    lines.push(
+      `const ${metaName} = new Map(${constName}.map((option) => [option.value, option] as const));`,
+    );
+    lines.push('');
+    lines.push(`export function ${labelFn}(value: ${enumTypeName(n, field)}): string {`);
+    lines.push(`  return ${metaName}.get(value)?.label ?? value;`);
+    lines.push('}');
+    if (field.key === statusField) {
+      lines.push('');
+      lines.push(`/** 供 TDesign Tag 的 theme 用：取值集合与 ui-kit 的 TagTheme 一致 */`);
+      lines.push(
+        `export function ${lowerFirst(entity)}${cap(field.key)}Theme(value: ${enumTypeName(n, field)}): ${THEME_UNION} {`,
+      );
+      lines.push(`  return ${metaName}.get(value)?.theme ?? 'default';`);
+      lines.push('}');
+    }
+  }
+
+  const keywordBits = [
+    'item.id.toLowerCase().includes(keyword)',
+    ...textLikeFields.map((field) => `item.${field.key}.toLowerCase().includes(keyword)`),
+  ];
+  lines.push('');
+  lines.push(
+    `export function match${entity}(item: ${entity}Item, filter: ${entity}Filter): boolean {`,
+  );
+  lines.push(`  const keyword = filter.keyword.trim().toLowerCase();`);
+  lines.push('  const hitKeyword =');
+  lines.push(`    keyword === '' ||`);
+  keywordBits.forEach((bit, index) => {
+    lines.push(`    ${bit}${index === keywordBits.length - 1 ? ';' : ' ||'}`);
+  });
+  for (const field of enumFields) {
+    const allConst = `${n.entity.toUpperCase()}_ALL`;
+    lines.push(
+      `  const hit${cap(field.key)} = filter.${field.key} === ${allConst} || item.${field.key} === filter.${field.key};`,
+    );
+  }
+  lines.push(
+    `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
+  );
+  lines.push('}');
+
+  lines.push('');
+  lines.push(
+    `export function filter${entity}s(items: readonly ${entity}Item[], filter: ${entity}Filter): ${entity}Item[] {`,
+  );
+  lines.push(`  return items.filter((item) => match${entity}(item, filter));`);
+  lines.push('}');
+
+  lines.push('');
+  lines.push(
+    `export function summarize${entity}s(items: readonly ${entity}Item[]): Record<${enumTypeName(n, statusFieldMeta)}, number> {`,
+  );
+  lines.push(
+    `  const summary = { ${statusValues.map((value) => `${q(value)}: 0`).join(', ')} } as Record<${enumTypeName(n, statusFieldMeta)}, number>;`,
+  );
+  lines.push('  items.forEach((item) => {');
+  lines.push('    summary[item.status] += 1;');
+  lines.push('  });');
+  lines.push('  return summary;');
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`function highest${entity}Seq(items: readonly ${entity}Item[]): number {`);
+  lines.push('  return items.reduce((acc, item) => {');
+  lines.push(`    const num = Number.parseInt(item.id.replace(/^${idPrefixPattern}/, ''), 10);`);
+  lines.push('    return Number.isNaN(num) ? acc : Math.max(acc, num);');
+  lines.push(`  }, ${n.idStart - 1});`);
+  lines.push('}');
+  lines.push('');
+  lines.push(`export function next${entity}Id(items: readonly ${entity}Item[]): string {`);
+  lines.push(`  return \`${n.idPrefix}\${highest${entity}Seq(items) + 1}\`;`);
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`export type ${entity}ListStatus = 'loading' | 'ready' | 'error';`);
+  lines.push(`/** 查询参数：筛选项 + 分页，服务端分页时原样带给后端 */`);
+  lines.push(`export type ${entity}Query = ${entity}Filter & { page: number; pageSize: number };`);
+  lines.push(`/** 一页结果：total 是筛选后的总条数；summary 可选，给了就把顶部统计当真 */`);
+  lines.push(`export type ${entity}Page = {`);
+  lines.push(`  rows: readonly ${entity}Item[];`);
+  lines.push('  total: number;');
+  lines.push(`  summary?: Record<${enumTypeName(n, statusFieldMeta)}, number>;`);
+  lines.push('};');
+  lines.push(`/** 数据源：整页由它给。数据量小的时候自己 slice 一下传进来，语义与后端一致 */`);
+  lines.push(`export type ${entity}Source = (query: ${entity}Query) => Promise<${entity}Page>;`);
+  lines.push(
+    `/** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */`,
+  );
+  lines.push(`export type ${entity}Writer = {`);
+  lines.push(
+    `  /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */`,
+  );
+  lines.push(`  create: (input: ${entity}Input) => Promise<${entity}Item | null>;`);
+  lines.push(`  update: (id: string, input: ${entity}Input) => Promise<${entity}Item | null>;`);
+  lines.push(`  remove: (id: string) => Promise<unknown>;`);
+  lines.push('};');
+  lines.push('');
+  lines.push(`export interface ${entity}Snapshot {`);
+  lines.push(`  filter: ${entity}Filter;`);
+  lines.push('  page: number;');
+  lines.push('  pageSize: number;');
+  lines.push(`  result: PageResult<${entity}Item>;`);
+  lines.push(`  summary: Record<${enumTypeName(n, statusFieldMeta)}, number>;`);
+  lines.push(
+    '  /** summary 是不是完整统计：远端只回当前页时为 false，页面据此显示「—」而不是 0 */',
+  );
+  lines.push('  summaryKnown: boolean;');
+  lines.push('  totalItems: number;');
+  lines.push(`  status: ${entity}ListStatus;`);
+  lines.push("  /** 仅 status === 'error' 时有值，直接可展示 */");
+  lines.push('  error: string;');
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`export interface ${entity}ListStore {`);
+  lines.push(`  get: () => ${entity}Snapshot;`);
+  lines.push(`  subscribe: (listener: (snapshot: ${entity}Snapshot) => void) => Unsubscribe;`);
+  lines.push('  names: (excludeId?: string) => string[];');
+  lines.push('  setKeyword: (keyword: string) => void;');
+  for (const field of enumFields) {
+    lines.push(`  set${cap(field.key)}: (value: ${enumFilterTypeName(n, field)}) => void;`);
+  }
+  lines.push('  setPage: (page: number) => void;');
+  lines.push('  reset: () => void;');
+  lines.push(
+    `  add${entity}: (input: ${entity}Input, today?: Date) => Promise<${entity}Item | null>;`,
+  );
+  lines.push(
+    `  /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */`,
+  );
+  lines.push(
+    `  update${entity}: (id: string, input: ${entity}Input, today?: Date) => Promise<${entity}Item | null>;`,
+  );
+  lines.push(`  /** 删一条：远端写失败返回 false，本地数据保持原样 */`);
+  lines.push(`  remove${entity}: (id: string) => Promise<boolean>;`);
+  lines.push(`  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */`);
+  lines.push('  refresh: () => Promise<boolean>;');
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`/** 每页条数：页面、store、单测都用这一份 */`);
+  lines.push(`export const ${n.entity.toUpperCase()}_PAGE_SIZE = ${pageSize};`);
+  lines.push('');
+  lines.push('/** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */');
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_PERMISSION_WRITE = ${q(`${n.fileBase}:write`)};`,
+  );
+  lines.push('');
+  lines.push('/**');
+  lines.push(' * 列表状态机：筛选条件、页码、派生结果都在这里算。');
+  lines.push(' * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。');
+  lines.push(' * 传了 source 就是「远端模式」：筛选/翻页直接查服务端，本地不再过滤；');
+  lines.push(' * 不传就是「本地模式」：全量数据在内存里筛，适合演示与小数据量。');
+  lines.push(' * 传了 writer 就是「先写远端、成功再改本地」：界面不会出现写一半的状态。');
+  lines.push(' */');
+  lines.push(`export function create${entity}ListStore(`);
+  lines.push(`  initialItems: readonly ${entity}Item[] = ${n.entity.toUpperCase()}_CATALOG,`);
+  lines.push(`  pageSize = ${n.entity.toUpperCase()}_PAGE_SIZE,`);
+  lines.push(`  source?: ${entity}Source,`);
+  lines.push(`  writer?: ${entity}Writer,`);
+  lines.push(`): ${entity}ListStore {`);
+  lines.push(`  let list: ${entity}Item[] = [...initialItems];`);
+  lines.push(`  // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数`);
+  lines.push(`  let remoteRows: ${entity}Item[] = [];`);
+  lines.push('  let remoteTotal = 0;');
+  lines.push(
+    `  let remoteSummary: Record<${enumTypeName(n, statusFieldMeta)}, number> | null = null;`,
+  );
+  lines.push(`  let filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
+  lines.push('  let page = 1;');
+  lines.push(`  let status: ${entity}ListStatus = source ? 'loading' : 'ready';`);
+  lines.push(`  let error = '';`);
+  lines.push('  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃');
+  lines.push('  let ticket = 0;');
+  lines.push('  // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号');
+  lines.push(`  let seq = highest${entity}Seq(initialItems) + 1;`);
+  lines.push(`  const listeners = new Set<(snapshot: ${entity}Snapshot) => void>();`);
+  lines.push('');
+  lines.push(`  const build = (): ${entity}Snapshot => {`);
+  lines.push('    if (source) {');
+  lines.push('      // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了');
+  lines.push('      const total = remoteTotal;');
+  lines.push('      const totalPages = Math.max(1, Math.ceil(total / pageSize));');
+  lines.push('      page = Math.min(Math.max(page, 1), totalPages);');
+  lines.push('      return {');
+  lines.push('        filter: { ...filter },');
+  lines.push('        page,');
+  lines.push('        pageSize,');
+  lines.push(`        result: { rows: [...remoteRows], page, pageSize, total, totalPages },`);
+  lines.push(`        summary: remoteSummary ?? summarize${entity}s([]),`);
+  lines.push('        summaryKnown: remoteSummary !== null,');
+  lines.push('        totalItems: total,');
+  lines.push('        status,');
+  lines.push('        error,');
+  lines.push('      };');
+  lines.push('    }');
+  lines.push(`    const filtered = filter${entity}s(list, filter);`);
+  lines.push('    const result = paginate(filtered, page, pageSize);');
+  lines.push('    page = result.page;');
+  lines.push('    return {');
+  lines.push('      filter: { ...filter },');
+  lines.push('      page: result.page,');
+  lines.push('      pageSize,');
+  lines.push('      result,');
+  lines.push(`      summary: summarize${entity}s(filtered),`);
+  lines.push('      summaryKnown: true,');
+  lines.push('      totalItems: list.length,');
+  lines.push('      status,');
+  lines.push('      error,');
+  lines.push('    };');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  let snapshot = build();');
+  lines.push('  const emit = () => {');
+  lines.push('    snapshot = build();');
+  lines.push('    listeners.forEach((listener) => listener(snapshot));');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  const resetPage = () => {');
+  lines.push('    page = 1;');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 拉一页：成功替换当前页，失败保留旧数据，只更新错误文案');
+  lines.push('  const load = async (): Promise<boolean> => {');
+  lines.push('    if (!source) return true;');
+  lines.push('    ticket += 1;');
+  lines.push('    const current = ticket;');
+  lines.push(`    status = 'loading';`);
+  lines.push(`    error = '';`);
+  lines.push('    emit();');
+  lines.push('    try {');
+  lines.push(`      const next = await source({ ...filter, page, pageSize });`);
+  lines.push('      if (current !== ticket) return false;');
+  lines.push('      remoteRows = [...next.rows];');
+  lines.push('      remoteTotal = next.total;');
+  lines.push('      remoteSummary = next.summary ?? null;');
+  lines.push('      // 服务端可能给了更大的编号，计数器跟着抬上去，避免新增时撞号');
+  lines.push(`      seq = Math.max(seq, highest${entity}Seq(next.rows) + 1);`);
+  lines.push(`      status = 'ready';`);
+  lines.push('      emit();');
+  lines.push('      return true;');
+  lines.push('    } catch (cause) {');
+  lines.push('      if (current !== ticket) return false;');
+  lines.push(`      status = 'error';`);
+  lines.push('      error = cause instanceof Error ? cause.message : String(cause);');
+  lines.push('      emit();');
+  lines.push('      return false;');
+  lines.push('    }');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 筛选项变了先刷新列表；关键字是逐字输入的，压一下再发请求');
+  lines.push('  let keywordTimer: ReturnType<typeof setTimeout> | null = null;');
+  lines.push('  const reloadSoon = () => {');
+  lines.push('    if (!source) return;');
+  lines.push('    if (keywordTimer) clearTimeout(keywordTimer);');
+  lines.push('    keywordTimer = setTimeout(() => {');
+  lines.push('      keywordTimer = null;');
+  lines.push('      void load();');
+  lines.push('    }, 250);');
+  lines.push('  };');
+  lines.push('  const reloadNow = () => {');
+  lines.push('    if (!source) return;');
+  lines.push('    if (keywordTimer) {');
+  lines.push('      clearTimeout(keywordTimer);');
+  lines.push('      keywordTimer = null;');
+  lines.push('    }');
+  lines.push('    void load();');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 远端写成功：清掉上一次的失败提示，界面回到可用状态');
+  lines.push('  const okWrite = () => {');
+  lines.push("    error = '';");
+  lines.push("    if (status === 'error') status = 'ready';");
+  lines.push('  };');
+  lines.push('  // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）');
+  lines.push(`  const failWrite = (cause: unknown): null => {`);
+  lines.push('    error = cause instanceof Error ? cause.message : String(cause);');
+  lines.push("    status = 'error';");
+  lines.push('    emit();');
+  lines.push('    return null;');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  return {');
+  lines.push('    get: () => snapshot,');
+  lines.push('    subscribe: (listener) => {');
+  lines.push('      listeners.add(listener);');
+  lines.push('      return () => {');
+  lines.push('        listeners.delete(listener);');
+  lines.push('      };');
+  lines.push('    },');
+  lines.push(
+    `    names: (excludeId) => (source ? remoteRows : list).filter((item) => item.id !== excludeId).map((item) => item.${nameField}),`,
+  );
+  lines.push('    setKeyword: (keyword) => {');
+  lines.push('      filter = { ...filter, keyword };');
+  lines.push('      resetPage();');
+  lines.push('      emit();');
+  lines.push('      reloadSoon();');
+  lines.push('    },');
+  for (const field of enumFields) {
+    lines.push(`    set${cap(field.key)}: (value) => {`);
+    lines.push(`      filter = { ...filter, ${field.key}: value };`);
+    lines.push('      resetPage();');
+    lines.push('      emit();');
+    lines.push('      reloadNow();');
+    lines.push('    },');
+  }
+  lines.push('    setPage: (next) => {');
+  lines.push('      page = next;');
+  lines.push('      emit();');
+  lines.push('      reloadNow();');
+  lines.push('    },');
+  lines.push('    reset: () => {');
+  lines.push(`      filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
+  lines.push('      resetPage();');
+  lines.push('      emit();');
+  lines.push('      reloadNow();');
+  lines.push('    },');
+  lines.push(`    add${entity}: async (input, today = new Date()) => {`);
+  lines.push(`      let remote: ${entity}Item | null = null;`);
+  lines.push('      if (writer) {');
+  lines.push('        try {');
+  lines.push('          remote = await writer.create(input);');
+  lines.push('        } catch (cause) {');
+  lines.push('          return failWrite(cause);');
+  lines.push('        }');
+  lines.push('      }');
+  lines.push('      okWrite();');
+  lines.push(`      const local: ${entity}Item = {`);
+  lines.push(`        id: \`${n.idPrefix}\${seq}\`,`);
+  for (const field of fields) {
+    const value =
+      field.type === 'text' || field.type === 'textarea'
+        ? `input.${field.key}.trim()`
+        : `input.${field.key}`;
+    lines.push(`        ${field.key}: ${value},`);
+  }
+  lines.push('        updatedAt: formatDate(today),');
+  lines.push('      };');
+  lines.push('      // 后端给了就以后端那条为准（编号、日期以服务端为准），没给就用本地编号');
+  lines.push(`      const item: ${entity}Item = remote ? { ...local, ...remote } : local;`);
+  lines.push(`      seq = Math.max(seq + 1, highest${entity}Seq([item]) + 1);`);
+  lines.push('      resetPage();');
+  lines.push('      if (source) {');
+  lines.push('        // 远端模式：列表以服务端为准，回第一页重新取');
+  lines.push('        await load();');
+  lines.push('        return item;');
+  lines.push('      }');
+  lines.push('      list = [item, ...list];');
+  lines.push('      emit();');
+  lines.push('      return item;');
+  lines.push('    },');
+  lines.push(`    update${entity}: async (id, input, today = new Date()) => {`);
+  lines.push('      const rows = source ? remoteRows : list;');
+  lines.push('      const index = rows.findIndex((item) => item.id === id);');
+  lines.push('      if (index === -1) {');
+  lines.push('        return null;');
+  lines.push('      }');
+  lines.push(`      let remote: ${entity}Item | null = null;`);
+  lines.push('      if (writer) {');
+  lines.push('        try {');
+  lines.push('          remote = await writer.update(id, input);');
+  lines.push('        } catch (cause) {');
+  lines.push('          return failWrite(cause);');
+  lines.push('        }');
+  lines.push('      }');
+  lines.push('      okWrite();');
+  lines.push('      // 编号、位置都不动；只替换用户能改的字段，日期按今天刷新');
+  lines.push(`      const local: ${entity}Item = {`);
+  lines.push('        id: list[index].id,');
+  for (const field of fields) {
+    const value =
+      field.type === 'text' || field.type === 'textarea'
+        ? `input.${field.key}.trim()`
+        : `input.${field.key}`;
+    lines.push(`        ${field.key}: ${value},`);
+  }
+  lines.push('        updatedAt: formatDate(today),');
+  lines.push('      };');
+  lines.push(`      const item: ${entity}Item = remote ? { ...local, ...remote } : local;`);
+  lines.push('      if (source) {');
+  lines.push('        await load();');
+  lines.push('        return item;');
+  lines.push('      }');
+  lines.push('      list = [...list.slice(0, index), item, ...list.slice(index + 1)];');
+  lines.push('      emit();');
+  lines.push('      return item;');
+  lines.push('    },');
+  lines.push(`    remove${entity}: async (id) => {`);
+  lines.push('      const rows = source ? remoteRows : list;');
+  lines.push('      const index = rows.findIndex((item) => item.id === id);');
+  lines.push('      if (index === -1) {');
+  lines.push('        return false;');
+  lines.push('      }');
+  lines.push('      if (writer) {');
+  lines.push('        try {');
+  lines.push('          await writer.remove(id);');
+  lines.push('        } catch (cause) {');
+  lines.push('          failWrite(cause);');
+  lines.push('          return false;');
+  lines.push('        }');
+  lines.push('      }');
+  lines.push('      okWrite();');
+  lines.push('      if (source) {');
+  lines.push('        // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）');
+  lines.push('        await load();');
+  lines.push('        return true;');
+  lines.push('      }');
+  lines.push('      list = [...list.slice(0, index), ...list.slice(index + 1)];');
+  lines.push('      // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹');
+  lines.push('      emit();');
+  lines.push('      return true;');
+  lines.push('    },');
+  lines.push('    refresh: async () => {');
+  lines.push('      if (!source) return true;');
+  lines.push('      return load();');
+  lines.push('    },');
+  lines.push('  };');
+  lines.push('}');
+
+  // ------------------------------- 表单 -------------------------------
+  lines.push('');
+  lines.push(`export interface ${entity}Draft {`);
+  for (const field of fields) {
+    // 草稿统一用字符串承载（输入框里本来就是字符串），提交时由 toInput 转成领域类型
+    const type = field.type === 'enum' ? enumTypeName(n, field) : 'string';
+    lines.push(`  ${field.key}: ${type};`);
+  }
+  lines.push('}');
+  lines.push('');
+  lines.push(`export type ${entity}DraftErrors = Partial<Record<keyof ${entity}Draft, string>>;`);
+
+  const minMaxLines = [];
+  for (const field of [...n.groups.textLikeFields, ...n.groups.numberFields]) {
+    const constPrefix = `${n.entity.toUpperCase()}_${field.key.toUpperCase()}`;
+    if (field.min !== undefined) {
+      minMaxLines.push(`export const ${constPrefix}_MIN = ${field.min};`);
+    }
+    if (field.max !== undefined) {
+      minMaxLines.push(`export const ${constPrefix}_MAX = ${field.max};`);
+    }
+  }
+  if (minMaxLines.length > 0) {
+    lines.push('');
+    lines.push(...minMaxLines);
+  }
+
+  lines.push('');
+  lines.push(`export function createEmpty${entity}Draft(): ${entity}Draft {`);
+  lines.push('  return {');
+  for (const field of fields) {
+    let value = `''`;
+    if (field.type === 'enum') value = q(field.options[0].value);
+    else if (field.default !== undefined) value = q(String(field.default));
+    lines.push(`    ${field.key}: ${value},`);
+  }
+  lines.push('  };');
+  lines.push('}');
+
+  lines.push('');
+  lines.push('/**');
+  lines.push(
+    ' * 校验规则：required / min / max 与「名称不重复」都在这里，页面只负责什么时候显示。',
+  );
+  lines.push(' * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。');
+  lines.push(' */');
+  lines.push(
+    `export function validate${entity}Draft(draft: ${entity}Draft, existingNames: readonly string[] = []): ${entity}DraftErrors {`,
+  );
+  lines.push(`  const errors: ${entity}DraftErrors = {};`);
+  // 文本 / 多行文本：必填 + 字数区间 + 名称查重
+  for (const field of n.groups.textLikeFields) {
+    const constPrefix = `${n.entity.toUpperCase()}_${field.key.toUpperCase()}`;
+    lines.push(`  const ${field.key} = draft.${field.key}.trim();`);
+    const clauses = [];
+    if (field.required)
+      clauses.push({
+        cond: `${field.key} === ''`,
+        assign: `errors.${field.key} = ${q(`${field.label}不能为空`)};`,
+      });
+    const range = [];
+    if (field.min !== undefined) range.push(`${field.key}.length < ${constPrefix}_MIN`);
+    if (field.max !== undefined) range.push(`${field.key}.length > ${constPrefix}_MAX`);
+    if (range.length > 0) {
+      const text =
+        field.min !== undefined && field.max !== undefined
+          ? `${field.label}需要 ${field.min}-${field.max} 个字`
+          : field.max !== undefined
+            ? `${field.label}最多 ${field.max} 个字`
+            : `${field.label}至少 ${field.min} 个字`;
+      clauses.push({ cond: range.join(' || '), assign: `errors.${field.key} = ${q(text)};` });
+    }
+    if (field.key === n.nameField) {
+      clauses.push({
+        cond: `existingNames.includes(${field.key})`,
+        assign: `errors.${field.key} = \`${field.label}「\${${field.key}}」已存在\`;`,
+      });
+    }
+    // 可选字段没有「必填」这一支，整条链要从 if 起头，不能凭空写 else if
+    clauses.forEach((clause, index) => {
+      lines.push(`  ${index === 0 ? 'if' : 'else if'} (${clause.cond}) {`);
+      lines.push(`    ${clause.assign}`);
+      lines.push('  }');
+    });
+  }
+  // 数字：必填 + 是不是数 + 区间
+  for (const field of n.groups.numberFields) {
+    const constPrefix = `${n.entity.toUpperCase()}_${field.key.toUpperCase()}`;
+    const numericRange = [];
+    if (field.min !== undefined) numericRange.push(`Number(${field.key}) < ${constPrefix}_MIN`);
+    if (field.max !== undefined) numericRange.push(`Number(${field.key}) > ${constPrefix}_MAX`);
+    const rangeText =
+      field.min !== undefined && field.max !== undefined
+        ? `${field.label}需要在 ${field.min}-${field.max} 之间`
+        : field.max !== undefined
+          ? `${field.label}不能大于 ${field.max}`
+          : `${field.label}不能小于 ${field.min}`;
+    lines.push(`  const ${field.key} = draft.${field.key}.trim();`);
+    if (field.required) {
+      lines.push(`  if (${field.key} === '') {`);
+      lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+      lines.push('  }');
+    }
+    const condition = field.required ? `else if` : `if`;
+    lines.push(`  ${condition} (${field.key} !== '' && !Number.isFinite(Number(${field.key}))) {`);
+    lines.push(`    errors.${field.key} = ${q(`${field.label}得填数字`)};`);
+    lines.push('  }');
+    if (numericRange.length > 0) {
+      const guard = field.required ? 'else if' : 'if';
+      lines.push(
+        `  ${guard} (${field.key} !== '' && (${numericRange.join(' || ')})) {\n    errors.${field.key} = ${q(rangeText)};\n  }`,
+      );
+    }
+  }
+  // 日期：必填 + YYYY-MM-DD
+  for (const field of n.groups.dateFields) {
+    lines.push(`  const ${field.key} = draft.${field.key}.trim();`);
+    if (field.required) {
+      lines.push(`  if (${field.key} === '') {`);
+      lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+      lines.push('  }');
+    }
+    const condition = field.required ? 'else if' : 'if';
+    lines.push(
+      `  ${condition} (${field.key} !== '' && !/^\\d{4}-\\d{2}-\\d{2}$/.test(${field.key})) {`,
+    );
+    lines.push(`    errors.${field.key} = ${q(`${field.label}要写成 2026-12-01 这种格式`)};`);
+    lines.push('  }');
+  }
+  lines.push('  return errors;');
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`export function is${entity}DraftValid(errors: ${entity}DraftErrors): boolean {`);
+  lines.push('  return Object.keys(errors).length === 0;');
+  lines.push('}');
+
+  lines.push('');
+  lines.push(
+    `/** 草稿（全是字符串）→ 领域输入；数字字段在这里转成 number，别把 \`'3'\` 写进数据 */`,
+  );
+  lines.push(`export function to${entity}Input(draft: ${entity}Draft): ${entity}Input {`);
+  lines.push('  return {');
+  for (const field of fields) {
+    let value = `draft.${field.key}.trim()`;
+    if (field.type === 'enum') value = `draft.${field.key}`;
+    else if (field.type === 'number')
+      value = `draft.${field.key}.trim() === '' ? 0 : Number(draft.${field.key}.trim())`;
+    lines.push(`    ${field.key}: ${value},`);
+  }
+  lines.push('  };');
+  lines.push('}');
+
+  lines.push('');
+  lines.push(`export function to${entity}Draft(item: ${entity}Item): ${entity}Draft {`);
+  lines.push('  return {');
+  for (const field of fields) {
+    const value = field.type === 'number' ? `String(item.${field.key})` : `item.${field.key}`;
+    lines.push(`    ${field.key}: ${value},`);
+  }
+  lines.push('  };');
+  lines.push('}');
+
+  return lines.join('\n');
+}
+
+/* ---------------------------------- 数据源 --------------------------------- */
+
+function apiSource(n) {
+  const { entity, fields } = n;
+  const ENTITY = n.entity.toUpperCase();
+  const { enumFields, textLikeFields, numberFields, dateFields } = n.groups;
+  const textAndDateFields = [...textLikeFields, ...dateFields];
+  const statusValues = fields
+    .find((field) => field.key === n.statusField)
+    .options.map((option) => option.value);
+  const domainImports = [
+    `${ENTITY}_ALL`,
+    ...enumFields.map((field) => enumConstName(n, field)),
+    `type ${entity}Input`,
+    `type ${entity}Item`,
+    `type ${entity}Page`,
+    `type ${entity}Query`,
+  ];
+
+  return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
+import { api, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
+import { ${domainImports.join(', ')} } from './${n.fileBase}';
+
+/** 后端路径：按自己的接口改这一行，页面不用动 */
+export const ${ENTITY}_API_PATH = ${q(n.apiPath)};
+
+function asText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return value === null || value === undefined ? '' : String(value);
+}
+
+/** 后端可能把数字给成字符串（表单提交、DECIMAL 序列化都常见），这里统一兜成 number */
+function asNumber(value: unknown, fallback = 0): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function asEnum<T extends string>(
+  value: unknown,
+  options: readonly { value: T }[],
+  fallback: T,
+): T {
+  return options.some((option) => option.value === value) ? (value as T) : fallback;
+}
+
+/** 后端字段名 / 类型对不上时按默认值兜住，别让页面拿到 undefined */
+export function to${entity}Item(raw: unknown): ${entity}Item {
+  const record = (raw ?? {}) as Record<string, unknown>;
+  return {
+    id: asText(record.id),
+${textAndDateFields.map((field) => `    ${field.key}: asText(record.${field.key}),`).join('\n')}
+${numberFields.map((field) => `    ${field.key}: asNumber(record.${field.key}),`).join('\n')}
+${enumFields
+  .map(
+    (field) =>
+      `    ${field.key}: asEnum(record.${field.key}, ${enumConstName(n, field)}, ${q(field.options[0].value)}),`,
+  )
+  .join('\n')}
+    updatedAt: asText(record.updatedAt),
+  };
+}
+
+/** 列表筛选 → 查询串：「全部」是界面占位词，不属于后端语义，发请求时直接省掉 */
+function to${entity}Query(query: ${entity}Query): QueryParams {
+  const params: QueryParams = { page: query.page, pageSize: query.pageSize, keyword: query.keyword };
+${enumFields
+  .map(
+    (field) =>
+      `  if (query.${field.key} !== ${ENTITY}_ALL) params.${field.key} = query.${field.key};`,
+  )
+  .join('\n')}
+  return params;
+}
+
+/**
+ * 拉一页：query 原样进查询串，回包用 readRows / readTotal 容错。
+ * 后端额外给 summary（各状态计数）就用它，这样服务端分页时顶部统计才是全量口径。
+ */
+export async function fetch${entity}s(query?: ${entity}Query): Promise<${entity}Page> {
+  const payload = await api.get<unknown>(
+    ${ENTITY}_API_PATH,
+    query ? { query: to${entity}Query(query) } : undefined,
+  );
+  const rows = readRows(payload).map(to${entity}Item);
+  return { rows, total: readTotal(payload, rows.length), summary: read${entity}Summary(payload) };
+}
+
+function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {
+  const raw = (payload as { summary?: unknown } | null)?.summary;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const record = raw as Record<string, unknown>;
+  const pick = (key: string): number => {
+    const value = Number(record[key]);
+    return Number.isFinite(value) ? value : 0;
+  };
+  return { ${statusValues.map((value) => `${q(value)}: pick(${q(value)})`).join(', ')} };
+}
+
+/** 新增：body 用领域包的 Input（页面已经 trim 过）；后端回 body 就用它，不回就返回 null */
+export async function create${entity}(input: ${entity}Input): Promise<${entity}Item | null> {
+  const payload = await api.post<unknown>(${ENTITY}_API_PATH, input);
+  return payload ? to${entity}Item(payload) : null;
+}
+
+export async function update${entity}(
+  id: string,
+  input: ${entity}Input,
+): Promise<${entity}Item | null> {
+  const payload = await api.put<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`, input);
+  return payload ? to${entity}Item(payload) : null;
+}
+
+export async function remove${entity}(id: string): Promise<void> {
+  await api.del<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`);
+}
+`;
+}
+
+function storeSource(n) {
+  const ENTITY = n.entity.toUpperCase();
+  return `// 列表单例：有后端就走接口，没后端就走样例 —— 页面只订阅这一份状态
+import { hasApiBackend } from '@tdesignui/shared';
+import {
+  ${ENTITY}_CATALOG,
+  ${ENTITY}_PAGE_SIZE,
+  create${n.entity}ListStore,
+  type ${n.entity}Writer,
+} from './${n.fileBase}';
+import { create${n.entity}, fetch${n.entity}s, remove${n.entity}, update${n.entity} } from './${n.fileBase}-api';
+
+// 有后端就把筛选/分页交给接口；没后端留在本地全量筛（演示不用起服务）
+// source 在模块求值时确定，所以 src/api.ts 必须是 main 的第一个 import（README「接真后端」）
+const source = hasApiBackend() ? fetch${n.entity}s : undefined;
+
+// 写操作每次调用重新判断：退出登录后不用重建 store 也能回到本地演示
+const writer: ${n.entity}Writer = {
+  create: (input) => (hasApiBackend() ? create${n.entity}(input) : Promise.resolve(null)),
+  update: (id, input) => (hasApiBackend() ? update${n.entity}(id, input) : Promise.resolve(null)),
+  remove: (id) => (hasApiBackend() ? remove${n.entity}(id) : Promise.resolve()),
+};
+
+export const ${n.storeName} = create${n.entity}ListStore(
+  ${ENTITY}_CATALOG,
+  ${ENTITY}_PAGE_SIZE,
+  source,
+  writer,
+);
+`;
+}
+
+/* --------------------------------- 领域单测 -------------------------------- */
+function domainTestSource(n) {
+  const { entity, fields, statusField, nameField } = n;
+  const statusFieldMeta = fields.find((field) => field.key === statusField);
+  const { enumFields, textLikeFields, numberFields, dateFields, inputFields } = n.groups;
+  // 字符串兜底断言覆盖文本、多行文本与日期（缺失时都是 ''）
+  const stringFields = [...textLikeFields, ...dateFields];
+  const firstStatus = statusFieldMeta.options[0].value;
+  const secondStatus = statusFieldMeta.options[1]?.value ?? firstStatus;
+  const firstEnum = enumFields[0];
+  const secondEnumValue = firstEnum.options[1]?.value ?? firstEnum.options[0].value;
+  const statusValues = statusFieldMeta.options.map((option) => option.value);
+
+  /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
+  const draftValue = (field) => {
+    if (field.type === 'enum') return q(field.options[0].value);
+    if (field.type === 'number') {
+      if (field.min !== undefined && field.max !== undefined)
+        return q(String((field.min + field.max) / 2));
+      return q(String(field.min ?? field.max ?? 1));
+    }
+    if (field.type === 'date') return q('2026-12-01');
+    return q(`${field.label}样例`);
+  };
+
+  const draftOk = ['{'];
+  for (const field of fields) {
+    draftOk.push(`    ${field.key}: ${draftValue(field)},`);
+  }
+  draftOk.push('  }');
+
+  return `import { describe, expect, it, vi } from 'vitest';
+import { configureApi } from '@tdesignui/shared';
+import { fetch${entity}s } from './${n.fileBase}-api';
+import {
+  DEFAULT_${n.entity.toUpperCase()}_FILTER,
+  ${n.entity.toUpperCase()}_ALL,
+  ${n.entity.toUpperCase()}_CATALOG,
+  create${entity}ListStore,
+  createEmpty${entity}Draft,
+  is${entity}DraftValid,
+  match${entity},
+  next${entity}Id,
+  summarize${entity}s,
+  to${entity}Draft,
+  to${entity}Input,
+  validate${entity}Draft,
+  type ${entity}Filter,
+  type ${entity}Page,
+  type ${entity}Query,
+} from './${n.fileBase}';
+
+const first = ${n.entity.toUpperCase()}_CATALOG[0];
+const later = ${n.entity.toUpperCase()}_CATALOG[1] ?? first;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('${n.title}领域：筛选', () => {
+  it('默认筛选命中全部', () => {
+    expect(match${entity}(first, DEFAULT_${n.entity.toUpperCase()}_FILTER)).toBe(true);
+  });
+
+  it('关键字匹配编号与文本字段', () => {
+    const byId = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, keyword: first.id };
+    expect(match${entity}(first, byId)).toBe(true);
+  });
+
+  it('枚举筛选按取值过滤', () => {
+    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${firstEnum.key}: ${q(secondEnumValue)} };
+    expect(match${entity}(first, filter)).toBe(first.${firstEnum.key} === ${q(secondEnumValue)});
+  });
+
+  it('全部取值不过滤', () => {
+    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${statusField}: ${n.entity.toUpperCase()}_ALL };
+    expect(match${entity}(first, filter)).toBe(true);
+  });
+});
+
+describe('${n.title}领域：统计与编号', () => {
+  it('按状态汇总数量', () => {
+    const summary = summarize${entity}s(${n.entity.toUpperCase()}_CATALOG);
+    const total = ${statusFieldMeta.options.map((option) => `summary[${q(option.value)}]`).join(' + ')};
+    expect(total).toBe(${n.entity.toUpperCase()}_CATALOG.length);
+  });
+
+  it('编号在最大序号上递增', () => {
+    const id = next${entity}Id(${n.entity.toUpperCase()}_CATALOG);
+    expect(id.startsWith(${q(n.idPrefix)})).toBe(true);
+    expect(${n.entity.toUpperCase()}_CATALOG.some((item) => item.id === id)).toBe(false);
+  });
+});
+
+describe('${n.title}领域：列表状态机', () => {
+  it('筛选后页码回到 1，结果只含命中的行', () => {
+    const store = create${entity}ListStore();
+    store.set${cap(statusField)}(${q(secondStatus)});
+    const snapshot = store.get();
+    expect(snapshot.page).toBe(1);
+    expect(snapshot.result.rows.every((row) => row.${statusField} === ${q(secondStatus)})).toBe(true);
+  });
+
+  it('新增排在最前，编号不重复', async () => {
+    const store = create${entity}ListStore();
+    const before = store.get().totalItems;
+    const created = await store.add${entity}(to${entity}Input(${draftOk.join('\n  ')}), new Date(2026, 0, 2));
+    expect(created).not.toBeNull();
+    expect(store.get().totalItems).toBe(before + 1);
+    expect(store.get().result.rows[0].id).toBe(created?.id);
+    expect(created?.updatedAt).toBe('2026-01-02');
+  });
+
+  it('修改不换编号、刷新日期', async () => {
+    const store = create${entity}ListStore();
+    const target = ${n.entity.toUpperCase()}_CATALOG[0];
+    const updated = await store.update${entity}(target.id, ${entity === '' ? '' : `to${entity}Input(${draftOk.join('\n    ')})`}, new Date(2026, 1, 3));
+    expect(updated?.id).toBe(target.id);
+    expect(updated?.updatedAt).toBe('2026-02-03');
+  });
+
+  it('删除后总数减一，找不到返回 false', async () => {
+    const store = create${entity}ListStore();
+    const target = ${n.entity.toUpperCase()}_CATALOG[0];
+    expect(await store.remove${entity}(target.id)).toBe(true);
+    expect(await store.remove${entity}(target.id)).toBe(false);
+  });
+
+  it('写远端失败时本地不动，错误交给页面', async () => {
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.reject(new Error('后端 500')),
+      update: () => Promise.reject(new Error('后端 500')),
+      remove: () => Promise.reject(new Error('后端 500')),
+    });
+    const before = store.get().totalItems;
+
+    expect(await store.add${entity}(to${entity}Input(${draftOk.join('\n    ')}))).toBeNull();
+    expect(store.get().totalItems).toBe(before);
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toBe('后端 500');
+
+    // 成功的写入会把错误状态清掉
+    const store2 = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+    });
+    expect(await store2.add${entity}(to${entity}Input(${draftOk.join('\n    ')}))).not.toBeNull();
+    expect(store2.get().error).toBe('');
+  });
+
+  it('订阅能收到快照，取消后不再收到', () => {
+    const store = create${entity}ListStore();
+    const seen: number[] = [];
+    const stop = store.subscribe((snapshot) => seen.push(snapshot.totalItems));
+    store.setPage(2);
+    stop();
+    store.setPage(1);
+    expect(seen.length).toBe(1);
+  });
+});
+
+describe('${n.title}领域：表单校验', () => {
+  it('空草稿必填项全部报错', () => {
+    const errors = validate${entity}Draft(createEmpty${entity}Draft());
+    expect(is${entity}DraftValid(errors)).toBe(false);
+    for (const key of [${inputFields
+      .filter((field) => field.required)
+      .map((field) => q(field.key))
+      .join(', ')}]) {
+      expect(errors[key as keyof typeof errors]).toBeTruthy();
+    }
+  });
+
+  it('名称重名会被拦下，排除自己则不报', () => {
+    const draft = { ...createEmpty${entity}Draft(), ${nameField}: ${q(n.seed[0][nameField] ?? '样例')} };
+    expect(validate${entity}Draft(draft, [${q(n.seed[0][nameField] ?? '样例')}]).${nameField}).toBeTruthy();
+    expect(validate${entity}Draft(draft, []).${nameField}).toBeUndefined();
+  });
+
+  it('合法草稿转 input 时会去空格', () => {
+    const draft = to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]);
+    const input = to${entity}Input(draft);
+    ${textLikeFields.map((field) => `expect(input.${field.key}).toBe(input.${field.key}.trim());`).join('\n    ')}
+  });
+${
+  numberFields.length > 0
+    ? `
+  it('数字字段要拦非数字与越界值', () => {
+    const base = validate${entity}Draft(to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]));
+    expect(base.${numberFields[0].key}).toBeUndefined();
+
+    const notANumber = validate${entity}Draft({
+      ...to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]),
+      ${numberFields[0].key}: 'abc',
+    });
+    expect(notANumber.${numberFields[0].key}).toBeTruthy();
+
+${
+  numberFields[0].max !== undefined
+    ? `    const tooBig = validate${entity}Draft({
+      ...to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]),
+      ${numberFields[0].key}: String(${numberFields[0].max} + 1),
+    });
+    expect(tooBig.${numberFields[0].key}).toBeTruthy();
+
+`
+    : ''
+}    // 草稿里是字符串，转 input 时必须已经变成 number
+    expect(typeof to${entity}Input(to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0])).${numberFields[0].key}).toBe('number');
+  });
+`
+    : ''
+}${
+    dateFields.length > 0
+      ? `
+  it('日期字段要拦格式不对的值', () => {
+    const base = validate${entity}Draft(to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]));
+    expect(base.${dateFields[0].key}).toBeUndefined();
+
+    const badFormat = validate${entity}Draft({
+      ...to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]),
+      ${dateFields[0].key}: '2026/12/01',
+    });
+    expect(badFormat.${dateFields[0].key}).toBeTruthy();
+  });
+`
+      : ''
+  }
+});
+
+describe('${n.title}数据源：接口回包映射', () => {
+  it('后端行转成列表项，缺字段与非法枚举都走兜底', async () => {
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            rows: [{ id: 7, ${stringFields[0]?.key ?? 'id'}: '来自后端' }],
+            total: 42,
+            summary: { ${statusValues.map((value, index) => `${q(value)}: ${index + 1}`).join(', ')} },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    });
+
+    const page = await fetch${entity}s();
+    expect(page.total).toBe(42);
+    expect(page.summary).toEqual({ ${statusValues.map((value, index) => `${q(value)}: ${index + 1}`).join(', ')} });
+    const rows = page.rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('7');
+    expect(rows[0].${stringFields[0]?.key ?? 'id'}).toBe('来自后端');
+    for (const field of [${stringFields
+      .slice(1)
+      .map((field) => q(field.key))
+      .join(', ')}] as const) {
+      expect(rows[0][field]).toBe('');
+    }
+${numberFields
+  .map(
+    (field) =>
+      `    expect(rows[0].${field.key}).toBe(0); // 后端没给数字就兜成 0，别让列表出现 undefined`,
+  )
+  .join('\n')}
+${enumFields
+  .map(
+    (field) =>
+      `    expect(rows[0].${field.key}).toBe(${q(field.options[0].value)}); // 非法/缺失取第一个选项`,
+  )
+  .join('\n')}
+
+    configureApi({ baseUrl: '' });
+  });
+
+  it('query 原样拼进查询串，total 缺失时退回本页行数', async () => {
+    const urls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ rows: [first] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    const query: ${entity}Query = {
+      ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+      keyword: '来自后端',
+      ${firstEnum.key}: ${q(firstEnum.options[0].value)},
+      page: 2,
+      pageSize: 10,
+    };
+    const page = await fetch${entity}s(query);
+    expect(page.rows).toHaveLength(1);
+    expect(page.total).toBe(1);
+    expect(page.summary).toBeUndefined(); // 没给 summary 就让页面显示占位，不要编数字
+    expect(urls[0]).toContain('page=2');
+    expect(urls[0]).toContain('pageSize=10');
+    expect(urls[0]).toContain(${q(`${firstEnum.key}=${firstEnum.options[0].value}`)});
+    // 「全部」是界面占位，不该出现在请求里
+    expect(urls[0]).not.toContain(encodeURIComponent(${n.entity.toUpperCase()}_ALL));
+
+    configureApi({ baseUrl: '' });
+  });
+});
+
+describe('${n.title}领域：远端分页状态机', () => {
+  const makeSource = (pages: ${entity}Page[]) => {
+    const source = vi.fn<(${entity}Query) => Promise<${entity}Page>>();
+    pages.forEach((page) => source.mockResolvedValueOnce(page));
+    return source;
+  };
+
+  it('首屏带默认筛选请求第一页，快照吃 rows / total / summary', async () => {
+    const source = makeSource([
+      { rows: [first, later], total: 25, summary: { ${statusValues.map((value, index) => `${q(value)}: ${index === 0 ? 2 : 0}`).join(', ')} } },
+    ]);
+    const store = create${entity}ListStore([], 10, source);
+    expect(store.get().status).toBe('loading');
+
+    await store.refresh();
+    const snapshot = store.get();
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, pageSize: 10 }),
+    );
+    expect(snapshot.status).toBe('ready');
+    expect(snapshot.result.rows).toHaveLength(2);
+    expect(snapshot.totalItems).toBe(25);
+    expect(snapshot.result.totalPages).toBe(3);
+    expect(snapshot.summaryKnown).toBe(true);
+    expect(snapshot.summary[${q(statusValues[0])}]).toBe(2);
+  });
+
+  it('翻页与改筛选都会重新请求，改筛选回到第一页', async () => {
+    const source = makeSource([
+      { rows: [first], total: 25 },
+      { rows: [later], total: 25 },
+      { rows: [], total: 0 },
+    ]);
+    const store = create${entity}ListStore([], 10, source);
+    await store.refresh();
+
+    store.setPage(3);
+    await settle();
+    expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }));
+
+    store.set${cap(enumFields[0].key)}(${q(firstEnum.options[0].value)});
+    await settle();
+    expect(source).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, ${firstEnum.key}: ${q(firstEnum.options[0].value)} }),
+    );
+    // 远端没给 summary 时页面显示占位，而不是拿当前页瞎算
+    expect(store.get().summaryKnown).toBe(false);
+  });
+
+  it('请求失败保留上一页数据，只把错误交给页面', async () => {
+    const source = makeSource([{ rows: [first], total: 25 }]);
+    source.mockRejectedValueOnce(new Error('后端 502'));
+    const store = create${entity}ListStore([], 10, source);
+    await store.refresh();
+    expect(store.get().result.rows).toHaveLength(1);
+
+    await store.refresh();
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toBe('后端 502');
+    expect(store.get().result.rows).toHaveLength(1); // 失败不清空
+  });
+});
+`;
+}
+
+/* ---------------------------------- 页面 ---------------------------------- */
+
+function vuePageSource(n) {
+  const { entity, fields, statusField, entityLabel, title, unit } = n;
+  const statusFieldMeta = fields.find((field) => field.key === statusField);
+  const enumFields = fields.filter((field) => field.type === 'enum');
+  const ALL = `${n.entity.toUpperCase()}_ALL`;
+  const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+
+  return `<script lang="ts" setup>
+import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
+import type {
+  FormField,
+  ListAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
+import {
+  ${ALL},
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  ${enumFields.map((field) => enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')).join(',\n  ')},
+  ${n.storeName},
+  createEmpty${entity}Draft,
+  is${entity}DraftValid,
+  ${n.entity.toUpperCase()}_PERMISSION_WRITE,
+  to${entity}Draft,
+  to${entity}Input,
+  validate${entity}Draft,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${lowerFirst(entity)}${cap(statusField)}Theme,
+  type ${entity}Draft,
+  type ${entity}DraftErrors,
+  type ${entity}Item,
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+  ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
+} from '@tdesignui/demo-domain';
+import { allows } from '@tdesignui/shared';
+import { useAuth } from '../useAuth';
+
+// 列表状态机来自领域包的共享单例：同一页面里的增删改查都订阅这一份状态
+const store = ${n.storeName};
+const snapshot = ref(store.get());
+onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
+onMounted(() => void store.refresh());
+
+// 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
+const auth = useAuth();
+const canWrite = computed(() => allows(auth.value, ${n.entity.toUpperCase()}_PERMISSION_WRITE));
+
+const stats = computed<StatItem[]>(() => {
+  const { totalItems, summary, summaryKnown, result } = snapshot.value;
+  return [
+    { key: 'total', label: '共', value: \`\${totalItems} ${unit}\`, theme: 'primary' },
+${statusFieldMeta.options
+  .map(
+    (option) =>
+      `    { key: ${q(option.value)}, label: ${q(option.label)}, value: summaryKnown ? summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
+  )
+  .join('\n')}
+    { key: 'matched', label: '匹配结果', value: result.total, variant: 'outline' },
+  ];
+});
+
+${enumFields
+  .map(
+    (field) =>
+      `const ${field.key}Text = (value: string) =>\n  value === ${ALL} ? '全部${field.label}' : ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)});`,
+  )
+  .join('\n\n')}
+
+const filters = computed<QueryField[]>(() => {
+  const { keyword } = snapshot.value.filter;
+  return [
+    { key: 'keyword', type: 'input', value: keyword, placeholder: ${q(n.keywordHint)} },
+${enumFields
+  .map(
+    (field) => `    {
+      key: ${q(field.key)},
+      type: 'tags',
+      label: ${q(field.label)},
+      options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
+      value: snapshot.value.filter.${field.key},
+      text: ${field.key}Text,
+    },`,
+  )
+  .join('\n')}
+  ];
+});
+
+const columns: ListColumn<${entity}Item>[] = [
+  { key: 'id', label: '编号', width: '96px' },
+${fields
+  .map((field) => {
+    if (field.type === 'number') {
+      return `  { key: ${q(field.key)}, label: ${q(field.label)}, align: 'right', text: (row) => String(row.${field.key}) },`;
+    }
+    if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
+      return `  { key: ${q(field.key)}, label: ${q(field.label)} },`;
+    if (field.key === statusField) {
+      return `  {
+    key: ${q(field.key)},
+    label: ${q(field.label)},
+    tag: (row) => ({ text: ${enumLabelFn(n, field)}(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+  },`;
+    }
+    return `  {
+    key: ${q(field.key)},
+    label: ${q(field.label)},
+    text: (row) => ${enumLabelFn(n, field)}(row.${field.key}),
+  },`;
+  })
+  .join('\n')}
+  { key: 'updatedAt', label: '更新' },
+];
+
+// 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
+const actions = computed<ListAction<${entity}Item>[]>(() =>
+  canWrite.value
+    ? [
+        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        {
+          key: 'delete',
+          label: '删除',
+          theme: 'danger',
+          variant: 'text',
+          confirm: (row) => \`删除后不可恢复，确定删除「\${row.${n.nameField}}」？\`,
+        },
+      ]
+    : [],
+);
+
+const rowKey = (row: ${entity}Item) => row.id;
+
+function onFilter(key: string, value: string) {
+  if (key === 'keyword') store.setKeyword(value);
+${enumFields
+  .map(
+    (field) =>
+      `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
+  )
+  .join('\n')}
+}
+
+function onAction(key: string, row: ${entity}Item) {
+  if (!canWrite.value) return;
+  if (key === 'edit') openEdit(row);
+  else if (key === 'delete') void store.remove${entity}(row.id);
+}
+
+/*
+ * 新建 / 编辑共用同一个弹层：editingId 为空就是新建。
+ * 规则与文案来自领域包，页面只负责「什么时候显示错误」。
+ */
+const dialogVisible = ref(false);
+const editingId = ref('');
+const draft = ref<${entity}Draft>(createEmpty${entity}Draft());
+const draftErrors = ref<${entity}DraftErrors>({});
+const attempted = ref(false);
+const shown = computed(() => (attempted.value ? draftErrors.value : {}));
+// 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
+const saving = ref(false);
+const saveError = ref('');
+
+function openCreate() {
+  if (!canWrite.value) return;
+  editingId.value = '';
+  draft.value = createEmpty${entity}Draft();
+  draftErrors.value = {};
+  attempted.value = false;
+  saveError.value = '';
+  dialogVisible.value = true;
+}
+
+function openEdit(row: ${entity}Item) {
+  editingId.value = row.id;
+  draft.value = to${entity}Draft(row);
+  draftErrors.value = {};
+  attempted.value = false;
+  saveError.value = '';
+  dialogVisible.value = true;
+}
+
+function closeDialog() {
+  dialogVisible.value = false;
+  editingId.value = '';
+  saveError.value = '';
+}
+
+function revalidate() {
+  draftErrors.value = validate${entity}Draft(draft.value, store.names(editingId.value));
+}
+
+const formFields = computed<FormField[]>(() => [
+${fields
+  .map((field) => {
+    if (field.type !== 'enum') {
+      const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
+      return `  {
+    key: ${q(field.key)},
+    type: 'input',
+${inputType}
+    label: ${q(field.label)},
+    value: draft.value.${field.key},
+    placeholder: ${q(field.placeholder ?? '')},
+    hint: ${q(field.hint ?? '')},
+    error: shown.value.${field.key},
+  },`;
+    }
+    return `  {
+    key: ${q(field.key)},
+    type: 'tags',
+    label: ${q(field.label)},
+    options: ${enumConstName(n, field)}.map((option) => option.value),
+    value: draft.value.${field.key},
+    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
+    error: shown.value.${field.key},
+  },`;
+  })
+  .join('\n')}
+]);
+
+function onFieldChange(key: string, value: string) {
+  draft.value = { ...draft.value, [key]: value } as ${entity}Draft;
+  if (attempted.value) revalidate();
+}
+
+async function save() {
+  attempted.value = true;
+  revalidate();
+  if (!is${entity}DraftValid(draftErrors.value) || saving.value) return;
+
+  saving.value = true;
+  saveError.value = '';
+  const input = to${entity}Input(draft.value);
+  const result =
+    editingId.value === ''
+      ? await store.add${entity}(input)
+      : await store.update${entity}(editingId.value, input);
+  saving.value = false;
+
+  if (!result) {
+    saveError.value = store.get().error || '保存失败，请稍后重试';
+    return;
+  }
+  closeDialog();
+}
+</script>
+
+<template>
+  <ListPage
+    title=${JSON.stringify(title)}
+    subtitle=${JSON.stringify(n.subtitle)}
+    :stats="stats"
+    :query="filters"
+    filter-reset-label="重置条件"
+    list-title=${JSON.stringify(`${entityLabel}列表`)}
+    :columns="columns"
+    :rows="snapshot.result.rows"
+    :row-key="rowKey"
+    :actions="actions"
+    :page="snapshot.page"
+    :page-size="snapshot.pageSize"
+    :total="snapshot.result.total"
+    :status="snapshot.status"
+    :error="snapshot.error"
+    empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+    @filter-change="onFilter"
+    @filter-reset="store.reset()"
+    @page-change="store.setPage"
+    @retry="store.refresh()"
+    @action="onAction"
+  >
+    <template #toolbar>
+      <t-button v-if="canWrite" theme="primary" @click="openCreate">新建${entityLabel}</t-button>
+    </template>
+  </ListPage>
+
+  <t-dialog
+    v-if="dialogVisible"
+    visible
+    :header="editingId === '' ? '新建${entityLabel}' : \`编辑${entityLabel} · \${editingId}\`"
+    :footer="false"
+    width="520px"
+    @close="closeDialog"
+  >
+    <FormSection
+      :fields="formFields"
+      :error="saveError"
+      :submitting="saving"
+      hint=${JSON.stringify(hintText)}
+      @change="onFieldChange"
+      @submit="save"
+      @cancel="closeDialog"
+    />
+  </t-dialog>
+</template>
+`;
+}
+
+function reactPageSource(n) {
+  const { entity, fields, statusField, entityLabel, title, unit } = n;
+  const statusFieldMeta = fields.find((field) => field.key === statusField);
+  const enumFields = fields.filter((field) => field.type === 'enum');
+  const ALL = `${n.entity.toUpperCase()}_ALL`;
+  const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+
+  return `import { useEffect, useState } from 'react';
+import { Button, Dialog } from 'tdesign-react';
+import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import type {
+  FormField,
+  ListAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
+import {
+  ${ALL},
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  ${enumFields.map((field) => enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')).join(',\n  ')},
+  ${n.storeName},
+  createEmpty${entity}Draft,
+  is${entity}DraftValid,
+  ${n.entity.toUpperCase()}_PERMISSION_WRITE,
+  to${entity}Draft,
+  to${entity}Input,
+  validate${entity}Draft,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${lowerFirst(entity)}${cap(statusField)}Theme,
+  type ${entity}Draft,
+  type ${entity}DraftErrors,
+  type ${entity}Item,
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+  ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
+} from '@tdesignui/demo-domain';
+import { allows } from '@tdesignui/shared';
+import { useAuth } from '../useAuth';
+
+/** ${title}：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
+export default function ${n.pageComponent}() {
+  const store = ${n.storeName};
+  const [snapshot, setSnapshot] = useState(() => store.get());
+
+  useEffect(() => store.subscribe(setSnapshot), [store]);
+  useEffect(() => {
+    void store.refresh();
+  }, [store]);
+
+  // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
+  const canWrite = allows(useAuth(), ${n.entity.toUpperCase()}_PERMISSION_WRITE);
+
+  const stats: StatItem[] = [
+    { key: 'total', label: '共', value: \`\${snapshot.totalItems} ${unit}\`, theme: 'primary' },
+${statusFieldMeta.options
+  .map(
+    (option) =>
+      `    { key: ${q(option.value)}, label: ${q(option.label)}, value: snapshot.summaryKnown ? snapshot.summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
+  )
+  .join('\n')}
+    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+  ];
+
+${enumFields
+  .map(
+    (field) =>
+      `  const ${field.key}Text = (value: string) =>\n    value === ${ALL} ? '全部${field.label}' : ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)});`,
+  )
+  .join('\n\n')}
+
+  const filters: QueryField[] = [
+    { key: 'keyword', type: 'input', value: snapshot.filter.keyword, placeholder: ${q(n.keywordHint)} },
+${enumFields
+  .map(
+    (field) => `    {
+      key: ${q(field.key)},
+      type: 'tags',
+      label: ${q(field.label)},
+      options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
+      value: snapshot.filter.${field.key},
+      text: ${field.key}Text,
+    },`,
+  )
+  .join('\n')}
+  ];
+
+  const columns: ListColumn<${entity}Item>[] = [
+    { key: 'id', label: '编号', width: '96px' },
+${fields
+  .map((field) => {
+    if (field.type === 'number') {
+      return `    { key: ${q(field.key)}, label: ${q(field.label)}, align: 'right', text: (row) => String(row.${field.key}) },`;
+    }
+    if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
+      return `    { key: ${q(field.key)}, label: ${q(field.label)} },`;
+    if (field.key === statusField) {
+      return `    {
+      key: ${q(field.key)},
+      label: ${q(field.label)},
+      tag: (row) => ({ text: ${enumLabelFn(
+        n,
+        field,
+      )}(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+    },`;
+    }
+    return `    {
+      key: ${q(field.key)},
+      label: ${q(field.label)},
+      text: (row) => ${enumLabelFn(n, field)}(row.${field.key}),
+    },`;
+  })
+  .join('\n')}
+    { key: 'updatedAt', label: '更新' },
+  ];
+
+  // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
+  const actions: ListAction<${entity}Item>[] = canWrite
+    ? [
+        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        {
+          key: 'delete',
+          label: '删除',
+          theme: 'danger',
+          variant: 'text',
+          confirm: (row) => \`删除后不可恢复，确定删除「\${row.${n.nameField}}」？\`,
+        },
+      ]
+    : [];
+
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [editingId, setEditingId] = useState('');
+  const [draft, setDraft] = useState<${entity}Draft>(() => createEmpty${entity}Draft());
+  const [draftErrors, setDraftErrors] = useState<${entity}DraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const shown: ${entity}DraftErrors = attempted ? draftErrors : {};
+
+  const openCreate = () => {
+    if (!canWrite) return;
+    setEditingId('');
+    setDraft(createEmpty${entity}Draft());
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const openEdit = (row: ${entity}Item) => {
+    setEditingId(row.id);
+    setDraft(to${entity}Draft(row));
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const closeDialog = () => {
+    setDialogVisible(false);
+    setEditingId('');
+    setSaveError('');
+  };
+
+  const onFilter = (key: string, value: string) => {
+    if (key === 'keyword') store.setKeyword(value);
+${enumFields
+  .map(
+    (field) =>
+      `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
+  )
+  .join('\n')}
+  };
+
+  const onAction = (key: string, row: ${entity}Item) => {
+    if (!canWrite) return;
+    if (key === 'edit') openEdit(row);
+    else if (key === 'delete') void store.remove${entity}(row.id);
+  };
+
+  const formFields: FormField[] = [
+${fields
+  .map((field) => {
+    if (field.type !== 'enum') {
+      const inputType = field.type === 'text' ? '' : `      inputType: ${q(field.type)},`;
+      return `    {
+      key: ${q(field.key)},
+      type: 'input',
+${inputType}
+      label: ${q(field.label)},
+      value: draft.${field.key},
+      placeholder: ${q(field.placeholder ?? '')},
+      hint: ${q(field.hint ?? '')},
+      error: shown.${field.key},
+    },`;
+    }
+    return `    {
+      key: ${q(field.key)},
+      type: 'tags',
+      label: ${q(field.label)},
+      options: ${enumConstName(n, field)}.map((option) => option.value),
+      value: draft.${field.key},
+      text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
+      error: shown.${field.key},
+    },`;
+  })
+  .join('\n')}
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const merged = { ...draft, [key]: value } as ${entity}Draft;
+    setDraft(merged);
+    if (attempted) setDraftErrors(validate${entity}Draft(merged, store.names(editingId)));
+  };
+
+  const save = async () => {
+    setAttempted(true);
+    const errors = validate${entity}Draft(draft, store.names(editingId));
+    setDraftErrors(errors);
+    if (!is${entity}DraftValid(errors) || saving) return;
+
+    setSaving(true);
+    setSaveError('');
+    const input = to${entity}Input(draft);
+    const result =
+      editingId === ''
+        ? await store.add${entity}(input)
+        : await store.update${entity}(editingId, input);
+    setSaving(false);
+
+    if (!result) {
+      setSaveError(store.get().error || '保存失败，请稍后重试');
+      return;
+    }
+    closeDialog();
+  };
+
+  return (
+    <>
+      <ListPage
+        title=${JSON.stringify(title)}
+        subtitle=${JSON.stringify(n.subtitle)}
+        stats={stats}
+        query={filters}
+        filterResetLabel="重置条件"
+        listTitle=${JSON.stringify(`${entityLabel}列表`)}
+        columns={columns}
+        rows={snapshot.result.rows}
+        rowKey={(row) => row.id}
+        actions={actions}
+        page={snapshot.page}
+        pageSize={snapshot.pageSize}
+        total={snapshot.result.total}
+        status={snapshot.status}
+        error={snapshot.error}
+        emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+        onFilterChange={onFilter}
+        onFilterReset={() => store.reset()}
+        onPageChange={(page) => store.setPage(page)}
+        onRetry={() => void store.refresh()}
+        onAction={onAction}
+        toolbar={
+          canWrite ? (
+            <Button theme="primary" onClick={openCreate}>
+              新建${entityLabel}
+            </Button>
+          ) : null
+        }
+      />
+
+      {dialogVisible ? (
+        <Dialog
+          visible
+          header={editingId === '' ? '新建${entityLabel}' : \`编辑${entityLabel} · \${editingId}\`}
+          footer={false}
+          width="520px"
+          onClose={closeDialog}
+        >
+          <FormSection
+            fields={formFields}
+            hint=${JSON.stringify(hintText)}
+            error={saveError}
+            submitting={saving}
+            onChange={onFieldChange}
+            onSubmit={save}
+            onCancel={closeDialog}
+          />
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
+`;
+}
+
+/* ------------------------------- 路由 / 导出 ------------------------------- */
+
+async function patchByMarker(file, marker, snippet) {
+  const text = await readFile(file, 'utf8');
+  if (text.includes(snippet.trim())) return false;
+  const lines = text.split('\n');
+  const index = lines.findIndex((line) => line.includes(marker));
+  if (index === -1) throw new Error(`找不到注入标记「${marker}」：${path.relative(rootDir, file)}`);
+  lines.splice(index + 1, 0, snippet);
+  await writeFile(file, lines.join('\n'), 'utf8');
+  return true;
+}
+
+async function writeFormatted(file, source) {
+  // prettier 3 的 format 不会自动读配置，要显式解析一次，否则生成物与仓库风格不一致
+  const config = (await resolveConfig(file)) ?? {};
+  const formatted = await format(source, { ...config, filepath: file });
+  await writeFile(file, formatted, 'utf8');
+}
+
+async function exists(target) {
+  try {
+    await stat(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------------------------------- main ---------------------------------- */
+
+async function main() {
+  const { specPath, flags } = parseArgs(process.argv.slice(2));
+  const stack = flags.stack ?? 'both';
+  if (!['both', 'vue', 'react'].includes(stack))
+    throw new Error(`--stack 只能是 both / vue / react`);
+  const n = normalize(await loadSpec(specPath));
+
+  const targets = [];
+  const domainDir = path.join(rootDir, 'packages/demo-domain/src');
+  targets.push({ file: path.join(domainDir, `${n.fileBase}.ts`), source: domainSource(n) });
+  targets.push({
+    file: path.join(domainDir, `${n.fileBase}-api.ts`),
+    source: apiSource(n),
+  });
+  targets.push({
+    file: path.join(domainDir, `${n.fileBase}-store.ts`),
+    source: storeSource(n),
+  });
+  targets.push({
+    file: path.join(domainDir, `${n.fileBase}.test.ts`),
+    source: domainTestSource(n),
+  });
+  if (stack !== 'react') {
+    targets.push({
+      file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.vue`),
+      source: vuePageSource(n),
+    });
+  }
+  if (stack !== 'vue') {
+    targets.push({
+      file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.tsx`),
+      source: reactPageSource(n),
+    });
+  }
+
+  for (const target of targets) {
+    if (await exists(target.file)) {
+      throw new Error(`已存在，拒绝覆盖：${path.relative(rootDir, target.file)}（删掉后重跑）`);
+    }
+  }
+
+  for (const target of targets) {
+    await mkdir(path.dirname(target.file), { recursive: true });
+    await writeFormatted(target.file, target.source);
+    console.log(`✓ ${path.relative(rootDir, target.file)}`);
+  }
+
+  const patches = [
+    {
+      file: path.join(domainDir, 'index.ts'),
+      marker: 'gen:feature exports',
+      snippet: `export * from './${n.fileBase}';\nexport * from './${n.fileBase}-api';\nexport * from './${n.fileBase}-store';`,
+    },
+    {
+      file: path.join(domainDir, 'routes.ts'),
+      marker: 'gen:feature routes',
+      snippet: `  { key: '${n.fileBase}', path: '/${n.fileBase}', title: '${n.title}', navLabel: '${n.navLabel}' },`,
+    },
+  ];
+  if (stack !== 'react') {
+    patches.push(
+      {
+        file: path.join(rootDir, 'apps/vue/src/router.ts'),
+        marker: 'gen:feature imports',
+        snippet: `import ${n.pageComponent} from './pages/${n.pageComponent}.vue';`,
+      },
+      {
+        file: path.join(rootDir, 'apps/vue/src/router.ts'),
+        marker: 'gen:feature pages',
+        snippet: `  ${n.fileBase}: ${n.pageComponent},`,
+      },
+    );
+  }
+  if (stack !== 'vue') {
+    patches.push(
+      {
+        file: path.join(rootDir, 'apps/react/src/App.tsx'),
+        marker: 'gen:feature imports',
+        snippet: `import ${n.pageComponent} from './pages/${n.pageComponent}';`,
+      },
+      {
+        file: path.join(rootDir, 'apps/react/src/App.tsx'),
+        marker: 'gen:feature pages',
+        snippet: `  ${n.fileBase}: ${n.pageComponent},`,
+      },
+    );
+  }
+
+  for (const patch of patches) {
+    const changed = await patchByMarker(patch.file, patch.marker, patch.snippet);
+    console.log(`${changed ? '✓ 注册' : '· 已注册'} ${path.relative(rootDir, patch.file)}`);
+  }
+
+  console.log(`
+下一步：
+  npm run typecheck && npm test && npm run lint && npm run build:all`);
+}
+
+main().catch((error) => {
+  console.error(`\n✗ ${error.message}`);
+  process.exit(1);
+});

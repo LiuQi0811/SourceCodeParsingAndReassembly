@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Dialog,
-  Divider,
-  Input,
-  Pagination,
-  Popconfirm,
-  Space,
-  Tag,
-} from 'tdesign-react';
+import { Dialog } from 'tdesign-react';
+import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import type {
+  FormField,
+  ListAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
 import {
   ALL,
   APP_CATEGORIES,
@@ -25,15 +22,44 @@ import {
   toAppDraft,
   toAppInput,
   validateAppDraft,
-  type AppCategory,
   type AppDraft,
   type AppDraftErrors,
   type AppItem,
   type AppStatus,
   type CategoryFilter,
+  type StatusFilter,
 } from '@tdesignui/demo-domain';
-import { EmptyState, PageHero, StatBar, TagPicker } from '@tdesignui/ui-kit/react';
-import type { StatItem } from '@tdesignui/ui-kit/contract';
+
+const categoryText = (value: string) => (value === ALL ? '全部分类' : value);
+const statusText = (value: string) =>
+  value === ALL ? '全部状态' : statusLabel(value as AppStatus);
+
+// 列与操作是静态声明：改列不改逻辑
+const columns: ListColumn<AppItem>[] = [
+  { key: 'id', label: '编号', width: '96px' },
+  { key: 'name', label: '应用名' },
+  { key: 'category', label: '分类' },
+  { key: 'owner', label: '负责人' },
+  {
+    key: 'status',
+    label: '状态',
+    tag: (row) => ({ text: statusLabel(row.status), theme: statusTheme(row.status) }),
+  },
+  { key: 'updatedAt', label: '更新' },
+];
+
+const actions: ListAction<AppItem>[] = [
+  { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+  {
+    key: 'delete',
+    label: '删除',
+    theme: 'danger',
+    variant: 'text',
+    confirm: (row) => `删除后不可恢复，确定删除「${row.name}」？`,
+  },
+];
+
+const rowKey = (row: AppItem) => row.id;
 
 export default function AppsPage() {
   // 列表状态机来自 demo-domain 的共享单例：新建页写入后，这里订阅会立刻收到新快照
@@ -45,17 +71,37 @@ export default function AppsPage() {
     void store.refresh();
   }, [store]);
 
-  const categoryText = (value: string) => (value === ALL ? '全部分类' : value);
-  const statusText = (value: string) =>
-    value === ALL ? '全部状态' : statusLabel(value as AppStatus);
-
-  // 概览条交给 ui-kit 渲染，这里只负责把快照算成格子
-  const statItems: StatItem[] = [
+  const stats: StatItem[] = [
     { key: 'total', label: '共', value: `${snapshot.totalItems} 个应用`, theme: 'primary' },
     { key: 'online', label: '已上线', value: snapshot.summary.online, theme: 'success' },
     { key: 'building', label: '构建中', value: snapshot.summary.building, theme: 'warning' },
     { key: 'offline', label: '已下线', value: snapshot.summary.offline, theme: 'default' },
     { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+  ];
+
+  const filters: QueryField[] = [
+    {
+      key: 'keyword',
+      type: 'input',
+      value: snapshot.filter.keyword,
+      placeholder: '搜索应用名 / 编号 / 负责人',
+    },
+    {
+      key: 'category',
+      type: 'tags',
+      label: '分类',
+      options: CATEGORY_OPTIONS,
+      value: snapshot.filter.category,
+      text: categoryText,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: STATUS_OPTIONS,
+      value: snapshot.filter.status,
+      text: statusText,
+    },
   ];
 
   /*
@@ -75,15 +121,52 @@ export default function AppsPage() {
     setEditAttempted(false);
   };
 
-  const closeEdit = () => {
-    setEditing(null);
-  };
+  const closeEdit = () => setEditing(null);
 
-  const changeEdit = (patch: Partial<AppDraft>) => {
-    const merged = { ...editDraft, ...patch };
+  const changeEdit = (key: string, value: string) => {
+    const merged = { ...editDraft, [key]: value } as AppDraft;
     setEditDraft(merged);
     if (editAttempted) setEditErrors(validateAppDraft(merged, store.names(editing?.id)));
   };
+
+  // 字段声明：值来自草稿，错误来自上一次校验；保存前不打扰用户
+  const editFields: FormField[] = [
+    {
+      key: 'name',
+      type: 'input',
+      label: '应用名',
+      value: editDraft.name,
+      placeholder: '2-20 个字，不能与已有应用重名',
+      hint: '应用名必填，2-20 个字',
+      error: editShown.name,
+    },
+    {
+      key: 'owner',
+      type: 'input',
+      label: '负责人',
+      value: editDraft.owner,
+      placeholder: '最多 10 个字',
+      hint: '填写实际负责人，列表页会展示',
+      error: editShown.owner,
+    },
+    {
+      key: 'category',
+      type: 'tags',
+      label: '分类',
+      options: APP_CATEGORIES,
+      value: editDraft.category,
+      error: editShown.category,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: APP_STATUSES,
+      value: editDraft.status,
+      text: (option) => statusLabel(option as AppStatus),
+      error: editShown.status,
+    },
+  ];
 
   const saveEdit = () => {
     if (!editing) return;
@@ -98,136 +181,37 @@ export default function AppsPage() {
   };
 
   return (
-    <div className="tds-page">
-      <PageHero
+    <>
+      <ListPage
         title="应用列表"
-        subtitle="数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，React 只负责渲染"
+        subtitle="数据、筛选、分页、状态文案全部来自 @tdesignui/demo-domain，React 只负责声明"
+        stats={stats}
+        query={filters}
+        filterResetLabel="重置条件"
+        listTitle="列表"
+        columns={columns}
+        rows={snapshot.result.rows}
+        rowKey={rowKey}
+        actions={actions}
+        page={snapshot.page}
+        pageSize={snapshot.pageSize}
+        total={snapshot.result.total}
+        status={snapshot.status}
+        error={snapshot.error}
+        emptyText="没有匹配的应用，试试放宽筛选条件"
+        onFilterChange={(key, value) => {
+          if (key === 'keyword') store.setKeyword(value);
+          else if (key === 'category') store.setCategory(value as CategoryFilter);
+          else if (key === 'status') store.setStatus(value as StatusFilter);
+        }}
+        onFilterReset={() => store.reset()}
+        onPageChange={(page) => store.setPage(page)}
+        onRetry={() => void store.refresh()}
+        onAction={(key, row) => {
+          if (key === 'edit') openEdit(row);
+          else if (key === 'delete') store.removeApp(row.id);
+        }}
       />
-
-      <div className="tds-stack--wide">
-        <Card bordered title="概览">
-          <StatBar items={statItems} />
-        </Card>
-
-        <Card bordered title="筛选">
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Input
-              value={snapshot.filter.keyword}
-              placeholder="搜索应用名 / 编号 / 负责人"
-              clearable
-              onChange={(value) => store.setKeyword(value)}
-            />
-
-            <TagPicker
-              label="分类"
-              inline
-              labelClass="tds-filter-label"
-              options={CATEGORY_OPTIONS}
-              selected={snapshot.filter.category}
-              text={categoryText}
-              onPick={(value) => store.setCategory(value as CategoryFilter)}
-            />
-
-            <TagPicker
-              label="状态"
-              inline
-              labelClass="tds-filter-label"
-              options={STATUS_OPTIONS}
-              selected={snapshot.filter.status}
-              text={statusText}
-              onPick={(value) => store.setStatus(value as AppStatus | typeof ALL)}
-            />
-
-            <Space align="center">
-              <Button variant="outline" onClick={() => store.reset()}>
-                重置条件
-              </Button>
-              <span className="tds-hint">
-                当前：{snapshot.filter.keyword || '不限关键词'} ·{' '}
-                {categoryText(snapshot.filter.category)} · {statusText(snapshot.filter.status)}
-              </span>
-            </Space>
-          </Space>
-        </Card>
-
-        <Card bordered title="列表">
-          {snapshot.status === 'loading' && snapshot.totalItems === 0 ? (
-            <Alert theme="info" message="正在加载应用数据…" />
-          ) : (
-            <>
-              {snapshot.status === 'error' ? (
-                <Space align="center" style={{ width: '100%' }}>
-                  <Alert theme="error" message={snapshot.error} />
-                  <Button size="small" variant="outline" onClick={() => void store.refresh()}>
-                    重试
-                  </Button>
-                </Space>
-              ) : null}
-
-              {snapshot.result.total === 0 ? (
-                <EmptyState
-                  description={
-                    snapshot.status === 'error'
-                      ? '数据没加载出来，点上面的重试'
-                      : '没有匹配的应用，试试放宽筛选条件'
-                  }
-                />
-              ) : (
-                <div className="tds-grid">
-                  {snapshot.result.rows.map((row) => (
-                    <div key={row.id} className="tds-item">
-                      <div className="tds-item-head">
-                        <span className="tds-item-name">{row.name}</span>
-                        <div className="tds-item-actions">
-                          <Tag theme={statusTheme(row.status)} variant="light">
-                            {statusLabel(row.status)}
-                          </Tag>
-                          <Button
-                            theme="primary"
-                            variant="text"
-                            size="small"
-                            onClick={() => openEdit(row)}
-                          >
-                            修改
-                          </Button>
-                          <Popconfirm
-                            theme="danger"
-                            content={`删除后不可恢复，确定删除「${row.name}」？`}
-                            onConfirm={() => store.removeApp(row.id)}
-                          >
-                            <Button theme="danger" variant="text" size="small">
-                              删除
-                            </Button>
-                          </Popconfirm>
-                        </div>
-                      </div>
-                      <div className="tds-item-meta">
-                        <span>{row.id}</span>
-                        <span>{row.category}</span>
-                        <span>负责人 {row.owner}</span>
-                        <span>更新 {row.updatedAt}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-
-          <Divider />
-          <div className="tds-footer">
-            <span className="tds-hint">
-              第 {snapshot.page} / {snapshot.result.totalPages} 页，每页 {snapshot.pageSize} 条
-            </span>
-            <Pagination
-              current={snapshot.page}
-              total={snapshot.result.total}
-              pageSize={snapshot.pageSize}
-              onCurrentChange={(current) => store.setPage(current)}
-            />
-          </div>
-        </Card>
-      </div>
 
       {editing ? (
         <Dialog
@@ -237,56 +221,15 @@ export default function AppsPage() {
           width={520}
           onClose={closeEdit}
         >
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Input
-              label="应用名"
-              value={editDraft.name}
-              placeholder="2-20 个字，不能与已有应用重名"
-              clearable
-              status={editShown.name ? 'error' : 'default'}
-              tips={editShown.name || '应用名必填，2-20 个字'}
-              onChange={(value) => changeEdit({ name: value })}
-            />
-
-            <Input
-              label="负责人"
-              value={editDraft.owner}
-              placeholder="最多 10 个字"
-              clearable
-              status={editShown.owner ? 'error' : 'default'}
-              tips={editShown.owner || '填写实际负责人，列表页会展示'}
-              onChange={(value) => changeEdit({ owner: value })}
-            />
-
-            <TagPicker
-              label="分类"
-              options={APP_CATEGORIES}
-              selected={editDraft.category}
-              error={editShown.category}
-              onPick={(value) => changeEdit({ category: value as AppCategory })}
-            />
-
-            <TagPicker
-              label="状态"
-              options={APP_STATUSES}
-              selected={editDraft.status}
-              text={(option) => statusLabel(option as AppStatus)}
-              error={editShown.status}
-              onPick={(value) => changeEdit({ status: value as AppStatus })}
-            />
-
-            <Space align="center">
-              <Button theme="primary" onClick={saveEdit}>
-                保存
-              </Button>
-              <Button theme="default" variant="outline" onClick={closeEdit}>
-                取消
-              </Button>
-              <span className="tds-hint">编号与列表顺序不变，更新日期刷新为今天</span>
-            </Space>
-          </Space>
+          <FormSection
+            fields={editFields}
+            hint="编号与列表顺序不变，更新日期刷新为今天"
+            onChange={changeEdit}
+            onSubmit={saveEdit}
+            onCancel={closeEdit}
+          />
         </Dialog>
       ) : null}
-    </div>
+    </>
   );
 }

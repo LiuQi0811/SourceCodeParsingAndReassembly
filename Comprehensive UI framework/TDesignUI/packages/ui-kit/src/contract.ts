@@ -33,6 +33,156 @@ export interface ErrorBoundaryProps {
   description?: string;
 }
 
+export type ListAlign = 'left' | 'center' | 'right';
+export type ListStatus = 'loading' | 'ready' | 'error';
+
+/**
+ * 列表的一列。文案与标签都由纯函数算出来 —— 领域包不用认识 DOM 和框架，
+ * 两端实现只负责把结果摆到格子里。
+ */
+export interface ListColumn<T> {
+  key: string;
+  label: string;
+  /** 列宽，如 '32%' / '180px' */
+  width?: string;
+  align?: ListAlign;
+  /** 单元格文案；不传则取 row[key] */
+  text?: (row: T) => string;
+  /** 有值就把这一列渲染成 Tag，不再走 text */
+  tag?: (row: T) => { text: string; theme?: TagTheme; variant?: TagVariant };
+}
+
+/** 行操作：when 不满足的行不渲染按钮；confirm 有值就先弹二次确认 */
+export interface ListAction<T> {
+  key: string;
+  label: string;
+  theme?: 'primary' | 'default' | 'danger';
+  variant?: 'text' | 'outline' | 'base' | 'dashed';
+  when?: (row: T) => boolean;
+  confirm?: (row: T) => string;
+}
+
+/** 查询区字段：输入框或一排可选标签，值是受控的，由调用方每次重算 */
+export interface QueryInputField {
+  key: string;
+  type: 'input';
+  value: string;
+  placeholder?: string;
+}
+
+export interface QueryTagsField {
+  key: string;
+  type: 'tags';
+  label: string;
+  options: readonly string[];
+  value: string;
+  /** 选项的展示文案；不传就直接显示原值 */
+  text?: (option: string) => string;
+}
+
+export type QueryField = QueryInputField | QueryTagsField;
+
+/**
+ * 列表页：标题区 + 概览条 + 查询区 + 表格 + 分页 + 空态/错误态 + 底部说明。
+ * 页面只声明「有哪些列、哪些操作、哪些筛选」，排列组合归组件。
+ */
+export interface ListPageProps<T> {
+  title: string;
+  subtitle?: string;
+  statsTitle?: string;
+  stats?: readonly StatItem[];
+  queryTitle?: string;
+  query?: readonly QueryField[];
+  /** 查询区右侧的重置按钮文案；不传则不渲染 */
+  filterResetLabel?: string;
+  listTitle: string;
+  columns: readonly ListColumn<T>[];
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  actions?: readonly ListAction<T>[];
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  status?: ListStatus;
+  /** 仅 status === 'error' 时有值 */
+  error?: string;
+  emptyText?: string;
+  note?: string;
+  noteAction?: string;
+}
+
+/** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
+export interface ListPageHandlers<T> {
+  onFilterChange?: (key: string, value: string) => void;
+  onFilterReset?: () => void;
+  onPageChange?: (page: number) => void;
+  onRetry?: () => void;
+  onAction?: (key: string, row: T) => void;
+  onNoteAction?: () => void;
+}
+
+/** 查询区组件的 props；列表页内部用同一份字段定义 */
+export interface QueryBarProps {
+  fields: readonly QueryField[];
+  resetLabel?: string;
+}
+
+export interface QueryBarHandlers {
+  onChange: (key: string, value: string) => void;
+  onReset?: () => void;
+}
+
+/** 表单里的一个字段：受控值 + 错误文案都由调用方算，组件只负责摆放与回传 */
+export interface FormInputField {
+  key: string;
+  type: 'input';
+  label: string;
+  value: string;
+  placeholder?: string;
+  /**
+   * 输入类型，默认 text：
+   * - password 登录页；number 数量/金额（值仍是字符串，由领域层转数字）
+   * - date 日期选择器，值形如 2026-12-01
+   * - textarea 长文本，多行、带一行说明
+   */
+  inputType?: 'text' | 'password' | 'number' | 'date' | 'textarea';
+  /** 没有错误时显示的灰色说明，如「2-20 个字」 */
+  hint?: string;
+  /** 有值则标红，并顶替 hint 显示 */
+  error?: string;
+}
+
+export interface FormTagsField {
+  key: string;
+  type: 'tags';
+  label: string;
+  options: readonly string[];
+  value: string;
+  text?: (option: string) => string;
+  error?: string;
+}
+
+export type FormField = FormInputField | FormTagsField;
+
+/** 表单区：字段列表 + 保存/取消 + 一句说明；弹层与页面共用 */
+export interface FormSectionProps {
+  fields: readonly FormField[];
+  submitLabel?: string;
+  cancelLabel?: string;
+  hint?: string;
+  /** 整段提交失败的提示，渲染在字段上方；空则不占位 */
+  error?: string;
+  /** 提交中：按钮转圈，用于挡住重复点击 */
+  submitting?: boolean;
+}
+
+/** Vue 端 emit 名为 change / submit / cancel */
+export interface FormSectionHandlers {
+  onChange: (key: string, value: string) => void;
+  onSubmit?: () => void;
+  onCancel?: () => void;
+}
+
 /**
  * 应用外壳：左侧产品名、右侧主题开关与版本徽标、可选页脚，内容区自带错误边界。
  * 导航链接与页面内容走插槽（Vue 的 #nav + 默认插槽，React 的 nav + children），
@@ -45,4 +195,13 @@ export interface AppShellProps {
   stackLabel?: string;
   /** 页脚补充文案，如「骨架由 gen:app 生成」；留空则不显示页脚 */
   hint?: string;
+  /** 当前登录用户名；不传则不显示用户区（演示模式下就不传） */
+  user?: string;
+  /** 退出按钮文案，默认「退出登录」 */
+  logoutLabel?: string;
+}
+
+/** 壳的交互回调：Vue 端 emit 名为 logout */
+export interface AppShellHandlers {
+  onLogout?: () => void;
 }

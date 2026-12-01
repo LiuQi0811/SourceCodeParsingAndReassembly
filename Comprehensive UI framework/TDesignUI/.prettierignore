@@ -1,7 +1,8 @@
 node_modules
 dist
 package-lock.json
-apps/vue/auto-imports.d.ts
-apps/vue/components.d.ts
+# 插件生成的类型声明（unplugin-auto-import / unplugin-vue-components），不该被格式化
+apps/*/auto-imports.d.ts
+apps/*/components.d.ts
 # 模板带 __TOKEN__ 占位符，按生成后的代码才判断格式
 templates

@@ -65,6 +65,15 @@
   color: var(--tds-color-text-tertiary);
 }
 
+.tds-user {
+  font-size: var(--tds-font-body);
+  color: var(--tds-color-text-secondary);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tds-main {
   padding: var(--tds-space-page);
 }
@@ -72,6 +81,29 @@
 /* ---------- 页面通用 ---------- */
 .tds-page {
   padding: 12px 0 32px;
+}
+
+/* ---------- 登录页 ---------- */
+.tds-login {
+  max-width: 420px;
+  margin: 8vh auto 0;
+  padding: 0 16px;
+}
+
+.tds-login-card {
+  background: var(--tds-color-surface);
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-md);
+  padding: 24px;
+}
+
+.tds-login-notice {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: var(--tds-radius-sm);
+  background: var(--tds-color-warning-weak);
+  color: var(--tds-color-warning);
+  font-size: var(--tds-font-meta);
 }
 
 .tds-hero {
@@ -390,4 +422,135 @@
 
 .tds-link-inline:hover {
   text-decoration: underline;
+}
+
+/* ---------- 查询区与数据表（QueryBar / ListPage） ---------- */
+.tds-query {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tds-query-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 错误提示与重试按钮同一行；加载中与空态各自占一块 */
+.tds-alert-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* 窄屏时横向滚动，列不被压扁 */
+.tds-table-wrap {
+  overflow-x: auto;
+}
+
+.tds-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--tds-font-body);
+}
+
+.tds-table th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--tds-color-border);
+  font-size: var(--tds-font-meta);
+  font-weight: 500;
+  color: var(--tds-color-text-tertiary);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tds-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--tds-color-border);
+  color: var(--tds-color-text);
+  vertical-align: middle;
+}
+
+.tds-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.tds-table tbody tr:hover td {
+  background: var(--tds-color-brand-surface);
+}
+
+.tds-table [data-align='center'] {
+  text-align: center;
+}
+
+.tds-table [data-align='right'] {
+  text-align: right;
+}
+
+.tds-table-actions-head,
+.tds-table-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tds-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tds-list-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--tds-color-border);
+}
+
+/* ---------- 表单区（FormSection）：字段竖排，操作行与说明同一行 ---------- */
+.tds-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.tds-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* 多行文本（textarea）：TDesign 的 Textarea 不带 label，这里自己排一行标签 + 说明 */
+.tds-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tds-form-label {
+  font-size: 13px;
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-form-tips {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-form-tips.is-error {
+  color: var(--tds-color-error);
+}
+
+.tds-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }

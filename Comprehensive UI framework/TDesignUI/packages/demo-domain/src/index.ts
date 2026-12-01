@@ -13,3 +13,8 @@ export * from './apps';
 export * from './app-form';
 export * from './app-api';
 export * from './app-store';
+// gen:feature exports —— 生成的领域模块会插在这行下面
+export * from './tickets';
+export * from './tickets-api';
+export * from './tickets-store';
+export * from './tickets';

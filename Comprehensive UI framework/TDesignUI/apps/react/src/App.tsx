@@ -1,25 +1,73 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
-import type { ComponentType } from 'react';
+import {
+  NavLink,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
+import type { ComponentType, ReactNode } from 'react';
 import { AppShell } from '@tdesignui/ui-kit/react';
+import { hasApiBackend, signOut } from '@tdesignui/shared';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
+import { authStore } from './api';
+import { useAuth } from './useAuth';
 import HomePage from './pages/HomePage';
 import AppsPage from './pages/AppsPage';
 import CreatePage from './pages/CreatePage';
+import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
+// gen:feature imports —— 生成页面的 import 会插在这行下面
+import TicketsPage from './pages/TicketsPage';
 
 // 路径来自 demo-domain 的路由表，组件在这里映射 —— 与 Vue 端共用同一份路径定义
 const pages: Record<string, ComponentType> = {
   home: HomePage,
   apps: AppsPage,
   create: CreatePage,
+  // gen:feature pages —— 生成的页面映射会插在这行下面
+  tickets: TicketsPage,
 };
 
+/**
+ * 登录守卫：只在「配了后端」时生效 —— 没配 VITE_API_BASE 是纯前端演示，
+ * 强制登录只会让第一次跑的人卡住。未登录跳登录页，并把原地址带上。
+ */
+function RequireAuth({ children }: { children: ReactNode }): ReactNode {
+  const location = useLocation();
+  const snapshot = useAuth();
+  if (!hasApiBackend()) return children;
+  if (snapshot.status !== 'authenticated') {
+    const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
+    return <Navigate to={`/login?redirect=${redirect}`} replace />;
+  }
+  return children;
+}
+
+/** 已登录的用户不该再看到登录页 */
+function GuestOnly({ children }: { children: ReactNode }): ReactNode {
+  const snapshot = useAuth();
+  if (hasApiBackend() && snapshot.status === 'authenticated') return <Navigate to="/" replace />;
+  return children;
+}
+
 // 壳（导航、主题开关、页脚、错误边界）由 ui-kit 提供；这里只说「品牌叫什么、链接指哪、页面是什么」
-export default function App() {
+function ShellLayout(): ReactNode {
+  const navigate = useNavigate();
+  const snapshot = useAuth();
+
+  async function logout() {
+    await signOut(authStore);
+    navigate('/login', { replace: true });
+  }
+
   return (
     <AppShell
       product={APP_SPEC.product}
       stackLabel="React 版"
+      user={snapshot.user?.name ?? ''}
+      onLogout={() => void logout()}
       nav={
         <>
           {ROUTES.map((route) => (
@@ -35,13 +83,35 @@ export default function App() {
         </>
       }
     >
-      <Routes>
+      <Outlet />
+    </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route
+        path="/login"
+        element={
+          <GuestOnly>
+            <LoginPage />
+          </GuestOnly>
+        }
+      />
+      <Route
+        element={
+          <RequireAuth>
+            <ShellLayout />
+          </RequireAuth>
+        }
+      >
         {ROUTES.map((route) => {
           const Page = pages[route.key];
           return <Route key={route.key} path={route.path} element={<Page />} />;
         })}
         <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-    </AppShell>
+      </Route>
+    </Routes>
   );
 }
