@@ -1355,6 +1355,38 @@ export function shareOfficialArticleToChat(article: QQOfficialArticle, convId: s
 	})
 }
 
+/** 相册改名、封面或照片数量变化后，同步聊天里的整本相册卡片与照片卡片 */
+export function syncZoneAlbumChatCards(ownerId: string, album: QQZoneAlbum) {
+	const owner = findUser(ownerId)
+	const ownerLabel = ownerId === 'me' ? '我' : owner.name
+	const cover = zoneAlbumCover(album)
+	for (const messages of Object.values(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type !== 'group-card' ||
+				message.card?.kind !== 'album' ||
+				message.card.albumId !== album.id ||
+				message.card.albumOwnerId !== ownerId ||
+				message.card.deleted
+			) {
+				continue
+			}
+			if (message.card.refId) {
+				const photo = album.photos.find((item) => item.id === message.card?.refId)
+				if (!photo) continue
+				message.card.title = photo.caption?.trim() || '相册照片'
+				message.card.sub = `${ownerLabel} · ${album.name}`
+				message.card.photoUrl = photo.url
+			} else {
+				message.card.title = album.name
+				message.card.sub = `${ownerLabel} · 空间相册 · ${album.photos.length} 张`
+				message.card.photoUrl = cover
+			}
+			message.text = `[空间相册] ${message.card.title}`
+		}
+	}
+}
+
 /** 把一张空间相册照片分享成聊天卡片，点开回到对应相册照片 */
 export function shareZonePhotoToChat(
 	ownerId: string,
@@ -1595,6 +1627,7 @@ export function renameZoneAlbum(userId: string, albumId: string, name: string) {
 	if (!album || !text) return false
 	if (zoneAlbumsOf(userId).some((item) => item.id !== albumId && item.name === text)) return false
 	album.name = text
+	syncZoneAlbumChatCards(userId, album)
 	return true
 }
 
@@ -1621,6 +1654,7 @@ export function addZonePhotos(userId: string, albumId: string, urls: string[]) {
 	}))
 	album.photos.unshift(...photos)
 	if (!album.coverPhotoId) album.coverPhotoId = photos[0].id
+	syncZoneAlbumChatCards(userId, album)
 	return photos.length
 }
 
@@ -1631,6 +1665,7 @@ export function deleteZonePhoto(userId: string, albumId: string, photoId: string
 	if (index < 0) return false
 	album.photos.splice(index, 1)
 	if (album.coverPhotoId === photoId) album.coverPhotoId = album.photos[0]?.id
+	syncZoneAlbumChatCards(userId, album)
 	return true
 }
 
@@ -1646,6 +1681,7 @@ export function deleteZonePhotos(userId: string, albumId: string, photoIds: stri
 	if (!album.photos.some((photo) => photo.id === album.coverPhotoId)) {
 		album.coverPhotoId = album.photos[0]?.id
 	}
+	syncZoneAlbumChatCards(userId, album)
 	return before - after
 }
 
@@ -1671,6 +1707,8 @@ export function moveZonePhotos(
 	if (!to.photos.some((photo) => photo.id === to.coverPhotoId)) {
 		to.coverPhotoId = moving[0].id
 	}
+	syncZoneAlbumChatCards(userId, from)
+	syncZoneAlbumChatCards(userId, to)
 	return moving.length
 }
 
@@ -1739,6 +1777,7 @@ export function setZoneAlbumCover(userId: string, albumId: string, photoId: stri
 	const album = zoneAlbumById(userId, albumId)
 	if (!album || !album.photos.some((photo) => photo.id === photoId)) return false
 	album.coverPhotoId = photoId
+	syncZoneAlbumChatCards(userId, album)
 	return true
 }
 
