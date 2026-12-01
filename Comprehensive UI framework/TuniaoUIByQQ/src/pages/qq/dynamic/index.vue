@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import { addMoment, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumsOf } from '@/qq/store'
 	import type { QQDynamicScope, QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 	import { goZone, goZoneAlbum } from '@/qq/router'
@@ -9,10 +9,7 @@
 	const albumFilter = ref<{
 		id: string
 		ownerId: string
-		name: string
 		photoId?: string
-		photoUrl?: string
-		photoLabel?: string
 	} | null>(null)
 	const decodeParam = (value: any) => {
 		if (!value) return ''
@@ -44,19 +41,46 @@
 				albumFilter.value = {
 					id: album.id,
 					ownerId,
-					name: album.name,
-					...(photo
-						? {
-								photoId: photo.id,
-								photoUrl: photo.url,
-								photoLabel: photo.caption?.trim() || '这张照片',
-							}
-						: {}),
+					...(photo ? { photoId: photo.id } : {}),
 				}
 			}
 		}
 	})
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))
+
+	const filterAlbum = computed(() =>
+		albumFilter.value
+			? zoneAlbumById(albumFilter.value.ownerId, albumFilter.value.id)
+			: undefined
+	)
+	const filterPhoto = computed(() =>
+		albumFilter.value?.photoId
+			? filterAlbum.value?.photos.find((photo) => photo.id === albumFilter.value?.photoId)
+			: undefined
+	)
+	const filterPhotoUrl = computed(() => filterPhoto.value?.url || '')
+	const filterPhotoLabel = computed(() => filterPhoto.value?.caption?.trim() || '这张照片')
+	const filterAlbumName = computed(() => filterAlbum.value?.name || '')
+
+	function reconcileAlbumFilter() {
+		const target = albumFilter.value
+		if (!target) return
+		if (!filterAlbum.value) {
+			albumFilter.value = null
+			syncDynamicRoute()
+			uni.showToast({ title: '原相册已删除', icon: 'none' })
+			return
+		}
+		if (target.photoId && !filterPhoto.value) {
+			albumFilter.value = { id: target.id, ownerId: target.ownerId }
+			syncFilterRoute()
+			uni.showToast({ title: '原照片已删除', icon: 'none' })
+		}
+	}
+
+	onShow(() => {
+		reconcileAlbumFilter()
+	})
 
 	const myMomentCount = computed(() => qqStore.moments.filter((m) => m.userId === 'me').length)
 
@@ -78,8 +102,8 @@
 			list = list.filter(
 				(moment) => moment.userId === target.ownerId && moment.albumId === target.id
 			)
-			if (target.photoUrl) {
-				list = list.filter((moment) => moment.images.includes(target.photoUrl as string))
+			if (filterPhotoUrl.value) {
+				list = list.filter((moment) => moment.images.includes(filterPhotoUrl.value))
 			}
 		}
 		if (filter.value === 'photo') return list.filter((m) => m.images.length > 0)
@@ -101,7 +125,7 @@
 
 	function openFilterAlbum() {
 		if (!albumFilter.value) return
-		goZoneAlbum(albumFilter.value.id, albumFilter.value.ownerId, albumFilter.value.photoId || '')
+		goZoneAlbum(albumFilter.value.id, albumFilter.value.ownerId, filterPhoto.value?.id || '')
 	}
 
 	function syncDynamicRoute() {
@@ -116,6 +140,28 @@
 			}
 		} catch (e) {
 			// 路由参数仅用于首屏筛选，替换失败不影响页面交互
+		}
+	}
+
+	function syncFilterRoute() {
+		if (!albumFilter.value) {
+			syncDynamicRoute()
+			return
+		}
+		try {
+			if (typeof window === 'undefined') return
+			const query = [
+				`album=${encodeURIComponent(albumFilter.value.id)}`,
+				`owner=${encodeURIComponent(albumFilter.value.ownerId)}`,
+			]
+			if (filterPhoto.value) query.push(`photo=${encodeURIComponent(filterPhoto.value.id)}`)
+			window.history.replaceState(
+				null,
+				'',
+				`${window.location.pathname}${window.location.search}#/pages/qq/dynamic/index?${query.join('&')}`
+			)
+		} catch (e) {
+			// 照片失效时只替换演示地址，不阻断筛选回退
 		}
 	}
 
@@ -338,9 +384,9 @@
 		<view v-if="albumFilter" class="dynamic-album-filter">
 			<view class="dynamic-album-filter__icon">
 				<image
-					v-if="albumFilter.photoUrl"
+					v-if="filterPhoto"
 					class="dynamic-album-filter__thumb"
-					:src="albumFilter.photoUrl"
+					:src="filterPhoto.url"
 					mode="aspectFill"
 				/>
 				<tn-icon v-else name="image" size="16px" color="#12B7F5" />
@@ -348,22 +394,22 @@
 			<view class="dynamic-album-filter__body">
 				<text class="dynamic-album-filter__label">
 					{{
-						albumFilter.photoUrl
-							? `照片「${albumFilter.photoLabel}」`
-							: `来自相册「${albumFilter.name}」`
+						filterPhoto
+							? `照片「${filterPhotoLabel}」`
+							: `来自相册「${filterAlbumName}」`
 					}}
 				</text>
 				<text class="dynamic-album-filter__hint">
 					{{
-						albumFilter.photoUrl
-							? `来自相册「${albumFilter.name}」 · ${feed.length} 条`
+						filterPhoto
+							? `来自相册「${filterAlbumName}」 · ${feed.length} 条`
 							: `只显示这本相册发布的说说 · ${feed.length} 条`
 					}}
 				</text>
 			</view>
 			<view class="dynamic-album-filter__view" @tap.stop="openFilterAlbum">
 				<tn-icon name="image" size="11px" color="#12B7F5" />
-				<text>{{ albumFilter.photoId ? '看照片' : '看相册' }}</text>
+				<text>{{ filterPhoto ? '看照片' : '看相册' }}</text>
 			</view>
 			<view class="dynamic-album-filter__close" @tap.stop="clearAlbumFilter">
 				<tn-icon name="close" size="12px" color="tn-grey" />
