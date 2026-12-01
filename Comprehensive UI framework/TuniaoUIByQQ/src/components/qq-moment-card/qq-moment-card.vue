@@ -20,11 +20,18 @@
 			? zoneAlbumById(props.moment.userId || 'me', props.moment.albumId)
 			: undefined
 	)
-	const albumSourceCover = computed(() => (sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : ''))
+	const sourceAlbumPhoto = computed(() => {
+		const album = sourceAlbum.value
+		if (!album || !props.moment.images.length) return undefined
+		return album.photos.find((photo) => photo.url === props.moment.images[0])
+	})
+	const albumSourceCover = computed(
+		() => sourceAlbumPhoto.value?.url || (sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : '')
+	)
 	const albumSourceText = computed(() => {
 		if (props.moment.albumDeleted) return `原相册「${props.moment.albumName}」已删除`
 		if (sourceAlbum.value) {
-			return `来自「${props.moment.albumName}」 · ${sourceAlbum.value.photos.length} 张`
+			return `来自「${props.moment.albumName}」 · 共 ${sourceAlbum.value.photos.length} 张`
 		}
 		return `来自相册「${props.moment.albumName}」`
 	})
@@ -65,7 +72,7 @@
 			return
 		}
 		if (!props.moment.albumId) return
-		goZoneAlbum(props.moment.albumId, props.moment.userId || 'me')
+		goZoneAlbum(props.moment.albumId, props.moment.userId || 'me', sourceAlbumPhoto.value?.id || '')
 	}
 
 	function openDetail() {

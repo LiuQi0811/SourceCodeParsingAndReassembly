@@ -137,20 +137,27 @@
 	const showVisibility = computed(
 		() => !!moment.value?.visibility && moment.value.visibility !== 'all'
 	)
-	const albumSourceText = computed(() => {
-		if (!moment.value) return ''
-		if (moment.value.albumDeleted) return `原相册「${moment.value.albumName}」已删除`
-		if (sourceAlbum.value) {
-			return `来自相册「${moment.value.albumName}」 · ${sourceAlbum.value.photos.length} 张`
-		}
-		return `来自相册「${moment.value.albumName}」`
-	})
 	const sourceAlbum = computed(() =>
 		moment.value?.albumId
 			? zoneAlbumById(moment.value.userId || 'me', moment.value.albumId)
 			: undefined
 	)
-	const albumSourceCover = computed(() => (sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : ''))
+	const sourceAlbumPhoto = computed(() => {
+		const album = sourceAlbum.value
+		if (!album || !moment.value?.images.length) return undefined
+		return album.photos.find((photo) => photo.url === moment.value?.images[0])
+	})
+	const albumSourceCover = computed(
+		() => sourceAlbumPhoto.value?.url || (sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : '')
+	)
+	const albumSourceText = computed(() => {
+		if (!moment.value) return ''
+		if (moment.value.albumDeleted) return `原相册「${moment.value.albumName}」已删除`
+		if (sourceAlbum.value) {
+			return `来自相册「${moment.value.albumName}」 · 共 ${sourceAlbum.value.photos.length} 张`
+		}
+		return `来自相册「${moment.value.albumName}」`
+	})
 	const visibilityLabel = computed(() => momentVisibilityLabel(moment.value?.visibility))
 	const scopeDraftLabel = computed(() => momentVisibilityLabel(scopeDraft.value))
 	const canViewMoment = computed(
@@ -171,7 +178,7 @@
 			uni.showToast({ title: '原相册已删除', icon: 'none' })
 			return
 		}
-		goZoneAlbum(moment.value.albumId, moment.value.userId || 'me')
+		goZoneAlbum(moment.value.albumId, moment.value.userId || 'me', sourceAlbumPhoto.value?.id || '')
 	}
 
 	function openImageViewer(index: number) {
