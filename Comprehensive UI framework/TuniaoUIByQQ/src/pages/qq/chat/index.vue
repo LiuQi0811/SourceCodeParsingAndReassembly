@@ -3,7 +3,7 @@
 	import { onLoad, onReady, onShow, onUnload } from '@dcloudio/uni-app'
 	import {
 		appendMessage,
-		clearDeletedMomentCards,
+		clearDeletedChatCards,
 		conversationDraftOf,
 		conversationMentionMessages,
 		findConversation,
@@ -86,10 +86,7 @@
 	const selectedCount = computed(() => selectedIds.value.length)
 	const cleanConfirmOpen = ref(false)
 	const deletedCardCount = computed(
-		() =>
-			messages.value.filter(
-				(msg) => msg.type === 'group-card' && msg.card?.kind === 'moment' && msg.card.deleted
-			).length
+		() => messages.value.filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length
 	)
 	const forwardTargets = computed(() =>
 		sortedConversations.value.filter((item) => item.id !== convId.value)
@@ -932,7 +929,7 @@
 		uni.showToast({ title: `已删除 ${count} 条消息`, icon: 'none' })
 	}
 
-	/* ---------------- 失效说说卡片清理 ---------------- */
+	/* ---------------- 失效分享卡片清理 ---------------- */
 
 	function openCleanConfirm() {
 		if (!deletedCardCount.value) return
@@ -945,7 +942,7 @@
 
 	function confirmCleanDeletedCards() {
 		if (!conv.value || !deletedCardCount.value) return
-		const count = clearDeletedMomentCards(conv.value.id)
+		const count = clearDeletedChatCards(conv.value.id)
 		messages.value = getMessages(conv.value.id)
 		cleanConfirmOpen.value = false
 		if (count) {
@@ -1443,7 +1440,7 @@
 				<view class="chat-clean__icon">
 					<tn-icon name="warning" size="13px" color="#FF9F1C" />
 				</view>
-				<text class="chat-clean__text">{{ deletedCardCount }} 张说说卡片已失效</text>
+				<text class="chat-clean__text">{{ deletedCardCount }} 张分享卡片已失效</text>
 				<text class="chat-clean__action">清理</text>
 			</view>
 			<view v-if="quote" class="chat-quote">
@@ -1857,11 +1854,11 @@
 			</view>
 		</view>
 
-		<!-- 失效说说卡片清理确认 -->
+		<!-- 失效分享卡片清理确认 -->
 		<view v-if="cleanConfirmOpen" class="confirm-mask" @tap="closeCleanConfirm">
 			<view class="confirm-box" @tap.stop>
 				<text class="confirm-box__title">清理 {{ deletedCardCount }} 张失效卡片？</text>
-				<text class="confirm-box__sub">这些说说的原内容已被作者删除，仅移除聊天里的卡片，清理后不可恢复。</text>
+				<text class="confirm-box__sub">这些分享卡片的原内容已被删除，仅移除聊天里的卡片，清理后不可恢复。</text>
 				<view class="confirm-box__actions">
 					<view class="confirm-box__btn" @tap="closeCleanConfirm">取消</view>
 					<view class="confirm-box__btn confirm-box__btn--danger" @tap="confirmCleanDeletedCards">清理</view>

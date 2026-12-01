@@ -649,10 +649,10 @@ export function removeMessages(convId: string, msgIds: string[]) {
 	return removed
 }
 
-/** 清理当前会话里原说说已被删除的卡片，返回实际清理数量 */
-export function clearDeletedMomentCards(convId: string) {
+/** 清理当前会话里已经置灰的分享卡片（说说 / 相册 / 照片），返回实际清理数量 */
+export function clearDeletedChatCards(convId: string) {
 	const ids = getMessages(convId)
-		.filter((msg) => msg.type === 'group-card' && msg.card?.kind === 'moment' && msg.card.deleted)
+		.filter((msg) => msg.type === 'group-card' && msg.card?.deleted)
 		.map((msg) => msg.id)
 	return removeMessages(convId, ids)
 }
