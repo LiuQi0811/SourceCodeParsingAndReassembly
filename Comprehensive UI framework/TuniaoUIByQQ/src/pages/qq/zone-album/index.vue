@@ -880,6 +880,7 @@
 				if (!res.confirm || !album.value) return
 				const deleted = deleteZonePhotos(ownerId.value, album.value.id, selectedIds.value)
 				if (!deleted) return
+				refreshLastMoveUndo()
 				uni.showToast({ title: `已删除 ${deleted} 张照片`, icon: 'none' })
 				exitSelectMode()
 				if (!album.value?.photos.length) manageMode.value = false
@@ -900,6 +901,7 @@
 			success: (res) => {
 				if (!res.confirm || !album.value) return
 				if (deleteZonePhoto(ownerId.value, album.value.id, photo.id)) {
+					refreshLastMoveUndo()
 					uni.showToast({ title: '照片已删除', icon: 'none' })
 					if (!album.value?.photos.length) {
 						manageMode.value = false
