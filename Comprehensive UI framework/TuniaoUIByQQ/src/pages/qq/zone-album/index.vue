@@ -726,9 +726,15 @@
 			uni.showToast({ title: '先选择照片', icon: 'none' })
 			return
 		}
+		const relatedPhotoCount = selectedPhotos.value.filter(
+			(photo) => photoRelatedMomentCount(photo) > 0
+		).length
+		const content = relatedPhotoCount
+			? `选中的 ${count} 张照片里有 ${relatedPhotoCount} 张被说说引用。删除后照片墙上的相关说说入口会消失，说说里的图片仍会保留。确定删除吗？`
+			: `确定删除选中的 ${count} 张照片吗？封面会自动落到剩余第一张。`
 		uni.showModal({
 			title: '删除照片',
-			content: `确定删除选中的 ${count} 张照片吗？封面会自动落到剩余第一张。`,
+			content,
 			confirmColor: '#FA5151',
 			success: (res) => {
 				if (!res.confirm || !album.value) return
@@ -743,9 +749,13 @@
 
 	function confirmDelete(photo: QQZonePhoto) {
 		if (!isOwner.value) return
+		const relatedCount = photoRelatedMomentCount(photo)
+		const content = relatedCount
+			? `这张照片正被 ${relatedCount} 条说说引用。删除后照片墙上的相关说说入口会消失，说说里的图片仍会保留。确定删除吗？`
+			: '确定从相册里删除这张照片吗？'
 		uni.showModal({
 			title: '删除照片',
-			content: '确定从相册里删除这张照片吗？',
+			content,
 			confirmColor: '#FA5151',
 			success: (res) => {
 				if (!res.confirm || !album.value) return
