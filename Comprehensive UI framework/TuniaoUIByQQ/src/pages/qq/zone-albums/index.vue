@@ -9,12 +9,26 @@
 		zoneAlbumPhotoCount,
 		zoneAlbumsOf,
 	} from '@/qq/store'
-	import { goZoneAlbum } from '@/qq/router'
+	import { goDynamicByAlbumReferences, goZoneAlbum } from '@/qq/router'
 	import type { QQZoneAlbum } from '@/qq/types'
 
 	const ownerId = 'me'
 	const albums = computed(() => zoneAlbumsOf(ownerId))
 	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
+	const albumMomentCounts = computed<Record<string, number>>(() => {
+		const counts: Record<string, number> = {}
+		albums.value.forEach((album) => {
+			const photoUrls = new Set(album.photos.map((photo) => photo.url))
+			counts[album.id] = qqStore.moments.filter(
+				(moment) =>
+					moment.userId === ownerId &&
+					(moment.albumId === album.id ||
+						(photoUrls.size > 0 && moment.images.some((url) => photoUrls.has(url)))) &&
+					(moment.userId === 'me' || moment.visibility !== 'self')
+			).length
+		})
+		return counts
+	})
 
 	const sheetOpen = ref(false)
 	const sheetMode = ref<'create' | 'edit'>('create')
@@ -37,6 +51,14 @@
 		if (!album) return false
 		return name !== album.name || descInput.value.trim() !== album.description
 	})
+
+	function openAlbumMoments(album: QQZoneAlbum) {
+		if (!albumMomentCounts.value[album.id]) {
+			goZoneAlbum(album.id)
+			return
+		}
+		goDynamicByAlbumReferences(album.id, ownerId)
+	}
 
 	function closeSheet() {
 		sheetOpen.value = false
@@ -205,7 +227,16 @@
 							<text>空相册</text>
 						</view>
 						<view class="album-card__shade" />
-						<view class="album-card__badge">{{ album.photos.length }} 张</view>
+						<view class="album-card__badges">
+							<view class="album-card__badge">{{ album.photos.length }} 张</view>
+							<view
+								v-if="albumMomentCounts[album.id]"
+								class="album-card__badge album-card__badge--moments"
+								@tap.stop="openAlbumMoments(album)"
+							>
+								{{ albumMomentCounts[album.id] }} 说说
+							</view>
+						</view>
 						<view class="album-card__more" @tap.stop="onMore(album)">
 							<tn-icon name="more-horizontal" size="15px" color="#FFFFFF" />
 						</view>
@@ -428,16 +459,27 @@
 		background: linear-gradient(180deg, rgba(10, 14, 24, 0.05) 25%, rgba(10, 14, 24, 0.75) 100%);
 	}
 
-	.album-card__badge {
+	.album-card__badges {
 		position: absolute;
 		left: 9px;
 		top: 9px;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.album-card__badge {
 		padding: 2px 6px;
 		border-radius: 7px;
 		background-color: rgba(12, 18, 24, 0.42);
 		font-size: 9px;
 		color: rgba(255, 255, 255, 0.9);
 		backdrop-filter: blur(4px);
+	}
+
+	.album-card__badge--moments {
+		background-color: rgba(18, 122, 255, 0.34);
+		box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 	}
 
 	.album-card__more {
