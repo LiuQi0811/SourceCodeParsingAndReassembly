@@ -3,6 +3,7 @@
 	import {
 		createZoneAlbum,
 		deleteZoneAlbum,
+		qqStore,
 		updateZoneAlbumInfo,
 		zoneAlbumCover,
 		zoneAlbumPhotoCount,
@@ -100,10 +101,24 @@
 		})
 	}
 
+	function albumRelatedMomentCount(album: QQZoneAlbum) {
+		return qqStore.moments.filter(
+			(moment) =>
+				moment.userId === ownerId &&
+				moment.albumId === album.id &&
+				(moment.userId === 'me' || moment.visibility !== 'self')
+		).length
+	}
+
 	function confirmDelete(album: QQZoneAlbum) {
+		const relatedCount = albumRelatedMomentCount(album)
+		const base = `确定删除「${album.name}」吗？相册里的 ${album.photos.length} 张照片会一起移除。`
+		const content = relatedCount
+			? `${base} 有 ${relatedCount} 条说说以这本相册为来源，删除后来源会标记失效，说说正文和图片仍会保留。`
+			: base
 		uni.showModal({
 			title: '删除相册',
-			content: `确定删除「${album.name}」吗？相册里的 ${album.photos.length} 张照片会一起移除。`,
+			content,
 			confirmColor: '#FA5151',
 			success: (res) => {
 				if (!res.confirm) return
