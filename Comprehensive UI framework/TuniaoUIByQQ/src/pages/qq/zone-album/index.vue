@@ -55,6 +55,7 @@
 	const shareOpen = ref(false)
 	const shareMode = ref<'photo' | 'album'>('photo')
 	const shareKeyword = ref('')
+	const shareSelected = ref<string[]>([])
 	const routePhotoId = ref('')
 
 	onLoad((options: any) => {
@@ -346,6 +347,7 @@
 		photoInfoOpen.value = false
 		shareOpen.value = false
 		shareKeyword.value = ''
+		shareSelected.value = []
 		viewerOpen.value = true
 	}
 
@@ -355,6 +357,7 @@
 		photoInfoOpen.value = false
 		shareOpen.value = false
 		shareKeyword.value = ''
+		shareSelected.value = []
 	}
 
 	function openViewerMenu() {
@@ -382,6 +385,7 @@
 		viewerMenuOpen.value = false
 		photoInfoOpen.value = false
 		shareKeyword.value = ''
+		shareSelected.value = []
 		shareMode.value = 'photo'
 		shareOpen.value = true
 	}
@@ -395,6 +399,7 @@
 		viewerMenuOpen.value = false
 		photoInfoOpen.value = false
 		shareKeyword.value = ''
+		shareSelected.value = []
 		shareMode.value = 'album'
 		shareOpen.value = true
 	}
@@ -407,20 +412,47 @@
 	function closeSharePanel() {
 		shareOpen.value = false
 		shareKeyword.value = ''
+		shareSelected.value = []
 		shareMode.value = 'photo'
 	}
 
-	function shareTo(conv: QQConversation) {
+	function toggleShareTarget(conv: QQConversation) {
+		const index = shareSelected.value.indexOf(conv.id)
+		if (index >= 0) {
+			shareSelected.value.splice(index, 1)
+			return
+		}
+		shareSelected.value.push(conv.id)
+	}
+
+	function sendShareTargets() {
 		if (!album.value) return
-		if (shareMode.value === 'album') {
-			if (!canShareAlbum.value) return
-			shareZoneAlbumToChat(ownerId.value, album.value, conv.id)
-		} else {
-			if (!viewerPhoto.value) return
-			shareZonePhotoToChat(ownerId.value, album.value, viewerPhoto.value, conv.id)
+		if (!shareSelected.value.length) {
+			uni.showToast({ title: '先选择要分享的聊天', icon: 'none' })
+			return
+		}
+		const names: string[] = []
+		for (const convId of shareSelected.value) {
+			const conv = sortedConversations.value.find((item) => item.id === convId)
+			if (!conv) continue
+			const card =
+				shareMode.value === 'album'
+					? shareZoneAlbumToChat(ownerId.value, album.value, convId)
+					: viewerPhoto.value
+						? shareZonePhotoToChat(ownerId.value, album.value, viewerPhoto.value, convId)
+						: null
+			if (card) names.push(conv.name)
+		}
+		if (!names.length) {
+			closeSharePanel()
+			uni.showToast({ title: '分享失败，请稍后再试', icon: 'none' })
+			return
 		}
 		closeSharePanel()
-		uni.showToast({ title: `已分享到「${conv.name}」`, icon: 'none' })
+		uni.showToast({
+			title: names.length === 1 ? `已分享到「${names[0]}」` : `已分享到 ${names.length} 个聊天`,
+			icon: 'none',
+		})
 	}
 
 	function formatFileSize(bytes: number) {
@@ -1108,7 +1140,7 @@
 						<view class="album-share__head-info">
 							<text class="album-share__title">分享到聊天</text>
 							<text class="album-share__sub">
-								{{ shareMode === 'album' ? '选择好友或群聊，发送这本相册' : '选择好友或群聊，发送这张照片' }}
+								{{ shareMode === 'album' ? '可多选聊天，确认后一起发送这本相册' : '可多选聊天，确认后一起发送这张照片' }}
 							</text>
 						</view>
 						<view class="album-share__close" @tap="closeSharePanel">
@@ -1156,7 +1188,8 @@
 							v-for="conv in shareTargets"
 							:key="conv.id"
 							class="album-share__row"
-							@tap="shareTo(conv)"
+							:class="{ 'album-share__row--selected': shareSelected.includes(conv.id) }"
+							@tap="toggleShareTarget(conv)"
 						>
 							<qq-avatar
 								:name="conv.name"
@@ -1172,14 +1205,38 @@
 									<text v-if="conv.members"> · {{ conv.members }} 人</text>
 								</text>
 							</view>
-							<view class="album-share__send">
-								<tn-icon name="share-triangle" size="13px" color="#12B7F5" />
+							<view
+								class="album-share__check"
+								:class="{ 'album-share__check--on': shareSelected.includes(conv.id) }"
+							>
+								<tn-icon
+									v-if="shareSelected.includes(conv.id)"
+									name="check"
+									size="12px"
+									color="#FFFFFF"
+								/>
 							</view>
 						</view>
 						<view v-if="!shareTargets.length" class="album-share__empty">
 							没有找到相关聊天
 						</view>
 					</scroll-view>
+
+					<view class="album-share__foot">
+						<view class="album-share__foot-info">
+							<text class="album-share__foot-count">
+								{{ shareSelected.length ? `已选 ${shareSelected.length} 个聊天` : '选择要分享的聊天' }}
+							</text>
+							<text class="album-share__foot-hint">搜索不会清空已选</text>
+						</view>
+						<view
+							class="album-share__foot-btn"
+							:class="{ 'album-share__foot-btn--disabled': !shareSelected.length }"
+							@tap="sendShareTargets"
+						>
+							分享
+						</view>
+					</view>
 				</view>
 			</view>
 
@@ -2375,7 +2432,12 @@
 
 	.album-share-mask {
 		position: fixed;
-		inset: 0;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
 		z-index: 12000;
 		display: flex;
 		align-items: flex-end;
@@ -2545,8 +2607,14 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 8px 2px;
+		padding: 8px 6px;
 		border-bottom: 1px solid var(--qq-line);
+		border-radius: 10px;
+	}
+
+	.album-share__row--selected {
+		border-bottom-color: transparent;
+		background-color: var(--qq-blue-light);
 	}
 
 	.album-share__row:last-child {
@@ -2575,15 +2643,68 @@
 		color: var(--qq-text-3);
 	}
 
-	.album-share__send {
+	.album-share__check {
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		width: 28px;
-		height: 28px;
+		width: 25px;
+		height: 25px;
+		box-sizing: border-box;
+		border: 1.5px solid var(--qq-line-strong);
 		border-radius: 50%;
-		background-color: var(--qq-blue-light);
 		flex-shrink: 0;
+	}
+
+	.album-share__check--on {
+		border-color: #12b7f5;
+		background-color: #12b7f5;
+	}
+
+	.album-share__foot {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-top: 8px;
+		padding-top: 10px;
+		border-top: 1px solid var(--qq-line);
+		flex-shrink: 0;
+	}
+
+	.album-share__foot-info {
+		min-width: 0;
+		flex: 1;
+	}
+
+	.album-share__foot-count {
+		display: block;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-share__foot-hint {
+		display: block;
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-4);
+	}
+
+	.album-share__foot-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 92px;
+		height: 38px;
+		border-radius: 19px;
+		background: linear-gradient(135deg, #18c0ff, #0a9ed8);
+		font-size: 13.5px;
+		font-weight: 600;
+		color: #ffffff;
+		flex-shrink: 0;
+	}
+
+	.album-share__foot-btn--disabled {
+		opacity: 0.42;
 	}
 
 	.album-share__empty {
