@@ -1,5 +1,9 @@
 // 应用列表领域：数据、筛选、分页、统计、文案全在这里，两端只负责渲染
-import type { Unsubscribe } from '@tdesignui/shared';
+import { formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';
+
+// 分页与日期戳实现在 shared，这里原样转出，老调用方（与本包测试）不用改 import
+export { formatDate, paginate };
+export type { PageResult };
 
 export type AppStatus = 'online' | 'offline' | 'building';
 export type AppCategory = '电商' | '中台' | '工具' | '营销';
@@ -140,14 +144,6 @@ export function statusTheme(status: AppStatus): 'success' | 'default' | 'warning
   return themes[status];
 }
 
-/** 日期戳统一由 core 生成，保证两端写入的格式一模一样 */
-export function formatDate(date: Date = new Date()): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, '0');
-  const d = `${date.getDate()}`.padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 export function filterLabel(filter: StatusFilter): string {
   return filter === ALL ? '全部状态' : statusLabel(filter);
 }
@@ -166,28 +162,6 @@ export function matchApp(item: AppItem, filter: AppFilter): boolean {
 
 export function filterApps(items: readonly AppItem[], filter: AppFilter): AppItem[] {
   return items.filter((item) => matchApp(item, filter));
-}
-
-export interface PageResult<T> {
-  rows: T[];
-  page: number;
-  pageSize: number;
-  total: number;
-  totalPages: number;
-}
-
-export function paginate<T>(items: readonly T[], page: number, pageSize: number): PageResult<T> {
-  const total = items.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const start = (safePage - 1) * pageSize;
-  return {
-    rows: items.slice(start, start + pageSize),
-    page: safePage,
-    pageSize,
-    total,
-    totalPages,
-  };
 }
 
 export function summarizeApps(items: readonly AppItem[]): Record<AppStatus, number> {

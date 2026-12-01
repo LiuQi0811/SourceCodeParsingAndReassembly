@@ -1,0 +1,337 @@
+import { useEffect, useState } from 'react';
+import { Button, Dialog } from 'tdesign-react';
+import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import type {
+  FormField,
+  ListAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
+import {
+  TICKET_ALL,
+  TICKET_PRIORITY_OPTIONS,
+  TICKET_STATUS_OPTIONS,
+  TICKET_PRIORITY_FILTER_OPTIONS,
+  TICKET_STATUS_FILTER_OPTIONS,
+  ticketListStore,
+  createEmptyTicketDraft,
+  isTicketDraftValid,
+  TICKET_PERMISSION_WRITE,
+  toTicketDraft,
+  toTicketInput,
+  validateTicketDraft,
+  ticketPriorityLabel,
+  ticketStatusLabel,
+  ticketStatusTheme,
+  type TicketDraft,
+  type TicketDraftErrors,
+  type TicketItem,
+  type TicketPriority,
+  type TicketStatus,
+  type TicketPriorityFilter,
+  type TicketStatusFilter,
+} from '@tdesignui/demo-domain';
+import { allows } from '@tdesignui/shared';
+import { useAuth } from '../useAuth';
+
+/** 工单中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
+export default function TicketsPage() {
+  const store = ticketListStore;
+  const [snapshot, setSnapshot] = useState(() => store.get());
+
+  useEffect(() => store.subscribe(setSnapshot), [store]);
+  useEffect(() => {
+    void store.refresh();
+  }, [store]);
+
+  // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
+  const canWrite = allows(useAuth(), TICKET_PERMISSION_WRITE);
+
+  const stats: StatItem[] = [
+    { key: 'total', label: '共', value: `${snapshot.totalItems} 个工单`, theme: 'primary' },
+    {
+      key: 'open',
+      label: '待处理',
+      value: snapshot.summaryKnown ? snapshot.summary['open'] : '—',
+      theme: 'warning',
+    },
+    {
+      key: 'doing',
+      label: '处理中',
+      value: snapshot.summaryKnown ? snapshot.summary['doing'] : '—',
+      theme: 'primary',
+    },
+    {
+      key: 'done',
+      label: '已完成',
+      value: snapshot.summaryKnown ? snapshot.summary['done'] : '—',
+      theme: 'success',
+    },
+    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+  ];
+
+  const priorityText = (value: string) =>
+    value === TICKET_ALL ? '全部优先级' : ticketPriorityLabel(value as TicketPriority);
+
+  const statusText = (value: string) =>
+    value === TICKET_ALL ? '全部状态' : ticketStatusLabel(value as TicketStatus);
+
+  const filters: QueryField[] = [
+    {
+      key: 'keyword',
+      type: 'input',
+      value: snapshot.filter.keyword,
+      placeholder: '搜索工单标题 / 编号 / 负责人',
+    },
+    {
+      key: 'priority',
+      type: 'tags',
+      label: '优先级',
+      options: TICKET_PRIORITY_FILTER_OPTIONS,
+      value: snapshot.filter.priority,
+      text: priorityText,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: TICKET_STATUS_FILTER_OPTIONS,
+      value: snapshot.filter.status,
+      text: statusText,
+    },
+  ];
+
+  const columns: ListColumn<TicketItem>[] = [
+    { key: 'id', label: '编号', width: '96px' },
+    { key: 'title', label: '工单标题' },
+    { key: 'owner', label: '负责人' },
+    {
+      key: 'priority',
+      label: '优先级',
+      text: (row) => ticketPriorityLabel(row.priority),
+    },
+    {
+      key: 'status',
+      label: '状态',
+      tag: (row) => ({ text: ticketStatusLabel(row.status), theme: ticketStatusTheme(row.status) }),
+    },
+    { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
+    { key: 'dueAt', label: '截止日期' },
+    { key: 'note', label: '处理备注' },
+    { key: 'updatedAt', label: '更新' },
+  ];
+
+  // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
+  const actions: ListAction<TicketItem>[] = canWrite
+    ? [
+        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        {
+          key: 'delete',
+          label: '删除',
+          theme: 'danger',
+          variant: 'text',
+          confirm: (row) => `删除后不可恢复，确定删除「${row.title}」？`,
+        },
+      ]
+    : [];
+
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [editingId, setEditingId] = useState('');
+  const [draft, setDraft] = useState<TicketDraft>(() => createEmptyTicketDraft());
+  const [draftErrors, setDraftErrors] = useState<TicketDraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const shown: TicketDraftErrors = attempted ? draftErrors : {};
+
+  const openCreate = () => {
+    if (!canWrite) return;
+    setEditingId('');
+    setDraft(createEmptyTicketDraft());
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const openEdit = (row: TicketItem) => {
+    setEditingId(row.id);
+    setDraft(toTicketDraft(row));
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const closeDialog = () => {
+    setDialogVisible(false);
+    setEditingId('');
+    setSaveError('');
+  };
+
+  const onFilter = (key: string, value: string) => {
+    if (key === 'keyword') store.setKeyword(value);
+    else if (key === 'priority') store.setPriority(value as TicketPriorityFilter);
+    else if (key === 'status') store.setStatus(value as TicketStatusFilter);
+  };
+
+  const onAction = (key: string, row: TicketItem) => {
+    if (!canWrite) return;
+    if (key === 'edit') openEdit(row);
+    else if (key === 'delete') void store.removeTicket(row.id);
+  };
+
+  const formFields: FormField[] = [
+    {
+      key: 'title',
+      type: 'input',
+
+      label: '工单标题',
+      value: draft.title,
+      placeholder: '一句话说清问题，2-30 个字',
+      hint: '工单标题必填，2-30 个字，不能与已有工单重名',
+      error: shown.title,
+    },
+    {
+      key: 'owner',
+      type: 'input',
+
+      label: '负责人',
+      value: draft.owner,
+      placeholder: '最多 10 个字',
+      hint: '填写实际处理人',
+      error: shown.owner,
+    },
+    {
+      key: 'priority',
+      type: 'tags',
+      label: '优先级',
+      options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
+      value: draft.priority,
+      text: (value) => ticketPriorityLabel(value as TicketPriority),
+      error: shown.priority,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: TICKET_STATUS_OPTIONS.map((option) => option.value),
+      value: draft.status,
+      text: (value) => ticketStatusLabel(value as TicketStatus),
+      error: shown.status,
+    },
+    {
+      key: 'hours',
+      type: 'input',
+      inputType: 'number',
+      label: '预计工时（小时）',
+      value: draft.hours,
+      placeholder: '0.5-999 之间',
+      hint: '按小时估，支持小数',
+      error: shown.hours,
+    },
+    {
+      key: 'dueAt',
+      type: 'input',
+      inputType: 'date',
+      label: '截止日期',
+      value: draft.dueAt,
+      placeholder: '',
+      hint: '日期选择器，存成 2026-12-01',
+      error: shown.dueAt,
+    },
+    {
+      key: 'note',
+      type: 'input',
+      inputType: 'textarea',
+      label: '处理备注',
+      value: draft.note,
+      placeholder: '排查过程、影响范围，最多 200 个字',
+      hint: '多行文本，可不填',
+      error: shown.note,
+    },
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const merged = { ...draft, [key]: value } as TicketDraft;
+    setDraft(merged);
+    if (attempted) setDraftErrors(validateTicketDraft(merged, store.names(editingId)));
+  };
+
+  const save = async () => {
+    setAttempted(true);
+    const errors = validateTicketDraft(draft, store.names(editingId));
+    setDraftErrors(errors);
+    if (!isTicketDraftValid(errors) || saving) return;
+
+    setSaving(true);
+    setSaveError('');
+    const input = toTicketInput(draft);
+    const result =
+      editingId === '' ? await store.addTicket(input) : await store.updateTicket(editingId, input);
+    setSaving(false);
+
+    if (!result) {
+      setSaveError(store.get().error || '保存失败，请稍后重试');
+      return;
+    }
+    closeDialog();
+  };
+
+  return (
+    <>
+      <ListPage
+        title="工单中心"
+        subtitle="由 gen:feature 从同一份 spec 生成，Vue 与 React 两端共用这套领域规则"
+        stats={stats}
+        query={filters}
+        filterResetLabel="重置条件"
+        listTitle="工单列表"
+        columns={columns}
+        rows={snapshot.result.rows}
+        rowKey={(row) => row.id}
+        actions={actions}
+        page={snapshot.page}
+        pageSize={snapshot.pageSize}
+        total={snapshot.result.total}
+        status={snapshot.status}
+        error={snapshot.error}
+        emptyText="没有匹配的工单，试试放宽筛选条件"
+        onFilterChange={onFilter}
+        onFilterReset={() => store.reset()}
+        onPageChange={(page) => store.setPage(page)}
+        onRetry={() => void store.refresh()}
+        onAction={onAction}
+        toolbar={
+          canWrite ? (
+            <Button theme="primary" onClick={openCreate}>
+              新建工单
+            </Button>
+          ) : null
+        }
+      />
+
+      {dialogVisible ? (
+        <Dialog
+          visible
+          header={editingId === '' ? '新建工单' : `编辑工单 · ${editingId}`}
+          footer={false}
+          width="520px"
+          onClose={closeDialog}
+        >
+          <FormSection
+            fields={formFields}
+            hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+            error={saveError}
+            submitting={saving}
+            onChange={onFieldChange}
+            onSubmit={save}
+            onCancel={closeDialog}
+          />
+        </Dialog>
+      ) : null}
+    </>
+  );
+}

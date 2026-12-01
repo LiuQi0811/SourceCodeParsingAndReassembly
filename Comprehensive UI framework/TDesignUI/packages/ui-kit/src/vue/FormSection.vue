@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { Alert, Button, DatePicker, Input, Textarea } from 'tdesign-vue-next';
+import type { FormField, FormInputField } from '../contract';
+import TagPicker from './TagPicker.vue';
+
+/*
+ * 表单区：字段全部由契约描述（输入框 / 长文本 / 标签），错误与提示文案由调用方算。
+ * 页面只声明「有哪些字段、错误是什么」，不再重复写标签、tips、按钮排布。
+ * error 是本层的整段提示（比如保存失败），字段级错误仍走 field.error。
+ */
+const props = withDefaults(
+  defineProps<{
+    fields: readonly FormField[];
+    submitLabel?: string;
+    cancelLabel?: string;
+    hint?: string;
+    error?: string;
+    submitting?: boolean;
+  }>(),
+  { submitLabel: '保存', cancelLabel: '取消', hint: '', error: '', submitting: false },
+);
+
+const emit = defineEmits<{ change: [key: string, value: string]; submit: []; cancel: [] }>();
+
+/** textarea 走 TDesign 的多行组件，它没有 label / tips 属性，自己补一层 */
+const isTextarea = (field: FormField): field is FormInputField & { inputType: 'textarea' } =>
+  field.type === 'input' && field.inputType === 'textarea';
+
+/** 日期没走 Input（TDesign 的 Input 不收 date），单拎出来渲染 DatePicker */
+const isDate = (field: FormField): field is FormInputField & { inputType: 'date' } =>
+  field.type === 'input' && field.inputType === 'date';
+
+const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =>
+  field.inputType === 'password' || field.inputType === 'number' ? field.inputType : 'text';
+</script>
+
+<template>
+  <div class="tds-form">
+    <Alert v-if="props.error" theme="error" :message="props.error" />
+    <div class="tds-form-fields">
+      <template v-for="field in props.fields" :key="field.key">
+        <div v-if="isTextarea(field)" class="tds-form-field">
+          <span class="tds-form-label">{{ field.label }}</span>
+          <Textarea
+            :value="field.value"
+            :placeholder="field.placeholder ?? ''"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+            :status="field.error ? 'error' : 'default'"
+            @change="(value: string) => emit('change', field.key, value)"
+          />
+          <span
+            v-if="field.error || field.hint"
+            class="tds-form-tips"
+            :class="{ 'is-error': field.error }"
+          >
+            {{ field.error || field.hint }}
+          </span>
+        </div>
+        <DatePicker
+          v-else-if="isDate(field)"
+          :value="field.value"
+          :label="field.label"
+          :placeholder="field.placeholder ?? '选择日期'"
+          clearable
+          :status="field.error ? 'error' : 'default'"
+          :tips="field.error || field.hint || ''"
+          @change="(value: string) => emit('change', field.key, value ?? '')"
+        />
+        <Input
+          v-else-if="field.type === 'input'"
+          :type="singleLineType(field)"
+          :label="field.label"
+          :value="field.value"
+          :placeholder="field.placeholder ?? ''"
+          clearable
+          :status="field.error ? 'error' : 'default'"
+          :tips="field.error || field.hint || ''"
+          @change="(value: string) => emit('change', field.key, value)"
+        />
+        <TagPicker
+          v-else
+          :label="field.label"
+          :options="field.options"
+          :selected="field.value"
+          :text="field.text"
+          :error="field.error"
+          @pick="(value: string) => emit('change', field.key, value)"
+        />
+      </template>
+    </div>
+
+    <div class="tds-form-actions">
+      <Button theme="primary" :loading="props.submitting" @click="emit('submit')">
+        {{ props.submitLabel }}
+      </Button>
+      <Button v-if="props.cancelLabel" theme="default" variant="outline" @click="emit('cancel')">
+        {{ props.cancelLabel }}
+      </Button>
+      <span v-if="props.hint" class="tds-hint">{{ props.hint }}</span>
+    </div>
+  </div>
+</template>

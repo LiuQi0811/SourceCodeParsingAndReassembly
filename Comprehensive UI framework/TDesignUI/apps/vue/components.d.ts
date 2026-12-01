@@ -20,8 +20,6 @@ declare module 'vue' {
     TDialog: typeof import('tdesign-vue-next')['Dialog']
     TDivider: typeof import('tdesign-vue-next')['Divider']
     TInput: typeof import('tdesign-vue-next')['Input']
-    TPagination: typeof import('tdesign-vue-next')['Pagination']
-    TPopconfirm: typeof import('tdesign-vue-next')['Popconfirm']
     TSpace: typeof import('tdesign-vue-next')['Space']
     TTag: typeof import('tdesign-vue-next')['Tag']
   }
@@ -37,8 +35,6 @@ declare global {
   const TDialog: typeof import('tdesign-vue-next')['Dialog']
   const TDivider: typeof import('tdesign-vue-next')['Divider']
   const TInput: typeof import('tdesign-vue-next')['Input']
-  const TPagination: typeof import('tdesign-vue-next')['Pagination']
-  const TPopconfirm: typeof import('tdesign-vue-next')['Popconfirm']
   const TSpace: typeof import('tdesign-vue-next')['Space']
   const TTag: typeof import('tdesign-vue-next')['Tag']
 }

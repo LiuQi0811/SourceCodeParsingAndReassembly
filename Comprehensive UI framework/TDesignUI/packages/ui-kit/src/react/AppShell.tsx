@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Switch } from 'tdesign-react';
+import { Button, Switch } from 'tdesign-react';
 import { applyTheme, themeLabel, themeStore } from '@tdesignui/shared';
-import type { AppShellProps } from '../contract';
+import type { AppShellHandlers, AppShellProps } from '../contract';
 import { ErrorBoundary } from './ErrorBoundary';
 
-export interface AppShellReactProps extends AppShellProps {
+export interface AppShellReactProps extends AppShellProps, AppShellHandlers {
   /** 导航链接由调用方给，壳不知道路由库是谁 */
   nav?: ReactNode;
   children: ReactNode;
@@ -14,6 +14,9 @@ export function AppShell({
   product,
   stackLabel,
   hint,
+  user,
+  logoutLabel = '退出登录',
+  onLogout,
   nav,
   children,
 }: AppShellReactProps): ReactNode {
@@ -33,6 +36,14 @@ export function AppShell({
           onChange={(value) => themeStore.set(value ? 'dark' : 'light')}
         />
         {stackLabel ? <span className="tds-badge">{stackLabel}</span> : null}
+        {user ? (
+          <>
+            <span className="tds-user">{user}</span>
+            <Button theme="default" variant="text" size="small" onClick={() => onLogout?.()}>
+              {logoutLabel}
+            </Button>
+          </>
+        ) : null}
       </header>
 
       <main className="tds-main">

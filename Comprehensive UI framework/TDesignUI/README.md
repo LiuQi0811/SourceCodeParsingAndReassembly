@@ -12,18 +12,20 @@ TDesignUI/
 ├── eslint.config.js        一份 flat config 管 Vue / React / TS 三类代码
 ├── .prettierrc.json        格式规范（printWidth 100 / 单引号 / 尾逗号）
 ├── .github/workflows/      CI：lint → test → typecheck → build
-├── scripts/gen-app.mjs     脚手架：从 templates 生成空白应用（自动分配端口）
-├── templates/              vue / react 两套模板，文件里带 __TOKEN__ 占位符
+├── scripts/gen-app.mjs     脚手架：从 templates 生成空白应用（自动分配端口，`--shared` 附带领域包）
+├── scripts/gen-feature.mjs 代码生成：一份 spec → 领域模块 + 单测 + 双端页面 + 路由登记
+├── scripts/features/       spec 样板（tickets.spec.mjs，可直接改）
+├── templates/              vue / react 两套模板，文件里带 __TOKEN__ 占位符，路由表在 src/routes.ts
 ├── apps/
 │   ├── vue/                Vue 3.5 + Vite 8 + TDesign Vue Next   → 端口 5180
 │   ├── react/              React 19 + Vite 7 + TDesign React      → 端口 5190
 │   ├── billing-vue/        用 gen:app 生成的「账单中心」Vue 端    → 端口 5200
 │   └── billing-react/      「账单中心」React 端                   → 端口 5210
 └── packages/
-    ├── shared/              领域无关：订阅原语、主题系统、存储适配、错误收敛（禁止 import 框架与 demo 领域）
-    ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储
+    ├── shared/              领域无关：订阅原语、主题系统、存储适配、错误收敛、请求层与全局 API 配置、分页与日期戳（禁止 import 框架与 demo 领域）
+    ├── demo-domain/         「应用列表」示例领域：路由表、计数器、应用数据、表单校验、`/apps.json` 数据源与存储；`tickets` 三件套是 gen:feature 的生成物
     ├── billing-domain/       「账单中心」示例领域：账单数据、状态筛选、收款汇总、落盘（含单测）
-    ├── ui-kit/              Vue / React 两份展示件与壳，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState / ErrorState / ErrorBoundary / AppShell）
+    ├── ui-kit/              Vue / React 两份展示件与壳，同一套 props 契约（PageHero / StatBar / TagPicker / EmptyState / ErrorState / ErrorBoundary / AppShell / QueryBar / ListPage / FormSection）
     └── theme/               纯 CSS：设计 token + 布局样式，两端 import 同一份
 ```
 
@@ -39,13 +41,15 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，218 个用例）
+npm test                          # 跑全部单测（三个 project，306 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
 npm run format                    # Prettier 写回
 npm run format:check              # Prettier 只检查（CI 用）
 npm run gen:app -- <name>         # 生成一个空白应用（详见下一节）
+npm run gen:feature -- <spec>     # 一份 spec 生成领域 + 单测 + 双端页面 + 路由（详见「代码生成」）
+npm run mock:api                  # 本地假后端 → http://localhost:8099/api（GET/POST/PUT/DELETE 都支持）
 npm run ls:vite                   # 查看每个 app 实际解析到的 vite 版本
 ```
 
@@ -56,15 +60,24 @@ npm run ls:vite                   # 查看每个 app 实际解析到的 vite 版
 ```bash
 npm run gen:app -- billing --stack vue --title 账单中心
 npm run gen:app -- billing --stack both --title 账单中心   # → apps/billing-vue + apps/billing-react
+npm run gen:app -- inventory --stack both --shared --title 库存盘点
 ```
 
 生成的目录只含骨架，不含任何 demo 业务：
 
 - `index.html`（含首帧主题脚本）、`vite.config.ts`（端口自动分配 + `strictPort`）、`tsconfig.json`、`vite-env.d.ts`
-- `src/main`（挂载前 `applyTheme` + 全局错误日志）、`App.vue`（20 行：`AppShell` + 导航插槽 + `router-view`）、路由表 + `pages/HomePage` + `pages/NotFoundPage`
+- `src/main`（挂载前 `applyTheme` + 全局错误日志）、`App.vue`（20 行：`AppShell` + 导航插槽 + `router-view`）、`src/routes.ts` 路由表 + `pages/HomePage` + `pages/NotFoundPage`
 - 依赖只有 `@tdesignui/shared`、`@tdesignui/theme`、`@tdesignui/ui-kit`，**不引入 demo-domain** —— 新应用从第一天起就不欠 demo 的债
 - `HomePage` 直接用 ui-kit 的 `PageHero`（`align="center"`），所以生成出来就带统一标题区；要列表 / 表单页风格就换成默认的 `align="left"`
-- 导航、主题开关、页脚、错误边界、404 路由全部就位，加页面只需要：写一个 `pages/XxxPage`、在 `router.ts` 的 `ROUTES` 里登记一行
+- 导航、主题开关、页脚、错误边界、404 路由全部就位，加页面只需要：写一个 `pages/XxxPage`、在 `src/routes.ts` 里登记一行
+
+`--shared` 再多给一个领域包，把「一个应用要有自己的业务层」这件事一次做完：
+
+```
+packages/<name>-domain/    package.json + src/index.ts（APP_SPEC）+ src/routes.ts + src/routes.test.ts
+```
+
+此时两端应用的 `src/routes.ts` 会换成 `export { ROUTES, routePathOf } from '@tdesignui/<name>-domain';`，应用 `package.json` 自动补依赖 —— 路由表两端一份、`npm test` 里自带 3 条路由用例，后续 `npm run gen:feature` 可以往这个包里长业务。不加 `--shared` 就还是应用本地路由表，改动前后都能用。
 
 端口从现有应用实测到的最大值 +10 开始分配（5180/5190 是演示应用，5200/5210 已被 billing 占用，下一个应用从 5300 起），`both` 时两端相差 10，不会撞已有端口。
 
@@ -78,7 +91,54 @@ npm run dev --workspace=@tdesignui/billing-react
 
 `build:all`、`typecheck` 用的是 `--workspaces --if-present`，新应用自动纳入，根配置一个字都不用改。`eslint.config.js` 的 Vue / React 规则也已通配 `apps/*`，新应用直接被检查，不用补配置。
 
-模板在 `templates/vue` / `templates/react`，文件里带 `__APP_NAME__`、`__PACKAGE_NAME__`、`__APP_TITLE__`、`__PORT__` 四个占位符，由 `scripts/gen-app.mjs` 替換。这几个模板故意排除在 lint / prettier 之外：占位符会被静态检查当成未定义变量误报，正确做法是生成后跑检查（冒烟验证时就是这么做的）。
+模板在 `templates/vue` / `templates/react`，文件里带 `__APP_NAME__`、`__PACKAGE_NAME__`、`__APP_TITLE__`、`__PORT__` 四个占位符，由 `scripts/gen-app.mjs` 替换。这几个模板故意排除在 lint / prettier 之外：占位符会被静态检查当成未定义变量误报。生成器落盘前会用仓库的 prettier 配置格式化一遍（占位符替换后行宽变了，不格式化 `format:check` 会红），所以新应用生成完第一件事就能跑四道门禁。
+
+## 代码生成：一份 spec，两端页面
+
+脚手架解决「从 0 起一个应用」，`gen:feature` 解决「应用里加一个 CRUD 页」——后者才是日常里最频繁、也最容易两端写歪的部分。
+
+```bash
+npm run gen:feature -- scripts/features/tickets.spec.mjs          # 两端都生成
+npm run gen:feature -- scripts/features/tickets.spec.mjs --stack vue
+```
+
+spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板）：
+
+| 键                                         | 作用                                                                               |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `key` / `entity`                           | 路由与文件名 / 类型前缀（`tickets` → `Ticket`）                                    |
+| `title` / `navLabel` / `subtitle`          | 页面标题、导航文案、副标题                                                         |
+| `entityLabel` / `unit`                     | 中文实体名（「新建工单」）与统计单位（「个工单」）                                 |
+| `idPrefix` / `idStart` / `pageSize`        | 编号规则与每页条数                                                                 |
+| `nameField` / `ownerField` / `keywordHint` | 重名判断、删除确认用哪个字段；搜索框提示                                           |
+| `apiPath?`                                 | 后端路径前缀，默认 `/<key>`（`tickets` → `/tickets`）                              |
+| `fields[]`                                 | 五种类型见下表；`enum` 的 `options` 带 `label`、`theme`，其中一个标 `status: true` |
+| `seed[]`                                   | 初始数据                                                                           |
+
+字段类型决定「表单长什么样、怎么校验、列表怎么显示」，三处都由 spec 派生，不用在两端各写一遍：
+
+| `type`     | 表单控件                           | 值类型     | 校验                                | 列表         |
+| ---------- | ---------------------------------- | ---------- | ----------------------------------- | ------------ |
+| `text`     | TDesign Input                      | `string`   | 必填 / `min`、`max` 字数 / 名称查重 | 左对齐文本   |
+| `textarea` | TDesign Textarea（自带标签与说明） | `string`   | 同上（`max` 是字数上限）            | 左对齐文本   |
+| `number`   | TDesign Input `type="number"`      | `number`   | 必填 / 是不是数 / `min`、`max` 数值 | 右对齐       |
+| `date`     | TDesign DatePicker                 | `string`   | 必填 / `YYYY-MM-DD` 格式            | 左对齐文本   |
+| `enum`     | TagPicker（一排标签）              | 联合字面量 | 取值必须在 `options` 内             | Tag + 主题色 |
+
+草稿（`<Entity>Draft`）里所有值都是字符串——输入框给的就是字符串；`to<Entity>Input()` 负责把 `number` 转成真数字、其余 `trim()`，所以测试里拿到的 `hours` 已经是 `number`。后端回包走 `to<Entity>Item()`：数字给成字符串也能兜住，缺字段分别落 `''` / `0` / 第一个枚举项。
+
+一次生成六类文件：
+
+1. `packages/demo-domain/src/<key>.ts`：实体类型、选项与文案、筛选匹配、分页、状态机 store（含 `add/update/remove/names/refresh`）、草稿与校验规则 —— 两端唯一的业务真相。
+2. `packages/demo-domain/src/<key>-api.ts`：`<ENTITY>_API_PATH`、`to<Entity>Item()` 容错映射、`fetch<Entity>s()`。
+3. `packages/demo-domain/src/<key>-store.ts`：单例，`hasApiBackend() ? fetch<Entity>s : undefined` 决定走接口还是走样例。
+4. `packages/demo-domain/src/<key>.test.ts`：筛选、汇总、编号、状态机增删改、订阅、校验（含数字 / 日期字段）、接口回包映射共 22 条用例（含远端分页状态机），生成即可跑。
+5. `apps/vue/src/pages/<Name>Page.vue` 与 `apps/react/src/pages/<Name>Page.tsx`：`ListPage` 声明列 / 筛选 / 操作 + `#toolbar` 里的「新建」+ `FormSection` 新建/编辑共用弹层，约 305 / 313 行。
+6. 路由登记：`demo-domain` 的 `ROUTES`、两端 `router` 的 import 与页面映射，各插一行。
+
+注入靠标记行（`// gen:feature routes`、`// gen:feature imports`、`// gen:feature pages`、`// gen:feature exports`），重复执行只会补缺失的行，不会重复登记；目标文件已存在时直接拒绝覆盖，宁可让人手动删。
+
+当前 `tickets` 就是生成的成品：导航里多一个「工单」，两端走同一套筛选 / 分页 / 校验 / 增删改，改规则只改 `tickets.ts`，后端地址只改 `tickets-api.ts` 里的 `TICKET_API_PATH`。要换一套业务，复制 spec 改字段重跑即可；不需要了就删掉六个文件 + 四行登记。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -151,11 +211,11 @@ export const ROUTES = [
 
 三个页面的业务规则全部在 demo-domain，两端只负责渲染：
 
-| 页面     | 业务逻辑所在              | 两端各做什么                                   |
-| -------- | ------------------------- | ---------------------------------------------- |
-| 首页     | `counter.ts`              | 订阅计数、渲染按钮与输入                       |
-| 应用列表 | `apps.ts`                 | 订阅快照、渲染筛选/网格/分页、删除前弹二次确认 |
-| 新建应用 | `app-form.ts` + `apps.ts` | 把错误贴到输入框、提交后调用 `addApp`          |
+| 页面     | 业务逻辑所在              | 两端各做什么                                     |
+| -------- | ------------------------- | ------------------------------------------------ |
+| 首页     | `counter.ts`              | 订阅计数、渲染按钮与输入                         |
+| 应用列表 | `apps.ts`                 | 订阅快照、声明列与操作、筛选/分页交给 `ListPage` |
+| 新建应用 | `app-form.ts` + `apps.ts` | 把错误贴到输入框、提交后调用 `addApp`            |
 
 ## 共享单例：跨页面写入立刻可见
 
@@ -188,7 +248,7 @@ useEffect(() => appListStore.subscribe(setSnapshot), []);
 1. `status === 'error'` 时列表数据**保留**（见「数据从哪来」一节），所以错误提示和旧卡片可以同时出现
 2. 弹层用 `v-if` / 条件渲染按需挂载，而不是只切 `visible` 属性 —— TDesign 的弹层依赖过渡结束才卸载，过渡被外部样式打断时会卡在 `leave-active` 上不消失，`v-if` 直接卸载没有这个问题
 
-## 删除：确认框归壳，规则归 demo-domain
+## 删除：确认文案由页面声明，规则归 demo-domain
 
 `removeApp(id)` 是 demo-domain 的第四个写操作，返回 `boolean`（没找到这个编号就返回 `false`，并且**不通知订阅者**，避免空触发重渲染）。
 
@@ -197,7 +257,7 @@ useEffect(() => appListStore.subscribe(setSnapshot), []);
 - **页码不重置**。删掉当前页最后一条时不会跳回第一页，而是靠 `build()` 里的页码回夹，落到新的最后一页 —— 用户删一条不该被"传"回开头。
 - **编号只增不减**。store 内部维护一个递增计数器（初值取现有最大序号 +1），删掉 `A-1011` 再新建，拿到的还是 `A-1012`，不复用旧编号。`nextAppId()` 仍保留，用于"从一批静态数据起号"这种场景。
 
-二次确认放在壳里，因为交互形态两端不同：Vue 用 `<t-popconfirm theme="danger">`，React 用 `<Popconfirm theme="danger">`，内容都写成「删除后不可恢复，确定删除「应用名」？」。demo-domain 不掺和 DOM，也不需要知道有没有弹窗。
+二次确认写在操作声明里：`confirm` 返回一句「删除后不可恢复，确定删除「应用名」？」，两端 `ListPage` 各自用 TDesign 的 Popconfirm 实现，点「确认」才把 `onAction('delete', row)` 交给页面。demo-domain 不掺和 DOM，也不需要知道有没有弹窗。
 
 ## 表单校验怎么共享
 
@@ -260,19 +320,98 @@ publicDir: fileURLToPath(new URL('../../packages/demo-domain/fixtures', import.m
 
 两端的壳因此只需要两行：挂载时 `void store.refresh()`，并在 `status === 'error'` 时渲染一条 `Alert` + 「重试」按钮。加载中、空态文案也由 `status` 决定，逻辑不在页面上。
 
+## 接真后端：一个 `baseUrl` 决定走样例还是走接口
+
+演示默认**不需要起服务**：没配 `VITE_API_BASE` 时，领域包用内置样例数据；配了就走接口。切换点只有一处 —— 每个应用的 `src/api.ts`：
+
+```ts
+import { configureApi, connectAuthToApi, createAuthStore } from '@tdesignui/shared';
+
+export const authStore = createAuthStore();
+
+configureApi({
+  baseUrl: import.meta.env.VITE_API_BASE ?? '',
+});
+connectAuthToApi(authStore);
+```
+
+`main.ts` / `main.tsx` 的第一行是 `import './api';`。原因不只是「早配置」：ESM 会先求值整棵依赖图再跑 main 的函数体，如果 `configureApi()` 写在 main 的函数体里，领域包在模块顶层读到的仍是「没有后端」。把配置放进一个被**先 import** 的模块，顺序才与谁引用谁无关；生成物的 store 就靠这个顺序在模块求值时确定自己的模式（见下一节）。
+
+每个应用目录都有一份 `.env.example`（`gen:app` 生成的新应用照样带），复制成 `.env.local` 再填地址即可：
+
+```
+VITE_API_BASE=http://localhost:8080/api
+```
+
+`packages/shared/src/api.ts` 是全局单例，包在 `http.ts` 之上，只有五个出口 + 一个 `api` 对象：
+
+- `configureApi({ baseUrl, timeoutMs, headers, onUnauthorized, fetchImpl })` —— 合并配置并重建客户端，必须在挂载前调
+- `apiBaseUrl()` / `hasApiBackend()` —— 后者是 `baseUrl` 去空后非空，生成的 store 用它决定这一轮 refresh 走接口还是走样例
+- `setApiToken(token | null)` —— 统一加 `Authorization: Bearer`；登录成功后调一次，退出传 `null`
+- `apiRequest(path, options)` —— 401 时先 `setApiToken(null)` 再触发 `onUnauthorized`，不让一个过期 token 反复撞墙
+- `api.get / post / put / patch / del` —— 薄封装，行为与 `http.ts` 一致
+
+回包形状不必约定死：`readRows()` 认裸数组、`rows` / `list` / `items` / `data` / `records`（可嵌一层），`readTotal()` 认 `total` / `totalCount` / `count`（含数字字符串），认不出就退回调用方给的兜底值。后端字段对不上时，生成的 `to<Entity>Item()` 逐字段兜底（文本 `''`、枚举取第一个选项），页面永远拿不到 `undefined`。
+
+`gen:feature` 把这块拆成两个文件，互不循环依赖：
+
+- `packages/demo-domain/src/tickets-api.ts` —— `TICKET_API_PATH`（spec 的 `apiPath`，默认 `/<key>`）、`toTicketItem()`、`fetchTickets(query?)`，以及写接口 `createTicket` / `updateTicket(id)` / `removeTicket(id)`（`POST` / `PUT` / `DELETE`，id 走 `encodeURIComponent`）
+- `packages/demo-domain/src/tickets-store.ts` —— 单例：模块求值时按 `hasApiBackend()` 决定 `source`（有后端就传 `fetchTickets`，没有就 `undefined`），再加一个 `writer`。页面只订阅这一份状态
+
+**服务端分页**：`source` 的签名是 `(query) => Promise<{ rows, total, summary? }>`，`query` 就是当前的筛选条件加 `page` / `pageSize`；「全部」只是界面占位词，`toTicketQuery()` 会把它从查询串里省掉。有 `source` 就走**远端模式**：翻页 / 改筛选 / 重置都直接查服务端，本地不再过滤；没有 `source` 是**本地模式**，全量数据在内存里筛，演示不用起服务。两种模式下页面、`ListPage` 的写法完全一致。
+
+远端模式的两个细节：
+
+- **失败不清空**：请求失败时保留上一页的 `rows`，只把 `status` 置 `error`、`error` 带原因，`ListPage` 照样显示旧数据加一条错误提示 + 重试。
+- **统计口径**：服务端分页时当前页的 `rows` 算不出全量分布，所以后端能在回包里带 `summary`（各状态计数）就用它；没带时 `snapshot.summaryKnown` 为 `false`，顶部统计显示 `—` 而不是拿这一页的数字凑。
+- **防抖**：关键字输入 250ms 后才发请求，枚举筛选、翻页、重置立即发；并发请求只认最后一次（旧响应回来直接丢弃）。
+
+写操作的语义是**先写远端、成功再改本地**：`addTicket` / `updateTicket` 返回 `Promise<Item | null>`，`removeTicket` 返回 `Promise<boolean>`；远端抛错时本地一行不动，`status` 置 `error`、`error` 带原因，页面据此把弹层留在原地（`FormSection` 的 `error` + `submitting` 两个 props 就是给这个场景的），改完能直接重试。远端模式下写完不猜结果，直接按当前页重新拉一次 —— 编号、分页夹取都以服务端为准。没有后端时 `writer` 的三个方法直接 `resolve`，所以演示模式下的新建/编辑/删除是纯本地、立即生效。
+
+想现场看这条链路：`npm run mock:api` 起假后端（14 条种子、默认每页 10 条，所以 `/tickets` 一进去就是两页），再给应用配上 `VITE_API_BASE=http://localhost:8099/api` 重启 dev。翻页、按状态筛、按关键字搜都会在假后端终端打印带查询串的 `GET /tickets?page=2&pageSize=10&status=done`；新建 / 编辑 / 删除走 `POST` / `PUT` / `DELETE`，刷新页面还在。
+
+## 登录、守卫与按钮级权限
+
+登录态是 `packages/shared/src/auth.ts` 里一个纯状态机，不碰路由也不碰框架，两端读到的是同一份结论：
+
+| 出口                                                      | 作用                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `createAuthStore({ storageKey, version, storage })`       | 内存快照 + `localStorage` 落盘；结构被手改坏、版本不符都退回未登录           |
+| `store.setSession(token, user)` / `store.logout(reason?)` | 写入 / 清除会话；`reason` 是给登录页看的提示（如「登录已过期」）             |
+| `store.can(permission)` / `store.canAny([...])`           | 权限判断，支持 `tickets:*` 前缀通配与全局 `*`                                |
+| `allows(snapshot, permission)`                            | **页面判断按钮的口径**：没配后端一律放行，配了后端才看 permissions           |
+| `signIn(store, {username,password})` / `signOut(store)`   | 请求 `/auth/login`、`/auth/logout` 并把结果写进会话                          |
+| `connectAuthToApi(store)`                                 | token 同步到 `Authorization`；收到 401 就 `logout('登录已过期，请重新登录')` |
+
+「没配后端一律放行」是刻意的：`VITE_API_BASE` 为空是纯前端演示，强制登录只会让第一次 `npm run dev` 的人卡在登录页。配上后端后，未登录访问任何业务路由都会被送回 `/login?redirect=<原地址>`，登录成功后原地返回。
+
+路由层两端各写一份，语义一致（`ui-kit` 不管路由库是谁）：
+
+- Vue：`router.beforeEach` 判 `authStore.get().status`，`/login` 反过来在已登录时重定向到 `/`；登录页不套 `AppShell`
+- React：`RequireAuth`（未登录 `<Navigate>`）+ `GuestOnly`（已登录别回登录页）+ `ShellLayout`（布局路由 + `<Outlet />`，切页面不重挂壳）
+
+按钮级权限落在生成页面上：`gen:feature` 会在领域包里产出 `TICKET_PERMISSION_WRITE = 'tickets:write'`，页面用 `allows(...)` 决定「新建」按钮与行内「修改 / 删除」是否出现 —— **没权限就不渲染，而不是渲染出来点了报错**；`openCreate` / `onAction` 里再做一次判断，防止别的入口绕过。
+
+现场验证：`npm run mock:api` 起假后端后，`admin / admin` 能建能删，`viewer / viewer` 只能看列表（没有新建按钮、没有操作列）。假后端对 `/tickets` 一律要求 `Authorization`，所以退出登录或 token 失效后列表会立刻变成「登录已过期」提示并被弹回登录页。
+
+还没做的鉴权部分：refresh token / 静默续期、字段级权限、服务端按路由下发的菜单与导航。
+
 ## ui-kit：同一套 props，两份展示件
 
 跨框架的**渲染**没法共享，所以 ui-kit 不追求「一份代码两端跑」，它共享的是**组件契约**：同一组 props 名字与语义，两端各写一份实现，样式全部来自 `@tdesignui/theme`，谁都不许在页面里再拼一遍骨架。
 
-| 组件            | props                                                                                        | 用在哪儿                             |
-| --------------- | -------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `PageHero`      | `title` / `subtitle?`                                                                        | 三个页面的标题区                     |
-| `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                     | 页面顶部的数字概览（一栏多块）       |
-| `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调 | 筛选区、新建页、编辑弹层的分类与状态 |
-| `EmptyState`    | `description`                                                                                | 列表空态 / 加载失败的兜底文案        |
-| `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                            | 404 页、渲染崩溃页                   |
-| `ErrorBoundary` | `title?` / `description?`（包住子树，Vue 用 `onErrorCaptured`、React 用类组件）              | 两端 `App` 里包住 `router-view`      |
-| `AppShell`      | `product` / `stackLabel?` / `hint?` + 导航插槽 + 内容插槽                                    | 应用外壳：导航、主题开关、页脚、边界 |
+| 组件            | props                                                                                                                                                           | 用在哪儿                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `PageHero`      | `title` / `subtitle?`                                                                                                                                           | 三个页面的标题区                                   |
+| `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                                                                                        | 页面顶部的数字概览（一栏多块）                     |
+| `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调                                                                    | 筛选区、新建页、编辑弹层的分类与状态               |
+| `EmptyState`    | `description`                                                                                                                                                   | 列表空态 / 加载失败的兜底文案                      |
+| `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                                                                                               | 404 页、渲染崩溃页                                 |
+| `ErrorBoundary` | `title?` / `description?`（包住子树，Vue 用 `onErrorCaptured`、React 用类组件）                                                                                 | 两端 `App` 里包住 `router-view`                    |
+| `AppShell`      | `product` / `stackLabel?` / `hint?` + 导航插槽 + 内容插槽                                                                                                       | 应用外壳：导航、主题开关、页脚、边界               |
+| `ListPage`      | `title` / `stats?` / `query?` / `columns` / `rows` / `rowKey` / `actions?` / 分页与状态 + 回调 + `#toolbar`                                                     | 列表页：概览、筛选、表格、分页、空态错误态一次排好 |
+| `QueryBar`      | `fields: QueryField[]`（`input` / `tags` 两种字段）/ `resetLabel?` + 变更回调                                                                                   | 查询区，被 `ListPage` 复用，也可单独用在非列表页   |
+| `FormSection`   | `fields: FormField[]`（`input` 可带 `inputType: text/password/number/date/textarea`、`tags`）/ `hint?` / `error?` / `submitting?` / 提交取消文案 + 字段变更回调 | 新建 / 编辑表单：字段、错误回填、保存取消一次排好  |
 
 ```ts
 // 两端入口不同，组件名与 props 完全一样
@@ -280,6 +419,8 @@ import { EmptyState, PageHero, StatBar, TagPicker } from '@tdesignui/ui-kit/vue'
 import { EmptyState, PageHero, StatBar, TagPicker } from '@tdesignui/ui-kit/react';
 import type { StatItem } from '@tdesignui/ui-kit/contract';
 ```
+
+`ListPage` 是这次收敛的重点：列表页里「标题 + 概览 + 筛选 + 表格 + 分页 + 加载中 / 空态 / 错误态 + 重试」这套排列组合，原本每个页面两端各写一遍（账单页 116 行；应用列表页 Vue 282 行 / React 300 行），现在只剩「声明」——列怎么取值、什么条件下出哪个按钮、有哪些筛选项。列与操作都是数据不是模板：`text` / `tag` / `when` / `confirm` 全是纯函数，所以领域包不用认识 DOM，两端也不用各写一份渲染逻辑。现在账单页两端各 92 行、应用列表页 240 / 232 行（剩下的主要是编辑弹层，那是表单的活），其中约 20 行是模板属性换行，剩下的全是列定义与回调；再往下压就要进入「一份规格生成两份页面」的阶段。
 
 几个约定：
 
@@ -449,22 +590,22 @@ onUnmounted(stop);
 
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
-| 部分                                                                            | 行数 | 重复情况                         |
-| ------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error）                    | 484  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store） | 593  | 单一来源，换示例时整包丢弃       |
-| billing-domain（index / bills）                                                 | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（7 组件的 Vue + React 两份实现 + contract）                              | 446  | props 契约单一来源，渲染各写一份 |
-| 单测（12 个 test 文件，218 个用例：领域 + 两端组件）                            | 1901 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                | 395  | 单一来源                         |
-| Vue 壳（App / router / main / 四个页面）                                        | 509  | 导航与主题都已进 AppShell        |
-| React 壳（App / main / 四个页面 tsx）                                           | 536  | 同上                             |
-| 账单 Vue 端（App / router / main / 三个页面）                                   | 224  | 只多了一个 BillsPage + 一行路由  |
-| 账单 React 端（App / routes / main / 三个页面）                                 | 227  | 同上                             |
+| 部分                                                                                             | 行数 | 重复情况                         |
+| ------------------------------------------------------------------------------------------------ | ---- | -------------------------------- |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth）        | 796  | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets 三件套） | 1280 | 单一来源，换示例时整包丢弃       |
+| billing-domain（index / bills）                                                                  | 235  | 单一来源，账单业务规则只写一次   |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                              | 1259 | props 契约单一来源，渲染各写一份 |
+| 单测（17 个 test 文件，306 个用例：领域 + 两端组件 + 生成物）                                    | 3037 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                 | 533  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 六个页面）                                         | 935  | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 六个页面 tsx）                                            | 980  | 同上                             |
+| 账单 Vue 端（App / router / main / 三个页面）                                                    | 200  | 只多了一个 BillsPage + 一行路由  |
+| 账单 React 端（App / routes / main / 三个页面）                                                  | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 1496 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）2153 行 + 1901 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 2320 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）4103 行 + 3037 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 31 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。
+其中 ui-kit 的 63 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 22 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 
@@ -492,10 +633,12 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心已用 `shared/storage` 落盘，这里补上同一个模式即可）。接真后端时在 `updateApp` 后面补一个 `PUT` 调用，规则层不用改。
-- 换真后端：只改 `app-api.ts`（把 `APP_DATA_PATH` 换成真实地址、必要时在 `parseAppsPayload` 里加字段），两端页面与 store 都不用动；届时可以删掉 `fixtures` 与 `publicDir` 那两行配置。
+- 列表页、表单页、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端页面 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` 五种（控件、校验、列表对齐都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供带筛选 / 分页 / 统计的假后端。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是乐观更新与冲突处理、refresh token、字段级权限、i18n、e2e。
+- `tickets` 是生成的示例：删掉它要动六处（`tickets.ts`、`tickets-api.ts`、`tickets-store.ts`、`tickets.test.ts`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
+- demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
+- demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。
 - 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。
-- 冒烟完删掉生成目录要清三处，`npm install` 都清不掉：① lock 里 `apps/<name>` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。删完跑 `npm install --package-lock-only` 复核，再 `npm ls --workspaces --depth 0` 确认没有 `extraneous`。
+- 删掉生成的应用（尤其带 `--shared` 的）要清三处，直接删目录 `npm install` 清不掉：① lock 里 `apps/<name>` 与 `packages/<name>-domain` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。顺序是删目录 → 删软链接 → `npm install --package-lock-only` → `npm ls --workspaces --depth 0` 确认没有 `extraneous`（这次 `--shared` 冒烟就是按这个顺序收的尾）。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。

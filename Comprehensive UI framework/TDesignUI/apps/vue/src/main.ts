@@ -1,3 +1,4 @@
+import './api';
 import { createApp } from 'vue';
 import { applyTheme, installGlobalErrorLogging, reportError, themeStore } from '@tdesignui/shared';
 import App from './App.vue';

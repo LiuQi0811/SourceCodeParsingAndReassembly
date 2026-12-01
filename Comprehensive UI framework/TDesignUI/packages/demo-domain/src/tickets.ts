@@ -1,0 +1,634 @@
+// 工单中心领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件
+// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则
+import { formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';
+
+export const TICKET_ALL = '全部' as const;
+
+/** 优先级的合法取值：类型、选项、筛选、校验都从这一份派生 */
+export const TICKET_PRIORITY_OPTIONS = [
+  { value: 'p0', label: 'P0 紧急', theme: 'danger' },
+  { value: 'p1', label: 'P1 高', theme: 'warning' },
+  { value: 'p2', label: 'P2 普通', theme: 'default' },
+] as const;
+
+export type TicketPriority = (typeof TICKET_PRIORITY_OPTIONS)[number]['value'];
+
+/** 状态的合法取值：类型、选项、筛选、校验都从这一份派生 */
+export const TICKET_STATUS_OPTIONS = [
+  { value: 'open', label: '待处理', theme: 'warning' },
+  { value: 'doing', label: '处理中', theme: 'primary' },
+  { value: 'done', label: '已完成', theme: 'success' },
+] as const;
+
+export type TicketStatus = (typeof TICKET_STATUS_OPTIONS)[number]['value'];
+
+export interface TicketItem {
+  id: string;
+  title: string;
+  owner: string;
+  priority: TicketPriority;
+  status: TicketStatus;
+  hours: number;
+  dueAt: string;
+  note: string;
+  updatedAt: string;
+}
+
+/** 新建 / 修改时需要用户填写的那部分 */
+export type TicketInput = Pick<
+  TicketItem,
+  'title' | 'owner' | 'priority' | 'status' | 'hours' | 'dueAt' | 'note'
+>;
+
+export const TICKET_CATALOG: readonly TicketItem[] = [
+  {
+    id: 'T-3001',
+    title: '订单导出按钮点了没反应',
+    owner: '张立',
+    priority: 'p0',
+    status: 'open',
+    hours: 6,
+    dueAt: '2026-12-03',
+    note: '线上复现，导出接口 502',
+    updatedAt: '2026-11-28',
+  },
+  {
+    id: 'T-3002',
+    title: '优惠券列表分页跳错页',
+    owner: '李雯',
+    priority: 'p1',
+    status: 'doing',
+    hours: 3.5,
+    dueAt: '2026-12-05',
+    note: '',
+    updatedAt: '2026-11-27',
+  },
+  {
+    id: 'T-3003',
+    title: '商品详情页图片加载慢',
+    owner: '王卓',
+    priority: 'p2',
+    status: 'doing',
+    hours: 8,
+    dueAt: '2026-12-10',
+    note: '首屏图片没走 CDN',
+    updatedAt: '2026-11-26',
+  },
+  {
+    id: 'T-3004',
+    title: '会员等级文案错误',
+    owner: '赵敏',
+    priority: 'p1',
+    status: 'done',
+    hours: 1,
+    dueAt: '2026-11-30',
+    note: '已改为「黄金会员」',
+    updatedAt: '2026-11-22',
+  },
+  {
+    id: 'T-3005',
+    title: '库存同步偶发失败',
+    owner: '陈屿',
+    priority: 'p0',
+    status: 'open',
+    hours: 12,
+    dueAt: '2026-12-02',
+    note: 'MQ 重试三次后丢弃',
+    updatedAt: '2026-11-25',
+  },
+  {
+    id: 'T-3006',
+    title: '权限变更后菜单未刷新',
+    owner: '孙可',
+    priority: 'p2',
+    status: 'done',
+    hours: 2,
+    dueAt: '2026-11-29',
+    note: '',
+    updatedAt: '2026-11-18',
+  },
+];
+
+export type TicketPriorityFilter = TicketPriority | typeof TICKET_ALL;
+export const TICKET_PRIORITY_FILTER_OPTIONS: readonly TicketPriorityFilter[] = [
+  TICKET_ALL,
+  'p0',
+  'p1',
+  'p2',
+];
+
+export type TicketStatusFilter = TicketStatus | typeof TICKET_ALL;
+export const TICKET_STATUS_FILTER_OPTIONS: readonly TicketStatusFilter[] = [
+  TICKET_ALL,
+  'open',
+  'doing',
+  'done',
+];
+
+export interface TicketFilter {
+  keyword: string;
+  priority: TicketPriorityFilter;
+  status: TicketStatusFilter;
+}
+
+export const DEFAULT_TICKET_FILTER: TicketFilter = {
+  keyword: '',
+  priority: TICKET_ALL,
+  status: TICKET_ALL,
+};
+
+const PRIORITY_META = new Map(
+  TICKET_PRIORITY_OPTIONS.map((option) => [option.value, option] as const),
+);
+
+export function ticketPriorityLabel(value: TicketPriority): string {
+  return PRIORITY_META.get(value)?.label ?? value;
+}
+
+const STATUS_META = new Map(TICKET_STATUS_OPTIONS.map((option) => [option.value, option] as const));
+
+export function ticketStatusLabel(value: TicketStatus): string {
+  return STATUS_META.get(value)?.label ?? value;
+}
+
+/** 供 TDesign Tag 的 theme 用：取值集合与 ui-kit 的 TagTheme 一致 */
+export function ticketStatusTheme(
+  value: TicketStatus,
+): 'default' | 'primary' | 'success' | 'warning' | 'danger' {
+  return STATUS_META.get(value)?.theme ?? 'default';
+}
+
+export function matchTicket(item: TicketItem, filter: TicketFilter): boolean {
+  const keyword = filter.keyword.trim().toLowerCase();
+  const hitKeyword =
+    keyword === '' ||
+    item.id.toLowerCase().includes(keyword) ||
+    item.title.toLowerCase().includes(keyword) ||
+    item.owner.toLowerCase().includes(keyword) ||
+    item.note.toLowerCase().includes(keyword);
+  const hitPriority = filter.priority === TICKET_ALL || item.priority === filter.priority;
+  const hitStatus = filter.status === TICKET_ALL || item.status === filter.status;
+  return hitKeyword && hitPriority && hitStatus;
+}
+
+export function filterTickets(items: readonly TicketItem[], filter: TicketFilter): TicketItem[] {
+  return items.filter((item) => matchTicket(item, filter));
+}
+
+export function summarizeTickets(items: readonly TicketItem[]): Record<TicketStatus, number> {
+  const summary = { open: 0, doing: 0, done: 0 } as Record<TicketStatus, number>;
+  items.forEach((item) => {
+    summary[item.status] += 1;
+  });
+  return summary;
+}
+
+function highestTicketSeq(items: readonly TicketItem[]): number {
+  return items.reduce((acc, item) => {
+    const num = Number.parseInt(item.id.replace(/^T-/, ''), 10);
+    return Number.isNaN(num) ? acc : Math.max(acc, num);
+  }, 3000);
+}
+
+export function nextTicketId(items: readonly TicketItem[]): string {
+  return `T-${highestTicketSeq(items) + 1}`;
+}
+
+export type TicketListStatus = 'loading' | 'ready' | 'error';
+/** 查询参数：筛选项 + 分页，服务端分页时原样带给后端 */
+export type TicketQuery = TicketFilter & { page: number; pageSize: number };
+/** 一页结果：total 是筛选后的总条数；summary 可选，给了就把顶部统计当真 */
+export type TicketPage = {
+  rows: readonly TicketItem[];
+  total: number;
+  summary?: Record<TicketStatus, number>;
+};
+/** 数据源：整页由它给。数据量小的时候自己 slice 一下传进来，语义与后端一致 */
+export type TicketSource = (query: TicketQuery) => Promise<TicketPage>;
+/** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */
+export type TicketWriter = {
+  /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */
+  create: (input: TicketInput) => Promise<TicketItem | null>;
+  update: (id: string, input: TicketInput) => Promise<TicketItem | null>;
+  remove: (id: string) => Promise<unknown>;
+};
+
+export interface TicketSnapshot {
+  filter: TicketFilter;
+  page: number;
+  pageSize: number;
+  result: PageResult<TicketItem>;
+  summary: Record<TicketStatus, number>;
+  /** summary 是不是完整统计：远端只回当前页时为 false，页面据此显示「—」而不是 0 */
+  summaryKnown: boolean;
+  totalItems: number;
+  status: TicketListStatus;
+  /** 仅 status === 'error' 时有值，直接可展示 */
+  error: string;
+}
+
+export interface TicketListStore {
+  get: () => TicketSnapshot;
+  subscribe: (listener: (snapshot: TicketSnapshot) => void) => Unsubscribe;
+  names: (excludeId?: string) => string[];
+  setKeyword: (keyword: string) => void;
+  setPriority: (value: TicketPriorityFilter) => void;
+  setStatus: (value: TicketStatusFilter) => void;
+  setPage: (page: number) => void;
+  reset: () => void;
+  addTicket: (input: TicketInput, today?: Date) => Promise<TicketItem | null>;
+  /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */
+  updateTicket: (id: string, input: TicketInput, today?: Date) => Promise<TicketItem | null>;
+  /** 删一条：远端写失败返回 false，本地数据保持原样 */
+  removeTicket: (id: string) => Promise<boolean>;
+  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */
+  refresh: () => Promise<boolean>;
+}
+
+/** 每页条数：页面、store、单测都用这一份 */
+export const TICKET_PAGE_SIZE = 5;
+
+/** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */
+export const TICKET_PERMISSION_WRITE = 'tickets:write';
+
+/**
+ * 列表状态机：筛选条件、页码、派生结果都在这里算。
+ * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。
+ * 传了 source 就是「远端模式」：筛选/翻页直接查服务端，本地不再过滤；
+ * 不传就是「本地模式」：全量数据在内存里筛，适合演示与小数据量。
+ * 传了 writer 就是「先写远端、成功再改本地」：界面不会出现写一半的状态。
+ */
+export function createTicketListStore(
+  initialItems: readonly TicketItem[] = TICKET_CATALOG,
+  pageSize = TICKET_PAGE_SIZE,
+  source?: TicketSource,
+  writer?: TicketWriter,
+): TicketListStore {
+  let list: TicketItem[] = [...initialItems];
+  // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数
+  let remoteRows: TicketItem[] = [];
+  let remoteTotal = 0;
+  let remoteSummary: Record<TicketStatus, number> | null = null;
+  let filter: TicketFilter = { ...DEFAULT_TICKET_FILTER };
+  let page = 1;
+  let status: TicketListStatus = source ? 'loading' : 'ready';
+  let error = '';
+  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
+  let ticket = 0;
+  // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号
+  let seq = highestTicketSeq(initialItems) + 1;
+  const listeners = new Set<(snapshot: TicketSnapshot) => void>();
+
+  const build = (): TicketSnapshot => {
+    if (source) {
+      // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了
+      const total = remoteTotal;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      page = Math.min(Math.max(page, 1), totalPages);
+      return {
+        filter: { ...filter },
+        page,
+        pageSize,
+        result: { rows: [...remoteRows], page, pageSize, total, totalPages },
+        summary: remoteSummary ?? summarizeTickets([]),
+        summaryKnown: remoteSummary !== null,
+        totalItems: total,
+        status,
+        error,
+      };
+    }
+    const filtered = filterTickets(list, filter);
+    const result = paginate(filtered, page, pageSize);
+    page = result.page;
+    return {
+      filter: { ...filter },
+      page: result.page,
+      pageSize,
+      result,
+      summary: summarizeTickets(filtered),
+      summaryKnown: true,
+      totalItems: list.length,
+      status,
+      error,
+    };
+  };
+
+  let snapshot = build();
+  const emit = () => {
+    snapshot = build();
+    listeners.forEach((listener) => listener(snapshot));
+  };
+
+  const resetPage = () => {
+    page = 1;
+  };
+
+  // 拉一页：成功替换当前页，失败保留旧数据，只更新错误文案
+  const load = async (): Promise<boolean> => {
+    if (!source) return true;
+    ticket += 1;
+    const current = ticket;
+    status = 'loading';
+    error = '';
+    emit();
+    try {
+      const next = await source({ ...filter, page, pageSize });
+      if (current !== ticket) return false;
+      remoteRows = [...next.rows];
+      remoteTotal = next.total;
+      remoteSummary = next.summary ?? null;
+      // 服务端可能给了更大的编号，计数器跟着抬上去，避免新增时撞号
+      seq = Math.max(seq, highestTicketSeq(next.rows) + 1);
+      status = 'ready';
+      emit();
+      return true;
+    } catch (cause) {
+      if (current !== ticket) return false;
+      status = 'error';
+      error = cause instanceof Error ? cause.message : String(cause);
+      emit();
+      return false;
+    }
+  };
+
+  // 筛选项变了先刷新列表；关键字是逐字输入的，压一下再发请求
+  let keywordTimer: ReturnType<typeof setTimeout> | null = null;
+  const reloadSoon = () => {
+    if (!source) return;
+    if (keywordTimer) clearTimeout(keywordTimer);
+    keywordTimer = setTimeout(() => {
+      keywordTimer = null;
+      void load();
+    }, 250);
+  };
+  const reloadNow = () => {
+    if (!source) return;
+    if (keywordTimer) {
+      clearTimeout(keywordTimer);
+      keywordTimer = null;
+    }
+    void load();
+  };
+
+  // 远端写成功：清掉上一次的失败提示，界面回到可用状态
+  const okWrite = () => {
+    error = '';
+    if (status === 'error') status = 'ready';
+  };
+  // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）
+  const failWrite = (cause: unknown): null => {
+    error = cause instanceof Error ? cause.message : String(cause);
+    status = 'error';
+    emit();
+    return null;
+  };
+
+  return {
+    get: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    names: (excludeId) =>
+      (source ? remoteRows : list)
+        .filter((item) => item.id !== excludeId)
+        .map((item) => item.title),
+    setKeyword: (keyword) => {
+      filter = { ...filter, keyword };
+      resetPage();
+      emit();
+      reloadSoon();
+    },
+    setPriority: (value) => {
+      filter = { ...filter, priority: value };
+      resetPage();
+      emit();
+      reloadNow();
+    },
+    setStatus: (value) => {
+      filter = { ...filter, status: value };
+      resetPage();
+      emit();
+      reloadNow();
+    },
+    setPage: (next) => {
+      page = next;
+      emit();
+      reloadNow();
+    },
+    reset: () => {
+      filter = { ...DEFAULT_TICKET_FILTER };
+      resetPage();
+      emit();
+      reloadNow();
+    },
+    addTicket: async (input, today = new Date()) => {
+      let remote: TicketItem | null = null;
+      if (writer) {
+        try {
+          remote = await writer.create(input);
+        } catch (cause) {
+          return failWrite(cause);
+        }
+      }
+      okWrite();
+      const local: TicketItem = {
+        id: `T-${seq}`,
+        title: input.title.trim(),
+        owner: input.owner.trim(),
+        priority: input.priority,
+        status: input.status,
+        hours: input.hours,
+        dueAt: input.dueAt,
+        note: input.note.trim(),
+        updatedAt: formatDate(today),
+      };
+      // 后端给了就以后端那条为准（编号、日期以服务端为准），没给就用本地编号
+      const item: TicketItem = remote ? { ...local, ...remote } : local;
+      seq = Math.max(seq + 1, highestTicketSeq([item]) + 1);
+      resetPage();
+      if (source) {
+        // 远端模式：列表以服务端为准，回第一页重新取
+        await load();
+        return item;
+      }
+      list = [item, ...list];
+      emit();
+      return item;
+    },
+    updateTicket: async (id, input, today = new Date()) => {
+      const rows = source ? remoteRows : list;
+      const index = rows.findIndex((item) => item.id === id);
+      if (index === -1) {
+        return null;
+      }
+      let remote: TicketItem | null = null;
+      if (writer) {
+        try {
+          remote = await writer.update(id, input);
+        } catch (cause) {
+          return failWrite(cause);
+        }
+      }
+      okWrite();
+      // 编号、位置都不动；只替换用户能改的字段，日期按今天刷新
+      const local: TicketItem = {
+        id: list[index].id,
+        title: input.title.trim(),
+        owner: input.owner.trim(),
+        priority: input.priority,
+        status: input.status,
+        hours: input.hours,
+        dueAt: input.dueAt,
+        note: input.note.trim(),
+        updatedAt: formatDate(today),
+      };
+      const item: TicketItem = remote ? { ...local, ...remote } : local;
+      if (source) {
+        await load();
+        return item;
+      }
+      list = [...list.slice(0, index), item, ...list.slice(index + 1)];
+      emit();
+      return item;
+    },
+    removeTicket: async (id) => {
+      const rows = source ? remoteRows : list;
+      const index = rows.findIndex((item) => item.id === id);
+      if (index === -1) {
+        return false;
+      }
+      if (writer) {
+        try {
+          await writer.remove(id);
+        } catch (cause) {
+          failWrite(cause);
+          return false;
+        }
+      }
+      okWrite();
+      if (source) {
+        // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）
+        await load();
+        return true;
+      }
+      list = [...list.slice(0, index), ...list.slice(index + 1)];
+      // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹
+      emit();
+      return true;
+    },
+    refresh: async () => {
+      if (!source) return true;
+      return load();
+    },
+  };
+}
+
+export interface TicketDraft {
+  title: string;
+  owner: string;
+  priority: TicketPriority;
+  status: TicketStatus;
+  hours: string;
+  dueAt: string;
+  note: string;
+}
+
+export type TicketDraftErrors = Partial<Record<keyof TicketDraft, string>>;
+
+export const TICKET_TITLE_MIN = 2;
+export const TICKET_TITLE_MAX = 30;
+export const TICKET_OWNER_MAX = 10;
+export const TICKET_NOTE_MAX = 200;
+export const TICKET_HOURS_MIN = 0.5;
+export const TICKET_HOURS_MAX = 999;
+
+export function createEmptyTicketDraft(): TicketDraft {
+  return {
+    title: '',
+    owner: '',
+    priority: 'p0',
+    status: 'open',
+    hours: '',
+    dueAt: '',
+    note: '',
+  };
+}
+
+/**
+ * 校验规则：required / min / max 与「名称不重复」都在这里，页面只负责什么时候显示。
+ * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。
+ */
+export function validateTicketDraft(
+  draft: TicketDraft,
+  existingNames: readonly string[] = [],
+): TicketDraftErrors {
+  const errors: TicketDraftErrors = {};
+  const title = draft.title.trim();
+  if (title === '') {
+    errors.title = '工单标题不能为空';
+  } else if (title.length < TICKET_TITLE_MIN || title.length > TICKET_TITLE_MAX) {
+    errors.title = '工单标题需要 2-30 个字';
+  } else if (existingNames.includes(title)) {
+    errors.title = `工单标题「${title}」已存在`;
+  }
+  const owner = draft.owner.trim();
+  if (owner === '') {
+    errors.owner = '负责人不能为空';
+  } else if (owner.length > TICKET_OWNER_MAX) {
+    errors.owner = '负责人最多 10 个字';
+  }
+  const note = draft.note.trim();
+  if (note.length > TICKET_NOTE_MAX) {
+    errors.note = '处理备注最多 200 个字';
+  }
+  const hours = draft.hours.trim();
+  if (hours === '') {
+    errors.hours = '预计工时（小时）不能为空';
+  } else if (hours !== '' && !Number.isFinite(Number(hours))) {
+    errors.hours = '预计工时（小时）得填数字';
+  } else if (
+    hours !== '' &&
+    (Number(hours) < TICKET_HOURS_MIN || Number(hours) > TICKET_HOURS_MAX)
+  ) {
+    errors.hours = '预计工时（小时）需要在 0.5-999 之间';
+  }
+  const dueAt = draft.dueAt.trim();
+  if (dueAt === '') {
+    errors.dueAt = '截止日期不能为空';
+  } else if (dueAt !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(dueAt)) {
+    errors.dueAt = '截止日期要写成 2026-12-01 这种格式';
+  }
+  return errors;
+}
+
+export function isTicketDraftValid(errors: TicketDraftErrors): boolean {
+  return Object.keys(errors).length === 0;
+}
+
+/** 草稿（全是字符串）→ 领域输入；数字字段在这里转成 number，别把 `'3'` 写进数据 */
+export function toTicketInput(draft: TicketDraft): TicketInput {
+  return {
+    title: draft.title.trim(),
+    owner: draft.owner.trim(),
+    priority: draft.priority,
+    status: draft.status,
+    hours: draft.hours.trim() === '' ? 0 : Number(draft.hours.trim()),
+    dueAt: draft.dueAt.trim(),
+    note: draft.note.trim(),
+  };
+}
+
+export function toTicketDraft(item: TicketItem): TicketDraft {
+  return {
+    title: item.title,
+    owner: item.owner,
+    priority: item.priority,
+    status: item.status,
+    hours: String(item.hours),
+    dueAt: item.dueAt,
+    note: item.note,
+  };
+}
