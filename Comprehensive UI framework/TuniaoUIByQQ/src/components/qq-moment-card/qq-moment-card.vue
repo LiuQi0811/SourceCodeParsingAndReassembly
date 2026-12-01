@@ -15,6 +15,11 @@
 		() => !!props.moment.visibility && props.moment.visibility !== 'all'
 	)
 	const visibilityLabel = computed(() => momentVisibilityLabel(props.moment.visibility))
+	const albumSourceText = computed(() =>
+		props.moment.albumDeleted
+			? `原相册「${props.moment.albumName}」已删除`
+			: `来自相册「${props.moment.albumName}」`
+	)
 
 	const visibleComments = computed(() =>
 		showComments.value ? props.moment.comments : props.moment.comments.slice(0, 2)
@@ -47,6 +52,10 @@
 	}
 
 	function openAlbum() {
+		if (props.moment.albumDeleted) {
+			uni.showToast({ title: '原相册已删除', icon: 'none' })
+			return
+		}
 		if (!props.moment.albumId) return
 		goZoneAlbum(props.moment.albumId, props.moment.userId || 'me')
 	}
@@ -99,13 +108,20 @@
 		<view
 			v-if="moment.albumName"
 			class="moment-card__album"
-			:class="{ 'moment-card__album--link': !!moment.albumId }"
+			:class="{
+				'moment-card__album--link': !!moment.albumId && !moment.albumDeleted,
+				'moment-card__album--deleted': moment.albumDeleted,
+			}"
 			@tap.stop="openAlbum"
 		>
-			<tn-icon name="camera" size="12px" color="#5B8FB9" />
-			<text class="moment-card__album-text">来自相册「{{ moment.albumName }}」</text>
 			<tn-icon
-				v-if="moment.albumId"
+				name="camera"
+				size="12px"
+				:color="moment.albumDeleted ? '#9AA0A8' : '#5B8FB9'"
+			/>
+			<text class="moment-card__album-text">{{ albumSourceText }}</text>
+			<tn-icon
+				v-if="moment.albumId && !moment.albumDeleted"
 				name="right"
 				size="10px"
 				color="#5B8FB9"
@@ -321,6 +337,14 @@
 		margin-left: 4px;
 		font-size: 10.5px;
 		color: #5b8fb9;
+	}
+
+	.moment-card__album--deleted {
+		background-color: var(--qq-card-2);
+	}
+
+	.moment-card__album--deleted .moment-card__album-text {
+		color: var(--qq-text-4);
 	}
 
 	.moment-card__album-arrow {

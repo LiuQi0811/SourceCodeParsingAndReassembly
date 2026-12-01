@@ -237,6 +237,8 @@ export interface QQMoment {
 	/** 配图来源相册（可选，仅说说配图来自同一本本人相册时记录） */
 	albumId?: string
 	albumName?: string
+	/** 来源相册已被删除，保留旧名称用于灰态展示 */
+	albumDeleted?: boolean
 	/** 这条说说的可见范围，旧快照没有该字段时按公开处理 */
 	visibility?: QQDynamicScope
 	/** 编辑过文字 / 配图 / 位置后标记，旧快照没有该字段时按未编辑处理 */

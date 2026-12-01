@@ -1550,7 +1550,8 @@ export function momentCardSub(moment: QQMoment) {
 	const author = findUser(moment.userId)
 	const parts = [moment.userId === 'me' ? '我' : author.name, moment.time]
 	if (moment.edited) parts.push('已编辑')
-	if (moment.albumName) parts.push(`来自「${moment.albumName}」`)
+	if (moment.albumDeleted) parts.push('原相册已删除')
+	else if (moment.albumName) parts.push(`来自「${moment.albumName}」`)
 	return parts.join(' · ')
 }
 
@@ -1660,6 +1661,7 @@ export function editMoment(
 	if (imagesChanged) {
 		delete moment.albumId
 		delete moment.albumName
+		delete moment.albumDeleted
 	}
 	if (location?.trim()) moment.location = location.trim()
 	else delete moment.location
@@ -1723,6 +1725,20 @@ export function createZoneAlbum(userId: string, name: string, description = ''):
 	return album
 }
 
+/** 相册名称或存续状态变化后，回写说说来源并同步已转发的说说卡片 */
+function syncMomentAlbumSource(userId: string, album: QQZoneAlbum, deleted = false) {
+	let touched = false
+	for (const moment of qqStore.moments) {
+		if (moment.userId !== userId || moment.albumId !== album.id) continue
+		moment.albumName = album.name
+		if (deleted) moment.albumDeleted = true
+		else delete moment.albumDeleted
+		syncMomentChatCards(moment)
+		touched = true
+	}
+	return touched
+}
+
 /** 重命名相册，空名称或重名时返回 false */
 export function renameZoneAlbum(userId: string, albumId: string, name: string) {
 	const album = zoneAlbumById(userId, albumId)
@@ -1731,6 +1747,7 @@ export function renameZoneAlbum(userId: string, albumId: string, name: string) {
 	if (zoneAlbumsOf(userId).some((item) => item.id !== albumId && item.name === text)) return false
 	album.name = text
 	syncZoneAlbumChatCards(userId, album)
+	syncMomentAlbumSource(userId, album)
 	return true
 }
 
@@ -1748,6 +1765,7 @@ export function updateZoneAlbumInfo(
 	album.name = text
 	album.description = description.trim().slice(0, 30)
 	syncZoneAlbumChatCards(userId, album)
+	syncMomentAlbumSource(userId, album)
 	return true
 }
 
@@ -1757,6 +1775,7 @@ export function deleteZoneAlbum(userId: string, albumId: string) {
 	const index = list.findIndex((album) => album.id === albumId)
 	if (index < 0) return false
 	const [album] = list.splice(index, 1)
+	syncMomentAlbumSource(userId, album, true)
 	markZoneAlbumChatCardsDeleted(userId, album)
 	return true
 }
