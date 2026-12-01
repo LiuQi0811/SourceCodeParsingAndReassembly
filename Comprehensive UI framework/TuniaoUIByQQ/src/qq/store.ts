@@ -1734,6 +1734,23 @@ export function renameZoneAlbum(userId: string, albumId: string, name: string) {
 	return true
 }
 
+/** 同时更新相册名称和描述，空名称或重名时返回 false */
+export function updateZoneAlbumInfo(
+	userId: string,
+	albumId: string,
+	name: string,
+	description: string
+) {
+	const album = zoneAlbumById(userId, albumId)
+	const text = name.trim().slice(0, 12)
+	if (!album || !text) return false
+	if (zoneAlbumsOf(userId).some((item) => item.id !== albumId && item.name === text)) return false
+	album.name = text
+	album.description = description.trim().slice(0, 30)
+	syncZoneAlbumChatCards(userId, album)
+	return true
+}
+
 export function deleteZoneAlbum(userId: string, albumId: string) {
 	const list = qqStore.zoneAlbums[userId]
 	if (!list) return false
