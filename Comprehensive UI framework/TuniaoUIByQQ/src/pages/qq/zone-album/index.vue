@@ -67,7 +67,11 @@
 	const moveUndoHint = ref<{ count: number; targetName: string; synced: number; kept: number } | null>(
 		null
 	)
-	const lastMoveUndo = ref<{ count: number; targetName: string } | null>(null)
+	const lastMoveUndo = ref<{
+		count: number
+		role: 'from' | 'to'
+		albumName: string
+	} | null>(null)
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
@@ -211,6 +215,13 @@
 		if (hint.synced) parts.push(`${hint.synced} 条来源已同步`)
 		if (hint.kept) parts.push(`${hint.kept} 条来源保留在原相册`)
 		return parts.length ? parts.join(' · ') : '未影响说说来源'
+	})
+	const lastMoveUndoText = computed(() => {
+		const undo = lastMoveUndo.value
+		if (!undo) return ''
+		return undo.role === 'from'
+			? `撤销上次移动：${undo.count} 张到「${undo.albumName}」`
+			: `撤销上次移入：${undo.count} 张来自「${undo.albumName}」`
 	})
 	const moveAlbums = computed(() => {
 		if (!isOwner.value || !album.value) return []
@@ -782,7 +793,11 @@
 		}
 		const summary = zonePhotoMoveUndoSummary(ownerId.value, album.value.id)
 		lastMoveUndo.value = summary
-			? { count: summary.count, targetName: summary.toName }
+			? {
+					count: summary.count,
+					role: summary.role,
+					albumName: summary.role === 'from' ? summary.toName : summary.fromName,
+				}
 			: null
 	}
 
@@ -795,7 +810,7 @@
 	function showMoveUndo(count: number, targetName: string, synced: number, kept: number) {
 		dismissMoveUndo()
 		moveUndoHint.value = { count, targetName, synced, kept }
-		lastMoveUndo.value = { count, targetName }
+		lastMoveUndo.value = { count, role: 'from', albumName: targetName }
 		moveUndoTimer = setTimeout(() => {
 			moveUndoHint.value = null
 			moveUndoTimer = null
@@ -811,6 +826,7 @@
 			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
 			return
 		}
+		if (!album.value?.photos.length) manageMode.value = false
 		uni.showToast({
 			title: `已撤销，${result.restored} 张照片已回到「${result.fromName}」`,
 			icon: 'none',
@@ -1190,12 +1206,12 @@
 						@action="openPicker"
 					/>
 					<view
-						v-if="isOwner && lastMoveUndo && !moveUndoHint"
+						v-if="isOwner && lastMoveUndo?.role === 'from' && !moveUndoHint"
 						class="album-empty-undo"
 						@tap="applyMoveUndo"
 					>
 						<tn-icon name="undo" size="14px" color="#7c5cff" />
-						<text>撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.targetName }}」</text>
+						<text>撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.albumName }}」</text>
 					</view>
 				</view>
 			</view>
@@ -1253,7 +1269,7 @@
 					@tap="applyMoveUndo"
 				>
 					<tn-icon name="undo" size="13px" color="#7c5cff" />
-					<text>撤销上次移动：{{ lastMoveUndo.count }} 张到「{{ lastMoveUndo.targetName }}」</text>
+					<text>{{ lastMoveUndoText }}</text>
 				</view>
 			</view>
 

@@ -1993,11 +1993,12 @@ export function undoZonePhotoMove() {
 	}
 }
 
-/** 查询当前相册是否还有可撤销的移动；只返回来源相册页可直接展示的摘要 */
-export function zonePhotoMoveUndoSummary(userId: string, fromAlbumId: string) {
+/** 查询指定相册是否处在最近一次移动的任一端；来源和目标相册都能拿到撤销摘要 */
+export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
 	const undo = lastZoneMoveUndo
-	if (!undo || undo.userId !== userId || undo.fromAlbumId !== fromAlbumId) return null
-	const from = zoneAlbumById(userId, fromAlbumId)
+	if (!undo || undo.userId !== userId) return null
+	if (albumId !== undo.fromAlbumId && albumId !== undo.toAlbumId) return null
+	const from = zoneAlbumById(userId, undo.fromAlbumId)
 	const to = zoneAlbumById(userId, undo.toAlbumId)
 	if (!from || !to) return null
 	const stillInTarget = undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
@@ -2006,6 +2007,7 @@ export function zonePhotoMoveUndoSummary(userId: string, fromAlbumId: string) {
 		count: undo.photoIds.length,
 		fromName: from.name,
 		toName: to.name,
+		role: albumId === from.id ? ('from' as const) : ('to' as const),
 	}
 }
 
