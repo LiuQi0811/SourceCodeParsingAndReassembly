@@ -1251,6 +1251,12 @@
 									<text class="gc-sub">
 										{{ msg.card.deleted ? (msg.card.deletedSub || '原说说已被作者删除') : msg.card.sub }}
 									</text>
+									<text
+										v-if="msg.card.kind === 'album' && !msg.card.refId && msg.card.desc && !msg.card.deleted"
+										class="gc-desc"
+									>
+										{{ msg.card.desc }}
+									</text>
 								</view>
 								<tn-icon
 									v-if="!msg.card.deleted"
@@ -2434,6 +2440,19 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+
+	.gc-desc {
+		display: -webkit-box;
+		margin-top: 4px;
+		font-size: 10px;
+		line-height: 1.45;
+		color: var(--qq-text-2);
+		overflow: hidden;
+		white-space: normal;
+		word-break: break-all;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
 	}
 
 	.gc-foot {

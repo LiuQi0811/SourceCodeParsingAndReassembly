@@ -160,6 +160,8 @@ export interface QQGroupCard {
 	albumId?: string
 	albumOwnerId?: string
 	photoUrl?: string
+	/** 整本相册卡片展示的相册描述，随相册信息编辑同步 */
+	desc?: string
 	/** 说说卡片记录说说 id，点卡片回到说说详情 */
 	momentId?: string
 	momentOwnerId?: string

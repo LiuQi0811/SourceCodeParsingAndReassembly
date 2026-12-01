@@ -1479,6 +1479,9 @@ export function syncZoneAlbumChatCards(ownerId: string, album: QQZoneAlbum) {
 				message.card.title = album.name
 				message.card.sub = `${ownerLabel} · 空间相册 · ${album.photos.length} 张`
 				message.card.photoUrl = cover
+				const desc = album.description?.trim()
+				if (desc) message.card.desc = desc
+				else delete message.card.desc
 			}
 			message.text = `[空间相册] ${message.card.title}`
 			touched.add(convId)
@@ -1528,6 +1531,7 @@ export function shareZoneAlbumToChat(ownerId: string, album: QQZoneAlbum, convId
 		albumId: album.id,
 		albumOwnerId: ownerId,
 		photoUrl: cover,
+		desc: album.description?.trim() || undefined,
 	}
 	return appendMessage(convId, {
 		id: uid('msg-album'),
