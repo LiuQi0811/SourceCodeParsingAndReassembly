@@ -3,13 +3,14 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import { addMoment, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumsOf } from '@/qq/store'
 	import type { QQDynamicScope, QQZoneAlbum, QQZonePhoto } from '@/qq/types'
-	import { goZone } from '@/qq/router'
+	import { goZone, goZoneAlbum } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
 	const albumFilter = ref<{
 		id: string
 		ownerId: string
 		name: string
+		photoId?: string
 		photoUrl?: string
 		photoLabel?: string
 	} | null>(null)
@@ -46,6 +47,7 @@
 					name: album.name,
 					...(photo
 						? {
+								photoId: photo.id,
 								photoUrl: photo.url,
 								photoLabel: photo.caption?.trim() || '这张照片',
 							}
@@ -95,6 +97,11 @@
 	function clearAlbumFilter() {
 		albumFilter.value = null
 		syncDynamicRoute()
+	}
+
+	function openFilterAlbum() {
+		if (!albumFilter.value) return
+		goZoneAlbum(albumFilter.value.id, albumFilter.value.ownerId, albumFilter.value.photoId || '')
 	}
 
 	function syncDynamicRoute() {
@@ -353,6 +360,10 @@
 							: `只显示这本相册发布的说说 · ${feed.length} 条`
 					}}
 				</text>
+			</view>
+			<view class="dynamic-album-filter__view" @tap.stop="openFilterAlbum">
+				<tn-icon name="image" size="11px" color="#12B7F5" />
+				<text>{{ albumFilter.photoId ? '看照片' : '看相册' }}</text>
 			</view>
 			<view class="dynamic-album-filter__close" @tap.stop="clearAlbumFilter">
 				<tn-icon name="close" size="12px" color="tn-grey" />
@@ -755,7 +766,7 @@
 	}
 
 	.dynamic-album-filter__label {
-		font-size: 12px;
+		font-size: 11.5px;
 		font-weight: 600;
 		color: var(--qq-text);
 		overflow: hidden;
@@ -767,6 +778,19 @@
 		margin-top: 2px;
 		font-size: 9.5px;
 		color: var(--qq-text-3);
+	}
+
+	.dynamic-album-filter__view {
+		display: inline-flex;
+		align-items: center;
+		flex-shrink: 0;
+		gap: 3px;
+		padding: 4px 7px;
+		border-radius: 8px;
+		background-color: rgba(18, 183, 245, 0.1);
+		font-size: 10.5px;
+		font-weight: 600;
+		color: #12b7f5;
 	}
 
 	.dynamic-album-filter__close {
