@@ -10,6 +10,8 @@
 		id: string
 		ownerId: string
 		photoId?: string
+		/** references：按整本相册反查来源与照片引用；缺省只按来源相册筛选 */
+		mode?: 'references'
 	} | null>(null)
 	const decodeParam = (value: any) => {
 		if (!value) return ''
@@ -38,10 +40,12 @@
 				const photo =
 					album.photos.find((item) => item.id === photoId) ||
 					(photoUrlParam ? album.photos.find((item) => item.url === photoUrlParam) : undefined)
+				const references = options?.refs === '1' && !photo
 				albumFilter.value = {
 					id: album.id,
 					ownerId,
 					...(photo ? { photoId: photo.id } : {}),
+					...(references ? { mode: 'references' as const } : {}),
 				}
 			}
 		}
@@ -61,6 +65,9 @@
 	const filterPhotoUrl = computed(() => filterPhoto.value?.url || '')
 	const filterPhotoLabel = computed(() => filterPhoto.value?.caption?.trim() || '这张照片')
 	const filterAlbumName = computed(() => filterAlbum.value?.name || '')
+	const filterReferences = computed(
+		() => albumFilter.value?.mode === 'references' && !filterPhoto.value
+	)
 
 	function reconcileAlbumFilter() {
 		const target = albumFilter.value
@@ -104,6 +111,17 @@
 					(moment) =>
 						moment.userId === target.ownerId &&
 						moment.images.includes(filterPhotoUrl.value)
+				)
+			} else if (filterReferences.value) {
+				const photoUrls = new Set(
+					(filterAlbum.value?.photos || []).map((photo) => photo.url)
+				)
+				list = list.filter(
+					(moment) =>
+						moment.userId === target.ownerId &&
+						(moment.albumId === target.id ||
+							(photoUrls.size > 0 &&
+								moment.images.some((url) => photoUrls.has(url))))
 				)
 			} else {
 				list = list.filter(
@@ -160,6 +178,7 @@
 				`owner=${encodeURIComponent(albumFilter.value.ownerId)}`,
 			]
 			if (filterPhoto.value) query.push(`photo=${encodeURIComponent(filterPhoto.value.id)}`)
+			else if (filterReferences.value) query.push('refs=1')
 			window.history.replaceState(
 				null,
 				'',
@@ -401,14 +420,18 @@
 					{{
 						filterPhoto
 							? `照片「${filterPhotoLabel}」`
-							: `来自相册「${filterAlbumName}」`
+							: filterReferences
+								? `用了「${filterAlbumName}」的说说`
+								: `来自相册「${filterAlbumName}」`
 					}}
 				</text>
 				<text class="dynamic-album-filter__hint">
 					{{
 						filterPhoto
 							? `含这张照片 · ${feed.length} 条`
-							: `只显示这本相册发布的说说 · ${feed.length} 条`
+							: filterReferences
+								? `来自相册或含其中照片 · ${feed.length} 条`
+								: `只显示这本相册发布的说说 · ${feed.length} 条`
 					}}
 				</text>
 			</view>

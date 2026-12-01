@@ -178,6 +178,13 @@ export function goDynamicByAlbum(albumId: string, ownerId = 'me') {
 	})
 }
 
+/** 按整本相册反查：来源是这本相册，或配图包含这本相册的照片 */
+export function goDynamicByAlbumReferences(albumId: string, ownerId = 'me') {
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?album=${encodeURIComponent(albumId)}&owner=${encodeURIComponent(ownerId)}&refs=1`,
+	})
+}
+
 /** 按单张照片反查用过它的说说 */
 export function goDynamicByPhoto(albumId: string, photoId: string, ownerId = 'me') {
 	const query = [

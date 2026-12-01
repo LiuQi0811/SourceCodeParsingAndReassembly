@@ -29,7 +29,7 @@
 		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
-	import { goBack, goDynamicByAlbum, goDynamicByPhoto, goPublishMoment } from '@/qq/router'
+	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goPublishMoment } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = ref('me')
@@ -84,11 +84,14 @@
 	const ownerLabel = computed(() => (isOwner.value ? '我的相册' : `${owner.value.name}的相册`))
 	const album = computed(() => zoneAlbumById(ownerId.value, albumId.value))
 	const relatedMoments = computed(() => {
-		if (!album.value) return []
+		const current = album.value
+		if (!current) return []
+		const photoUrls = new Set(current.photos.map((photo) => photo.url))
 		return qqStore.moments.filter(
 			(moment) =>
 				moment.userId === ownerId.value &&
-				moment.albumId === album.value?.id &&
+				(moment.albumId === current.id ||
+					(photoUrls.size > 0 && moment.images.some((url) => photoUrls.has(url)))) &&
 				(moment.userId === 'me' || moment.visibility !== 'self')
 		)
 	})
@@ -519,7 +522,7 @@
 
 	function openRelatedMoments() {
 		if (!album.value || !relatedMomentCount.value) return
-		goDynamicByAlbum(album.value.id, ownerId.value)
+		goDynamicByAlbumReferences(album.value.id, ownerId.value)
 	}
 
 	function openViewerRelatedMoments() {
