@@ -68,6 +68,35 @@
 	const filterReferences = computed(
 		() => albumFilter.value?.mode === 'references' && !filterPhoto.value
 	)
+	const filterRelatedSourceCount = computed(() => {
+		if (!filterReferences.value || !albumFilter.value) return 0
+		return feed.value.filter((moment) => moment.albumId === albumFilter.value!.id).length
+	})
+	const filterRelatedReferenceCount = computed(() =>
+		filterReferences.value ? feed.value.length - filterRelatedSourceCount.value : 0
+	)
+	const filterTitle = computed(() => {
+		if (filterPhoto.value) return `照片「${filterPhotoLabel.value}」`
+		if (!filterReferences.value) return `来自相册「${filterAlbumName.value}」`
+		if (filterRelatedSourceCount.value && filterRelatedReferenceCount.value) {
+			return `用了「${filterAlbumName.value}」的说说`
+		}
+		if (filterRelatedSourceCount.value) return `来自「${filterAlbumName.value}」的说说`
+		return `引用了「${filterAlbumName.value}」照片的说说`
+	})
+	const filterHint = computed(() => {
+		if (filterPhoto.value) return `含这张照片 · ${feed.value.length} 条`
+		if (!filterReferences.value) {
+			return `只显示这本相册发布的说说 · ${feed.value.length} 条`
+		}
+		if (filterRelatedSourceCount.value && filterRelatedReferenceCount.value) {
+			return `来源 ${filterRelatedSourceCount.value} 条 · 照片引用 ${filterRelatedReferenceCount.value} 条 · 共 ${feed.value.length} 条`
+		}
+		if (filterRelatedSourceCount.value) {
+			return `只显示这本相册发布的说说 · ${feed.value.length} 条`
+		}
+		return `配图含本相册照片 · ${feed.value.length} 条`
+	})
 
 	function reconcileAlbumFilter() {
 		const target = albumFilter.value
@@ -416,24 +445,8 @@
 				<tn-icon v-else name="image" size="16px" color="#12B7F5" />
 			</view>
 			<view class="dynamic-album-filter__body">
-				<text class="dynamic-album-filter__label">
-					{{
-						filterPhoto
-							? `照片「${filterPhotoLabel}」`
-							: filterReferences
-								? `用了「${filterAlbumName}」的说说`
-								: `来自相册「${filterAlbumName}」`
-					}}
-				</text>
-				<text class="dynamic-album-filter__hint">
-					{{
-						filterPhoto
-							? `含这张照片 · ${feed.length} 条`
-							: filterReferences
-								? `来自相册或含其中照片 · ${feed.length} 条`
-								: `只显示这本相册发布的说说 · ${feed.length} 条`
-					}}
-				</text>
+				<text class="dynamic-album-filter__label">{{ filterTitle }}</text>
+				<text class="dynamic-album-filter__hint">{{ filterHint }}</text>
 			</view>
 			<view class="dynamic-album-filter__view" @tap.stop="openFilterAlbum">
 				<tn-icon name="image" size="11px" color="#12B7F5" />

@@ -96,6 +96,22 @@
 		)
 	})
 	const relatedMomentCount = computed(() => relatedMoments.value.length)
+	const relatedMomentSourceCount = computed(
+		() => (album.value ? relatedMoments.value.filter((moment) => moment.albumId === album.value!.id).length : 0)
+	)
+	const relatedMomentReferenceCount = computed(
+		() => relatedMomentCount.value - relatedMomentSourceCount.value
+	)
+	const relatedMomentLabel = computed(() => {
+		if (!relatedMomentCount.value) return ''
+		if (relatedMomentSourceCount.value && relatedMomentReferenceCount.value) {
+			return `${relatedMomentCount.value} 条说说与这本相册相关`
+		}
+		if (relatedMomentSourceCount.value) {
+			return `${relatedMomentCount.value} 条说说用了这本相册`
+		}
+		return `${relatedMomentCount.value} 条说说引用了本相册照片`
+	})
 	const photos = computed(() => album.value?.photos || [])
 	const keywordPhotos = computed(() =>
 		photos.value.filter((photo) => zonePhotoMatchesKeyword(photo, photoKeyword.value))
@@ -943,7 +959,7 @@
 						@tap.stop="openRelatedMoments"
 					>
 						<tn-icon name="message" size="12px" color="#FFFFFF" />
-						<text>{{ relatedMomentCount }} 条说说用了这本相册</text>
+						<text>{{ relatedMomentLabel }}</text>
 						<tn-icon name="right" size="10px" color="rgba(255,255,255,0.72)" />
 					</view>
 				</view>
