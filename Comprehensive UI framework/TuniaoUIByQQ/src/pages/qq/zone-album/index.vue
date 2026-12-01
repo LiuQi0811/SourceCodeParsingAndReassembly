@@ -196,7 +196,7 @@
 	const moveImpact = computed(() => {
 		const selected = selectedPhotos.value
 		if (!album.value || !selected.length) {
-			return { photoCount: 0, total: 0, synced: 0, kept: 0 }
+			return { photoCount: 0, total: 0, synced: 0, kept: 0, referenceOnly: 0 }
 		}
 		const selectedUrls = new Set(selected.map((photo) => photo.url))
 		const sourceUrls = new Set(
@@ -209,17 +209,29 @@
 			...selected.map((photo) => photo.url),
 		])
 		const referencedPhotos = selected.filter((photo) => photoRelatedMomentCount(photo) > 0)
+		const references = qqStore.moments.filter(
+			(moment) =>
+				moment.userId === ownerId.value &&
+				(moment.userId === 'me' || moment.visibility !== 'self') &&
+				moment.images.some((url) => selectedUrls.has(url))
+		)
 		let synced = 0
 		let kept = 0
-		for (const moment of qqStore.moments) {
-			if (moment.userId !== ownerId.value || moment.albumId !== album.value.id) continue
-			if (!moment.images.some((url) => selectedUrls.has(url))) continue
+		for (const moment of references) {
+			if (moment.albumId !== album.value.id) continue
 			const allInTarget = moment.images.length > 0 && moment.images.every((url) => targetUrls.has(url))
 			const anyInSource = moment.images.some((url) => sourceUrls.has(url))
 			if (allInTarget && !anyInSource) synced += 1
 			else kept += 1
 		}
-		return { photoCount: referencedPhotos.length, total: synced + kept, synced, kept }
+		const sourceTotal = synced + kept
+		return {
+			photoCount: referencedPhotos.length,
+			total: references.length,
+			synced,
+			kept,
+			referenceOnly: references.length - sourceTotal,
+		}
 	})
 	const sortPhotos = computed(() => {
 		const byId = new Map(photos.value.map((photo) => [photo.id, photo]))
@@ -1724,6 +1736,9 @@
 						</text>
 						<text v-if="moveImpact.kept" class="album-move__notice-line">
 							{{ moveImpact.kept }} 条还引用了本相册其他照片，来源会保留在「{{ album.name }}」
+						</text>
+						<text v-if="moveImpact.referenceOnly" class="album-move__notice-line">
+							其中 {{ moveImpact.referenceOnly }} 条来自其他相册，移动后会按照片引用计入{{ moveTarget ? `「${moveTarget.name}」` : '目标相册' }}
 						</text>
 					</view>
 
