@@ -1884,11 +1884,11 @@ export interface ZoneMoveUndoRecord {
 	toCoverPhotoId?: string
 }
 
-function pruneZoneMoveUndo(userId: string) {
+export function pruneZoneMoveUndo(userId?: string) {
 	const undo = qqStore.zoneMoveUndo
-	if (!undo || undo.userId !== userId) return
-	const from = zoneAlbumById(userId, undo.fromAlbumId)
-	const to = zoneAlbumById(userId, undo.toAlbumId)
+	if (!undo || (userId && undo.userId !== userId)) return
+	const from = zoneAlbumById(undo.userId, undo.fromAlbumId)
+	const to = zoneAlbumById(undo.userId, undo.toAlbumId)
 	const stillInTarget = !!to && undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
 	if (from && to && stillInTarget) return
 	qqStore.zoneMoveUndo = null

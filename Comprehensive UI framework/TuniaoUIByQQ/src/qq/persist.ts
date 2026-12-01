@@ -20,7 +20,7 @@ import type {
 	QQZoneAlbum,
 	QQZoneVisitor,
 } from './types'
-import { qqStore } from './store'
+import { qqStore, pruneZoneMoveUndo } from './store'
 import type { ZoneMoveUndoRecord } from './store'
 import { initialZoneAlbums } from './zone-album-seeds'
 
@@ -278,6 +278,9 @@ export function initPersistence() {
 	started = true
 	restorePersistedState()
 	watch(qqStore, schedulePersist, { deep: true })
+	// 快照里的撤销记录可能因手工改库或旧版本写入而失效，启动后按相册数据校验一次；
+	// 放在 watch 之后，失效记录被清空时也能立刻触发快照回写。
+	pruneZoneMoveUndo()
 }
 
 /** 清空本地演示快照，不处理登录态与主题（由调用方决定是否一并重置） */
