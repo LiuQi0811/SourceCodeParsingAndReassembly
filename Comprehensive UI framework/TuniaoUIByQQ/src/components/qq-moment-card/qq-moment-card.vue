@@ -26,21 +26,35 @@
 	})
 	const sourceRelocatedAlbum = computed(() => {
 		const current = sourceCurrentPhoto.value?.album
-		if (!sourceAlbum.value || !current || current.id === sourceAlbum.value.id) return undefined
+		if (!current) return undefined
+		if (sourceAlbum.value && current.id === sourceAlbum.value.id) return undefined
 		return current
 	})
+	const sourceTargetAlbum = computed(() => sourceRelocatedAlbum.value || sourceAlbum.value)
+	// 原相册已删除，但照片仍能在别的相册里找到时，保留可点击的照片出口
+	const albumSourceDeleted = computed(
+		() => !!props.moment.albumDeleted && !sourceRelocatedAlbum.value
+	)
 	const albumSourceCover = computed(
 		() =>
 			sourceCurrentPhoto.value?.photo.url ||
 			(sourceAlbum.value ? zoneAlbumCover(sourceAlbum.value) : '')
 	)
 	const albumSourceText = computed(() => {
-		if (props.moment.albumDeleted) return `原相册「${props.moment.albumName}」已删除`
+		if (props.moment.albumDeleted) {
+			if (sourceRelocatedAlbum.value) {
+				return `原相册「${props.moment.albumName}」已删除 · 照片移至「${sourceRelocatedAlbum.value.name}」`
+			}
+			return `原相册「${props.moment.albumName}」已删除`
+		}
 		if (sourceAlbum.value) {
 			if (sourceRelocatedAlbum.value) {
 				return `来自「${sourceAlbum.value.name}」·移至「${sourceRelocatedAlbum.value.name}」`
 			}
 			return `来自「${sourceAlbum.value.name}」 · 共 ${sourceAlbum.value.photos.length} 张`
+		}
+		if (sourceRelocatedAlbum.value) {
+			return `照片在「${sourceRelocatedAlbum.value.name}」`
 		}
 		return `来自相册「${props.moment.albumName}」`
 	})
@@ -76,14 +90,17 @@
 	}
 
 	function openAlbum() {
-		if (props.moment.albumDeleted) {
-			uni.showToast({ title: '原相册已删除', icon: 'none' })
+		if (!props.moment.albumId) return
+		const targetAlbum = sourceTargetAlbum.value
+		if (!targetAlbum) {
+			if (props.moment.albumDeleted) uni.showToast({ title: '原相册已删除', icon: 'none' })
 			return
 		}
-		if (!props.moment.albumId) return
-		const targetAlbum = sourceRelocatedAlbum.value || sourceAlbum.value
-		if (!targetAlbum) return
-		goZoneAlbum(targetAlbum.id, props.moment.userId || 'me', sourceCurrentPhoto.value?.photo.id || '')
+		const targetPhotoId =
+			sourceCurrentPhoto.value?.album.id === targetAlbum.id
+				? sourceCurrentPhoto.value.photo.id
+				: ''
+		goZoneAlbum(targetAlbum.id, props.moment.userId || 'me', targetPhotoId)
 	}
 
 	function openDetail() {
@@ -135,13 +152,13 @@
 			v-if="moment.albumName"
 			class="moment-card__album"
 			:class="{
-				'moment-card__album--link': !!moment.albumId && !moment.albumDeleted,
-				'moment-card__album--deleted': moment.albumDeleted,
+				'moment-card__album--link': !!moment.albumId && !!sourceTargetAlbum,
+				'moment-card__album--deleted': albumSourceDeleted,
 			}"
 			@tap.stop="openAlbum"
 		>
 			<image
-				v-if="albumSourceCover && !moment.albumDeleted"
+				v-if="albumSourceCover && !albumSourceDeleted"
 				class="moment-card__album-cover"
 				:src="albumSourceCover"
 				mode="aspectFill"
@@ -150,11 +167,11 @@
 				v-else
 				name="camera"
 				size="12px"
-				:color="moment.albumDeleted ? '#9AA0A8' : '#5B8FB9'"
+				:color="albumSourceDeleted ? '#9AA0A8' : '#5B8FB9'"
 			/>
 			<text class="moment-card__album-text">{{ albumSourceText }}</text>
 			<tn-icon
-				v-if="moment.albumId && !moment.albumDeleted"
+				v-if="moment.albumId && !!sourceTargetAlbum"
 				name="right"
 				size="10px"
 				color="#5B8FB9"

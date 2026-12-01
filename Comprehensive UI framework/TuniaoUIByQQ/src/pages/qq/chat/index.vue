@@ -773,18 +773,21 @@
 		const album = zoneAlbumById(ownerId, card.albumId)
 		const photo = album?.photos.find((item) => item.url === card.photoUrl)
 		const current = card.photoUrl ? zoneAlbumPhotoByUrl(ownerId, card.photoUrl) : undefined
-		const relocated = album && current && current.album.id !== album.id ? current.album : undefined
+		const relocated = current && (!album || current.album.id !== album.id) ? current.album : undefined
+		const sourceDeleted = !!card.albumDeleted || !album
 		return {
 			id: (relocated || album)?.id || card.albumId,
 			ownerId,
 			name: album?.name || card.albumName,
 			relocatedName: relocated?.name || '',
+			sourceDeleted,
 			count: album?.photos.length || 0,
 			photoId: (relocated ? current?.photo.id : photo?.id) || '',
 			thumb:
 				(relocated ? current?.photo.url : photo?.url) ||
 				(album ? zoneAlbumCover(album) : card.photoUrl || ''),
-			deleted: !!card.albumDeleted || !album,
+			// 只有原相册失效且照片确实找不回来时，才彻底变成灰色不可点击
+			deleted: sourceDeleted && !relocated,
 		}
 	}
 
@@ -792,12 +795,20 @@
 		const info = momentAlbumOf(card)
 		if (!info) return ''
 		if (info.deleted) return `原相册「${info.name}」已删除`
+		if (info.sourceDeleted && info.relocatedName) {
+			return `原相册「${info.name}」已删除 · 照片移至「${info.relocatedName}」`
+		}
 		if (info.relocatedName) return `来自「${info.name}」·移至「${info.relocatedName}」`
 		return `来自「${info.name}」 · 共 ${info.count} 张`
 	}
 
 	function momentAlbumMissing(card: QQGroupCard) {
 		return !!momentAlbumOf(card)?.deleted
+	}
+
+	function momentAlbumRecovered(card: QQGroupCard) {
+		const info = momentAlbumOf(card)
+		return !!info && info.sourceDeleted && !info.deleted
 	}
 
 	function momentAlbumThumb(card: QQGroupCard) {
@@ -1321,7 +1332,10 @@
 							<view
 								v-if="msg.card.kind === 'moment' && !msg.card.deleted && momentAlbumOf(msg.card)"
 								class="gc-source"
-								:class="{ 'gc-source--deleted': momentAlbumMissing(msg.card) }"
+								:class="{
+									'gc-source--deleted': momentAlbumMissing(msg.card),
+									'gc-source--recovered': momentAlbumRecovered(msg.card),
+								}"
 								@tap.stop="openMomentAlbum(msg.card, $event)"
 							>
 								<view class="gc-source__thumb">
@@ -2542,6 +2556,12 @@
 		background-color: rgba(124, 130, 140, 0.08);
 	}
 
+	.gc-source--recovered {
+		align-items: flex-start;
+		padding-top: 6px;
+		padding-bottom: 6px;
+	}
+
 	.gc-source__thumb {
 		display: flex;
 		align-items: center;
@@ -2573,6 +2593,13 @@
 	.gc-source--deleted .gc-source__text {
 		color: var(--qq-text-3);
 		font-weight: 400;
+	}
+
+	.gc-source--recovered .gc-source__text {
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+		line-height: 1.35;
 	}
 
 	.gc-source--deleted .gc-source__thumb {
