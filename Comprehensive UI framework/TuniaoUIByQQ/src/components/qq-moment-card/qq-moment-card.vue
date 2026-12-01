@@ -9,6 +9,8 @@
 	const author = computed(() => findUser(props.moment.userId))
 	const showComments = ref(!!props.showAll)
 	const draft = ref('')
+	const viewerOpen = ref(false)
+	const viewerIndex = ref(0)
 	const showVisibility = computed(
 		() => !!props.moment.visibility && props.moment.visibility !== 'all'
 	)
@@ -28,11 +30,15 @@
 		showComments.value = true
 	}
 
-	function previewImage(index: number) {
-		uni.previewImage({
-			urls: props.moment.images,
-			current: index,
-		})
+	function openViewer(index: number) {
+		if (!props.moment.images.length) return
+		viewerIndex.value = Math.min(Math.max(index, 0), props.moment.images.length - 1)
+		viewerOpen.value = true
+	}
+
+	function closeViewer() {
+		viewerOpen.value = false
+		viewerIndex.value = 0
 	}
 
 	function openAuthor() {
@@ -119,7 +125,7 @@
 				class="moment-card__image"
 				:src="img"
 				mode="aspectFill"
-				@tap="previewImage(index)"
+				@tap="openViewer(index)"
 			/>
 		</view>
 
@@ -188,6 +194,21 @@
 				发送
 			</view>
 		</view>
+
+		<qq-moment-viewer
+			v-if="viewerOpen && moment.images.length"
+			v-model:index="viewerIndex"
+			:open="viewerOpen"
+			:images="moment.images"
+			:author-name="author.name"
+			:author-from="author.avatarFrom"
+			:author-to="author.avatarTo"
+			:author-text="author.avatarText"
+			:time="moment.time"
+			:content="moment.content"
+			:edited="moment.edited"
+			@close="closeViewer"
+		/>
 	</view>
 </template>
 
