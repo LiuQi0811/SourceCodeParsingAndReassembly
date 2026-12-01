@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Alert, Button, DatePicker, Input, Textarea } from 'tdesign-react';
+import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-react';
 import type { FormInputField, FormSectionHandlers, FormSectionProps } from '../contract';
 import { TagPicker } from './TagPicker';
 
@@ -85,6 +85,19 @@ export function FormSection({
               status={field.error ? 'error' : 'default'}
               tips={field.error || field.hint || ''}
               onChange={(value) => onChange(field.key, String(value))}
+            />
+          ) : field.type === 'select' ? (
+            <Select
+              key={field.key}
+              label={field.label}
+              value={field.value}
+              options={field.options.map((option) => ({ ...option }))}
+              placeholder={field.placeholder ?? '请选择'}
+              clearable
+              filterable
+              status={field.error ? 'error' : 'default'}
+              tips={field.error || field.hint || ''}
+              onChange={(value) => onChange(field.key, value ? String(value) : '')}
             />
           ) : (
             <TagPicker

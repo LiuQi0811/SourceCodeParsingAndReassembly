@@ -78,7 +78,7 @@ const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 const q = (text) => `'${String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 /** 把 spec 里的简写补全，同时做一遍结构校验 —— 生成器宁可早报错，也不要产出半成品 */
-const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum'];
+const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum', 'relation'];
 
 /** 把字段按类型分组：领域模块、api、页面、单测都从这几组派生，避免各处重复判断 */
 function groupFields(fields) {
@@ -91,9 +91,39 @@ function groupFields(fields) {
     textLikeFields: fields.filter((field) => field.type === 'text' || field.type === 'textarea'),
     numberFields: fields.filter((field) => field.type === 'number'),
     dateFields: fields.filter((field) => field.type === 'date'),
-    // 需要用户填写的字段（枚举靠点选，其余都是输入框）
+    // 关联字段：值存的是另一张表的编号，页面上是下拉框
+    relationFields: fields.filter((field) => field.type === 'relation'),
+    // 最终在领域里都是 string 的字段（枚举与数字之外的全部）
+    stringFields: fields.filter((field) =>
+      ['text', 'textarea', 'date', 'relation'].includes(field.type),
+    ),
+    // 需要用户填写的字段（枚举靠点选，其余都是输入框 / 下拉框）
     inputFields: fields.filter((field) => field.type !== 'enum'),
   };
+}
+
+/** 关联字段的外键目标：按约定读 scripts/features/<key>.spec.mjs，拿到实体名与名称字段 */
+async function resolveRelations(spec) {
+  for (const field of spec.fields ?? []) {
+    if (field.type !== 'relation') continue;
+    if (!field.to) throw new Error(`关联字段 ${field.key} 缺少 to（目标业务 key）`);
+    if (field.options)
+      throw new Error(`关联字段 ${field.key} 不该有 options，候选项由目标业务提供`);
+    const target = await loadSpec(`scripts/features/${field.to}.spec.mjs`).catch(() => null);
+    if (!target) throw new Error(`关联字段 ${field.key} 找不到目标 spec：${field.to}.spec.mjs`);
+    const entity = target.entity ?? cap(field.to.replace(/s$/, ''));
+    const nameField = target.nameField ?? target.fields.find((item) => item.type === 'text')?.key;
+    if (!nameField) throw new Error(`关联目标 ${field.to} 没有可展示的名称字段`);
+    field.related = {
+      key: field.to,
+      entity,
+      label: target.entityLabel ?? target.title,
+      nameField,
+      apiFn: `fetch${entity}s`,
+      defaultFilter: `DEFAULT_${entity.toUpperCase()}_FILTER`,
+      readPermission: `${entity.toUpperCase()}_PERMISSION_READ`,
+    };
+  }
 }
 
 function normalize(spec) {
@@ -118,6 +148,11 @@ function normalize(spec) {
     }
     if (field.type !== 'enum' && field.options) {
       throw new Error(`字段 ${field.key} 不是枚举，不该有 options`);
+    }
+    if (field.type === 'relation') {
+      if (!field.related) throw new Error(`关联字段 ${field.key} 没有解析到目标业务`);
+      if (field.min !== undefined || field.max !== undefined)
+        throw new Error(`关联字段 ${field.key} 不支持 min / max`);
     }
     for (const bound of ['min', 'max']) {
       if (field[bound] !== undefined && !Number.isFinite(field[bound])) {
@@ -430,6 +465,11 @@ function domainSource(n) {
   lines.push('/** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */');
   lines.push(
     `export const ${n.entity.toUpperCase()}_PERMISSION_WRITE = ${q(`${n.fileBase}:write`)};`,
+  );
+  lines.push('');
+  lines.push('/** 读权限名：别的业务把这张表当关联字段时，先看有没有权限再拉候选项 */');
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_PERMISSION_READ = ${q(`${n.fileBase}:read`)};`,
   );
   lines.push('');
   lines.push('/**');
@@ -833,6 +873,13 @@ function domainSource(n) {
     lines.push(`    errors.${field.key} = ${q(`${field.label}要写成 2026-12-01 这种格式`)};`);
     lines.push('  }');
   }
+  // 关联字段：只校验「必填」，编号是否真实存在由后端兜（前端加载失败时也不该误报）
+  for (const field of n.groups.relationFields) {
+    if (!field.required) continue;
+    lines.push(`  if (draft.${field.key}.trim() === '') {`);
+    lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+    lines.push('  }');
+  }
   lines.push('  return errors;');
   lines.push('}');
 
@@ -875,8 +922,8 @@ function domainSource(n) {
 function apiSource(n) {
   const { entity, fields } = n;
   const ENTITY = n.entity.toUpperCase();
-  const { enumFields, textLikeFields, numberFields, dateFields } = n.groups;
-  const textAndDateFields = [...textLikeFields, ...dateFields];
+  const { enumFields, textLikeFields, numberFields, dateFields, relationFields } = n.groups;
+  const textAndDateFields = [...textLikeFields, ...dateFields, ...relationFields];
   const statusValues = fields
     .find((field) => field.key === n.statusField)
     .options.map((option) => option.value);
@@ -1024,9 +1071,10 @@ export const ${n.storeName} = create${n.entity}ListStore(
 function domainTestSource(n) {
   const { entity, fields, statusField, nameField } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
-  const { enumFields, textLikeFields, numberFields, dateFields, inputFields } = n.groups;
-  // 字符串兜底断言覆盖文本、多行文本与日期（缺失时都是 ''）
-  const stringFields = [...textLikeFields, ...dateFields];
+  const { enumFields, textLikeFields, numberFields, dateFields, relationFields, inputFields } =
+    n.groups;
+  // 字符串兜底断言覆盖文本、多行文本、日期与关联字段（缺失时都是 ''）
+  const stringFields = [...textLikeFields, ...dateFields, ...relationFields];
   const firstStatus = statusFieldMeta.options[0].value;
   const secondStatus = statusFieldMeta.options[1]?.value ?? firstStatus;
   const firstEnum = enumFields[0];
@@ -1200,7 +1248,7 @@ describe('${n.title}领域：表单校验', () => {
   it('合法草稿转 input 时会去空格', () => {
     const draft = to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]);
     const input = to${entity}Input(draft);
-    ${textLikeFields.map((field) => `expect(input.${field.key}).toBe(input.${field.key}.trim());`).join('\n    ')}
+    ${[...textLikeFields, ...relationFields].map((field) => `expect(input.${field.key}).toBe(input.${field.key}.trim());`).join('\n    ')}
   });
 ${
   numberFields.length > 0
@@ -1397,14 +1445,50 @@ function vuePageSource(n) {
   const { entity, fields, statusField, entityLabel, title, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+
+  // 关联字段：额外的领域包导入 + 候选项加载（没有读权限就不发请求）
+  const relationImports = relations
+    .flatMap((field) => [
+      `  ${field.related.readPermission},`,
+      `  ${field.related.defaultFilter},`,
+      `  ${field.related.apiFn},`,
+    ])
+    .join('\n');
+  const relationState = relations
+    .map(
+      (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
+const ${field.key}Label = (id: string) =>
+  ${field.key}Options.value.find((option) => option.value === id)?.label ?? (id || '—');`,
+    )
+    .join('\n\n');
+  const relationLoad = relations
+    .map(
+      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
+    const page = await ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 });
+    ${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} }));
+  }`,
+    )
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+// 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+${relationState}
+
+onMounted(async () => {
+${relationLoad}
+});
+`
+      : '';
 
   return `<script lang="ts" setup>
 import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
 import type {
   FormField,
-  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
   ListColumn,
   QueryField,
   StatItem,
@@ -1417,7 +1501,7 @@ import {
   createEmpty${entity}Draft,
   is${entity}DraftValid,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-  to${entity}Draft,
+${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   to${entity}Input,
   validate${entity}Draft,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
@@ -1440,7 +1524,7 @@ onMounted(() => void store.refresh());
 // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
 const auth = useAuth();
 const canWrite = computed(() => allows(auth.value, ${n.entity.toUpperCase()}_PERMISSION_WRITE));
-
+${relationBlock}
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
@@ -1490,6 +1574,8 @@ ${fields
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `  { key: ${q(field.key)}, label: ${q(field.label)} },`;
+    if (field.type === 'relation')
+      return `  { key: ${q(field.key)}, label: ${q(field.label)}, text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `  {
     key: ${q(field.key)},
@@ -1587,6 +1673,18 @@ function revalidate() {
 const formFields = computed<FormField[]>(() => [
 ${fields
   .map((field) => {
+    if (field.type === 'relation') {
+      return `  {
+    key: ${q(field.key)},
+    type: 'select',
+    label: ${q(field.label)},
+    value: draft.value.${field.key},
+    options: ${field.key}Options.value,
+    placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
+    hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},
+    error: shown.value.${field.key},
+  },`;
+    }
     if (field.type !== 'enum') {
       const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
       return `  {
@@ -1695,15 +1793,62 @@ function reactPageSource(n) {
   const { entity, fields, statusField, entityLabel, title, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+
+  const relationImports = relations
+    .flatMap((field) => [
+      `  ${field.related.readPermission},`,
+      `  ${field.related.defaultFilter},`,
+      `  ${field.related.apiFn},`,
+    ])
+    .join('\n');
+  const relationState = relations
+    .map(
+      (
+        field,
+      ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
+  const ${field.key}Label = (id: string) =>
+    ${field.key}Options.find((option) => option.value === id)?.label ?? (id || '—');`,
+    )
+    .join('\n');
+  const relationPermission = relations
+    .map(
+      (field) =>
+        `  const canRead${cap(field.key)} = allows(auth, ${field.related.readPermission});`,
+    )
+    .join('\n');
+  const relationLoad = relations
+    .map(
+      (field) => `    if (!canRead${cap(field.key)}) return undefined;
+    let alive = true;
+    void ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
+      if (alive) set${cap(field.key)}Options(page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} })));
+    });
+    return () => {
+      alive = false;
+    };`,
+    )
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+  // 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+${relationState}
+${relationPermission}
+  useEffect(() => {
+${relationLoad}
+  }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
+`
+      : '';
 
   return `import { useEffect, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
 import type {
   FormField,
-  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
   ListColumn,
   QueryField,
   StatItem,
@@ -1716,7 +1861,7 @@ import {
   createEmpty${entity}Draft,
   is${entity}DraftValid,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-  to${entity}Draft,
+${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   to${entity}Input,
   validate${entity}Draft,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
@@ -1741,7 +1886,9 @@ export default function ${n.pageComponent}() {
   }, [store]);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
-  const canWrite = allows(useAuth(), ${n.entity.toUpperCase()}_PERMISSION_WRITE);
+  const auth = useAuth();
+  const canWrite = allows(auth, ${n.entity.toUpperCase()}_PERMISSION_WRITE);
+${relationBlock}
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: \`\${snapshot.totalItems} ${unit}\`, theme: 'primary' },
@@ -1786,6 +1933,8 @@ ${fields
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `    { key: ${q(field.key)}, label: ${q(field.label)} },`;
+    if (field.type === 'relation')
+      return `    { key: ${q(field.key)}, label: ${q(field.label)}, text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `    {
       key: ${q(field.key)},
@@ -1874,6 +2023,18 @@ ${enumFields
   const formFields: FormField[] = [
 ${fields
   .map((field) => {
+    if (field.type === 'relation') {
+      return `    {
+      key: ${q(field.key)},
+      type: 'select',
+      label: ${q(field.label)},
+      value: draft.${field.key},
+      options: ${field.key}Options,
+      placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
+      hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},
+      error: shown.${field.key},
+    },`;
+    }
     if (field.type !== 'enum') {
       const inputType = field.type === 'text' ? '' : `      inputType: ${q(field.type)},`;
       return `    {
@@ -2022,7 +2183,9 @@ async function main() {
   const stack = flags.stack ?? 'both';
   if (!['both', 'vue', 'react'].includes(stack))
     throw new Error(`--stack 只能是 both / vue / react`);
-  const n = normalize(await loadSpec(specPath));
+  const spec = await loadSpec(specPath);
+  await resolveRelations(spec);
+  const n = normalize(spec);
 
   const targets = [];
   const domainDir = path.join(rootDir, 'packages/demo-domain/src');

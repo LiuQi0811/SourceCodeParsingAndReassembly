@@ -2,6 +2,7 @@
 import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
 import type {
   FormField,
+  FormSelectOption,
   ListAction,
   ListColumn,
   QueryField,
@@ -17,6 +18,9 @@ import {
   createEmptyTicketDraft,
   isTicketDraftValid,
   TICKET_PERMISSION_WRITE,
+  CUSTOMER_PERMISSION_READ,
+  DEFAULT_CUSTOMER_FILTER,
+  fetchCustomers,
   toTicketDraft,
   toTicketInput,
   validateTicketDraft,
@@ -43,6 +47,18 @@ onMounted(() => void store.refresh());
 // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
 const auth = useAuth();
 const canWrite = computed(() => allows(auth.value, TICKET_PERMISSION_WRITE));
+
+// 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+const customerIdOptions = ref<FormSelectOption[]>([]);
+const customerIdLabel = (id: string) =>
+  customerIdOptions.value.find((option) => option.value === id)?.label ?? (id || '—');
+
+onMounted(async () => {
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    const page = await fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 });
+    customerIdOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
+  }
+});
 
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
@@ -105,6 +121,7 @@ const columns: ListColumn<TicketItem>[] = [
   },
   { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
   { key: 'dueAt', label: '截止日期' },
+  { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
   { key: 'note', label: '处理备注' },
   { key: 'updatedAt', label: '更新' },
 ];
@@ -240,6 +257,16 @@ const formFields = computed<FormField[]>(() => [
     placeholder: '',
     hint: '日期选择器，存成 2026-12-01',
     error: shown.value.dueAt,
+  },
+  {
+    key: 'customerId',
+    type: 'select',
+    label: '客户',
+    value: draft.value.customerId,
+    options: customerIdOptions.value,
+    placeholder: '选择客户档案',
+    hint: '下拉来自 customers 业务，可不填',
+    error: shown.value.customerId,
   },
   {
     key: 'note',

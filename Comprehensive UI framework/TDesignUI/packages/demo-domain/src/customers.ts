@@ -254,6 +254,9 @@ export const CUSTOMER_PAGE_SIZE = 5;
 /** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */
 export const CUSTOMER_PERMISSION_WRITE = 'customers:write';
 
+/** 读权限名：别的业务把这张表当关联字段时，先看有没有权限再拉候选项 */
+export const CUSTOMER_PERMISSION_READ = 'customers:read';
+
 /**
  * 列表状态机：筛选条件、页码、派生结果都在这里算。
  * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。

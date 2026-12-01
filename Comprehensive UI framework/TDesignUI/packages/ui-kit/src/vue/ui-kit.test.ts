@@ -450,4 +450,27 @@ describe('FormSection', () => {
     await wrapper.find('textarea').setValue('先复现再修，补一条回归');
     expect(wrapper.emitted('change')?.[0]).toEqual(['note', '先复现再修，补一条回归']);
   });
+
+  it('select 字段渲染下拉框，候选项来自调用方', () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: 'C-1001',
+            options: [
+              { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+              { value: 'C-1002', label: '苏州蓝湾商贸' },
+            ],
+            hint: '关联客户档案，可不填',
+          },
+        ],
+      },
+    });
+    expect(wrapper.find('.t-select').exists()).toBe(true);
+    expect(wrapper.text()).toContain('客户');
+    expect(wrapper.text()).toContain('关联客户档案，可不填');
+  });
 });

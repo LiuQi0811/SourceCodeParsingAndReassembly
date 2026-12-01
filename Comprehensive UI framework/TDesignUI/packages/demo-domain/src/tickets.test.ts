@@ -78,6 +78,7 @@ describe('工单中心领域：列表状态机', () => {
         status: 'open',
         hours: '499.75',
         dueAt: '2026-12-01',
+        customerId: '客户样例',
         note: '处理备注样例',
       }),
       new Date(2026, 0, 2),
@@ -100,6 +101,7 @@ describe('工单中心领域：列表状态机', () => {
         status: 'open',
         hours: '499.75',
         dueAt: '2026-12-01',
+        customerId: '客户样例',
         note: '处理备注样例',
       }),
       new Date(2026, 1, 3),
@@ -132,6 +134,7 @@ describe('工单中心领域：列表状态机', () => {
           status: 'open',
           hours: '499.75',
           dueAt: '2026-12-01',
+          customerId: '客户样例',
           note: '处理备注样例',
         }),
       ),
@@ -155,6 +158,7 @@ describe('工单中心领域：列表状态机', () => {
           status: 'open',
           hours: '499.75',
           dueAt: '2026-12-01',
+          customerId: '客户样例',
           note: '处理备注样例',
         }),
       ),
@@ -194,6 +198,7 @@ describe('工单中心领域：表单校验', () => {
     expect(input.title).toBe(input.title.trim());
     expect(input.owner).toBe(input.owner.trim());
     expect(input.note).toBe(input.note.trim());
+    expect(input.customerId).toBe(input.customerId.trim());
   });
 
   it('数字字段要拦非数字与越界值', () => {
@@ -250,7 +255,7 @@ describe('工单中心数据源：接口回包映射', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe('7');
     expect(rows[0].title).toBe('来自后端');
-    for (const field of ['owner', 'note', 'dueAt'] as const) {
+    for (const field of ['owner', 'note', 'dueAt', 'customerId'] as const) {
       expect(rows[0][field]).toBe('');
     }
     expect(rows[0].hours).toBe(0); // 后端没给数字就兜成 0，别让列表出现 undefined

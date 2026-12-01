@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Alert, Button, DatePicker, Input, Textarea } from 'tdesign-vue-next';
+import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-vue-next';
 import type { FormField, FormInputField } from '../contract';
 import TagPicker from './TagPicker.vue';
 
@@ -76,6 +76,18 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
           :status="field.error ? 'error' : 'default'"
           :tips="field.error || field.hint || ''"
           @change="(value: string) => emit('change', field.key, value)"
+        />
+        <Select
+          v-else-if="field.type === 'select'"
+          :value="field.value"
+          :label="field.label"
+          :options="field.options"
+          :placeholder="field.placeholder ?? '请选择'"
+          clearable
+          filterable
+          :status="field.error ? 'error' : 'default'"
+          :tips="field.error || field.hint || ''"
+          @change="(value: unknown) => emit('change', field.key, value ? String(value) : '')"
         />
         <TagPicker
           v-else

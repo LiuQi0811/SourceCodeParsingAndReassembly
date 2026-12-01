@@ -3,6 +3,7 @@ import { Button, Dialog } from 'tdesign-react';
 import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
 import type {
   FormField,
+  FormSelectOption,
   ListAction,
   ListColumn,
   QueryField,
@@ -18,6 +19,9 @@ import {
   createEmptyTicketDraft,
   isTicketDraftValid,
   TICKET_PERMISSION_WRITE,
+  CUSTOMER_PERMISSION_READ,
+  DEFAULT_CUSTOMER_FILTER,
+  fetchCustomers,
   toTicketDraft,
   toTicketInput,
   validateTicketDraft,
@@ -46,7 +50,24 @@ export default function TicketsPage() {
   }, [store]);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
-  const canWrite = allows(useAuth(), TICKET_PERMISSION_WRITE);
+  const auth = useAuth();
+  const canWrite = allows(auth, TICKET_PERMISSION_WRITE);
+
+  // 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+  const [customerIdOptions, setCustomerIdOptions] = useState<FormSelectOption[]>([]);
+  const customerIdLabel = (id: string) =>
+    customerIdOptions.find((option) => option.value === id)?.label ?? (id || '—');
+  const canReadCustomerId = allows(auth, CUSTOMER_PERMISSION_READ);
+  useEffect(() => {
+    if (!canReadCustomerId) return undefined;
+    let alive = true;
+    void fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 }).then((page) => {
+      if (alive) setCustomerIdOptions(page.rows.map((row) => ({ value: row.id, label: row.name })));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [canReadCustomerId]);
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: `${snapshot.totalItems} 个工单`, theme: 'primary' },
@@ -118,6 +139,7 @@ export default function TicketsPage() {
     },
     { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
     { key: 'dueAt', label: '截止日期' },
+    { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
     { key: 'note', label: '处理备注' },
     { key: 'updatedAt', label: '更新' },
   ];
@@ -241,6 +263,16 @@ export default function TicketsPage() {
       placeholder: '',
       hint: '日期选择器，存成 2026-12-01',
       error: shown.dueAt,
+    },
+    {
+      key: 'customerId',
+      type: 'select',
+      label: '客户',
+      value: draft.customerId,
+      options: customerIdOptions,
+      placeholder: '选择客户档案',
+      hint: '下拉来自 customers 业务，可不填',
+      error: shown.customerId,
     },
     {
       key: 'note',

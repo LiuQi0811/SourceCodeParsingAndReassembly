@@ -162,7 +162,28 @@ export interface FormTagsField {
   error?: string;
 }
 
-export type FormField = FormInputField | FormTagsField;
+/** 下拉选择用的一组候选项：值是远端记录的编号，文案是给人看的名称 */
+export interface FormSelectOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * 下拉单选：关联字段（工单→客户）用它，值仍然是一条记录的编号。
+ * 候选项由调用方从关联实体的数据源里取，组件不认识业务表。
+ */
+export interface FormSelectField {
+  key: string;
+  type: 'select';
+  label: string;
+  value: string;
+  options: readonly FormSelectOption[];
+  placeholder?: string;
+  hint?: string;
+  error?: string;
+}
+
+export type FormField = FormInputField | FormTagsField | FormSelectField;
 
 /** 表单区：字段列表 + 保存/取消 + 一句说明；弹层与页面共用 */
 export interface FormSectionProps {

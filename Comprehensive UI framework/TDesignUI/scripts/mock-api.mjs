@@ -70,6 +70,8 @@ const ticketSeed = ticketTitles.map(([title, owner, priority, status], index) =>
   // 数字与日期字段：让服务端分页、表单校验和双端列渲染都有真实数据可看
   hours: [6, 3.5, 8, 1, 12, 2][index % 6],
   dueAt: `2026-12-${String(2 + (index % 20)).padStart(2, '0')}`,
+  // 关联字段：存的是 customers 集里的编号，和前端下拉给的值一致
+  customerId: `C-${1001 + (index % 6)}`,
   note: index % 3 === 0 ? '已定位到接口层，待补回归' : '',
   updatedAt: `2026-11-${String(14 + index).padStart(2, '0')}`,
 }));
@@ -149,7 +151,7 @@ const customerSeed = [
 const collections = {
   tickets: {
     idPrefix: 'T-',
-    texts: ['title', 'owner', 'note'],
+    texts: ['title', 'owner', 'note', 'customerId'],
     numbers: ['hours'],
     enums: [
       { key: 'priority', fallback: 'p0', values: ['p0', 'p1', 'p2'] },

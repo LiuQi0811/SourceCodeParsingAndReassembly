@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，328 个用例）
+npm test                          # 跑全部单测（三个 project，330 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -112,18 +112,27 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 | `idPrefix` / `idStart` / `pageSize`        | 编号规则与每页条数                                                                 |
 | `nameField` / `ownerField` / `keywordHint` | 重名判断、删除确认用哪个字段；搜索框提示                                           |
 | `apiPath?`                                 | 后端路径前缀，默认 `/<key>`（`tickets` → `/tickets`）                              |
-| `fields[]`                                 | 五种类型见下表；`enum` 的 `options` 带 `label`、`theme`，其中一个标 `status: true` |
+| `fields[]`                                 | 六种类型见下表；`enum` 的 `options` 带 `label`、`theme`，其中一个标 `status: true` |
 | `seed[]`                                   | 初始数据                                                                           |
 
 字段类型决定「表单长什么样、怎么校验、列表怎么显示」，三处都由 spec 派生，不用在两端各写一遍：
 
-| `type`     | 表单控件                           | 值类型     | 校验                                | 列表         |
-| ---------- | ---------------------------------- | ---------- | ----------------------------------- | ------------ |
-| `text`     | TDesign Input                      | `string`   | 必填 / `min`、`max` 字数 / 名称查重 | 左对齐文本   |
-| `textarea` | TDesign Textarea（自带标签与说明） | `string`   | 同上（`max` 是字数上限）            | 左对齐文本   |
-| `number`   | TDesign Input `type="number"`      | `number`   | 必填 / 是不是数 / `min`、`max` 数值 | 右对齐       |
-| `date`     | TDesign DatePicker                 | `string`   | 必填 / `YYYY-MM-DD` 格式            | 左对齐文本   |
-| `enum`     | TagPicker（一排标签）              | 联合字面量 | 取值必须在 `options` 内             | Tag + 主题色 |
+| `type`     | 表单控件                           | 值类型     | 校验                                | 列表               |
+| ---------- | ---------------------------------- | ---------- | ----------------------------------- | ------------------ |
+| `text`     | TDesign Input                      | `string`   | 必填 / `min`、`max` 字数 / 名称查重 | 左对齐文本         |
+| `textarea` | TDesign Textarea（自带标签与说明） | `string`   | 同上（`max` 是字数上限）            | 左对齐文本         |
+| `number`   | TDesign Input `type="number"`      | `number`   | 必填 / 是不是数 / `min`、`max` 数值 | 右对齐             |
+| `date`     | TDesign DatePicker                 | `string`   | 必填 / `YYYY-MM-DD` 格式            | 左对齐文本         |
+| `enum`     | TagPicker（一排标签）              | 联合字面量 | 取值必须在 `options` 内             | Tag + 主题色       |
+| `relation` | TDesign Select（可搜索）           | `string`   | 只有必填（编号是否存在由后端兜）    | 名称，缺失显示编号 |
+
+`relation` 是唯一需要「另一张表」的字段：spec 里写 `to: 'customers'`，生成器按约定去读 `scripts/features/customers.spec.mjs`，拿到实体名、名称字段与读权限名，再把「拉候选项 → 映射成 `{value, label}`」这段写进两端页面。值本身仍是一个字符串编号，所以领域层、API、单测都不需要知道关系；后端存 `customerId` 就够。
+
+```js
+{ key: 'customerId', label: '客户', type: 'relation', to: 'customers', hint: '可不填' }
+```
+
+页面加载候选项时先看 `CUSTOMER_PERMISSION_READ`：没有读权限就不发请求，列表里退化成编号、表单里是空下拉，而不是报 403。候选项一次拉 100 条（`pageSize: 100`），够本地演示与中小字典表；真到了几千条的量级，该换成「远程搜索」，那是另一套交互，生成器现在不装。
 
 草稿（`<Entity>Draft`）里所有值都是字符串——输入框给的就是字符串；`to<Entity>Input()` 负责把 `number` 转成真数字、其余 `trim()`，所以测试里拿到的 `hours` 已经是 `number`。后端回包走 `to<Entity>Item()`：数字给成字符串也能兜住，缺字段分别落 `''` / `0` / 第一个枚举项。
 
@@ -133,7 +142,7 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 2. `packages/demo-domain/src/<key>-api.ts`：`<ENTITY>_API_PATH`、`to<Entity>Item()` 容错映射、`fetch<Entity>s()`。
 3. `packages/demo-domain/src/<key>-store.ts`：单例，`hasApiBackend() ? fetch<Entity>s : undefined` 决定走接口还是走样例。
 4. `packages/demo-domain/src/<key>.test.ts`：筛选、汇总、编号、状态机增删改、订阅、校验（含数字 / 日期字段）、接口回包映射共 22 条用例（含远端分页状态机），生成即可跑。
-5. `apps/vue/src/pages/<Name>Page.vue` 与 `apps/react/src/pages/<Name>Page.tsx`：`ListPage` 声明列 / 筛选 / 操作 + `#toolbar` 里的「新建」+ `FormSection` 新建/编辑共用弹层，约 305 / 313 行。
+5. `apps/vue/src/pages/<Name>Page.vue` 与 `apps/react/src/pages/<Name>Page.tsx`：`ListPage` 声明列 / 筛选 / 操作 + `#toolbar` 里的「新建」+ `FormSection` 新建/编辑共用弹层，约 330 / 344 行（含关联字段的候选项加载）。
 6. 路由登记：`demo-domain` 的 `ROUTES`、两端 `router` 的 import 与页面映射，各插一行。
 
 注入靠标记行（`// gen:feature routes`、`// gen:feature imports`、`// gen:feature pages`、`// gen:feature exports`），重复执行只会补缺失的行，不会重复登记；目标文件已存在时直接拒绝覆盖，宁可让人手动删。
@@ -150,7 +159,9 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 
 结论：**spec 里不出现「关系、唯一键之外的业务校验、跨字段联动」时，换业务真的只是换一份 spec**。
 
-这一步暴露的真实缺口只有一个，而且不在生成器：假后端当时把 `tickets` 写死了，`/customers` 直接 404。现在已经按「集合」重构成多实体（见「接真后端」一节的 `collections`），加实体只加配置。下一个大概率会撞的是**关联字段**（客户 → 合同、订单 → 商品）和**详情页 / 只读查看**，这两类目前生成器还没有。
+这一步暴露的真实缺口只有一个，而且不在生成器：假后端当时把 `tickets` 写死了，`/customers` 直接 404。现在已经按「集合」重构成多实体（见「接真后端」一节的 `collections`），加实体只加配置。
+
+随后工单加了一列 `customerId: relation → customers`，把「两张业务表之间的外键」也补上了：列表显示客户名称、表单是下拉、没有客户读权限时降级成编号。剩下的结构性缺口是**详情页 / 只读查看**（点行没有跳转）与**批量操作 / 导出**。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -607,17 +618,17 @@ onUnmounted(stop);
 | 部分                                                                                                                | 行数 | 重复情况                         |
 | ------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth）                           | 796  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets 三件套 / customers 三件套） | 1991 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets 三件套 / customers 三件套） | 2009 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                 | 1259 | props 契约单一来源，渲染各写一份 |
-| 单测（18 个 test 文件，328 个用例：领域 + 两端组件 + 生成物）                                                       | 3355 | 只测 packages，两端共用          |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                 | 1303 | props 契约单一来源，渲染各写一份 |
+| 单测（18 个 test 文件，330 个用例：领域 + 两端组件 + 生成物）                                                       | 3405 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                    | 533  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 七个页面）                                                            | 1260 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 七个页面 tsx）                                                               | 1305 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 七个页面）                                                            | 1285 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 七个页面 tsx）                                                               | 1337 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 2970 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）4814 行 + 3355 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3027 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）4876 行 + 3405 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 63 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 22 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -647,9 +658,9 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表页、表单页、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端页面 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` 五种（控件、校验、列表对齐都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是乐观更新与冲突处理、refresh token、字段级权限、i18n、e2e。
+- 列表页、表单页、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端页面 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是乐观更新与冲突处理、refresh token、字段级权限、i18n、e2e。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
-- 生成器还不支持**关联字段**（客户 → 合同、订单 → 商品这类外键选择）与**详情页 / 只读查看**：目前只有列表 + 弹层表单，点行没有跳转。`customers` 已经把这两项之外的能力都验证过一遍。
+- 生成器还不支持**详情页 / 只读查看**与**批量操作 / 导出**：目前只有列表 + 弹层表单，点行没有跳转。关联字段（`type: 'relation'`）已经补齐，但只做单选 + 一次拉 100 条候选，没有远程搜索、多选与级联。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
 - demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。
 - 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。

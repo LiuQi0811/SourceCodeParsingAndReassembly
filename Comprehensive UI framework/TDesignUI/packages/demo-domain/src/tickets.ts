@@ -30,6 +30,7 @@ export interface TicketItem {
   status: TicketStatus;
   hours: number;
   dueAt: string;
+  customerId: string;
   note: string;
   updatedAt: string;
 }
@@ -37,7 +38,7 @@ export interface TicketItem {
 /** 新建 / 修改时需要用户填写的那部分 */
 export type TicketInput = Pick<
   TicketItem,
-  'title' | 'owner' | 'priority' | 'status' | 'hours' | 'dueAt' | 'note'
+  'title' | 'owner' | 'priority' | 'status' | 'hours' | 'dueAt' | 'customerId' | 'note'
 >;
 
 export const TICKET_CATALOG: readonly TicketItem[] = [
@@ -49,6 +50,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     status: 'open',
     hours: 6,
     dueAt: '2026-12-03',
+    customerId: 'C-1001',
     note: '线上复现，导出接口 502',
     updatedAt: '2026-11-28',
   },
@@ -60,6 +62,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     status: 'doing',
     hours: 3.5,
     dueAt: '2026-12-05',
+    customerId: 'C-1002',
     note: '',
     updatedAt: '2026-11-27',
   },
@@ -71,6 +74,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     status: 'doing',
     hours: 8,
     dueAt: '2026-12-10',
+    customerId: 'C-1003',
     note: '首屏图片没走 CDN',
     updatedAt: '2026-11-26',
   },
@@ -82,6 +86,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     status: 'done',
     hours: 1,
     dueAt: '2026-11-30',
+    customerId: 'C-1004',
     note: '已改为「黄金会员」',
     updatedAt: '2026-11-22',
   },
@@ -93,6 +98,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     status: 'open',
     hours: 12,
     dueAt: '2026-12-02',
+    customerId: 'C-1005',
     note: 'MQ 重试三次后丢弃',
     updatedAt: '2026-11-25',
   },
@@ -104,6 +110,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     status: 'done',
     hours: 2,
     dueAt: '2026-11-29',
+    customerId: 'C-1006',
     note: '',
     updatedAt: '2026-11-18',
   },
@@ -250,6 +257,9 @@ export const TICKET_PAGE_SIZE = 5;
 
 /** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */
 export const TICKET_PERMISSION_WRITE = 'tickets:write';
+
+/** 读权限名：别的业务把这张表当关联字段时，先看有没有权限再拉候选项 */
+export const TICKET_PERMISSION_READ = 'tickets:read';
 
 /**
  * 列表状态机：筛选条件、页码、派生结果都在这里算。
@@ -442,6 +452,7 @@ export function createTicketListStore(
         status: input.status,
         hours: input.hours,
         dueAt: input.dueAt,
+        customerId: input.customerId,
         note: input.note.trim(),
         updatedAt: formatDate(today),
       };
@@ -482,6 +493,7 @@ export function createTicketListStore(
         status: input.status,
         hours: input.hours,
         dueAt: input.dueAt,
+        customerId: input.customerId,
         note: input.note.trim(),
         updatedAt: formatDate(today),
       };
@@ -533,6 +545,7 @@ export interface TicketDraft {
   status: TicketStatus;
   hours: string;
   dueAt: string;
+  customerId: string;
   note: string;
 }
 
@@ -553,6 +566,7 @@ export function createEmptyTicketDraft(): TicketDraft {
     status: 'open',
     hours: '',
     dueAt: '',
+    customerId: '',
     note: '',
   };
 }
@@ -617,6 +631,7 @@ export function toTicketInput(draft: TicketDraft): TicketInput {
     status: draft.status,
     hours: draft.hours.trim() === '' ? 0 : Number(draft.hours.trim()),
     dueAt: draft.dueAt.trim(),
+    customerId: draft.customerId.trim(),
     note: draft.note.trim(),
   };
 }
@@ -629,6 +644,7 @@ export function toTicketDraft(item: TicketItem): TicketDraft {
     status: item.status,
     hours: String(item.hours),
     dueAt: item.dueAt,
+    customerId: item.customerId,
     note: item.note,
   };
 }

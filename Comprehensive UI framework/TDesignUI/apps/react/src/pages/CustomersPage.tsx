@@ -46,7 +46,8 @@ export default function CustomersPage() {
   }, [store]);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
-  const canWrite = allows(useAuth(), CUSTOMER_PERMISSION_WRITE);
+  const auth = useAuth();
+  const canWrite = allows(auth, CUSTOMER_PERMISSION_WRITE);
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: `${snapshot.totalItems} 个客户`, theme: 'primary' },
