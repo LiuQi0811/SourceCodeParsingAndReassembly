@@ -15,6 +15,7 @@
 		shareZonePhotoToChat,
 		sortedConversations,
 		toggleZonePhotoLike,
+		updateZonePhotoCaption,
 		zoneAlbumById,
 		zoneAlbumCover,
 		zoneAlbumsOf,
@@ -56,6 +57,9 @@
 	const shareMode = ref<'photo' | 'album'>('photo')
 	const shareKeyword = ref('')
 	const shareSelected = ref<string[]>([])
+	const captionEditOpen = ref(false)
+	const captionDraft = ref('')
+	const captionPhotoId = ref('')
 	const routePhotoId = ref('')
 
 	onLoad((options: any) => {
@@ -111,6 +115,12 @@
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
 	)
+	const captionPhoto = computed(() => photos.value.find((photo) => photo.id === captionPhotoId.value))
+	const captionCanSave = computed(() => {
+		const photo = captionPhoto.value
+		if (!photo) return false
+		return captionDraft.value.trim() !== (photo.caption || '').trim()
+	})
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
 	const comments = computed(() => commentPhoto.value?.comments || [])
 	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 78 + 8))}px`)
@@ -348,6 +358,9 @@
 		shareOpen.value = false
 		shareKeyword.value = ''
 		shareSelected.value = []
+		captionEditOpen.value = false
+		captionDraft.value = ''
+		captionPhotoId.value = ''
 		viewerOpen.value = true
 	}
 
@@ -358,17 +371,49 @@
 		shareOpen.value = false
 		shareKeyword.value = ''
 		shareSelected.value = []
+		captionEditOpen.value = false
+		captionDraft.value = ''
+		captionPhotoId.value = ''
 	}
 
 	function openViewerMenu() {
 		if (!viewerOpen.value || !viewerPhoto.value) return
 		photoInfoOpen.value = false
 		shareOpen.value = false
+		captionEditOpen.value = false
 		viewerMenuOpen.value = true
 	}
 
 	function closeViewerMenu() {
 		viewerMenuOpen.value = false
+	}
+
+	function openCaptionEditor() {
+		if (!isOwner.value || !viewerPhoto.value) return
+		captionPhotoId.value = viewerPhoto.value.id
+		captionDraft.value = viewerPhoto.value.caption || ''
+		viewerMenuOpen.value = false
+		photoInfoOpen.value = false
+		shareOpen.value = false
+		captionEditOpen.value = true
+	}
+
+	function closeCaptionEditor() {
+		captionEditOpen.value = false
+		captionDraft.value = ''
+		captionPhotoId.value = ''
+	}
+
+	function saveCaptionEdit() {
+		const photo = captionPhoto.value
+		if (!album.value || !photo || !captionCanSave.value) return
+		if (!updateZonePhotoCaption(ownerId.value, album.value.id, photo.id, captionDraft.value)) {
+			closeCaptionEditor()
+			uni.showToast({ title: '文案没有变化', icon: 'none' })
+			return
+		}
+		closeCaptionEditor()
+		uni.showToast({ title: '照片文案已更新', icon: 'none' })
 	}
 
 	function openPhotoInfo() {
@@ -1093,6 +1138,16 @@
 							</view>
 							<text>照片信息</text>
 						</view>
+						<view
+							v-if="isOwner"
+							class="album-viewer-menu__action"
+							@tap="openCaptionEditor"
+						>
+							<view class="album-viewer-menu__icon album-viewer-menu__icon--yellow">
+								<tn-icon name="edit" size="18px" color="#F2A51A" />
+							</view>
+							<text>编辑文案</text>
+						</view>
 						<view class="album-viewer-menu__action" @tap="openSharePanel">
 							<view class="album-viewer-menu__icon album-viewer-menu__icon--pink">
 								<tn-icon name="share-triangle" size="18px" color="#FF6B81" />
@@ -1129,6 +1184,47 @@
 					</view>
 
 					<view class="album-viewer-menu__cancel" @tap="closeViewerMenu">取消</view>
+				</view>
+			</view>
+
+			<!-- 编辑照片文案 -->
+			<view
+				v-if="captionEditOpen && captionPhoto && album"
+				class="album-caption-mask"
+				@tap="closeCaptionEditor"
+			>
+				<view class="album-caption" @tap.stop>
+					<view class="album-caption__grip" />
+					<view class="album-caption__head">
+						<image class="album-caption__thumb" :src="captionPhoto.url" mode="aspectFill" />
+						<view class="album-caption__head-info">
+							<text class="album-caption__title">编辑照片文案</text>
+							<text class="album-caption__sub">{{ album.name }} · 最多 40 字</text>
+						</view>
+						<view class="album-caption__close" @tap="closeCaptionEditor">
+							<tn-icon name="close" size="15px" color="tn-grey" />
+						</view>
+					</view>
+					<view class="album-caption__field">
+						<input
+							v-model="captionDraft"
+							class="album-caption__input"
+							maxlength="40"
+							placeholder="给这张照片写一句文案"
+							confirm-type="done"
+							@confirm="saveCaptionEdit"
+						/>
+					</view>
+					<view class="album-caption__foot">
+						<text class="album-caption__count">{{ captionDraft.length }}/40</text>
+						<view
+							class="album-caption__save"
+							:class="{ 'album-caption__save--disabled': !captionCanSave }"
+							@tap="saveCaptionEdit"
+						>
+							保存
+						</view>
+					</view>
 				</view>
 			</view>
 
@@ -2355,7 +2451,7 @@
 
 	.album-viewer-menu__grid {
 		display: grid;
-		grid-template-columns: repeat(5, minmax(0, 1fr));
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 8px;
 	}
 
@@ -2418,6 +2514,10 @@
 		background-color: rgba(24, 180, 123, 0.12);
 	}
 
+	.album-viewer-menu__icon--yellow {
+		background-color: rgba(242, 165, 26, 0.13);
+	}
+
 	.album-viewer-menu__cancel {
 		display: flex;
 		align-items: center;
@@ -2428,6 +2528,135 @@
 		background-color: var(--qq-bg);
 		font-size: 12px;
 		color: var(--qq-text-3);
+	}
+
+	.album-caption-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
+		z-index: 12500;
+		display: flex;
+		align-items: flex-end;
+		background-color: rgba(4, 7, 12, 0.55);
+		animation: album-sheet-mask-in 0.18s ease-out;
+	}
+
+	.album-caption {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 8px 16px calc(10px + env(safe-area-inset-bottom));
+		border-radius: 22px 22px 0 0;
+		background-color: var(--qq-card);
+		animation: album-sheet-up 0.22s cubic-bezier(0.22, 0.8, 0.3, 1);
+	}
+
+	.album-caption__grip {
+		width: 32px;
+		height: 4px;
+		margin: 2px auto 10px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+	}
+
+	.album-caption__head {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding-bottom: 6px;
+	}
+
+	.album-caption__thumb {
+		width: 42px;
+		height: 42px;
+		border-radius: 9px;
+		flex-shrink: 0;
+	}
+
+	.album-caption__head-info {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+	}
+
+	.album-caption__title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-caption__sub {
+		margin-top: 3px;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.album-caption__close {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		background-color: var(--qq-bg);
+		flex-shrink: 0;
+	}
+
+	.album-caption__field {
+		margin-top: 8px;
+		padding: 6px 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-caption__input {
+		width: 100%;
+		height: 38px;
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.album-caption__foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 10px;
+	}
+
+	.album-caption__count {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.album-caption__save {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 66px;
+		height: 34px;
+		border-radius: 17px;
+		background-color: #12b7f5;
+		font-size: 12px;
+		font-weight: 600;
+		color: #fff;
+		transition:
+			opacity 0.16s ease,
+			transform 0.16s ease;
+	}
+
+	.album-caption__save:active {
+		transform: scale(0.96);
+	}
+
+	.album-caption__save--disabled {
+		opacity: 0.4;
 	}
 
 	.album-share-mask {

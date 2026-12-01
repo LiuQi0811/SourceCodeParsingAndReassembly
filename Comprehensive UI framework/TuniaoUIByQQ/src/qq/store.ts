@@ -1889,6 +1889,23 @@ export function setZoneAlbumCover(userId: string, albumId: string, photoId: stri
 	return true
 }
 
+/** 修改单张照片的文案，保存后同步聊天里的照片卡片 */
+export function updateZonePhotoCaption(
+	userId: string,
+	albumId: string,
+	photoId: string,
+	caption: string
+) {
+	const album = zoneAlbumById(userId, albumId)
+	const photo = album?.photos.find((item) => item.id === photoId)
+	if (!album || !photo) return false
+	const next = caption.trim().slice(0, 40)
+	if (next === (photo.caption || '').trim()) return false
+	photo.caption = next
+	syncZoneAlbumChatCards(userId, album)
+	return true
+}
+
 /** 按今天 / 昨天 / 前天 / 更早分组，空分组直接略过 */
 export const zoneVisitorGroups = computed(() => {
 	const order = ['今天', '昨天', '前天', '更早']
