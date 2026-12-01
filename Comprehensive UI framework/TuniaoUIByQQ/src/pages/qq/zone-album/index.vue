@@ -126,9 +126,8 @@
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
 	)
-	const viewerRelatedMoments = computed(() => {
-		const photo = viewerPhoto.value
-		if (!album.value || !photo) return []
+	function photoRelatedMoments(photo: QQZonePhoto) {
+		if (!album.value) return []
 		return qqStore.moments.filter(
 			(moment) =>
 				moment.userId === ownerId.value &&
@@ -136,6 +135,20 @@
 				moment.images.includes(photo.url) &&
 				(moment.userId === 'me' || moment.visibility !== 'self')
 		)
+	}
+
+	function photoRelatedMomentCount(photo: QQZonePhoto) {
+		return photoRelatedMoments(photo).length
+	}
+
+	function openPhotoMoments(photo: QQZonePhoto) {
+		if (!album.value || !photoRelatedMomentCount(photo)) return
+		goDynamicByPhoto(album.value.id, photo.id, ownerId.value)
+	}
+
+	const viewerRelatedMoments = computed(() => {
+		const photo = viewerPhoto.value
+		return photo ? photoRelatedMoments(photo) : []
 	})
 	const viewerRelatedMomentCount = computed(() => viewerRelatedMoments.value.length)
 	const captionPhoto = computed(() => photos.value.find((photo) => photo.id === captionPhotoId.value))
@@ -972,6 +985,13 @@
 					>
 						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
 						<view v-if="photo.id === album.coverPhotoId" class="album-photo__cover">封面</view>
+						<view
+							v-if="!manageMode && photoRelatedMomentCount(photo)"
+							class="album-photo__moments"
+							@tap.stop="openPhotoMoments(photo)"
+						>
+							<text>{{ photoRelatedMomentCount(photo) }} 说说</text>
+						</view>
 						<view v-if="!manageMode" class="album-photo__social">
 							<view
 								class="album-photo__pill album-photo__like"
@@ -2100,6 +2120,22 @@
 
 	.album-photo--selected .album-photo__image {
 		filter: brightness(0.92);
+	}
+
+	.album-photo__moments {
+		position: absolute;
+		top: 5px;
+		right: 5px;
+		display: inline-flex;
+		align-items: center;
+		height: 18px;
+		padding: 0 6px;
+		border-radius: 9px;
+		background-color: rgba(12, 24, 34, 0.56);
+		font-size: 9.5px;
+		font-weight: 600;
+		color: #ffffff;
+		z-index: 3;
 	}
 
 	.album-photo__cover {
