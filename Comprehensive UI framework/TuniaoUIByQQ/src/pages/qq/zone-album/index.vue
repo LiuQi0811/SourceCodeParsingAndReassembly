@@ -72,7 +72,9 @@
 		role: 'from' | 'to'
 		albumName: string
 	} | null>(null)
+	const recentRestoredIds = ref<string[]>([])
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
+	let restoredTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
@@ -93,6 +95,7 @@
 
 	onUnload(() => {
 		if (moveUndoTimer) clearTimeout(moveUndoTimer)
+		if (restoredTimer) clearTimeout(restoredTimer)
 	})
 
 	onShow(() => {
@@ -817,6 +820,22 @@
 		}, 8000)
 	}
 
+	function clearRestoredHighlight() {
+		if (restoredTimer) clearTimeout(restoredTimer)
+		restoredTimer = null
+		recentRestoredIds.value = []
+	}
+
+	function highlightRestored(photoIds: string[]) {
+		clearRestoredHighlight()
+		if (!photoIds.length) return
+		recentRestoredIds.value = [...photoIds]
+		restoredTimer = setTimeout(() => {
+			recentRestoredIds.value = []
+			restoredTimer = null
+		}, 2600)
+	}
+
 	function applyMoveUndo() {
 		const valid = !!album.value && !!zonePhotoMoveUndoSummary(ownerId.value, album.value.id)
 		const result = valid ? undoZonePhotoMove() : null
@@ -827,6 +846,7 @@
 			return
 		}
 		if (!album.value?.photos.length) manageMode.value = false
+		if (albumId.value === result.fromAlbumId) highlightRestored(result.photoIds)
 		uni.showToast({
 			title: `已撤销，${result.restored} 张照片已回到「${result.fromName}」`,
 			icon: 'none',
@@ -1132,11 +1152,18 @@
 						:class="{
 							'album-photo--manage': manageMode,
 							'album-photo--selected': isPhotoSelected(photo.id),
+							'album-photo--restored': recentRestoredIds.includes(photo.id),
 						}"
 						@tap="onPhotoTap(photo, index)"
 					>
 						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
 						<view v-if="photo.id === album.coverPhotoId" class="album-photo__cover">封面</view>
+						<view
+							v-if="recentRestoredIds.includes(photo.id)"
+							class="album-photo__restored"
+						>
+							已恢复
+						</view>
 						<view
 							v-if="!manageMode && photoRelatedMomentCount(photo)"
 							class="album-photo__moments"
@@ -2319,6 +2346,48 @@
 
 	.album-photo--selected .album-photo__image {
 		filter: brightness(0.92);
+	}
+
+	.album-photo--restored::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 2px solid rgba(0, 181, 120, 0.78);
+		border-radius: 6px;
+		pointer-events: none;
+		z-index: 3;
+	}
+
+	.album-photo--restored .album-photo__image {
+		filter: brightness(0.96) saturate(1.06);
+	}
+
+	.album-photo__restored {
+		position: absolute;
+		left: 50%;
+		bottom: 6px;
+		transform: translateX(-50%);
+		padding: 1px 5px;
+		border-radius: 5px;
+		background-color: rgba(0, 181, 120, 0.9);
+		font-size: 8.5px;
+		line-height: 1.5;
+		color: #ffffff;
+		white-space: nowrap;
+		pointer-events: none;
+		z-index: 4;
+		animation: album-restored-in 0.22s ease-out;
+	}
+
+	@keyframes album-restored-in {
+		from {
+			opacity: 0;
+			transform: translate(-50%, 3px);
+		}
+		to {
+			opacity: 1;
+			transform: translate(-50%, 0);
+		}
 	}
 
 	.album-photo__moments {

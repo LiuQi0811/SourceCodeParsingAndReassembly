@@ -2002,6 +2002,9 @@ export function undoZonePhotoMove() {
 		syncedMoments: result.syncedMoments,
 		fromName: from.name,
 		toName: to.name,
+		fromAlbumId: undo.fromAlbumId,
+		toAlbumId: undo.toAlbumId,
+		photoIds: [...undo.photoIds],
 	}
 }
 
