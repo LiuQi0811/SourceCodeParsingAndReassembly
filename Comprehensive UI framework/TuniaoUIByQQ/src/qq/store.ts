@@ -105,6 +105,8 @@ export const qqStore = reactive({
 	// QQ 空间相册，按空间主人分组；本人可管理，好友相册只读展示
 	// 必须深拷贝种子，避免持久化恢复和相册编辑改动模块级初始数据
 	zoneAlbums: JSON.parse(JSON.stringify(initialZoneAlbums)) as Record<string, QQZoneAlbum[]>,
+	// 最近一次跨相册移动，随演示快照持久化，供来源、目标和列表撤销
+	zoneMoveUndo: null as ZoneMoveUndoRecord | null,
 })
 
 let seq = 0
@@ -1815,6 +1817,7 @@ export function deleteZoneAlbum(userId: string, albumId: string) {
 	const index = list.findIndex((album) => album.id === albumId)
 	if (index < 0) return false
 	const [album] = list.splice(index, 1)
+	pruneZoneMoveUndo(userId)
 	syncMomentAlbumSource(userId, album, true)
 	markZoneAlbumChatCardsDeleted(userId, album)
 	return true
@@ -1844,6 +1847,7 @@ export function deleteZonePhoto(userId: string, albumId: string, photoId: string
 	const index = album.photos.findIndex((photo) => photo.id === photoId)
 	if (index < 0) return false
 	const [photo] = album.photos.splice(index, 1)
+	pruneZoneMoveUndo(userId)
 	if (album.coverPhotoId === photoId) album.coverPhotoId = album.photos[0]?.id
 	markZonePhotoChatCardsDeleted(userId, albumId, [photo])
 	syncZoneAlbumChatCards(userId, album)
@@ -1860,6 +1864,7 @@ export function deleteZonePhotos(userId: string, albumId: string, photoIds: stri
 	album.photos = album.photos.filter((photo) => !ids.has(photo.id))
 	const after = album.photos.length
 	if (before === after) return 0
+	pruneZoneMoveUndo(userId)
 	if (!album.photos.some((photo) => photo.id === album.coverPhotoId)) {
 		album.coverPhotoId = album.photos[0]?.id
 	}
@@ -1868,7 +1873,7 @@ export function deleteZonePhotos(userId: string, albumId: string, photoIds: stri
 	return before - after
 }
 
-interface ZoneMoveUndoRecord {
+export interface ZoneMoveUndoRecord {
 	userId: string
 	fromAlbumId: string
 	toAlbumId: string
@@ -1879,8 +1884,15 @@ interface ZoneMoveUndoRecord {
 	toCoverPhotoId?: string
 }
 
-/** 只保留最近一次相册移动，供页面上的“撤销”使用；其他相册操作仍走原有持久化 */
-let lastZoneMoveUndo: ZoneMoveUndoRecord | null = null
+function pruneZoneMoveUndo(userId: string) {
+	const undo = qqStore.zoneMoveUndo
+	if (!undo || undo.userId !== userId) return
+	const from = zoneAlbumById(userId, undo.fromAlbumId)
+	const to = zoneAlbumById(userId, undo.toAlbumId)
+	const stillInTarget = !!to && undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
+	if (from && to && stillInTarget) return
+	qqStore.zoneMoveUndo = null
+}
 
 function orderZonePhotos(photos: QQZonePhoto[], orderedIds: string[]) {
 	const byId = new Map(photos.map((photo) => [photo.id, photo]))
@@ -1906,7 +1918,7 @@ export function moveZonePhotos(
 	const ids = new Set(photoIds)
 	const moving = from.photos.filter((photo) => ids.has(photo.id))
 	if (!moving.length) return empty
-	lastZoneMoveUndo = {
+	qqStore.zoneMoveUndo = {
 		userId,
 		fromAlbumId,
 		toAlbumId,
@@ -1956,18 +1968,18 @@ export function moveZonePhotos(
  * 说说来源与聊天卡由反向移动重新同步；若照片已被再次移动或删除，则放弃撤销。
  */
 export function undoZonePhotoMove() {
-	const undo = lastZoneMoveUndo
+	const undo = qqStore.zoneMoveUndo
 	if (!undo) return null
 	const from = zoneAlbumById(undo.userId, undo.fromAlbumId)
 	const to = zoneAlbumById(undo.userId, undo.toAlbumId)
 	const stillInTarget = !!to && undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
 	if (!from || !to || !stillInTarget) {
-		lastZoneMoveUndo = null
+		qqStore.zoneMoveUndo = null
 		return null
 	}
 	const result = moveZonePhotos(undo.userId, undo.toAlbumId, undo.fromAlbumId, undo.photoIds)
 	if (!result.moved) {
-		lastZoneMoveUndo = null
+		qqStore.zoneMoveUndo = null
 		return null
 	}
 	from.photos = orderZonePhotos(from.photos, undo.fromPhotoIds)
@@ -1984,7 +1996,7 @@ export function undoZonePhotoMove() {
 	}
 	syncZoneAlbumChatCards(undo.userId, from)
 	syncZoneAlbumChatCards(undo.userId, to)
-	lastZoneMoveUndo = null
+	qqStore.zoneMoveUndo = null
 	return {
 		restored: result.moved,
 		syncedMoments: result.syncedMoments,
@@ -1995,7 +2007,7 @@ export function undoZonePhotoMove() {
 
 /** 最近一次移动是否仍可撤销：两本相册都在且照片仍在目标相册 */
 function liveZoneMoveUndo(userId: string) {
-	const undo = lastZoneMoveUndo
+	const undo = qqStore.zoneMoveUndo
 	if (!undo || undo.userId !== userId) return null
 	const from = zoneAlbumById(userId, undo.fromAlbumId)
 	const to = zoneAlbumById(userId, undo.toAlbumId)
