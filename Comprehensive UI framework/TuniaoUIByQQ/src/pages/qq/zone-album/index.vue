@@ -63,7 +63,9 @@
 	const captionDraft = ref('')
 	const captionPhotoId = ref('')
 	const routePhotoId = ref('')
-	const moveUndoHint = ref<{ count: number; targetName: string; synced: number } | null>(null)
+	const moveUndoHint = ref<{ count: number; targetName: string; synced: number; kept: number } | null>(
+		null
+	)
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
@@ -195,6 +197,14 @@
 	const manageActionLabel = computed(() =>
 		selectMode.value ? '取消' : manageMode.value ? '完成' : '管理'
 	)
+	const moveUndoSub = computed(() => {
+		const hint = moveUndoHint.value
+		if (!hint) return ''
+		const parts: string[] = []
+		if (hint.synced) parts.push(`${hint.synced} 条来源已同步`)
+		if (hint.kept) parts.push(`${hint.kept} 条来源保留在原相册`)
+		return parts.length ? parts.join(' · ') : '未影响说说来源'
+	})
 	const moveAlbums = computed(() => {
 		if (!isOwner.value || !album.value) return []
 		return zoneAlbumsOf(ownerId.value).filter((item) => item.id !== album.value?.id)
@@ -764,9 +774,9 @@
 		moveUndoHint.value = null
 	}
 
-	function showMoveUndo(count: number, targetName: string, synced: number) {
+	function showMoveUndo(count: number, targetName: string, synced: number, kept: number) {
 		dismissMoveUndo()
-		moveUndoHint.value = { count, targetName, synced }
+		moveUndoHint.value = { count, targetName, synced, kept }
 		moveUndoTimer = setTimeout(() => {
 			moveUndoHint.value = null
 			moveUndoTimer = null
@@ -806,7 +816,7 @@
 		}
 		const result = moveZonePhotos(ownerId.value, album.value.id, target.id, selectedIds.value)
 		if (!result.moved) return
-		showMoveUndo(result.moved, target.name, result.syncedMoments)
+		showMoveUndo(result.moved, target.name, result.syncedMoments, result.keptMoments)
 		closeMovePicker()
 		exitSelectMode()
 		if (!album.value?.photos.length) manageMode.value = false
@@ -1887,13 +1897,7 @@
 				<text class="album-undo__title">
 					已移动 {{ moveUndoHint.count }} 张到「{{ moveUndoHint.targetName }}」
 				</text>
-				<text class="album-undo__sub">
-					{{
-						moveUndoHint.synced
-							? `${moveUndoHint.synced} 条说说来源已同步`
-							: '照片与相册信息已保存'
-					}}
-				</text>
+				<text class="album-undo__sub">{{ moveUndoSub }}</text>
 			</view>
 			<text class="album-undo__action" @tap.stop="applyMoveUndo">撤销</text>
 			<text class="album-undo__close" @tap.stop="dismissMoveUndo">×</text>
