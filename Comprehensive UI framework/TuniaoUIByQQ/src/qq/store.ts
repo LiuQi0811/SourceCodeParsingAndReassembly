@@ -1408,18 +1408,52 @@ export function shareZoneAlbumToChat(ownerId: string, album: QQZoneAlbum, convId
 	})
 }
 
+/** 说说卡片标题：无正文时用配图兜底 */
+export function momentCardTitle(moment: QQMoment) {
+	return moment.content.trim() || '分享了一张照片'
+}
+
+/** 说说卡片副标题：作者、时间、来源相册与编辑标记 */
+export function momentCardSub(moment: QQMoment) {
+	const author = findUser(moment.userId)
+	const parts = [moment.userId === 'me' ? '我' : author.name, moment.time]
+	if (moment.edited) parts.push('已编辑')
+	if (moment.albumName) parts.push(`来自「${moment.albumName}」`)
+	return parts.join(' · ')
+}
+
+/** 编辑说说后，把已转发到各会话的卡片同步为最新正文、首图与相册来源 */
+export function syncMomentChatCards(moment: QQMoment) {
+	const title = momentCardTitle(moment)
+	const sub = momentCardSub(moment)
+	const photoUrl = moment.images[0] || ''
+	for (const messages of Object.values(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type !== 'group-card' ||
+				message.card?.kind !== 'moment' ||
+				message.card.momentId !== moment.id ||
+				message.card.deleted
+			) {
+				continue
+			}
+			message.card.title = title
+			message.card.sub = sub
+			message.card.photoUrl = photoUrl
+			message.text = `[说说] ${title}`
+		}
+	}
+}
+
 /** 把一条说说分享成聊天卡片，点开回到说说详情 */
 export function shareMomentToChat(moment: QQMoment, convId: string) {
 	if (moment.visibility === 'self') return null
-	const author = findUser(moment.userId)
-	const title = moment.content.trim() || '分享了一张照片'
-	const subParts = [moment.userId === 'me' ? '我' : author.name, moment.time]
-	if (moment.albumName) subParts.push(`来自「${moment.albumName}」`)
+	const title = momentCardTitle(moment)
 	const card: QQGroupCard = {
 		kind: 'moment',
 		refId: moment.id,
 		title,
-		sub: subParts.join(' · '),
+		sub: momentCardSub(moment),
 		momentId: moment.id,
 		momentOwnerId: moment.userId,
 		photoUrl: moment.images[0] || '',
@@ -1495,6 +1529,7 @@ export function editMoment(
 	if (location?.trim()) moment.location = location.trim()
 	else delete moment.location
 	moment.edited = true
+	syncMomentChatCards(moment)
 	return true
 }
 
