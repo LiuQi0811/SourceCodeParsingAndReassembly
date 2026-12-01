@@ -1854,14 +1854,15 @@ export function moveZonePhotos(
 	fromAlbumId: string,
 	toAlbumId: string,
 	photoIds: string[]
-) {
-	if (fromAlbumId === toAlbumId || !photoIds.length) return 0
+): { moved: number; syncedMoments: number; keptMoments: number } {
+	const empty = { moved: 0, syncedMoments: 0, keptMoments: 0 }
+	if (fromAlbumId === toAlbumId || !photoIds.length) return empty
 	const from = zoneAlbumById(userId, fromAlbumId)
 	const to = zoneAlbumById(userId, toAlbumId)
-	if (!from || !to) return 0
+	if (!from || !to) return empty
 	const ids = new Set(photoIds)
 	const moving = from.photos.filter((photo) => ids.has(photo.id))
-	if (!moving.length) return 0
+	if (!moving.length) return empty
 	from.photos = from.photos.filter((photo) => !ids.has(photo.id))
 	if (!from.photos.some((photo) => photo.id === from.coverPhotoId)) {
 		from.coverPhotoId = from.photos[0]?.id
@@ -1873,7 +1874,28 @@ export function moveZonePhotos(
 	syncZoneAlbumChatCards(userId, from)
 	syncZoneAlbumChatCards(userId, to)
 	relocateZonePhotoChatCards(userId, from, to, moving)
-	return moving.length
+
+	const movedUrls = new Set(moving.map((photo) => photo.url))
+	const sourceUrls = new Set(from.photos.map((photo) => photo.url))
+	const targetUrls = new Set(to.photos.map((photo) => photo.url))
+	let syncedMoments = 0
+	let keptMoments = 0
+	for (const moment of qqStore.moments) {
+		if (moment.userId !== userId || moment.albumId !== from.id) continue
+		if (!moment.images.some((url) => movedUrls.has(url))) continue
+		const allInTarget = moment.images.length > 0 && moment.images.every((url) => targetUrls.has(url))
+		const anyInSource = moment.images.some((url) => sourceUrls.has(url))
+		if (allInTarget && !anyInSource) {
+			moment.albumId = to.id
+			moment.albumName = to.name
+			delete moment.albumDeleted
+			syncMomentChatCards(moment)
+			syncedMoments += 1
+		} else {
+			keptMoments += 1
+		}
+	}
+	return { moved: moving.length, syncedMoments, keptMoments }
 }
 
 /** 按给定的完整照片 ID 顺序重排相册，返回是否成功；封面按 ID 绑定，不随顺序改变 */

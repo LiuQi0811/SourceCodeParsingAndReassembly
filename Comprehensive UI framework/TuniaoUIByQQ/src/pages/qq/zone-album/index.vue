@@ -175,6 +175,34 @@
 		return zoneAlbumsOf(ownerId.value).filter((item) => item.id !== album.value?.id)
 	})
 	const moveTarget = computed(() => moveAlbums.value.find((item) => item.id === moveTargetId.value))
+	const moveImpact = computed(() => {
+		const selected = selectedPhotos.value
+		if (!album.value || !selected.length) {
+			return { photoCount: 0, total: 0, synced: 0, kept: 0 }
+		}
+		const selectedUrls = new Set(selected.map((photo) => photo.url))
+		const sourceUrls = new Set(
+			photos.value
+				.filter((photo) => !selectedIds.value.includes(photo.id))
+				.map((photo) => photo.url)
+		)
+		const targetUrls = new Set([
+			...(moveTarget.value?.photos || []).map((photo) => photo.url),
+			...selected.map((photo) => photo.url),
+		])
+		const referencedPhotos = selected.filter((photo) => photoRelatedMomentCount(photo) > 0)
+		let synced = 0
+		let kept = 0
+		for (const moment of qqStore.moments) {
+			if (moment.userId !== ownerId.value || moment.albumId !== album.value.id) continue
+			if (!moment.images.some((url) => selectedUrls.has(url))) continue
+			const allInTarget = moment.images.length > 0 && moment.images.every((url) => targetUrls.has(url))
+			const anyInSource = moment.images.some((url) => sourceUrls.has(url))
+			if (allInTarget && !anyInSource) synced += 1
+			else kept += 1
+		}
+		return { photoCount: referencedPhotos.length, total: synced + kept, synced, kept }
+	})
 	const sortPhotos = computed(() => {
 		const byId = new Map(photos.value.map((photo) => [photo.id, photo]))
 		return sortDraftIds.value
@@ -711,9 +739,12 @@
 			})
 			return
 		}
-		const moved = moveZonePhotos(ownerId.value, album.value.id, target.id, selectedIds.value)
-		if (!moved) return
-		uni.showToast({ title: `已移动 ${moved} 张照片`, icon: 'none' })
+		const result = moveZonePhotos(ownerId.value, album.value.id, target.id, selectedIds.value)
+		if (!result.moved) return
+		const title = result.syncedMoments
+			? `已移动 ${result.moved} 张，${result.syncedMoments} 条说说来源已同步`
+			: `已移动 ${result.moved} 张照片`
+		uni.showToast({ title, icon: 'none' })
 		closeMovePicker()
 		exitSelectMode()
 		if (!album.value?.photos.length) manageMode.value = false
@@ -1664,6 +1695,18 @@
 						<view class="album-picker__close" @tap="closeMovePicker">
 							<tn-icon name="close" size="15px" color="tn-grey" />
 						</view>
+					</view>
+
+					<view v-if="moveImpact.total" class="album-move__notice">
+						<text class="album-move__notice-title">
+							{{ moveImpact.photoCount }} 张照片被 {{ moveImpact.total }} 条说说引用
+						</text>
+						<text v-if="moveImpact.synced" class="album-move__notice-line">
+							移动后 {{ moveImpact.synced }} 条说说的来源会同步到{{ moveTarget ? `「${moveTarget.name}」` : '目标相册' }}
+						</text>
+						<text v-if="moveImpact.kept" class="album-move__notice-line">
+							{{ moveImpact.kept }} 条还引用了本相册其他照片，来源会保留在「{{ album.name }}」
+						</text>
 					</view>
 
 					<scroll-view class="album-move__scroll" scroll-y :show-scrollbar="false">
@@ -3686,6 +3729,29 @@
 	.album-move {
 		max-width: 430px;
 		margin: 0 auto;
+	}
+
+	.album-move__notice {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		margin: 10px 16px 0;
+		padding: 9px 11px;
+		border-radius: 9px;
+		background-color: rgba(242, 165, 26, 0.1);
+		border: 1px solid rgba(242, 165, 26, 0.16);
+	}
+
+	.album-move__notice-title {
+		font-size: 10.5px;
+		font-weight: 600;
+		color: #b87a12;
+	}
+
+	.album-move__notice-line {
+		font-size: 9.5px;
+		line-height: 1.5;
+		color: var(--qq-text-2);
 	}
 
 	.album-move__scroll {
