@@ -8,12 +8,13 @@
 		momentVisibilityLabel,
 		qqStore,
 		removeComment,
+		setMomentVisibility,
 		shareMomentToChat,
 		sortedConversations,
 		toggleCommentLike,
 		toggleLike,
 	} from '@/qq/store'
-	import type { QQComment, QQConversation } from '@/qq/types'
+	import type { QQComment, QQConversation, QQDynamicScope } from '@/qq/types'
 	import { goUserDetail, goZoneAlbum } from '@/qq/router'
 
 	const momentId = ref('')
@@ -27,6 +28,18 @@
 	const commentInput = ref<any>(null)
 	const replyTarget = ref<{ commentId: string; userId: string; name: string } | null>(null)
 	const reportReasons = ['垃圾广告', '不实信息', '侵权内容']
+	const scopeOpen = ref(false)
+	const scopeDraft = ref<QQDynamicScope>('all')
+	const MOMENT_SCOPES: Array<{
+		id: QQDynamicScope
+		label: string
+		desc: string
+		icon: string
+	}> = [
+		{ id: 'all', label: '公开', desc: '所有人可见', icon: 'my' },
+		{ id: 'friend', label: '好友', desc: '好友可见', icon: 'team' },
+		{ id: 'self', label: '仅自己', desc: '只有我能看到', icon: 'lock' },
+	]
 
 	onLoad((options: any) => {
 		momentId.value = options?.id ? String(options.id) : ''
@@ -84,6 +97,7 @@
 		() => !!moment.value?.visibility && moment.value.visibility !== 'all'
 	)
 	const visibilityLabel = computed(() => momentVisibilityLabel(moment.value?.visibility))
+	const scopeDraftLabel = computed(() => momentVisibilityLabel(scopeDraft.value))
 	const canViewMoment = computed(
 		() =>
 			!moment.value ||
@@ -223,6 +237,27 @@
 		shareOpen.value = false
 		moreMode.value = 'menu'
 		moreOpen.value = true
+	}
+
+	function openMomentScope() {
+		if (!moment.value || !isOwnMoment.value) return
+		moreOpen.value = false
+		likesOpen.value = false
+		shareOpen.value = false
+		scopeDraft.value = moment.value.visibility || 'all'
+		scopeOpen.value = true
+	}
+
+	function saveMomentScope() {
+		if (!moment.value) return
+		const applied = setMomentVisibility(moment.value.id, scopeDraft.value)
+		scopeOpen.value = false
+		uni.showToast({
+			title: applied
+				? `已设为「${momentVisibilityLabel(scopeDraft.value)}」`
+				: '修改失败，请重试',
+			icon: 'none',
+		})
 	}
 
 	function openReport() {
@@ -683,6 +718,14 @@
 						<text class="moment-more-action__text">举报这条说说</text>
 						<tn-icon name="right" size="11px" color="tn-grey" />
 					</view>
+					<view v-if="moreMode === 'menu' && isOwnMoment" class="moment-more-action" @tap="openMomentScope">
+						<view class="moment-more-action__icon moment-more-action__icon--scope">
+							<tn-icon name="lock" size="17px" color="#12B7F5" />
+						</view>
+						<text class="moment-more-action__text">修改可见范围</text>
+						<text class="moment-more-action__value">{{ visibilityLabel }}</text>
+						<tn-icon name="right" size="11px" color="tn-grey" />
+					</view>
 					<view v-if="moreMode === 'menu' && isOwnMoment" class="moment-more-action" @tap="deleteOwnMoment">
 						<view class="moment-more-action__icon moment-more-action__icon--danger">
 							<tn-icon name="delete" size="17px" color="#FA5151" />
@@ -707,6 +750,54 @@
 						<view class="moment-more-action moment-more-action--cancel" @tap="moreOpen = false">
 							<text class="moment-more-action__text moment-more-action__text--cancel">取消</text>
 						</view>
+					</view>
+				</view>
+			</view>
+
+			<view v-if="scopeOpen" class="moment-scope-mask" @tap="scopeOpen = false">
+				<view class="moment-scope-sheet" @tap.stop>
+					<view class="moment-scope-sheet__handle" />
+					<view class="moment-scope-sheet__head">
+						<text class="moment-scope-sheet__title">修改可见范围</text>
+						<text class="moment-scope-sheet__sub">
+							当前为「{{ visibilityLabel }}」，保存后立即生效
+						</text>
+					</view>
+					<view class="moment-scope-options">
+						<view
+							v-for="item in MOMENT_SCOPES"
+							:key="item.id"
+							class="moment-scope-option"
+							:class="{ 'moment-scope-option--active': scopeDraft === item.id }"
+							@tap="scopeDraft = item.id"
+						>
+							<view
+								class="moment-scope-option__icon"
+								:class="{ 'moment-scope-option__icon--active': scopeDraft === item.id }"
+							>
+								<tn-icon
+									:name="item.icon"
+									size="17px"
+									:color="scopeDraft === item.id ? '#12B7F5' : '#9AA0A8'"
+								/>
+							</view>
+							<view class="moment-scope-option__body">
+								<text class="moment-scope-option__label">{{ item.label }}</text>
+								<text class="moment-scope-option__desc">{{ item.desc }}</text>
+							</view>
+							<tn-icon
+								v-if="scopeDraft === item.id"
+								name="check"
+								size="13px"
+								color="#12B7F5"
+							/>
+						</view>
+					</view>
+					<text class="moment-scope-tip">
+						仅自己可见不会出现在好友空间，也不能转发到聊天；已经发到聊天的旧卡片不会撤回。
+					</text>
+					<view class="moment-scope-save" @tap="saveMomentScope">
+						保存为「{{ scopeDraftLabel }}」
 					</view>
 				</view>
 			</view>
@@ -1600,6 +1691,10 @@
 		background-color: rgba(250, 81, 81, 0.1);
 	}
 
+	.moment-more-action__icon--scope {
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
 	.moment-more-action__text {
 		flex: 1;
 		margin-left: 11px;
@@ -1611,6 +1706,13 @@
 		color: #fa5151;
 	}
 
+	.moment-more-action__value {
+		flex-shrink: 0;
+		margin-left: 8px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
 	.moment-more-action--cancel {
 		justify-content: center;
 	}
@@ -1619,5 +1721,124 @@
 		flex: none;
 		margin-left: 0;
 		color: var(--qq-text-3);
+	}
+
+	.moment-scope-mask {
+		position: fixed;
+		z-index: 45;
+		inset: 0;
+		background-color: rgba(10, 12, 20, 0.38);
+	}
+
+	.moment-scope-sheet {
+		position: absolute;
+		left: 50%;
+		bottom: 0;
+		width: 100%;
+		max-width: 430px;
+		box-sizing: border-box;
+		padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		transform: translateX(-50%);
+	}
+
+	.moment-scope-sheet__handle {
+		width: 34px;
+		height: 4px;
+		margin: 0 auto 8px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+	}
+
+	.moment-scope-sheet__head {
+		padding: 6px 3px 10px;
+	}
+
+	.moment-scope-sheet__title {
+		display: block;
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-scope-sheet__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-scope-options {
+		display: flex;
+		flex-direction: column;
+		gap: 7px;
+	}
+
+	.moment-scope-option {
+		display: flex;
+		align-items: center;
+		box-sizing: border-box;
+		padding: 9px 10px;
+		border-radius: 11px;
+		background-color: var(--qq-bg);
+	}
+
+	.moment-scope-option--active {
+		background-color: var(--qq-blue-light);
+	}
+
+	.moment-scope-option__icon {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 10px;
+		background-color: var(--qq-card);
+	}
+
+	.moment-scope-option__icon--active {
+		background-color: rgba(255, 255, 255, 0.72);
+	}
+
+	.moment-scope-option__body {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		margin-left: 10px;
+	}
+
+	.moment-scope-option__label {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.moment-scope-option__desc {
+		margin-top: 2px;
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.moment-scope-tip {
+		display: block;
+		padding: 9px 3px 10px;
+		font-size: 9.5px;
+		line-height: 1.55;
+		color: var(--qq-text-3);
+	}
+
+	.moment-scope-save {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 20px;
+		background: linear-gradient(135deg, #36c6ff 0%, #12b7f5 100%);
+		font-size: 12.5px;
+		font-weight: 600;
+		color: #ffffff;
 	}
 </style>

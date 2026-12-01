@@ -1442,6 +1442,14 @@ export function momentVisibilityLabel(visibility?: QQDynamicScope) {
 	return '公开'
 }
 
+/** 修改单条说说的可见范围，返回是否更新成功 */
+export function setMomentVisibility(momentId: string, visibility: QQDynamicScope) {
+	const moment = qqStore.moments.find((item) => item.id === momentId)
+	if (!moment) return false
+	moment.visibility = visibility
+	return true
+}
+
 /* ---------------- QQ 空间访客与留言板 ---------------- */
 
 export const zoneVisitorTotal = computed(() => zoneVisitorBaseTotal + qqStore.zoneVisitors.length)
