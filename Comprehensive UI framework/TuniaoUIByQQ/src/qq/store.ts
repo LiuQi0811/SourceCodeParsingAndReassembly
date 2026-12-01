@@ -558,6 +558,7 @@ function previewOf(msg: QQMessage) {
 		return `[名片] ${card?.remark || card?.name || msg.text || ''}`.trim()
 	}
 	if (msg.type === 'group-card' && msg.card) {
+		if (msg.card.deleted) return `[${groupCardLabel(msg.card)}] 原内容已删除`
 		return `[${groupCardLabel(msg.card)}] ${msg.card.title}`
 	}
 	return msg.text || ''
@@ -1188,6 +1189,18 @@ export function deleteMoment(momentId: string) {
 	const index = qqStore.moments.findIndex((moment) => moment.id === momentId)
 	if (index < 0) return false
 	qqStore.moments.splice(index, 1)
+	for (const messages of Object.values(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'moment' &&
+				message.card.momentId === momentId
+			) {
+				message.card.deleted = true
+				message.card.sub = '原说说已被作者删除'
+			}
+		}
+	}
 	return true
 }
 

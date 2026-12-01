@@ -163,6 +163,8 @@ export interface QQGroupCard {
 	/** 说说卡片记录说说 id，点卡片回到说说详情 */
 	momentId?: string
 	momentOwnerId?: string
+	/** 原内容已删除时置为 true，卡片保留但不再跳转 */
+	deleted?: boolean
 }
 
 /** 红包 / 转账的卡片状态 */

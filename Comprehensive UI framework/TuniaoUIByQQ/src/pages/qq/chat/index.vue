@@ -738,6 +738,10 @@
 
 	function openGroupCard(card: QQGroupCard) {
 		if (multiMode.value || !conv.value) return
+		if (card.deleted) {
+			uni.showToast({ title: '原内容已被删除', icon: 'none' })
+			return
+		}
 		if (card.kind === 'todo') return goGroupTodo(conv.value.id)
 		if (card.kind === 'vote') return goGroupVote(conv.value.id)
 		if (card.kind === 'channel' && card.channelId) {
@@ -1184,7 +1188,10 @@
 						<view
 							v-else-if="msg.type === 'group-card' && msg.card"
 							class="chat-group-card"
-							:class="msg.senderId === 'me' ? 'chat-group-card--self' : 'chat-group-card--other'"
+							:class="[
+								msg.senderId === 'me' ? 'chat-group-card--self' : 'chat-group-card--other',
+								{ 'chat-group-card--deleted': msg.card.deleted },
+							]"
 							@tap="openGroupCard(msg.card)"
 						>
 							<view class="gc-head">
@@ -1208,18 +1215,33 @@
 								<view class="gc-main">
 									<text
 										class="gc-title"
-										:class="{ 'gc-title--album': msg.card.kind === 'album', 'gc-title--moment': msg.card.kind === 'moment' }"
+										:class="{
+											'gc-title--album': msg.card.kind === 'album',
+											'gc-title--moment': msg.card.kind === 'moment',
+											'gc-title--deleted': msg.card.deleted,
+										}"
 									>{{ msg.card.title }}</text>
-									<text class="gc-sub">{{ msg.card.sub }}</text>
+									<text class="gc-sub">
+										{{ msg.card.deleted ? '原说说已被作者删除' : msg.card.sub }}
+									</text>
 								</view>
-								<tn-icon name="right" size="13px" color="#C9CDD4" />
+								<tn-icon
+									v-if="!msg.card.deleted"
+									name="right"
+									size="13px"
+									color="#C9CDD4"
+								/>
+								<tn-icon v-else name="warning" size="13px" color="#C9CDD4" />
 							</view>
 							<view class="gc-foot">
-								<text class="gc-foot__badge">
-									{{ groupCardLabel(msg.card) }}
+								<text
+									class="gc-foot__badge"
+									:class="{ 'gc-foot__badge--deleted': msg.card.deleted }"
+								>
+									{{ msg.card.deleted ? '说说 · 已删除' : groupCardLabel(msg.card) }}
 								</text>
 								<text class="gc-foot__hint">
-									{{ msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
+									{{ msg.card.deleted ? '原内容已删除' : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
 								</text>
 							</view>
 						</view>
@@ -2261,6 +2283,22 @@
 		border-color: var(--qq-blue-light);
 	}
 
+	.chat-group-card--deleted {
+		border-color: var(--qq-line);
+		border-style: dashed;
+		background-color: var(--qq-bg);
+		box-shadow: none;
+	}
+
+	.chat-group-card--deleted .gc-photo {
+		opacity: 0.68;
+		filter: grayscale(0.7);
+	}
+
+	.chat-group-card--deleted .gc-icon {
+		opacity: 0.48;
+	}
+
 	.gc-head {
 		display: flex;
 		align-items: flex-start;
@@ -2337,6 +2375,10 @@
 		-webkit-line-clamp: 2;
 	}
 
+	.gc-title--deleted {
+		color: var(--qq-text-3);
+	}
+
 	.gc-sub {
 		display: block;
 		margin-top: 3px;
@@ -2364,6 +2406,11 @@
 		font-size: 9.5px;
 		font-weight: 600;
 		color: #12b7f5;
+	}
+
+	.gc-foot__badge--deleted {
+		background-color: rgba(124, 130, 140, 0.1);
+		color: var(--qq-text-3);
 	}
 
 	.gc-foot__hint {
