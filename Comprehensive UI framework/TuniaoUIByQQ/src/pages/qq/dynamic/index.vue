@@ -99,11 +99,16 @@
 		let list = visibleMoments.value
 		if (albumFilter.value) {
 			const target = albumFilter.value
-			list = list.filter(
-				(moment) => moment.userId === target.ownerId && moment.albumId === target.id
-			)
 			if (filterPhotoUrl.value) {
-				list = list.filter((moment) => moment.images.includes(filterPhotoUrl.value))
+				list = list.filter(
+					(moment) =>
+						moment.userId === target.ownerId &&
+						moment.images.includes(filterPhotoUrl.value)
+				)
+			} else {
+				list = list.filter(
+					(moment) => moment.userId === target.ownerId && moment.albumId === target.id
+				)
 			}
 		}
 		if (filter.value === 'photo') return list.filter((m) => m.images.length > 0)
@@ -402,7 +407,7 @@
 				<text class="dynamic-album-filter__hint">
 					{{
 						filterPhoto
-							? `来自相册「${filterAlbumName}」 · ${feed.length} 条`
+							? `含这张照片 · ${feed.length} 条`
 							: `只显示这本相册发布的说说 · ${feed.length} 条`
 					}}
 				</text>

@@ -131,7 +131,6 @@
 		return qqStore.moments.filter(
 			(moment) =>
 				moment.userId === ownerId.value &&
-				moment.albumId === album.value?.id &&
 				moment.images.includes(photo.url) &&
 				(moment.userId === 'me' || moment.visibility !== 'self')
 		)
