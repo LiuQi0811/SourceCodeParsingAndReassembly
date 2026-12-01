@@ -1161,6 +1161,7 @@ export function addMoment(
 	images: string[] = [],
 	location?: string,
 	album?: { id: string; name: string },
+	visibility: QQDynamicScope = qqStore.setting.dynamicScope,
 ) {
 	const text = content.trim()
 	if (!text && !images.length) return null
@@ -1172,6 +1173,7 @@ export function addMoment(
 		location,
 		albumId: album?.id,
 		albumName: album?.name,
+		visibility,
 		time: '刚刚',
 		likes: 0,
 		liked: false,
@@ -1387,6 +1389,7 @@ export function shareZoneAlbumToChat(ownerId: string, album: QQZoneAlbum, convId
 
 /** 把一条说说分享成聊天卡片，点开回到说说详情 */
 export function shareMomentToChat(moment: QQMoment, convId: string) {
+	if (moment.visibility === 'self') return null
 	const author = findUser(moment.userId)
 	const title = moment.content.trim() || '分享了一张照片'
 	const subParts = [moment.userId === 'me' ? '我' : author.name, moment.time]
@@ -1427,8 +1430,16 @@ export function createChannel(name: string, desc: string) {	const channel: QQCha
 	return channel
 }
 
-export function momentsOfUser(userId: string): QQMoment[] {
-	return qqStore.moments.filter((m) => m.userId === userId)
+export function momentsOfUser(userId: string, viewerId = 'me'): QQMoment[] {
+	return qqStore.moments.filter(
+		(m) => m.userId === userId && (m.visibility !== 'self' || viewerId === userId)
+	)
+}
+
+export function momentVisibilityLabel(visibility?: QQDynamicScope) {
+	if (visibility === 'self') return '仅自己可见'
+	if (visibility === 'friend') return '好友可见'
+	return '公开'
 }
 
 /* ---------------- QQ 空间访客与留言板 ---------------- */

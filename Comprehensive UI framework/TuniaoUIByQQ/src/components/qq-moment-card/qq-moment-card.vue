@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { addComment, findUser, qqStore, toggleLike } from '@/qq/store'
+	import { addComment, findUser, momentVisibilityLabel, qqStore, toggleLike } from '@/qq/store'
 	import type { QQMoment } from '@/qq/types'
 	import { goMomentDetail, goUserDetail, goZoneAlbum } from '@/qq/router'
 
@@ -9,6 +9,10 @@
 	const author = computed(() => findUser(props.moment.userId))
 	const showComments = ref(!!props.showAll)
 	const draft = ref('')
+	const showVisibility = computed(
+		() => !!props.moment.visibility && props.moment.visibility !== 'all'
+	)
+	const visibilityLabel = computed(() => momentVisibilityLabel(props.moment.visibility))
 
 	const visibleComments = computed(() =>
 		showComments.value ? props.moment.comments : props.moment.comments.slice(0, 2)
@@ -64,7 +68,16 @@
 						<text v-if="author.vip" class="qq-vip">SVIP</text>
 						<text v-if="author.online" class="moment-card__online">在线</text>
 					</view>
-					<text class="moment-card__time">{{ moment.time }}</text>
+					<view class="moment-card__subline">
+						<text class="moment-card__time">{{ moment.time }}</text>
+						<text
+							v-if="showVisibility"
+							class="moment-card__scope"
+							:class="{ 'moment-card__scope--self': moment.visibility === 'self' }"
+						>
+							{{ visibilityLabel }}
+						</text>
+					</view>
 				</view>
 			</view>
 			<view class="moment-card__more">
@@ -215,11 +228,31 @@
 		border-radius: 4px;
 	}
 
+	.moment-card__subline {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 3px;
+	}
+
 	.moment-card__time {
 		display: block;
-		margin-top: 3px;
+		margin-top: 0;
 		font-size: 11px;
 		color: var(--qq-text-3);
+	}
+
+	.moment-card__scope {
+		padding: 1px 5px;
+		border-radius: 4px;
+		background-color: var(--qq-blue-light);
+		font-size: 9px;
+		color: #5b8fb9;
+	}
+
+	.moment-card__scope--self {
+		background-color: rgba(124, 130, 140, 0.1);
+		color: #7c828c;
 	}
 
 	.moment-card__more {

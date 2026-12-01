@@ -2,7 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { addMoment, qqStore, zoneAlbumCover, zoneAlbumsOf } from '@/qq/store'
-	import type { QQZoneAlbum, QQZonePhoto } from '@/qq/types'
+	import type { QQDynamicScope, QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 	import { goZone } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
@@ -25,11 +25,15 @@
 		{ key: 'photo', label: '图片' },
 	] as const
 
+	const visibleMoments = computed(() =>
+		qqStore.moments.filter((m) => m.userId === 'me' || m.visibility !== 'self')
+	)
+
 	const feed = computed(() => {
-		if (filter.value === 'photo') return qqStore.moments.filter((m) => m.images.length > 0)
+		if (filter.value === 'photo') return visibleMoments.value.filter((m) => m.images.length > 0)
 		if (filter.value === 'friend')
-			return qqStore.moments.filter((m) => qqStore.contacts.some((c) => c.id === m.userId))
-		return qqStore.moments
+			return visibleMoments.value.filter((m) => qqStore.contacts.some((c) => c.id === m.userId))
+		return visibleMoments.value
 	})
 
 	/* ---------- 发布动态 ---------- */
@@ -56,6 +60,20 @@
 	const withLocation = ref(true)
 	const publishSource = ref<'demo' | 'album'>('demo')
 	const publishAlbumId = ref('')
+	const publishScope = ref<QQDynamicScope>('friend')
+	const PUBLISH_SCOPES: Array<{ id: QQDynamicScope; label: string }> = [
+		{ id: 'all', label: '公开' },
+		{ id: 'friend', label: '好友' },
+		{ id: 'self', label: '自己' },
+	]
+	const publishScopeLabel = computed(
+		() => PUBLISH_SCOPES.find((item) => item.id === publishScope.value)?.label || '好友'
+	)
+	const publishScopeTip = computed(() => {
+		if (publishScope.value === 'self') return '仅自己可见：不会出现在好友空间，也不能转发到聊天。'
+		if (publishScope.value === 'friend') return '好友可见：好友能在 QQ 空间里看到这条说说。'
+		return '公开：好友与非好友都能看到这条说说。'
+	})
 
 	const myAlbums = computed(() => zoneAlbumsOf('me'))
 	const publishAlbum = computed(
@@ -85,6 +103,7 @@
 		publishText.value = ''
 		pickedImages.value = []
 		withLocation.value = true
+		publishScope.value = qqStore.setting.dynamicScope
 		publishSource.value = 'demo'
 		const requestedAlbum = myAlbums.value.find((album) => album.id === albumId) || null
 		if (requestedAlbum) {
@@ -151,6 +170,7 @@
 			selectedImages.value,
 			withLocation.value ? '江苏 · 徐州' : undefined,
 			publishSourceAlbum.value || undefined,
+			publishScope.value,
 		)
 		closePublish()
 		filter.value = 'all'
@@ -382,6 +402,32 @@
 						<text class="publish-album-empty__title">还没有空间相册</text>
 						<text class="publish-album-empty__sub">去 QQ 空间新建相册后，再来选择照片</text>
 					</view>
+				</view>
+
+				<view class="publish-scope">
+					<view class="publish-scope__head">
+						<tn-icon name="lock" size="15px" color="#5B8FB9" />
+						<text class="publish-scope__label">谁可以看</text>
+						<text class="publish-scope__current">{{ publishScopeLabel }}</text>
+					</view>
+					<view class="publish-scope__chips">
+						<view
+							v-for="item in PUBLISH_SCOPES"
+							:key="item.id"
+							class="publish-scope__chip"
+							:class="{ 'publish-scope__chip--active': publishScope === item.id }"
+							@tap="publishScope = item.id"
+						>
+							<tn-icon
+								v-if="publishScope === item.id"
+								name="check"
+								size="11px"
+								color="#12B7F5"
+							/>
+							<text>{{ item.label }}</text>
+						</view>
+					</view>
+					<text class="publish-scope__tip">{{ publishScopeTip }}</text>
 				</view>
 
 				<view class="publish-meta">
@@ -877,6 +923,64 @@
 		display: block;
 		margin-top: 6px;
 		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.publish-scope {
+		margin-top: 10px;
+		padding: 9px 11px 10px;
+		border-radius: 11px;
+		background-color: var(--qq-bg);
+	}
+
+	.publish-scope__head {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+	}
+
+	.publish-scope__label {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.publish-scope__current {
+		margin-left: auto;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.publish-scope__chips {
+		display: flex;
+		gap: 6px;
+		margin-top: 8px;
+	}
+
+	.publish-scope__chip {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		height: 30px;
+		border-radius: 15px;
+		background-color: var(--qq-card);
+		font-size: 11.5px;
+		color: var(--qq-text-2);
+	}
+
+	.publish-scope__chip--active {
+		background-color: var(--qq-blue-light);
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.publish-scope__tip {
+		display: block;
+		margin-top: 7px;
+		font-size: 9.5px;
+		line-height: 1.45;
 		color: var(--qq-text-3);
 	}
 

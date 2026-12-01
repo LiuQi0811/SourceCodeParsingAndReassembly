@@ -231,6 +231,8 @@ export interface QQMoment {
 	/** 配图来源相册（可选，仅说说配图来自同一本本人相册时记录） */
 	albumId?: string
 	albumName?: string
+	/** 这条说说的可见范围，旧快照没有该字段时按公开处理 */
+	visibility?: QQDynamicScope
 	time: string
 	likes: number
 	liked: boolean

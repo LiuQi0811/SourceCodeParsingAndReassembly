@@ -5,6 +5,7 @@
 		addComment,
 		deleteMoment,
 		findUser,
+		momentVisibilityLabel,
 		qqStore,
 		removeComment,
 		shareMomentToChat,
@@ -79,6 +80,16 @@
 		if (moment.value.albumName) parts.push(`来自「${moment.value.albumName}」`)
 		return parts.join(' · ')
 	})
+	const showVisibility = computed(
+		() => !!moment.value?.visibility && moment.value.visibility !== 'all'
+	)
+	const visibilityLabel = computed(() => momentVisibilityLabel(moment.value?.visibility))
+	const canViewMoment = computed(
+		() =>
+			!moment.value ||
+			moment.value.userId === 'me' ||
+			moment.value.visibility !== 'self'
+	)
 
 	function openAuthor() {
 		if (!moment.value || moment.value.userId === 'me') return
@@ -180,6 +191,10 @@
 
 	function openSharePanel() {
 		if (!moment.value) return
+		if (moment.value.visibility === 'self') {
+			uni.showToast({ title: '仅自己可见的说说不能转发', icon: 'none' })
+			return
+		}
 		likesOpen.value = false
 		moreOpen.value = false
 		shareKeyword.value = ''
@@ -193,7 +208,12 @@
 
 	function shareTo(conv: QQConversation) {
 		if (!moment.value) return
-		shareMomentToChat(moment.value, conv.id)
+		const card = shareMomentToChat(moment.value, conv.id)
+		if (!card) {
+			closeSharePanel()
+			uni.showToast({ title: '仅自己可见的说说不能转发', icon: 'none' })
+			return
+		}
 		closeSharePanel()
 		uni.showToast({ title: `已转发到「${conv.name}」`, icon: 'none' })
 	}
@@ -253,7 +273,7 @@
 	<view class="qq-page moment-detail-page">
 		<qq-navbar title="说说详情" />
 
-		<template v-if="moment">
+		<template v-if="moment && canViewMoment">
 			<scroll-view scroll-y class="moment-detail-scroll">
 				<view class="moment-detail-card">
 					<view class="moment-detail-head">
@@ -271,7 +291,16 @@
 									<text v-if="author.vip" class="qq-vip">SVIP</text>
 									<text v-if="author.online" class="moment-detail-author__online">在线</text>
 								</view>
-								<text class="moment-detail-author__time">{{ moment.time }}</text>
+								<view class="moment-detail-author__subline">
+									<text class="moment-detail-author__time">{{ moment.time }}</text>
+									<text
+										v-if="showVisibility"
+										class="moment-detail-scope"
+										:class="{ 'moment-detail-scope--self': moment.visibility === 'self' }"
+									>
+										{{ visibilityLabel }}
+									</text>
+								</view>
 							</view>
 						</view>
 						<view class="moment-detail-more" @tap="openMore">
@@ -686,8 +715,8 @@
 		<view v-else class="moment-detail-missing">
 			<qq-empty
 				icon="warning"
-				title="这条说说不存在"
-				sub="可能已经被删除，请返回动态"
+				:title="moment ? '这条说说仅作者可见' : '这条说说不存在'"
+				:sub="moment ? '仅自己可见的内容不会向好友展示' : '可能已经被删除，请返回动态'"
 				action-text="返回"
 				@action="backFromMissing"
 			/>
@@ -746,11 +775,31 @@
 		color: #12b7f5;
 	}
 
+	.moment-detail-author__subline {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 3px;
+	}
+
 	.moment-detail-author__time {
 		display: block;
-		margin-top: 3px;
+		margin-top: 0;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.moment-detail-scope {
+		padding: 1px 6px;
+		border-radius: 4px;
+		background-color: var(--qq-blue-light);
+		font-size: 9px;
+		color: #5b8fb9;
+	}
+
+	.moment-detail-scope--self {
+		background-color: rgba(124, 130, 140, 0.1);
+		color: #7c828c;
 	}
 
 	.moment-detail-more {
