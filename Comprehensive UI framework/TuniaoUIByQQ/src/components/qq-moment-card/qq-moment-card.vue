@@ -70,6 +70,7 @@
 					</view>
 					<view class="moment-card__subline">
 						<text class="moment-card__time">{{ moment.time }}</text>
+						<text v-if="moment.edited" class="moment-card__edited">已编辑</text>
 						<text
 							v-if="showVisibility"
 							class="moment-card__scope"
@@ -248,6 +249,14 @@
 		background-color: var(--qq-blue-light);
 		font-size: 9px;
 		color: #5b8fb9;
+	}
+
+	.moment-card__edited {
+		padding: 1px 5px;
+		border-radius: 4px;
+		background-color: var(--qq-bg);
+		font-size: 9px;
+		color: var(--qq-text-3);
 	}
 
 	.moment-card__scope--self {

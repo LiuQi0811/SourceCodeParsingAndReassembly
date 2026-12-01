@@ -1450,6 +1450,33 @@ export function setMomentVisibility(momentId: string, visibility: QQDynamicScope
 	return true
 }
 
+/** 编辑本人说说的文字 / 配图 / 位置，互动数据保持不变 */
+export function editMoment(
+	momentId: string,
+	content: string,
+	images: string[],
+	location?: string,
+) {
+	const moment = qqStore.moments.find((item) => item.id === momentId)
+	if (!moment || moment.userId !== 'me') return false
+	const text = content.trim()
+	const nextImages = images.slice(0, 4)
+	if (!text && !nextImages.length) return false
+	const imagesChanged =
+		nextImages.length !== moment.images.length ||
+		nextImages.some((image, index) => image !== moment.images[index])
+	moment.content = text
+	moment.images = nextImages
+	if (imagesChanged) {
+		delete moment.albumId
+		delete moment.albumName
+	}
+	if (location?.trim()) moment.location = location.trim()
+	else delete moment.location
+	moment.edited = true
+	return true
+}
+
 /* ---------------- QQ 空间访客与留言板 ---------------- */
 
 export const zoneVisitorTotal = computed(() => zoneVisitorBaseTotal + qqStore.zoneVisitors.length)

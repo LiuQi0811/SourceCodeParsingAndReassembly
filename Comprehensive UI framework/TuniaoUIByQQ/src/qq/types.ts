@@ -233,6 +233,8 @@ export interface QQMoment {
 	albumName?: string
 	/** 这条说说的可见范围，旧快照没有该字段时按公开处理 */
 	visibility?: QQDynamicScope
+	/** 编辑过文字 / 配图 / 位置后标记，旧快照没有该字段时按未编辑处理 */
+	edited?: boolean
 	time: string
 	likes: number
 	liked: boolean
