@@ -836,6 +836,16 @@
 		}, 2600)
 	}
 
+	function revealRestoredPhotos(photoIds: string[]) {
+		const visibleIds = new Set(visiblePhotos.value.map((photo) => photo.id))
+		if (!photoIds.some((id) => !visibleIds.has(id))) return false
+		photoKeyword.value = ''
+		searchOpen.value = false
+		photoFilter.value = 'all'
+		viewerIndex.value = 0
+		return true
+	}
+
 	function applyMoveUndo() {
 		const valid = !!album.value && !!zonePhotoMoveUndoSummary(ownerId.value, album.value.id)
 		const result = valid ? undoZonePhotoMove() : null
@@ -846,9 +856,15 @@
 			return
 		}
 		if (!album.value?.photos.length) manageMode.value = false
-		if (albumId.value === result.fromAlbumId) highlightRestored(result.photoIds)
+		let filterCleared = false
+		if (albumId.value === result.fromAlbumId) {
+			filterCleared = revealRestoredPhotos(result.photoIds)
+			highlightRestored(result.photoIds)
+		}
 		uni.showToast({
-			title: `已撤销，${result.restored} 张照片已回到「${result.fromName}」`,
+			title: filterCleared
+				? `已撤销 · 已切回全部照片`
+				: `已撤销，${result.restored} 张照片已回到「${result.fromName}」`,
 			icon: 'none',
 		})
 	}
