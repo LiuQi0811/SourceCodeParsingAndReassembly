@@ -21,6 +21,7 @@
 		zoneAlbumById,
 		zoneAlbumCover,
 		zoneAlbumsOf,
+		zonePhotoMoveOrigin,
 		zonePhotoMoveUndoSummary,
 	} from '@/qq/store'
 	import {
@@ -190,6 +191,11 @@
 			: { width: 0, height: 0, size: 0, location: '—', device: '—' }
 	)
 	const viewerPhotoSize = computed(() => formatFileSize(viewerPhotoInfo.value.size))
+	const viewerMoveOrigin = computed(() =>
+		viewerPhoto.value && album.value
+			? zonePhotoMoveOrigin(ownerId.value, album.value.id, viewerPhoto.value.id)
+			: ''
+	)
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
 	)
@@ -1783,10 +1789,23 @@
 							<text class="album-photo-info__label">拍摄设备</text>
 							<text class="album-photo-info__value">{{ viewerPhotoInfo.device }}</text>
 						</view>
+						<view
+							v-if="viewerMoveOrigin"
+							class="album-photo-info__cell album-photo-info__cell--full"
+						>
+							<text class="album-photo-info__label">移入来源</text>
+							<text class="album-photo-info__value">来自「{{ viewerMoveOrigin }}」</text>
+						</view>
 					</view>
 
 					<view class="album-photo-info__note">
 						地点、设备、尺寸和文件大小均为本地演示信息，未读取真实 EXIF。
+					</view>
+					<view
+						v-if="viewerMoveOrigin"
+						class="album-photo-info__note album-photo-info__note--origin"
+					>
+						「移入来源」来自最近一次可撤销的移动记录，撤销或再次移动后会消失。
 					</view>
 				</view>
 			</view>
@@ -3738,6 +3757,10 @@
 		background-color: var(--qq-card);
 	}
 
+	.album-photo-info__cell--full {
+		grid-column: 1 / -1;
+	}
+
 	.album-photo-info__label {
 		font-size: 9px;
 		color: var(--qq-text-4);
@@ -3756,6 +3779,10 @@
 		font-size: 9.5px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.album-photo-info__note--origin {
+		margin-top: 2px;
 	}
 
 	@keyframes album-sheet-mask-in {
