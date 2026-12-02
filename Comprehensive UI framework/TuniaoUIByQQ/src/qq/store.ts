@@ -1073,6 +1073,7 @@ export function toggleMute(convId: string) {
 export function clearConversationMessages(convId: string) {
 	const list = getMessages(convId)
 	const removed = list.length
+	const time = nowTime()
 	list.splice(0, list.length)
 	list.push({
 		id: `clear-${Date.now()}`,
@@ -1080,12 +1081,12 @@ export function clearConversationMessages(convId: string) {
 		senderId: 'system',
 		type: 'system',
 		text: '你清空了聊天记录',
-		time: nowTime(),
+		time,
 	})
 	const conv = findConversation(convId)
 	if (conv) {
 		conv.unread = 0
-		conv.time = nowTime()
+		conv.time = time
 		delete conv.draft
 		delete conv.draftTime
 		syncConversationPreview(convId)
