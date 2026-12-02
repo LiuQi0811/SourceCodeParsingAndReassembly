@@ -17,6 +17,7 @@
 		goSearch,
 		goTab,
 		goUserDetail,
+		takeMissingNotice,
 	} from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
@@ -30,6 +31,10 @@
 			windowHeight.value = sys.windowHeight || 700
 		} catch (e) {
 			statusBarHeight.value = 0
+		}
+		const notice = takeMissingNotice()
+		if (notice) {
+			setTimeout(() => uni.showToast({ title: notice, icon: 'none', duration: 1600 }), 300)
 		}
 	})
 

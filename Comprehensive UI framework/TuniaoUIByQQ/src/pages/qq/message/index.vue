@@ -10,7 +10,7 @@
 		toggleMute,
 		togglePin,
 	} from '@/qq/store'
-	import { goChatByConversation, goNewGroup, goScan, goSearch, goTab } from '@/qq/router'
+	import { goChatByConversation, goNewGroup, goScan, goSearch, goTab, takeMissingNotice } from '@/qq/router'
 	import type { QQConversation } from '@/qq/types'
 
 	const statusBarHeight = ref(0)
@@ -23,15 +23,9 @@
 		} catch (e) {
 			statusBarHeight.value = 0
 		}
-		let notice = ''
-		try {
-			notice = uni.getStorageSync('qq-missing-notice') || ''
-			if (notice) uni.removeStorageSync('qq-missing-notice')
-		} catch (e) {
-			notice = ''
-		}
-		if (typeof notice === 'string' && notice) {
-			setTimeout(() => uni.showToast({ title: notice, icon: 'none', duration: 1600 }), 60)
+		const notice = takeMissingNotice()
+		if (notice) {
+			setTimeout(() => uni.showToast({ title: notice, icon: 'none', duration: 1600 }), 300)
 		}
 	})
 

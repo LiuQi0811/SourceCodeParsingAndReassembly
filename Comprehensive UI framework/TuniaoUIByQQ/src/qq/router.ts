@@ -242,8 +242,26 @@ export function isSingleConversation(convId: string) {
 	return findConversation(convId)?.type === 'single'
 }
 
+/** 写入一次性缺失提示，由目标列表页读取后弹出并清除 */
+export function takeMissingNotice() {
+	let notice = ''
+	try {
+		notice = uni.getStorageSync('qq-missing-notice') || ''
+		if (notice) uni.removeStorageSync('qq-missing-notice')
+	} catch (e) {
+		notice = ''
+	}
+	return typeof notice === 'string' ? notice : ''
+}
+
 /** 会话已删除或不存在时立即回消息列表，由列表页统一弹出提示，避免先渲染空白或错误页面 */
 export function goMissingConversation(message: string = '会话不存在') {
 	uni.setStorageSync('qq-missing-notice', message)
 	uni.reLaunch({ url: TAB_PATHS.message })
+}
+
+/** 用户已删除或不存在时立即回联系人页，由联系人页统一弹出提示 */
+export function goMissingUser(message: string = '用户不存在') {
+	uni.setStorageSync('qq-missing-notice', message)
+	uni.reLaunch({ url: TAB_PATHS.contact })
 }

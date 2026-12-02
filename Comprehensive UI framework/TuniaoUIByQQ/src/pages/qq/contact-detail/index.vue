@@ -5,7 +5,7 @@
 		acceptFriendRequest,
 		addFriend,
 		deleteFriend,
-		findUser,
+		findUserOrNull,
 		isContact,
 		pendingRequestOf,
 		qqStore,
@@ -13,7 +13,7 @@
 		updateContactTags,
 		updateProfile,
 	} from '@/qq/store'
-	import { goChatWithUser, goZone, TAB_PATHS } from '@/qq/router'
+	import { goChatWithUser, goMissingUser, goZone, TAB_PATHS } from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const userId = ref('me')
@@ -118,7 +118,12 @@
 
 	onLoad((options: any) => {
 		userId.value = options?.id || 'me'
-		user.value = findUser(userId.value)
+		const found = findUserOrNull(userId.value)
+		if (!found) {
+			goMissingUser()
+			return
+		}
+		user.value = found
 	})
 
 	const groups = computed(() => qqStore.conversations.filter((c) => c.type === 'group'))

@@ -261,7 +261,7 @@ export function removeOtherDevices() {
 	}
 }
 
-export function findUser(id: string): QQUser {
+export function findUserOrNull(id: string): QQUser | null {
 	if (id === 'me') return qqStore.user
 	// 恢复本地快照后联系人可能变化，查询前同步一次，删除好友后仍能找到资料
 	qqStore.contacts.forEach((user) => knownUsers.set(user.id, user))
@@ -270,8 +270,12 @@ export function findUser(id: string): QQUser {
 		qqStore.contacts.find((u) => u.id === id) ||
 		knownUsers.get(id) ||
 		qqStore.friendRequests.find((r) => r.user.id === id)?.user ||
-		qqStore.user
+		null
 	)
+}
+
+export function findUser(id: string): QQUser {
+	return findUserOrNull(id) || qqStore.user
 }
 
 /** 是否已经是好友 */
