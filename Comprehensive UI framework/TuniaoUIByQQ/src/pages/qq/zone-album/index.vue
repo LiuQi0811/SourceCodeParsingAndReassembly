@@ -1222,7 +1222,10 @@
 					</text>
 					<text class="album-return__sub">点这里查看照片当前位置</text>
 				</view>
-				<tn-icon name="right" size="12px" color="#9AA0A8" />
+				<view class="album-return__actions">
+					<text class="album-return__undo" @tap.stop="applyMoveUndo">撤销</text>
+					<tn-icon name="right" size="12px" color="#9AA0A8" />
+				</view>
 			</view>
 
 			<view
@@ -1239,7 +1242,10 @@
 					</text>
 					<text class="album-return__sub">点这里查看来源相册</text>
 				</view>
-				<tn-icon name="right" size="12px" color="#9AA0A8" />
+				<view class="album-return__actions">
+					<text class="album-return__undo" @tap.stop="applyMoveUndo">撤销</text>
+					<tn-icon name="right" size="12px" color="#9AA0A8" />
+				</view>
 			</view>
 
 			<view
@@ -2830,6 +2836,23 @@
 
 	.album-return--outbound .album-return__icon {
 		background-color: rgba(124, 92, 255, 0.92);
+	}
+
+	.album-return__actions {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		gap: 3px;
+	}
+
+	.album-return__undo {
+		padding: 2px 6px;
+		border-radius: 6px;
+		background-color: rgba(124, 92, 255, 0.14);
+		font-size: 9px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: #7c5cff;
 	}
 
 	.album-batch-bar {
