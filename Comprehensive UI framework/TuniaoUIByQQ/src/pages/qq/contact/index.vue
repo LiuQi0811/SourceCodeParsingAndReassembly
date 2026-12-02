@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		contactGroupCount,
@@ -17,12 +17,23 @@
 		goSearch,
 		goTab,
 		goUserDetail,
-		takeMissingNotice,
+		missingUserTip,
 	} from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const statusBarHeight = ref(0)
 	const windowHeight = ref(700)
+
+	// 联系人页可能被 Tab 复用，onShow 不一定触发，改用响应式提示并由页面消费
+	watch(
+		missingUserTip,
+		(value) => {
+			if (!value) return
+			missingUserTip.value = ''
+			setTimeout(() => uni.showToast({ title: value, icon: 'none', duration: 1600 }), 2000)
+		},
+		{ immediate: true },
+	)
 
 	onLoad(() => {
 		try {
@@ -31,10 +42,6 @@
 			windowHeight.value = sys.windowHeight || 700
 		} catch (e) {
 			statusBarHeight.value = 0
-		}
-		const notice = takeMissingNotice()
-		if (notice) {
-			setTimeout(() => uni.showToast({ title: notice, icon: 'none', duration: 1600 }), 300)
 		}
 	})
 

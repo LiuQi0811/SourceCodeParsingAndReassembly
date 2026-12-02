@@ -8,6 +8,7 @@
 		deleteZonePhotoComment,
 		deleteZonePhotos,
 		findUser,
+		findUserOrNull,
 		moveZonePhotos,
 		reorderZonePhotos,
 		setZoneAlbumCover,
@@ -33,7 +34,7 @@
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
 	import { MOVE_ACTION_MS, MOVE_RESULT_MS, RESTORE_CONFIRM_MS, RESTORE_HIGHLIGHT_MS } from '@/qq/feedback'
-	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goPublishMoment, goZoneAlbum } from '@/qq/router'
+	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goMissingUser, goPublishMoment, goZoneAlbum } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
 	type PhotoFilter = ZonePhotoTimeFilter | 'moved'
@@ -132,6 +133,10 @@
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
+		if (!findUserOrNull(ownerId.value)) {
+			goMissingUser()
+			return
+		}
 		albumId.value = options?.id || ''
 		routePhotoId.value = options?.photo ? String(options.photo) : ''
 		const routeRestoredIds = options?.restored

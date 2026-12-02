@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import {
 		hasUnreadMention,
 		markConversationRead,
@@ -17,16 +17,24 @@
 	const showActions = ref(false)
 	const swipeOpenId = ref('')
 
+	function showMissingNotice() {
+		const notice = takeMissingNotice()
+		if (notice) {
+			setTimeout(() => uni.showToast({ title: notice, icon: 'none', duration: 1600 }), 300)
+		}
+	}
+
 	onLoad(() => {
 		try {
 			statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
 		} catch (e) {
 			statusBarHeight.value = 0
 		}
-		const notice = takeMissingNotice()
-		if (notice) {
-			setTimeout(() => uni.showToast({ title: notice, icon: 'none', duration: 1600 }), 300)
-		}
+		showMissingNotice()
+	})
+
+	onShow(() => {
+		showMissingNotice()
 	})
 
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))

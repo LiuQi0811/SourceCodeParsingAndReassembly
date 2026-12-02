@@ -5,11 +5,12 @@
 		addGuestbookEntry,
 		deleteGuestbookEntry,
 		findUser,
+		findUserOrNull,
 		guestbookOf,
 		qqStore,
 		todayGuestbookCount,
 	} from '@/qq/store'
-	import { goChatWithUser, goUserDetail } from '@/qq/router'
+	import { goChatWithUser, goMissingUser, goUserDetail } from '@/qq/router'
 	import type { QQGuestbookEntry, QQUser } from '@/qq/types'
 
 	const userId = ref('me')
@@ -18,7 +19,12 @@
 
 	onLoad((options: any) => {
 		userId.value = options?.id || 'me'
-		user.value = findUser(userId.value)
+		const owner = findUserOrNull(userId.value)
+		if (!owner) {
+			goMissingUser()
+			return
+		}
+		user.value = owner
 	})
 
 	const isSelf = computed(() => userId.value === 'me')

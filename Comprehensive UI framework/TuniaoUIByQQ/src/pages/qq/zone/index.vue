@@ -3,6 +3,7 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		findUser,
+		findUserOrNull,
 		guestbookOf,
 		momentsOfUser,
 		qqStore,
@@ -11,7 +12,7 @@
 		zoneAlbumsOf,
 		zoneVisitorTotalOf,
 	} from '@/qq/store'
-	import { goChatWithUser, goGuestbook, goZoneAlbum, goZoneAlbums, goZoneVisitors } from '@/qq/router'
+	import { goChatWithUser, goGuestbook, goMissingUser, goZoneAlbum, goZoneAlbums, goZoneVisitors } from '@/qq/router'
 	import { initialZoneAlbums } from '@/qq/zone-album-seeds'
 	import type { QQMoment, QQUser, QQZoneAlbum } from '@/qq/types'
 
@@ -21,7 +22,12 @@
 
 	onLoad((options: any) => {
 		userId.value = options?.id || 'me'
-		user.value = findUser(userId.value)
+		const owner = findUserOrNull(userId.value)
+		if (!owner) {
+			goMissingUser()
+			return
+		}
+		user.value = owner
 	})
 
 	const isSelf = computed(() => userId.value === 'me')

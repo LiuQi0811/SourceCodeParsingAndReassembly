@@ -1,4 +1,5 @@
 /* 页面跳转统一封装：Tab 页用 reLaunch，避免页面栈无限增长 */
+import { ref } from 'vue'
 import { findConversation, openConversationWith } from './store'
 
 export const TAB_PATHS = {
@@ -242,26 +243,26 @@ export function isSingleConversation(convId: string) {
 	return findConversation(convId)?.type === 'single'
 }
 
-/** 写入一次性缺失提示，由目标列表页读取后弹出并清除 */
+let missingNotice = ''
+
+/** 取出一次性缺失提示，避免多次回跳重复弹 toast */
 export function takeMissingNotice() {
-	let notice = ''
-	try {
-		notice = uni.getStorageSync('qq-missing-notice') || ''
-		if (notice) uni.removeStorageSync('qq-missing-notice')
-	} catch (e) {
-		notice = ''
-	}
-	return typeof notice === 'string' ? notice : ''
+	const notice = missingNotice
+	missingNotice = ''
+	return notice
 }
 
-/** 会话已删除或不存在时立即回消息列表，由列表页统一弹出提示，避免先渲染空白或错误页面 */
+/** 会话已删除或不存在时立即回消息列表，由消息页读取一次性提示 */
 export function goMissingConversation(message: string = '会话不存在') {
-	uni.setStorageSync('qq-missing-notice', message)
+	missingNotice = message
 	uni.reLaunch({ url: TAB_PATHS.message })
 }
 
-/** 用户已删除或不存在时立即回联系人页，由联系人页统一弹出提示 */
+/** 用户回跳提示交给联系人页消费，避免 Tab 页复用时 onShow 不再触发 */
+export const missingUserTip = ref('')
+
+/** 用户已删除或不存在时立即回联系人页，联系人页监听提示引用后弹 toast */
 export function goMissingUser(message: string = '用户不存在') {
-	uni.setStorageSync('qq-missing-notice', message)
+	missingUserTip.value = message
 	uni.reLaunch({ url: TAB_PATHS.contact })
 }
