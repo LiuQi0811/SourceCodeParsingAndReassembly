@@ -860,9 +860,8 @@
 		return { fromName, toName }
 	}
 
-	function albumCardRelocationText(card: QQGroupCard) {
-		const info = albumCardRelocation(card)
-		return info ? `来自「${info.fromName}」 · 当前在「${info.toName}」` : ''
+	function stopCardSourceTap() {
+		// 来源信息只读：吞掉行内点击，避免误以为能跳到原相册
 	}
 
 	function momentAlbumMissing(card: QQGroupCard) {
@@ -1432,11 +1431,18 @@
 								<tn-icon v-else name="warning" size="13px" color="#C9CDD4" />
 							</view>
 							<view
-								v-if="albumCardRelocationText(msg.card)"
+								v-if="albumCardRelocation(msg.card)"
 								class="gc-relocation"
+								@tap.stop="stopCardSourceTap"
 							>
 								<text class="gc-relocation__glyph">↪</text>
-								<text class="gc-relocation__text">{{ albumCardRelocationText(msg.card) }}</text>
+								<view class="gc-relocation__body">
+									<view class="gc-relocation__line">
+										<text class="gc-relocation__text">来自「{{ albumCardRelocation(msg.card)?.fromName }}」</text>
+										<text class="gc-relocation__readonly">仅展示</text>
+									</view>
+									<text class="gc-relocation__text gc-relocation__text--sub">当前在「{{ albumCardRelocation(msg.card)?.toName }}」</text>
+								</view>
 							</view>
 							<view
 								v-if="msg.card.kind === 'moment' && !msg.card.deleted && momentAlbumOf(msg.card)"
@@ -2772,6 +2778,17 @@
 		color: #7c5cff;
 	}
 
+	.gc-relocation__body {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.gc-relocation__line {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
 	.gc-relocation__text {
 		flex: 1;
 		min-width: 0;
@@ -2780,6 +2797,22 @@
 		color: var(--qq-text-2);
 		white-space: normal;
 		word-break: break-all;
+	}
+
+	.gc-relocation__text--sub {
+		display: block;
+		margin-top: 1px;
+	}
+
+	.gc-relocation__readonly {
+		flex-shrink: 0;
+		padding: 1px 4px;
+		border-radius: 4px;
+		background-color: rgba(124, 92, 255, 0.12);
+		font-size: 8.5px;
+		line-height: 1.4;
+		color: #7c5cff;
+		white-space: nowrap;
 	}
 
 	.gc-source--deleted {
