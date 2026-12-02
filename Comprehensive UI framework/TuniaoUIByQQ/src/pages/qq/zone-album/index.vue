@@ -31,7 +31,7 @@
 		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
-	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goPublishMoment } from '@/qq/router'
+	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goPublishMoment, goZoneAlbum } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = ref('me')
@@ -73,8 +73,10 @@
 		albumName: string
 	} | null>(null)
 	const recentRestoredIds = ref<string[]>([])
+	const recentReturnTo = ref<{ albumId: string; albumName: string; count: number } | null>(null)
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
+	let returnTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
@@ -96,6 +98,7 @@
 	onUnload(() => {
 		if (moveUndoTimer) clearTimeout(moveUndoTimer)
 		if (restoredTimer) clearTimeout(restoredTimer)
+		if (returnTimer) clearTimeout(returnTimer)
 	})
 
 	onShow(() => {
@@ -836,6 +839,28 @@
 		}, 2600)
 	}
 
+	function clearRecentReturn() {
+		if (returnTimer) clearTimeout(returnTimer)
+		returnTimer = null
+		recentReturnTo.value = null
+	}
+
+	function showRecentReturn(albumId: string, albumName: string, count: number) {
+		clearRecentReturn()
+		recentReturnTo.value = { albumId, albumName, count }
+		returnTimer = setTimeout(() => {
+			recentReturnTo.value = null
+			returnTimer = null
+		}, 8000)
+	}
+
+	function openReturnedAlbum() {
+		const target = recentReturnTo.value
+		if (!target) return
+		clearRecentReturn()
+		goZoneAlbum(target.albumId, ownerId.value)
+	}
+
 	function revealRestoredPhotos(photoIds: string[]) {
 		const visibleIds = new Set(visiblePhotos.value.map((photo) => photo.id))
 		if (!photoIds.some((id) => !visibleIds.has(id))) return false
@@ -860,6 +885,9 @@
 		if (albumId.value === result.fromAlbumId) {
 			filterCleared = revealRestoredPhotos(result.photoIds)
 			highlightRestored(result.photoIds)
+		}
+		if (albumId.value === result.toAlbumId && !album.value?.photos.length) {
+			showRecentReturn(result.fromAlbumId, result.fromName, result.restored)
 		}
 		uni.showToast({
 			title: filterCleared
@@ -1257,6 +1285,16 @@
 					>
 						<tn-icon name="undo" size="14px" color="#7c5cff" />
 						<text>撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.albumName }}」</text>
+					</view>
+					<view v-if="recentReturnTo" class="album-return" @tap="openReturnedAlbum">
+						<view class="album-return__icon">
+							<text class="album-return__glyph">↩</text>
+						</view>
+						<view class="album-return__body">
+							<text class="album-return__title">照片已回到「{{ recentReturnTo.albumName }}」</text>
+							<text class="album-return__sub">{{ recentReturnTo.count }} 张 · 点这里查看</text>
+						</view>
+						<tn-icon name="right" size="12px" color="#9AA0A8" />
 					</view>
 				</view>
 			</view>
@@ -2549,6 +2587,57 @@
 		font-size: 10px;
 		line-height: 1.5;
 		color: #7c5cff;
+	}
+
+	.album-return {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin: 12px 16px 0;
+		padding: 10px 12px;
+		border: 1px solid rgba(0, 181, 120, 0.2);
+		border-radius: 11px;
+		background: linear-gradient(135deg, rgba(0, 181, 120, 0.1), rgba(18, 183, 245, 0.06));
+	}
+
+	.album-return__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 28px;
+		height: 28px;
+		border-radius: 50%;
+		background-color: rgba(0, 181, 120, 0.92);
+	}
+
+	.album-return__glyph {
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1;
+		color: #ffffff;
+	}
+
+	.album-return__body {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.album-return__title {
+		font-size: 10px;
+		font-weight: 600;
+		line-height: 1.45;
+		color: var(--qq-text-1);
+		word-break: break-word;
+	}
+
+	.album-return__sub {
+		font-size: 9px;
+		line-height: 1.4;
+		color: var(--qq-text-3);
 	}
 
 	.album-batch-bar {
