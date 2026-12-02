@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad, onShow } from '@dcloudio/uni-app'
+	import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 	import {
 		createZoneAlbum,
 		deleteZoneAlbum,
@@ -19,13 +19,31 @@
 	const albums = computed(() => zoneAlbumsOf(ownerId))
 	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
 	const lastMoveUndo = ref<{ count: number; fromName: string; toName: string } | null>(null)
+	const recentRestoredAlbum = ref<{ albumId: string; count: number } | null>(null)
+	let restoredTimer: ReturnType<typeof setTimeout> | null = null
 
 	function refreshLastMoveUndo() {
 		lastMoveUndo.value = zonePhotoMoveUndoOverview(ownerId)
 	}
 
+	function clearRestoredAlbum() {
+		if (restoredTimer) clearTimeout(restoredTimer)
+		restoredTimer = null
+		recentRestoredAlbum.value = null
+	}
+
+	function highlightRestoredAlbum(albumId: string, count: number) {
+		clearRestoredAlbum()
+		recentRestoredAlbum.value = { albumId, count }
+		restoredTimer = setTimeout(() => {
+			recentRestoredAlbum.value = null
+			restoredTimer = null
+		}, 2600)
+	}
+
 	onLoad(() => refreshLastMoveUndo())
 	onShow(() => refreshLastMoveUndo())
+	onUnload(() => clearRestoredAlbum())
 
 	function applyListUndo() {
 		const result = undoZonePhotoMove()
@@ -34,6 +52,7 @@
 			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
 			return
 		}
+		highlightRestoredAlbum(result.fromAlbumId, result.restored)
 		uni.showToast({
 			title: `已撤销，${result.restored} 张照片回到「${result.fromName}」`,
 			icon: 'none',
@@ -251,6 +270,7 @@
 					v-for="album in albums"
 					:key="album.id"
 					class="album-card"
+					:class="{ 'album-card--restored': recentRestoredAlbum?.albumId === album.id }"
 					@tap="goZoneAlbum(album.id)"
 				>
 					<view class="album-card__cover">
@@ -265,6 +285,12 @@
 							<text>空相册</text>
 						</view>
 						<view class="album-card__shade" />
+						<view
+							v-if="recentRestoredAlbum?.albumId === album.id"
+							class="album-card__restored"
+						>
+							✓ {{ recentRestoredAlbum.count }} 张已恢复
+						</view>
 						<view class="album-card__badges">
 							<view class="album-card__badge">{{ album.photos.length }} 张</view>
 							<view
@@ -518,10 +544,51 @@
 	}
 
 	.album-card {
+		position: relative;
 		overflow: hidden;
 		border-radius: 13px;
 		background-color: var(--qq-card);
 		box-shadow: 0 3px 12px rgba(30, 36, 48, 0.05);
+	}
+
+	.album-card--restored::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 2px solid rgba(0, 181, 120, 0.78);
+		border-radius: 13px;
+		pointer-events: none;
+		z-index: 6;
+	}
+
+	.album-card__restored {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
+		padding: 4px 9px;
+		border-radius: 9px;
+		background-color: rgba(0, 181, 120, 0.92);
+		font-size: 10px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: #ffffff;
+		white-space: nowrap;
+		box-shadow: 0 4px 14px rgba(0, 112, 76, 0.28);
+		pointer-events: none;
+		z-index: 7;
+		animation: album-card-restored-in 0.24s ease-out;
+	}
+
+	@keyframes album-card-restored-in {
+		from {
+			opacity: 0;
+			transform: translate(-50%, calc(-50% + 4px)) scale(0.94);
+		}
+		to {
+			opacity: 1;
+			transform: translate(-50%, -50%) scale(1);
+		}
 	}
 
 	.album-card__cover {
