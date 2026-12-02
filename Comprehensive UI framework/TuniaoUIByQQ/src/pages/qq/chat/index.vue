@@ -857,7 +857,7 @@
 		const fromName = origin?.name || card.originAlbumName || ''
 		const toName = current?.name || ''
 		if (!fromName || !toName || fromName === toName) return null
-		return { fromName, toName }
+		return { fromName, toName, fromDeleted: !origin }
 	}
 
 	function stopCardSourceTap() {
@@ -1438,8 +1438,11 @@
 								<text class="gc-relocation__glyph">↪</text>
 								<view class="gc-relocation__body">
 									<view class="gc-relocation__line">
-										<text class="gc-relocation__text">来自「{{ albumCardRelocation(msg.card)?.fromName }}」</text>
-										<text class="gc-relocation__readonly">仅展示</text>
+										<text class="gc-relocation__text">{{ albumCardRelocation(msg.card)?.fromDeleted ? '原相册' : '来自' }}「{{ albumCardRelocation(msg.card)?.fromName }}」</text>
+										<text
+											class="gc-relocation__readonly"
+											:class="{ 'gc-relocation__readonly--deleted': albumCardRelocation(msg.card)?.fromDeleted }"
+										>{{ albumCardRelocation(msg.card)?.fromDeleted ? '已删除' : '仅展示' }}</text>
 									</view>
 									<text class="gc-relocation__text gc-relocation__text--sub">当前在「{{ albumCardRelocation(msg.card)?.toName }}」</text>
 								</view>
@@ -2813,6 +2816,11 @@
 		line-height: 1.4;
 		color: #7c5cff;
 		white-space: nowrap;
+	}
+
+	.gc-relocation__readonly--deleted {
+		background-color: rgba(224, 90, 90, 0.12);
+		color: #d95757;
 	}
 
 	.gc-source--deleted {
