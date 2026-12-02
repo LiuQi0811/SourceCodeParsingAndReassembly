@@ -84,7 +84,7 @@ export type QueryField = QueryInputField | QueryTagsField;
 
 /**
  * 批量操作：只有选中行数不为 0 时才出现。
- * confirm 收选中条数，返回一句二次确认文案；没有就不确认。
+ * confirm 收全量选中条数（跨页也算），返回一句二次确认文案；没有就不确认。
  */
 export interface ListBatchAction {
   key: string;
@@ -142,8 +142,8 @@ export interface ListPageHandlers<T> {
   onRowClick?: (row: T) => void;
   /** 勾选变化：给的是全量主键，以及本页里命中的行（调用方不必再按 id 回查） */
   onSelectionChange?: (keys: string[], rows: T[]) => void;
-  /** 批量操作：rows 是选中行里本页能找到的那些 */
-  onBatchAction?: (key: string, rows: T[]) => void;
+  /** 批量操作：rows 是选中行里本页能找到的那些，keys 是全量选中主键（跨页也在里面） */
+  onBatchAction?: (key: string, rows: T[], keys: string[]) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { Switch, Checkbox } from 'tdesign-vue-next';
+import { Switch, Checkbox, Popconfirm } from 'tdesign-vue-next';
 import { themeStore } from '@tdesignui/shared';
 import PageHero from './PageHero.vue';
 import StatBar from './StatBar.vue';
@@ -393,10 +393,37 @@ describe('ListPage', () => {
     expect(bar.text()).toContain('已选 1 条');
 
     await bar.findAll('button')[0]!.trigger('click');
-    expect(wrapper.emitted('batchAction')?.[0]).toEqual(['export', [rows[1]]]);
+    expect(wrapper.emitted('batchAction')?.[0]).toEqual(['export', [rows[1]], ['B-2']]);
 
     await bar.findAll('button')[1]!.trigger('click');
     expect(wrapper.emitted('selectionChange')?.[0]).toEqual([[], []]);
+  });
+
+  it('选中里有本页没有的行：条数与回传主键都按全量算', async () => {
+    const counts: number[] = [];
+    const wrapper = mount(ListPage, {
+      props: {
+        ...baseProps,
+        selectable: true,
+        selectedKeys: ['B-2', 'B-9'],
+        batchActions: [
+          {
+            key: 'delete',
+            label: '批量删除',
+            confirm: (count) => {
+              counts.push(count);
+              return `确定删除 ${count} 条？`;
+            },
+          },
+        ],
+      },
+    });
+    expect(wrapper.find('.tds-batch-bar').text()).toContain('已选 2 条');
+
+    await wrapper.findAllComponents(Popconfirm)[0]!.vm.$emit('confirm');
+    expect(counts).toEqual([2]);
+    expect(wrapper.emitted('batchAction')?.[0]?.[1]).toEqual([rows[1]]);
+    expect(wrapper.emitted('batchAction')?.[0]?.[2]).toEqual(['B-2', 'B-9']);
   });
 
   it('没开 selectable 不出勾选框，也不会凭空出现批量栏', () => {

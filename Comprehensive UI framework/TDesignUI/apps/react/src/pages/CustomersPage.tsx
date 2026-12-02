@@ -150,8 +150,9 @@ export default function CustomersPage() {
     : [];
 
   /*
-   * 多选与导出：勾选状态留在页面（列表组件只回传主键），
-   * 批量删除逐条走同一套写入链路，导出直接借列定义的表头与取值函数。
+   * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
+   * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
+   * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
    */
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const batchActions: ListBatchAction[] = canWrite
@@ -166,10 +167,12 @@ export default function CustomersPage() {
       ]
     : [];
 
-  const onBatchAction = async (key: string, picked: CustomerItem[]) => {
+  const onBatchAction = async (key: string, picked: CustomerItem[], keys: string[]) => {
     if (!canWrite || key !== 'delete') return;
-    // 一次批量请求；后端没有批量接口时 store 自己退回逐条
-    const ok = await store.removeCustomers(picked.map((row) => row.id));
+    // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
+    const ok = await store.removeCustomers(
+      keys.length > 0 ? [...keys] : picked.map((row) => row.id),
+    );
     if (ok) setSelectedKeys([]);
   };
 
@@ -239,15 +242,26 @@ export default function CustomersPage() {
   };
 
   const onFilter = (key: string, value: string) => {
+    // 换条件等于换结果集，之前的勾选不再对应眼前的行
+    setSelectedKeys([]);
     if (key === 'keyword') store.setKeyword(value);
     else if (key === 'level') store.setLevel(value as CustomerLevelFilter);
     else if (key === 'status') store.setStatus(value as CustomerStatusFilter);
   };
 
-  const onAction = (key: string, row: CustomerItem) => {
+  const onFilterReset = () => {
+    setSelectedKeys([]);
+    store.reset();
+  };
+
+  const onAction = async (key: string, row: CustomerItem) => {
     if (!canWrite) return;
     if (key === 'edit') openEdit(row);
-    else if (key === 'delete') void store.removeCustomer(row.id);
+    else if (key === 'delete') {
+      const ok = await store.removeCustomer(row.id);
+      // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
+      if (ok) setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
+    }
   };
 
   const formFields: FormField[] = [
@@ -376,7 +390,7 @@ export default function CustomersPage() {
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/customers/' + row.id)}
         onFilterChange={onFilter}
-        onFilterReset={() => store.reset()}
+        onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}
         onRetry={() => void store.refresh()}
         onAction={onAction}

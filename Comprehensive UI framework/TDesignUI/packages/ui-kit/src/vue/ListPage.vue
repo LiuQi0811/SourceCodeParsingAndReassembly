@@ -42,7 +42,7 @@ const emit = defineEmits<{
   noteAction: [];
   rowClick: [row: T];
   selectionChange: [keys: string[], rows: T[]];
-  batchAction: [key: string, rows: T[]];
+  batchAction: [key: string, rows: T[], keys: string[]];
 }>();
 
 const selectedSet = computed(() => new Set(props.selectedKeys));
@@ -140,9 +140,9 @@ function visibleActions(row: T) {
           <template v-for="action in props.batchActions" :key="action.key">
             <Popconfirm
               v-if="action.confirm"
-              :content="action.confirm(props.selectedRows.length)"
+              :content="action.confirm(props.selectedKeys.length)"
               theme="danger"
-              @confirm="emit('batchAction', action.key, selectedRows)"
+              @confirm="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
             >
               <Button
                 :theme="action.theme ?? 'default'"
@@ -157,7 +157,7 @@ function visibleActions(row: T) {
               :theme="action.theme ?? 'default'"
               :variant="action.variant ?? 'outline'"
               size="small"
-              @click="emit('batchAction', action.key, selectedRows)"
+              @click="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
             >
               {{ action.label }}
             </Button>

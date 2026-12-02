@@ -149,8 +149,9 @@ const actions = computed<ListAction<TicketItem>[]>(() =>
 const rowKey = (row: TicketItem) => row.id;
 
 /*
- * 多选与导出：勾选状态留在页面（列表组件只回传主键），
- * 批量删除逐条走同一套写入链路，导出直接借列定义的表头与取值函数。
+ * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
+ * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
+ * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
  */
 const selectedKeys = ref<string[]>([]);
 const batchActions = computed<ListBatchAction[]>(() =>
@@ -167,10 +168,10 @@ const batchActions = computed<ListBatchAction[]>(() =>
     : [],
 );
 
-async function onBatchAction(key: string, rows: TicketItem[]) {
+async function onBatchAction(key: string, rows: TicketItem[], keys: string[]) {
   if (!canWrite.value || key !== 'delete') return;
-  // 一次批量请求；后端没有批量接口时 store 自己退回逐条
-  const ok = await store.removeTickets(rows.map((row) => row.id));
+  // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
+  const ok = await store.removeTickets(keys.length > 0 ? [...keys] : rows.map((row) => row.id));
   if (ok) selectedKeys.value = [];
 }
 
@@ -207,15 +208,26 @@ async function exportCsv() {
 }
 
 function onFilter(key: string, value: string) {
+  // 换条件等于换结果集，之前的勾选不再对应眼前的行
+  selectedKeys.value = [];
   if (key === 'keyword') store.setKeyword(value);
   else if (key === 'priority') store.setPriority(value as TicketPriorityFilter);
   else if (key === 'status') store.setStatus(value as TicketStatusFilter);
 }
 
-function onAction(key: string, row: TicketItem) {
+function onFilterReset() {
+  selectedKeys.value = [];
+  store.reset();
+}
+
+async function onAction(key: string, row: TicketItem) {
   if (!canWrite.value) return;
   if (key === 'edit') openEdit(row);
-  else if (key === 'delete') void store.removeTicket(row.id);
+  else if (key === 'delete') {
+    const ok = await store.removeTicket(row.id);
+    // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
+    if (ok) selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+  }
 }
 
 /*
@@ -395,7 +407,7 @@ async function save() {
     @batch-action="onBatchAction"
     @row-click="(row) => router.push('/tickets/' + row.id)"
     @filter-change="onFilter"
-    @filter-reset="store.reset()"
+    @filter-reset="onFilterReset"
     @page-change="store.setPage"
     @retry="store.refresh()"
     @action="onAction"

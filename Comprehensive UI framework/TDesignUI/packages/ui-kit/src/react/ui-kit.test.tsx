@@ -404,8 +404,8 @@ describe('ListPage', () => {
     expect(calls[0]).toEqual(['B-1', 'B-2']);
   });
 
-  it('选中后出现批量栏，按钮回传 key 与选中行，清空回传空数组', () => {
-    const batches: Array<{ key: string; ids: string[] }> = [];
+  it('选中后出现批量栏，按钮回传 key、选中行与全量主键，清空回传空数组', () => {
+    const batches: Array<{ key: string; ids: string[]; keys: string[] }> = [];
     const selections: string[][] = [];
     const { container } = render(
       <ListPage
@@ -413,7 +413,9 @@ describe('ListPage', () => {
         selectable
         selectedKeys={['B-2']}
         batchActions={[{ key: 'export', label: '导出选中' }]}
-        onBatchAction={(key, picked) => batches.push({ key, ids: picked.map((row) => row.id) })}
+        onBatchAction={(key, picked, keys) =>
+          batches.push({ key, ids: picked.map((row) => row.id), keys })
+        }
         onSelectionChange={(keys) => selections.push(keys)}
       />,
     );
@@ -421,10 +423,40 @@ describe('ListPage', () => {
     expect(bar.textContent).toContain('已选 1 条');
 
     fireEvent.click(screen.getByText('导出选中'));
-    expect(batches[0]).toEqual({ key: 'export', ids: ['B-2'] });
+    expect(batches[0]).toEqual({ key: 'export', ids: ['B-2'], keys: ['B-2'] });
 
     fireEvent.click(screen.getByText('清空选择'));
     expect(selections[0]).toEqual([]);
+  });
+
+  it('选中里有本页没有的行：条数与回传主键都按全量算', () => {
+    const batches: string[][] = [];
+    let confirmCount = 0;
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={['B-2', 'B-9']}
+        batchActions={[
+          {
+            key: 'delete',
+            label: '批量删除',
+            confirm: (count) => {
+              confirmCount = count;
+              return `确定删除 ${count} 条？`;
+            },
+          },
+        ]}
+        onBatchAction={(_key, _picked, keys) => batches.push(keys)}
+      />,
+    );
+    expect(container.querySelector('.tds-batch-bar')!.textContent).toContain('已选 2 条');
+
+    fireEvent.click(screen.getByText('批量删除'));
+    fireEvent.click(screen.getByText('确定'));
+
+    expect(confirmCount).toBe(2);
+    expect(batches[0]).toEqual(['B-2', 'B-9']);
   });
 
   it('没开 selectable 不出勾选框，也不会凭空出现批量栏', () => {

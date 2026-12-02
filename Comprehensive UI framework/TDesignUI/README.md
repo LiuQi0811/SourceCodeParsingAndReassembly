@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，358 个用例）
+npm test                          # 跑全部单测（三个 project，360 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -142,7 +142,7 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 2. `packages/demo-domain/src/<key>-api.ts`：`<ENTITY>_API_PATH`、`to<Entity>Item()` 容错映射、`fetch<Entity>s()`、`get<Entity>(id)`（没配后端从样例里找，配了走 `GET /<path>/:id`，404 退化成 `null`）。
 3. `packages/demo-domain/src/<key>-store.ts`：单例，`hasApiBackend() ? fetch<Entity>s : undefined` 决定走接口还是走样例。
 4. `packages/demo-domain/src/<key>.test.ts`：筛选、汇总、编号、状态机增删改、订阅、校验（含数字 / 日期字段）、接口回包映射、按编号取单条共 23 条用例（含远端分页状态机），生成即可跑。
-5. `apps/vue/src/pages/<Name>Page.vue` 与 `apps/react/src/pages/<Name>Page.tsx`：`ListPage` 声明列 / 筛选 / 操作 / 批量操作 + `#toolbar` 里的「新建」与「导出 CSV」+ `FormSection` 新建/编辑共用弹层，约 397 / 411 行（含关联字段的候选项加载、行点击跳转、勾选状态与导出全量）。
+5. `apps/vue/src/pages/<Name>Page.vue` 与 `apps/react/src/pages/<Name>Page.tsx`：`ListPage` 声明列 / 筛选 / 操作 / 批量操作 + `#toolbar` 里的「新建」与「导出 CSV」+ `FormSection` 新建/编辑共用弹层，约 408 / 422 行（含关联字段的候选项加载、行点击跳转、勾选状态与导出全量）。
 6. `apps/vue/src/pages/<Entity>DetailPage.vue` 与 `apps/react/src/pages/<Entity>DetailPage.tsx`：只读详情（78 / 87 行），`get<Entity>(id)` + loading / ready / missing / error 四态，字段全部由 spec 推导。
 7. 路由登记：`demo-domain` 的 `ROUTES`、两端 `router` 的 import 与页面映射，各插一行；详情页另插 `gen:feature detail imports` / `detail routes` 两处。
 
@@ -182,8 +182,8 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 单条删够了之后，真正的日常是「这批都不要了」和「导出来发给财务」。这两件事的共同点是「先说清操作对象」，所以先补多选：
 
 - `ListPage` 多了 `selectable` / `selectedKeys` / `batchActions`：首列出现勾选框，表头那个是**本页全选**（已选一部分时是半选态），并**不动其它页已选的键**——翻页之后选择还在，这是「跨页选一批」的前提。
-- 选中之后表格上方浮出一条批量栏：「已选 N 条」+ 声明的批量按钮 + 清空。按钮同样只回传 `key` 与选中行，带 `confirm` 的走二次确认（文案拿得到条数）。
-- 页面侧只加一段状态：`selectedKeys`（受控）、`batchActions`（按写权限给不给）、`onBatchAction`（逐条走 `remove<Entity>`，成功后清空选择）。
+- 选中之后表格上方浮出一条批量栏：「已选 N 条」+ 声明的批量按钮 + 清空。按钮回传 `key`、本页命中的行，以及**全量选中主键**（跨页选的也在里面），带 `confirm` 的走二次确认（文案按全量条数）。
+- 页面侧只加一段状态：`selectedKeys`（受控）、`batchActions`（按写权限给不给）、`onBatchAction`（按主键一次批量删除，成功后清空选择）。跨页攒下的勾选一起删得掉，因为删的是主键而不是「眼前这几行」；反过来，**改筛选 / 重置会清空选择**——选中的行已经不在结果里，留着只会删错人；单条删除成功后把那条从选择里摘掉，批量栏条数才和实际一致。
 - 导出不新增任何业务代码：**表头就是列定义的 `label`，取值就是列的 `text` / `tag`**。导出的是**当前筛选下的全部**——`store.exportRows()` 本地直接筛、远端按 100 条翻页拉全，上限 2000 条（到顶时工具栏提示收窄筛选）；勾了行就只导选中的那几条。`shared` 新增 `toCsv`（RFC 4180 转义）+ `downloadCsv`（加 UTF-8 BOM，Excel 打开中文不乱码），`csvStamp()` 拼文件名日期。
 
 写权限照旧管到底：`viewer` 看不到批量栏（`batchActions` 为空），也看不到单行「删除」；`admin` 单条删除发 `DELETE /api/tickets/:id`，批量删除发 `DELETE /api/tickets` + `{ ids }`，失败时列表保留旧数据并显示错误。实测：14 条 → 批量删 2 条（列表里 1 条是不存在的编号）→ `{"deleted":2,"missing":1}`，再查 `total` 变 12，`viewer` 发同一个请求是 `403`，重启 mock 回到种子。
@@ -649,16 +649,16 @@ onUnmounted(stop);
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets 三件套 / customers 三件套） | 2217 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                 | 1666 | props 契约单一来源，渲染各写一份 |
-| 单测（19 个 test 文件，358 个用例：领域 + 两端组件 + 生成物）                                                       | 3791 | 只测 packages，两端共用          |
+| 单测（19 个 test 文件，360 个用例：领域 + 两端组件 + 生成物）                                                       | 3845 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                    | 533  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                            | 1626 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                               | 1633 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                            | 1660 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                               | 1657 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3580 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）5494 行 + 3791 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3722 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）5494 行 + 3845 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 78 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 23 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 80 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 23 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 

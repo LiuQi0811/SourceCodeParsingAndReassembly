@@ -127,7 +127,7 @@ export function ListPage<T>({
 
           {rows.length === 0 && status === 'ready' ? <EmptyState description={emptyText} /> : null}
 
-          {/* 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 */}
+          {/* 选中之后才出现的批量栏；按钮都是声明，点了回传 key、本页选中行与全量选中主键 */}
           {selectable && selectedKeys.length > 0 ? (
             <div className="tds-batch-bar">
               <span className="tds-hint">已选 {selectedKeys.length} 条</span>
@@ -135,9 +135,9 @@ export function ListPage<T>({
                 action.confirm ? (
                   <Popconfirm
                     key={action.key}
-                    content={action.confirm(selectedRows.length)}
+                    content={action.confirm(selectedKeys.length)}
                     theme="danger"
-                    onConfirm={() => onBatchAction?.(action.key, selectedRows)}
+                    onConfirm={() => onBatchAction?.(action.key, selectedRows, [...selectedKeys])}
                   >
                     <Button
                       theme={action.theme ?? 'default'}
@@ -153,7 +153,7 @@ export function ListPage<T>({
                     theme={action.theme ?? 'default'}
                     variant={action.variant ?? 'outline'}
                     size="small"
-                    onClick={() => onBatchAction?.(action.key, selectedRows)}
+                    onClick={() => onBatchAction?.(action.key, selectedRows, [...selectedKeys])}
                   >
                     {action.label}
                   </Button>
