@@ -19,8 +19,10 @@
 	const albums = computed(() => zoneAlbumsOf(ownerId))
 	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
 	const lastMoveUndo = ref<{ count: number; fromName: string; toName: string } | null>(null)
+	const recentListUndo = ref<{ count: number; fromName: string } | null>(null)
 	const recentRestoredAlbum = ref<{ albumId: string; count: number; photoIds: string[] } | null>(null)
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
+	let listUndoTimer: ReturnType<typeof setTimeout> | null = null
 
 	function refreshLastMoveUndo() {
 		lastMoveUndo.value = zonePhotoMoveUndoOverview(ownerId)
@@ -41,6 +43,21 @@
 		}, 2600)
 	}
 
+	function clearRecentListUndo() {
+		if (listUndoTimer) clearTimeout(listUndoTimer)
+		listUndoTimer = null
+		recentListUndo.value = null
+	}
+
+	function showRecentListUndo(count: number, fromName: string) {
+		clearRecentListUndo()
+		recentListUndo.value = { count, fromName }
+		listUndoTimer = setTimeout(() => {
+			recentListUndo.value = null
+			listUndoTimer = null
+		}, 2600)
+	}
+
 	function openAlbum(album: QQZoneAlbum) {
 		const restoredIds =
 			recentRestoredAlbum.value?.albumId === album.id ? [...recentRestoredAlbum.value.photoIds] : []
@@ -49,7 +66,10 @@
 
 	onLoad(() => refreshLastMoveUndo())
 	onShow(() => refreshLastMoveUndo())
-	onUnload(() => clearRestoredAlbum())
+	onUnload(() => {
+		clearRestoredAlbum()
+		clearRecentListUndo()
+	})
 
 	function applyListUndo() {
 		const result = undoZonePhotoMove()
@@ -59,6 +79,7 @@
 			return
 		}
 		highlightRestoredAlbum(result.fromAlbumId, result.restored, result.photoIds)
+		showRecentListUndo(result.restored, result.fromName)
 		uni.showToast({
 			title: `已撤销，${result.restored} 张照片回到「${result.fromName}」`,
 			icon: 'none',
@@ -263,6 +284,18 @@
 				<text class="albums-undo__desc">「{{ lastMoveUndo.fromName }}」→「{{ lastMoveUndo.toName }}」</text>
 			</view>
 			<view class="albums-undo__action" @tap="applyListUndo">撤销</view>
+		</view>
+
+		<view v-else-if="recentListUndo" class="albums-undo albums-undo--done">
+			<view class="albums-undo__icon">
+				<text class="albums-undo__glyph">✓</text>
+			</view>
+			<view class="albums-undo__body">
+				<text class="albums-undo__title">
+					已撤销 · {{ recentListUndo.count }} 张已回到「{{ recentListUndo.fromName }}」
+				</text>
+				<text class="albums-undo__desc">来源相册卡已点亮，可点开查看恢复照片</text>
+			</view>
 		</view>
 
 		<view class="albums-section">
@@ -519,6 +552,23 @@
 		font-weight: 600;
 		color: #7c5cff;
 		background-color: rgba(124, 92, 255, 0.1);
+	}
+
+	.albums-undo--done {
+		border-color: rgba(47, 174, 106, 0.2);
+		background-color: rgba(47, 174, 106, 0.06);
+	}
+
+	.albums-undo--done .albums-undo__icon {
+		background-color: rgba(47, 174, 106, 0.12);
+	}
+
+	.albums-undo--done .albums-undo__glyph {
+		color: #2fae6a;
+	}
+
+	.albums-undo--done .albums-undo__desc {
+		color: #2fae6a;
 	}
 
 	.albums-section {
