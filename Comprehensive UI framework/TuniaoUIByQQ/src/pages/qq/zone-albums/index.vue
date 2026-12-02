@@ -80,6 +80,16 @@
 		goZoneAlbum(album.id, ownerId, '', [], true)
 	}
 
+	function openSentAlbum(album: QQZoneAlbum) {
+		// 点「已移出」标记时跳到目标相册的刚移入筛选；记录失效则按普通相册打开
+		const undo = lastMoveUndo.value
+		if (!undo || undo.fromAlbumId !== album.id) {
+			openAlbum(album)
+			return
+		}
+		goZoneAlbum(undo.toAlbumId, ownerId, '', [], true)
+	}
+
 	function openMoveBanner() {
 		// 横幅本身就是入口：进行中看目标刚移入，完成态看来源恢复照片
 		const undo = lastMoveUndo.value
@@ -343,6 +353,7 @@
 					:class="{
 						'album-card--restored': recentRestoredAlbum?.albumId === album.id,
 						'album-card--received': lastMoveUndo?.toAlbumId === album.id,
+						'album-card--sent': lastMoveUndo?.fromAlbumId === album.id,
 					}"
 					@tap="openAlbum(album)"
 				>
@@ -363,6 +374,13 @@
 							class="album-card__restored"
 						>
 							✓ {{ recentRestoredAlbum.count }} 张已恢复
+						</view>
+						<view
+							v-if="lastMoveUndo?.fromAlbumId === album.id"
+							class="album-card__sent"
+							@tap.stop="openSentAlbum(album)"
+						>
+							→ {{ lastMoveUndo.count }} 张已移出 ›
 						</view>
 						<view
 							v-if="lastMoveUndo?.toAlbumId === album.id"
@@ -712,6 +730,42 @@
 		border-radius: 13px;
 		pointer-events: none;
 		z-index: 6;
+	}
+
+	.album-card--sent::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 1px dashed rgba(124, 92, 255, 0.5);
+		border-radius: 13px;
+		pointer-events: none;
+		z-index: 6;
+	}
+
+	.album-card__sent {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
+		padding: 4px 9px;
+		border: 1px solid rgba(255, 255, 255, 0.22);
+		border-radius: 9px;
+		background-color: rgba(16, 22, 32, 0.66);
+		font-size: 10px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: rgba(255, 255, 255, 0.94);
+		white-space: nowrap;
+		box-shadow: 0 4px 14px rgba(10, 14, 24, 0.24);
+		pointer-events: auto;
+		cursor: pointer;
+		z-index: 7;
+		transition: transform 0.15s ease;
+		animation: album-card-restored-in 0.24s ease-out;
+	}
+
+	.album-card__sent:active {
+		transform: translate(-50%, -50%) scale(0.94);
 	}
 
 	.album-card__received {
