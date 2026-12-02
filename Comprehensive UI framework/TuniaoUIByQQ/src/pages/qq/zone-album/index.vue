@@ -77,6 +77,7 @@
 		count: number
 		role: 'from' | 'to'
 		albumName: string
+		albumId: string
 	} | null>(null)
 	const recentRestoredIds = ref<string[]>([])
 	const recentReturnTo = ref<{
@@ -849,6 +850,7 @@
 					count: summary.count,
 					role: summary.role,
 					albumName: summary.role === 'from' ? summary.toName : summary.fromName,
+					albumId: summary.role === 'from' ? summary.toAlbumId : summary.fromAlbumId,
 				}
 			: null
 	}
@@ -859,10 +861,10 @@
 		moveUndoHint.value = null
 	}
 
-	function showMoveUndo(count: number, targetName: string, synced: number, kept: number) {
+	function showMoveUndo(count: number, targetName: string, targetId: string, synced: number, kept: number) {
 		dismissMoveUndo()
 		moveUndoHint.value = { count, targetName, synced, kept }
-		lastMoveUndo.value = { count, role: 'from', albumName: targetName }
+		lastMoveUndo.value = { count, role: 'from', albumName: targetName, albumId: targetId }
 		moveUndoTimer = setTimeout(() => {
 			moveUndoHint.value = null
 			moveUndoTimer = null
@@ -922,6 +924,13 @@
 		goZoneAlbum(target.albumId, ownerId.value, '', restoredIds)
 	}
 
+	/** 来源相册的移出去向条：进入目标相册查看照片当前位置 */
+	function openMoveTarget() {
+		const undo = lastMoveUndo.value
+		if (!undo || undo.role !== 'from') return
+		goZoneAlbum(undo.albumId, ownerId.value)
+	}
+
 	function revealRestoredPhotos(photoIds: string[]) {
 		const visibleIds = new Set(visiblePhotos.value.map((photo) => photo.id))
 		if (!photoIds.some((id) => !visibleIds.has(id))) return false
@@ -979,7 +988,7 @@
 		}
 		const result = moveZonePhotos(ownerId.value, album.value.id, target.id, selectedIds.value)
 		if (!result.moved) return
-		showMoveUndo(result.moved, target.name, result.syncedMoments, result.keptMoments)
+		showMoveUndo(result.moved, target.name, target.id, result.syncedMoments, result.keptMoments)
 		closeMovePicker()
 		exitSelectMode()
 		if (!album.value?.photos.length) manageMode.value = false
@@ -1195,6 +1204,23 @@
 				<view class="album-return__body">
 					<text class="album-return__title">照片已回到「{{ recentReturnTo.albumName }}」</text>
 					<text class="album-return__sub">{{ recentReturnTo.count }} 张 · 点这里查看</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#9AA0A8" />
+			</view>
+
+			<view
+				v-if="lastMoveUndo?.role === 'from' && !moveUndoHint"
+				class="album-return album-return--inline album-return--outbound"
+				@tap="openMoveTarget"
+			>
+				<view class="album-return__icon">
+					<text class="album-return__glyph">→</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">
+						{{ lastMoveUndo.count }} 张已移入「{{ lastMoveUndo.albumName }}」
+					</text>
+					<text class="album-return__sub">点这里查看照片当前位置</text>
 				</view>
 				<tn-icon name="right" size="12px" color="#9AA0A8" />
 			</view>
@@ -2778,6 +2804,15 @@
 
 	.album-return--inline .album-return__glyph {
 		font-size: 12px;
+	}
+
+	.album-return--outbound {
+		border-color: rgba(124, 92, 255, 0.22);
+		background: linear-gradient(135deg, rgba(124, 92, 255, 0.1), rgba(18, 183, 245, 0.05));
+	}
+
+	.album-return--outbound .album-return__icon {
+		background-color: rgba(124, 92, 255, 0.92);
 	}
 
 	.album-batch-bar {

@@ -2028,6 +2028,8 @@ export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
 	if (albumId !== undo.fromAlbumId && albumId !== undo.toAlbumId) return null
 	return {
 		count: undo.photoIds.length,
+		fromAlbumId: from.id,
+		toAlbumId: to.id,
 		fromName: from.name,
 		toName: to.name,
 		role: albumId === from.id ? ('from' as const) : ('to' as const),
