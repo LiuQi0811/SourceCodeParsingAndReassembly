@@ -660,7 +660,7 @@ function latestMessageTimeOf(list: QQMessage[]): string {
 	return latest || list[list.length - 1]?.time || ''
 }
 
-function syncConversationPreview(convId: string) {
+function syncConversationPreview(convId: string, recalcTime = false) {
 	const conv = findConversation(convId)
 	if (!conv) return
 	const list = getMessages(convId)
@@ -671,28 +671,34 @@ function syncConversationPreview(convId: string) {
 		return
 	}
 	conv.lastMessage = conversationPreviewOf(conv, last)
-	conv.time = latestMessageTimeOf(list)
+	if (recalcTime) conv.time = latestMessageTimeOf(list)
 }
 
-/** 删除一条消息，并同步会话的最后一条预览 */
+/** 删除一条消息，复用批量删除的预览与会话时间处理 */
 export function removeMessage(convId: string, msgId: string) {
-	const list = getMessages(convId)
-	const index = list.findIndex((m) => m.id === msgId)
-	if (index === -1) return
-	list.splice(index, 1)
-	syncConversationPreview(convId)
+	removeMessages(convId, [msgId])
 }
 
 /** 批量删除消息，返回实际删除的条数 */
 export function removeMessages(convId: string, msgIds: string[]) {
 	const list = getMessages(convId)
 	const ids = new Set(msgIds)
+	const conv = findConversation(convId)
 	const before = list.length
+	const removedMessages: QQMessage[] = []
 	for (let i = list.length - 1; i >= 0; i--) {
-		if (ids.has(list[i].id)) list.splice(i, 1)
+		if (ids.has(list[i].id)) {
+			removedMessages.push(list[i])
+			list.splice(i, 1)
+		}
 	}
 	const removed = before - list.length
-	if (removed > 0) syncConversationPreview(convId)
+	if (removed > 0) {
+		// 只有删掉当前会话时间对应的消息才重算时间；删中间旧消息时保留原会话时间，
+		// 兼容“会话时间比已加载消息更新”的演示数据。
+		const affectedTime = !!conv && removedMessages.some((msg) => msg.time === conv.time)
+		syncConversationPreview(convId, affectedTime)
+	}
 	return removed
 }
 
