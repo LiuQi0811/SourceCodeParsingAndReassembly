@@ -1463,10 +1463,14 @@
 										<text class="gc-relocation__text">{{ albumCardRelocation(msg.card)?.fromDeleted ? '原相册' : '来自' }}「{{ albumCardRelocation(msg.card)?.fromName }}」</text>
 										<text
 											class="gc-relocation__readonly"
-											:class="{ 'gc-relocation__readonly--deleted': albumCardRelocation(msg.card)?.fromDeleted }"
-										>{{ albumCardRelocation(msg.card)?.fromDeleted ? '已删除' : '可回看' }}</text>
+											:class="{
+												'gc-relocation__readonly--deleted': albumCardRelocation(msg.card)?.fromDeleted,
+												'gc-relocation__readonly--multi': multiMode && !albumCardRelocation(msg.card)?.fromDeleted,
+												'gc-relocation__readonly--selected': multiMode && isSelected(msg.id) && !albumCardRelocation(msg.card)?.fromDeleted
+											}"
+										>{{ albumCardRelocation(msg.card)?.fromDeleted ? '已删除' : multiMode ? (isSelected(msg.id) ? '已选中' : '点选') : '可回看' }}</text>
 										<tn-icon
-											v-if="!albumCardRelocation(msg.card)?.fromDeleted"
+											v-if="!albumCardRelocation(msg.card)?.fromDeleted && !multiMode"
 											name="right"
 											size="10px"
 											color="#7C5CFF"
@@ -2854,6 +2858,16 @@
 	.gc-relocation__readonly--deleted {
 		background-color: rgba(224, 90, 90, 0.12);
 		color: #d95757;
+	}
+
+	.gc-relocation__readonly--multi {
+		background-color: rgba(124, 130, 140, 0.12);
+		color: var(--qq-text-3);
+	}
+
+	.gc-relocation__readonly--selected {
+		background-color: rgba(54, 179, 126, 0.14);
+		color: #2f9e6e;
 	}
 
 	.gc-source--deleted {
