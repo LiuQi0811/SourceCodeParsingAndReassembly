@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 	import {
 		addZonePhotoComment,
@@ -35,6 +35,8 @@
 	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goPublishMoment, goZoneAlbum } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
+	type PhotoFilter = ZonePhotoTimeFilter | 'moved'
+
 	const ownerId = ref('me')
 	const albumId = ref('')
 	const manageMode = ref(false)
@@ -48,7 +50,7 @@
 	const sortDraftIds = ref<string[]>([])
 	const sortDragId = ref('')
 	const sortOverId = ref('')
-	const photoFilter = ref<ZonePhotoTimeFilter>('all')
+	const photoFilter = ref<PhotoFilter>('all')
 	const photoKeyword = ref('')
 	const searchOpen = ref(false)
 	const commentPhotoId = ref('')
@@ -163,25 +165,51 @@
 		return `${relatedMomentCount.value} 条说说引用了本相册照片`
 	})
 	const photos = computed(() => album.value?.photos || [])
+	const recentMovedIds = computed(() => {
+		const current = album.value
+		if (!current) return []
+		return current.photos
+			.filter((photo) => !!zonePhotoMoveOrigin(ownerId.value, current.id, photo.id))
+			.map((photo) => photo.id)
+	})
 	const keywordPhotos = computed(() =>
 		photos.value.filter((photo) => zonePhotoMatchesKeyword(photo, photoKeyword.value))
 	)
-	const filteredPhotos = computed(() =>
-		keywordPhotos.value.filter((photo) => zonePhotoMatchesTimeFilter(photo, photoFilter.value))
-	)
+	const filteredPhotos = computed(() => {
+		const filter = photoFilter.value
+		if (filter === 'moved') {
+			return keywordPhotos.value.filter((photo) => recentMovedIds.value.includes(photo.id))
+		}
+		return keywordPhotos.value.filter((photo) => zonePhotoMatchesTimeFilter(photo, filter))
+	})
 	const visiblePhotos = computed(() => (manageMode.value ? photos.value : filteredPhotos.value))
 	const searchActive = computed(() => !!photoKeyword.value.trim())
-	const photoFilterOptions = computed(() => {
+	const photoFilterOptions = computed<{ key: PhotoFilter; label: string; count: number }[]>(() => {
 		const counts = { today: 0, yesterday: 0, earlier: 0 }
 		keywordPhotos.value.forEach((photo) => {
 			counts[zonePhotoTimeBucket(photo)] += 1
 		})
-		return [
-			{ key: 'all' as const, label: '全部', count: keywordPhotos.value.length },
-			{ key: 'today' as const, label: '今天', count: counts.today },
-			{ key: 'yesterday' as const, label: '昨天', count: counts.yesterday },
-			{ key: 'earlier' as const, label: '更早', count: counts.earlier },
+		const options: { key: PhotoFilter; label: string; count: number }[] = [
+			{ key: 'all', label: '全部', count: keywordPhotos.value.length },
+			{ key: 'today', label: '今天', count: counts.today },
+			{ key: 'yesterday', label: '昨天', count: counts.yesterday },
+			{ key: 'earlier', label: '更早', count: counts.earlier },
 		]
+		if (recentMovedIds.value.length) {
+			options.push({
+				key: 'moved',
+				label: '刚移入',
+				count: keywordPhotos.value.filter((photo) => recentMovedIds.value.includes(photo.id))
+					.length,
+			})
+		}
+		return options
+	})
+	watch(recentMovedIds, (ids) => {
+		if (!ids.length && photoFilter.value === 'moved') {
+			photoFilter.value = 'all'
+			viewerIndex.value = 0
+		}
 	})
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
 	const canShareAlbum = computed(() => !!album.value && photos.value.length > 0)
@@ -197,13 +225,6 @@
 			? zonePhotoMoveOrigin(ownerId.value, album.value.id, viewerPhoto.value.id)
 			: null
 	)
-	const recentMovedIds = computed(() => {
-		const current = album.value
-		if (!current) return []
-		return current.photos
-			.filter((photo) => !!zonePhotoMoveOrigin(ownerId.value, current.id, photo.id))
-			.map((photo) => photo.id)
-	})
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
 	)
@@ -472,7 +493,7 @@
 		uni.showToast({ title: '照片顺序已更新', icon: 'none' })
 	}
 
-	function setPhotoFilter(filter: ZonePhotoTimeFilter) {
+	function setPhotoFilter(filter: PhotoFilter) {
 		const option = photoFilterOptions.value.find((item) => item.key === filter)
 		if (!option) return
 		photoFilter.value = filter
@@ -1304,6 +1325,7 @@
 						class="album-time-filter__chip"
 						:class="{
 							'album-time-filter__chip--active': photoFilter === option.key,
+							'album-time-filter__chip--moved': option.key === 'moved',
 							'album-time-filter__chip--disabled':
 								option.key !== 'all' && !option.count && photoFilter !== option.key,
 						}"
@@ -2516,6 +2538,12 @@
 		background-color: rgba(18, 183, 245, 0.1);
 		font-weight: 600;
 		color: var(--qq-blue);
+	}
+
+	.album-time-filter__chip--moved.album-time-filter__chip--active {
+		border-color: rgba(124, 92, 255, 0.34);
+		background-color: rgba(124, 92, 255, 0.12);
+		color: #7c5cff;
 	}
 
 	.album-time-filter__chip--disabled {
