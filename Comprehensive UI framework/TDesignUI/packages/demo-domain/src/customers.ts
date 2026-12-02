@@ -1,6 +1,12 @@
 // 客户中心领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件
 // 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则
-import { formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';
+import {
+  HttpError,
+  formatDate,
+  paginate,
+  type PageResult,
+  type Unsubscribe,
+} from '@tdesignui/shared';
 
 export const CUSTOMER_ALL = '全部' as const;
 
@@ -214,6 +220,8 @@ export type CustomerWriter = {
   create: (input: CustomerInput) => Promise<CustomerItem | null>;
   update: (id: string, input: CustomerInput) => Promise<CustomerItem | null>;
   remove: (id: string) => Promise<unknown>;
+  /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */
+  removeMany?: (ids: string[]) => Promise<unknown>;
 };
 
 export interface CustomerSnapshot {
@@ -244,6 +252,11 @@ export interface CustomerListStore {
   updateCustomer: (id: string, input: CustomerInput, today?: Date) => Promise<CustomerItem | null>;
   /** 删一条：远端写失败返回 false，本地数据保持原样 */
   removeCustomer: (id: string) => Promise<boolean>;
+  /**
+   * 批量删除：有批量接口就一次请求，没有或后端 404 时逐条退回；
+   * 全部成功才返回 true，任何一条失败都整理成 false（错误文案在 snapshot.error）。
+   */
+  removeCustomers: (ids: string[]) => Promise<boolean>;
   /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */
   refresh: () => Promise<boolean>;
   /**
@@ -397,6 +410,40 @@ export function createCustomerListStore(
     return null;
   };
 
+  // 单条删除：批量删除在没有批量接口时也走它，语义与返回值与以前一致
+  const removeOne = async (id: string): Promise<boolean> => {
+    const rows = source ? remoteRows : list;
+    const index = rows.findIndex((item) => item.id === id);
+    if (index === -1) {
+      return false;
+    }
+    if (writer) {
+      try {
+        await writer.remove(id);
+      } catch (cause) {
+        failWrite(cause);
+        return false;
+      }
+    }
+    okWrite();
+    if (source) {
+      // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）
+      await load();
+      return true;
+    }
+    list = [...list.slice(0, index), ...list.slice(index + 1)];
+    // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹
+    emit();
+    return true;
+  };
+
+  // 没有批量接口时的退路：逐条删，任何一条失败就把整体标成失败
+  const runEach = async (ids: string[]): Promise<boolean> => {
+    let ok = true;
+    for (const id of ids) ok = (await removeOne(id)) && ok;
+    return ok;
+  };
+
   return {
     get: () => snapshot,
     subscribe: (listener) => {
@@ -506,30 +553,32 @@ export function createCustomerListStore(
       emit();
       return item;
     },
-    removeCustomer: async (id) => {
-      const rows = source ? remoteRows : list;
-      const index = rows.findIndex((item) => item.id === id);
-      if (index === -1) {
-        return false;
-      }
-      if (writer) {
+    removeCustomer: removeOne,
+    removeCustomers: async (ids) => {
+      if (ids.length === 0) return true;
+      // 有批量接口就一次请求；后端没实现（404）或没配 writer 就逐条退回去
+      if (writer?.removeMany) {
         try {
-          await writer.remove(id);
+          await writer.removeMany(ids);
         } catch (cause) {
-          failWrite(cause);
-          return false;
+          const missing = cause instanceof HttpError && cause.status === 404;
+          if (!missing) {
+            failWrite(cause);
+            return false;
+          }
+          return runEach(ids);
         }
-      }
-      okWrite();
-      if (source) {
-        // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）
-        await load();
+        okWrite();
+        if (source) {
+          await load();
+          return true;
+        }
+        const drop = new Set(ids);
+        list = list.filter((item) => !drop.has(item.id));
+        emit();
         return true;
       }
-      list = [...list.slice(0, index), ...list.slice(index + 1)];
-      // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹
-      emit();
-      return true;
+      return runEach(ids);
     },
     refresh: async () => {
       if (!source) return true;

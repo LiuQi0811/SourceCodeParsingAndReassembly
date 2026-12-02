@@ -239,7 +239,7 @@ function domainSource(n) {
   lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
   lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
   lines.push(
-    `import { formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
+    `import { HttpError, formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
   );
   lines.push('');
   lines.push(`export const ${n.entity.toUpperCase()}_ALL = '全部' as const;`);
@@ -415,6 +415,8 @@ function domainSource(n) {
   lines.push(`  create: (input: ${entity}Input) => Promise<${entity}Item | null>;`);
   lines.push(`  update: (id: string, input: ${entity}Input) => Promise<${entity}Item | null>;`);
   lines.push(`  remove: (id: string) => Promise<unknown>;`);
+  lines.push(`  /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */`);
+  lines.push('  removeMany?: (ids: string[]) => Promise<unknown>;');
   lines.push('};');
   lines.push('');
   lines.push(`export interface ${entity}Snapshot {`);
@@ -455,6 +457,11 @@ function domainSource(n) {
   );
   lines.push(`  /** 删一条：远端写失败返回 false，本地数据保持原样 */`);
   lines.push(`  remove${entity}: (id: string) => Promise<boolean>;`);
+  lines.push('  /**');
+  lines.push('   * 批量删除：有批量接口就一次请求，没有或后端 404 时逐条退回；');
+  lines.push('   * 全部成功才返回 true，任何一条失败都整理成 false（错误文案在 snapshot.error）。');
+  lines.push('   */');
+  lines.push(`  remove${entity}s: (ids: string[]) => Promise<boolean>;`);
   lines.push(`  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */`);
   lines.push('  refresh: () => Promise<boolean>;');
   lines.push('  /**');
@@ -615,6 +622,40 @@ function domainSource(n) {
   lines.push('    return null;');
   lines.push('  };');
   lines.push('');
+  lines.push('  // 单条删除：批量删除在没有批量接口时也走它，语义与返回值与以前一致');
+  lines.push(`  const removeOne = async (id: string): Promise<boolean> => {`);
+  lines.push('    const rows = source ? remoteRows : list;');
+  lines.push('    const index = rows.findIndex((item) => item.id === id);');
+  lines.push('    if (index === -1) {');
+  lines.push('      return false;');
+  lines.push('    }');
+  lines.push('    if (writer) {');
+  lines.push('      try {');
+  lines.push('        await writer.remove(id);');
+  lines.push('      } catch (cause) {');
+  lines.push('        failWrite(cause);');
+  lines.push('        return false;');
+  lines.push('      }');
+  lines.push('    }');
+  lines.push('    okWrite();');
+  lines.push('    if (source) {');
+  lines.push('      // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）');
+  lines.push('      await load();');
+  lines.push('      return true;');
+  lines.push('    }');
+  lines.push('    list = [...list.slice(0, index), ...list.slice(index + 1)];');
+  lines.push('    // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹');
+  lines.push('    emit();');
+  lines.push('    return true;');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 没有批量接口时的退路：逐条删，任何一条失败就把整体标成失败');
+  lines.push('  const runEach = async (ids: string[]): Promise<boolean> => {');
+  lines.push('    let ok = true;');
+  lines.push('    for (const id of ids) ok = (await removeOne(id)) && ok;');
+  lines.push('    return ok;');
+  lines.push('  };');
+  lines.push('');
   lines.push('  return {');
   lines.push('    get: () => snapshot,');
   lines.push('    subscribe: (listener) => {');
@@ -721,30 +762,32 @@ function domainSource(n) {
   lines.push('      emit();');
   lines.push('      return item;');
   lines.push('    },');
-  lines.push(`    remove${entity}: async (id) => {`);
-  lines.push('      const rows = source ? remoteRows : list;');
-  lines.push('      const index = rows.findIndex((item) => item.id === id);');
-  lines.push('      if (index === -1) {');
-  lines.push('        return false;');
-  lines.push('      }');
-  lines.push('      if (writer) {');
+  lines.push(`    remove${entity}: removeOne,`);
+  lines.push(`    remove${entity}s: async (ids) => {`);
+  lines.push('      if (ids.length === 0) return true;');
+  lines.push('      // 有批量接口就一次请求；后端没实现（404）或没配 writer 就逐条退回去');
+  lines.push('      if (writer?.removeMany) {');
   lines.push('        try {');
-  lines.push('          await writer.remove(id);');
+  lines.push('          await writer.removeMany(ids);');
   lines.push('        } catch (cause) {');
-  lines.push('          failWrite(cause);');
-  lines.push('          return false;');
+  lines.push('          const missing = cause instanceof HttpError && cause.status === 404;');
+  lines.push('          if (!missing) {');
+  lines.push('            failWrite(cause);');
+  lines.push('            return false;');
+  lines.push('          }');
+  lines.push('          return runEach(ids);');
   lines.push('        }');
-  lines.push('      }');
-  lines.push('      okWrite();');
-  lines.push('      if (source) {');
-  lines.push('        // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）');
-  lines.push('        await load();');
+  lines.push('        okWrite();');
+  lines.push('        if (source) {');
+  lines.push('          await load();');
+  lines.push('          return true;');
+  lines.push('        }');
+  lines.push('        const drop = new Set(ids);');
+  lines.push('        list = list.filter((item) => !drop.has(item.id));');
+  lines.push('        emit();');
   lines.push('        return true;');
   lines.push('      }');
-  lines.push('      list = [...list.slice(0, index), ...list.slice(index + 1)];');
-  lines.push('      // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹');
-  lines.push('      emit();');
-  lines.push('      return true;');
+  lines.push('      return runEach(ids);');
   lines.push('    },');
   lines.push('    refresh: async () => {');
   lines.push('      if (!source) return true;');
@@ -1059,6 +1102,15 @@ export async function remove${entity}(id: string): Promise<void> {
 }
 
 /**
+ * 批量删除：DELETE <path> + body { ids }，一次请求删一批。
+ * 后端没实现（404）由 store 决定退回逐条，这里不兜。
+ */
+export async function remove${entity}s(ids: string[]): Promise<number> {
+  const payload = await api.del<{ deleted?: number } | undefined>(\`\${${ENTITY}_API_PATH}\`, { ids });
+  return payload?.deleted ?? ids.length;
+}
+
+/**
  * 按编号取一条：详情页用。
  * 没配后端就从样例里找，配了就 GET /<path>/:id；404 当成「不存在」而不是错误。
  */
@@ -1085,7 +1137,13 @@ import {
   create${n.entity}ListStore,
   type ${n.entity}Writer,
 } from './${n.fileBase}';
-import { create${n.entity}, fetch${n.entity}s, remove${n.entity}, update${n.entity} } from './${n.fileBase}-api';
+import {
+  create${n.entity},
+  fetch${n.entity}s,
+  remove${n.entity},
+  remove${n.entity}s,
+  update${n.entity},
+} from './${n.fileBase}-api';
 
 // 有后端就把筛选/分页交给接口；没后端留在本地全量筛（演示不用起服务）
 // source 在模块求值时确定，所以 src/api.ts 必须是 main 的第一个 import（README「接真后端」）
@@ -1096,6 +1154,7 @@ const writer: ${n.entity}Writer = {
   create: (input) => (hasApiBackend() ? create${n.entity}(input) : Promise.resolve(null)),
   update: (id, input) => (hasApiBackend() ? update${n.entity}(id, input) : Promise.resolve(null)),
   remove: (id) => (hasApiBackend() ? remove${n.entity}(id) : Promise.resolve()),
+  removeMany: (ids) => (hasApiBackend() ? remove${n.entity}s(ids) : Promise.resolve()),
 };
 
 export const ${n.storeName} = create${n.entity}ListStore(
@@ -1140,7 +1199,7 @@ function domainTestSource(n) {
   draftOk.push('  }');
 
   return `import { describe, expect, it, vi } from 'vitest';
-import { configureApi } from '@tdesignui/shared';
+import { HttpError, configureApi } from '@tdesignui/shared';
 import { fetch${entity}s, get${entity} } from './${n.fileBase}-api';
 import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
@@ -1245,6 +1304,45 @@ describe('${n.title}领域：列表状态机', () => {
       (item) => item.${firstEnum.key} === ${q(firstEnum.options[0].value)},
     );
     expect(filtered.map((item) => item.id)).toEqual(expected.map((item) => item.id));
+  });
+
+  it('批量删除走一次批量接口，成功后本地一起消失', async () => {
+    const calls: string[][] = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      removeMany: (ids) => {
+        calls.push(ids);
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store.get().totalItems;
+
+    expect(await store.remove${entity}s(ids)).toBe(true);
+    expect(calls).toEqual([ids]);
+    expect(store.get().totalItems).toBe(before - 2);
+    expect(store.get().result.rows.some((row) => ids.includes(row.id))).toBe(false);
+  });
+
+  it('批量接口 404 时逐条退回，单条接口仍然被调用', async () => {
+    const removed: string[] = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: (id) => {
+        removed.push(id);
+        return Promise.resolve();
+      },
+      removeMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.remove${entity}s(ids)).toBe(true);
+    expect(removed).toEqual(ids);
+    expect(store.get().status).toBe('ready');
   });
 
   it('写远端失败时本地不动，错误交给页面', async () => {
@@ -1711,8 +1809,9 @@ const batchActions = computed<ListBatchAction[]>(() =>
 
 async function onBatchAction(key: string, rows: ${entity}Item[]) {
   if (!canWrite.value || key !== 'delete') return;
-  for (const row of rows) await store.remove${entity}(row.id);
-  selectedKeys.value = [];
+  // 一次批量请求；后端没有批量接口时 store 自己退回逐条
+  const ok = await store.remove${entity}s(rows.map((row) => row.id));
+  if (ok) selectedKeys.value = [];
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -2136,8 +2235,9 @@ ${fields
 
   const onBatchAction = async (key: string, picked: ${entity}Item[]) => {
     if (!canWrite || key !== 'delete') return;
-    for (const row of picked) await store.remove${entity}(row.id);
-    setSelectedKeys([]);
+    // 一次批量请求；后端没有批量接口时 store 自己退回逐条
+    const ok = await store.remove${entity}s(picked.map((row) => row.id));
+    if (ok) setSelectedKeys([]);
   };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全

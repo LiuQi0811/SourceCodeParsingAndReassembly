@@ -170,8 +170,9 @@ const batchActions = computed<ListBatchAction[]>(() =>
 
 async function onBatchAction(key: string, rows: CustomerItem[]) {
   if (!canWrite.value || key !== 'delete') return;
-  for (const row of rows) await store.removeCustomer(row.id);
-  selectedKeys.value = [];
+  // 一次批量请求；后端没有批量接口时 store 自己退回逐条
+  const ok = await store.removeCustomers(rows.map((row) => row.id));
+  if (ok) selectedKeys.value = [];
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全

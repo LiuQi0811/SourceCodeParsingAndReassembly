@@ -111,6 +111,15 @@ export async function removeCustomer(id: string): Promise<void> {
 }
 
 /**
+ * 批量删除：DELETE <path> + body { ids }，一次请求删一批。
+ * 后端没实现（404）由 store 决定退回逐条，这里不兜。
+ */
+export async function removeCustomers(ids: string[]): Promise<number> {
+  const payload = await api.del<{ deleted?: number } | undefined>(`${CUSTOMER_API_PATH}`, { ids });
+  return payload?.deleted ?? ids.length;
+}
+
+/**
  * 按编号取一条：详情页用。
  * 没配后端就从样例里找，配了就 GET /<path>/:id；404 当成「不存在」而不是错误。
  */

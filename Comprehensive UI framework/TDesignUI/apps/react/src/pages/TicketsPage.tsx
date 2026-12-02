@@ -181,8 +181,9 @@ export default function TicketsPage() {
 
   const onBatchAction = async (key: string, picked: TicketItem[]) => {
     if (!canWrite || key !== 'delete') return;
-    for (const row of picked) await store.removeTicket(row.id);
-    setSelectedKeys([]);
+    // 一次批量请求；后端没有批量接口时 store 自己退回逐条
+    const ok = await store.removeTickets(picked.map((row) => row.id));
+    if (ok) setSelectedKeys([]);
   };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全

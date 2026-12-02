@@ -6,7 +6,13 @@ import {
   createTicketListStore,
   type TicketWriter,
 } from './tickets';
-import { createTicket, fetchTickets, removeTicket, updateTicket } from './tickets-api';
+import {
+  createTicket,
+  fetchTickets,
+  removeTicket,
+  removeTickets,
+  updateTicket,
+} from './tickets-api';
 
 // 有后端就把筛选/分页交给接口；没后端留在本地全量筛（演示不用起服务）
 // source 在模块求值时确定，所以 src/api.ts 必须是 main 的第一个 import（README「接真后端」）
@@ -17,6 +23,7 @@ const writer: TicketWriter = {
   create: (input) => (hasApiBackend() ? createTicket(input) : Promise.resolve(null)),
   update: (id, input) => (hasApiBackend() ? updateTicket(id, input) : Promise.resolve(null)),
   remove: (id) => (hasApiBackend() ? removeTicket(id) : Promise.resolve()),
+  removeMany: (ids) => (hasApiBackend() ? removeTickets(ids) : Promise.resolve()),
 };
 
 export const ticketListStore = createTicketListStore(

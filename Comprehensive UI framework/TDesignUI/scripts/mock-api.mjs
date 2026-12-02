@@ -314,6 +314,18 @@ const server = createServer(async (req, res) => {
     });
   }
 
+  // 批量删除：DELETE /<集合> + body { ids }，一次删一批；不存在的编号只体现在 missing 里
+  if (req.method === 'DELETE' && !id) {
+    const body = await readBody(req);
+    const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item)) : [];
+    if (ids.length === 0) return json(res, 400, { message: 'ids 不能为空' });
+    const wanted = new Set(ids);
+    const before = store.rows.length;
+    store.rows = store.rows.filter((row) => !wanted.has(row.id));
+    const deleted = before - store.rows.length;
+    return json(res, 200, { deleted, missing: ids.length - deleted });
+  }
+
   if (req.method === 'POST' && !id) {
     const body = await readBody(req);
     const item = {

@@ -82,6 +82,18 @@ export const router = createRouter({
       component: TicketDetailPage,
       meta: { title: '工单详情' },
     },
+    {
+      path: '/customers/:id',
+      name: 'customers-detail',
+      component: CustomerDetailPage,
+      meta: { title: '客户详情' },
+    },
+    {
+      path: '/tickets/:id',
+      name: 'tickets-detail',
+      component: TicketDetailPage,
+      meta: { title: '工单详情' },
+    },
     // 登录页不进领域路由表：它属于应用骨架，不属于业务导航
     { path: '/login', name: 'login', component: LoginPage, meta: { title: '登录' } },
     // 兜底路由必须放最后：先匹配具体路径，剩下的才落到 404 页

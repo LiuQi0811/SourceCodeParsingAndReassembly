@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { configureApi } from '@tdesignui/shared';
+import { HttpError, configureApi } from '@tdesignui/shared';
 import { fetchTickets, getTicket } from './tickets-api';
 import {
   DEFAULT_TICKET_FILTER,
@@ -127,6 +127,45 @@ describe('工单中心领域：列表状态机', () => {
     const filtered = await store.exportRows();
     const expected = TICKET_CATALOG.filter((item) => item.priority === 'p0');
     expect(filtered.map((item) => item.id)).toEqual(expected.map((item) => item.id));
+  });
+
+  it('批量删除走一次批量接口，成功后本地一起消失', async () => {
+    const calls: string[][] = [];
+    const store = createTicketListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      removeMany: (ids) => {
+        calls.push(ids);
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = TICKET_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store.get().totalItems;
+
+    expect(await store.removeTickets(ids)).toBe(true);
+    expect(calls).toEqual([ids]);
+    expect(store.get().totalItems).toBe(before - 2);
+    expect(store.get().result.rows.some((row) => ids.includes(row.id))).toBe(false);
+  });
+
+  it('批量接口 404 时逐条退回，单条接口仍然被调用', async () => {
+    const removed: string[] = [];
+    const store = createTicketListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: (id) => {
+        removed.push(id);
+        return Promise.resolve();
+      },
+      removeMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+    });
+    const ids = TICKET_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.removeTickets(ids)).toBe(true);
+    expect(removed).toEqual(ids);
+    expect(store.get().status).toBe('ready');
   });
 
   it('写远端失败时本地不动，错误交给页面', async () => {
