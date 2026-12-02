@@ -1318,7 +1318,8 @@ export function deleteMoment(momentId: string) {
 	const index = qqStore.moments.findIndex((moment) => moment.id === momentId)
 	if (index < 0) return false
 	qqStore.moments.splice(index, 1)
-	for (const messages of Object.values(qqStore.messages)) {
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
 		for (const message of messages) {
 			if (
 				message.type === 'group-card' &&
@@ -1327,9 +1328,12 @@ export function deleteMoment(momentId: string) {
 			) {
 				message.card.deleted = true
 				message.card.sub = '原说说已被作者删除'
+				message.card.deletedHint = '原说说已被作者删除'
+				touched.add(convId)
 			}
 		}
 	}
+	for (const convId of touched) syncConversationPreview(convId)
 	return true
 }
 
