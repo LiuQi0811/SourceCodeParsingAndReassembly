@@ -1149,6 +1149,11 @@ export function deleteFriend(userId: string) {
 	const index = qqStore.contacts.findIndex((u) => u.id === userId)
 	if (index < 0) return false
 	qqStore.contacts.splice(index, 1)
+	// 删除好友时同步移出所有好友分组，避免重新添加后静默回到旧分组
+	for (const group of qqStore.contactGroups) {
+		const memberIndex = group.memberIds.indexOf(userId)
+		if (memberIndex > -1) group.memberIds.splice(memberIndex, 1)
+	}
 	const removedConvIds = qqStore.conversations
 		.filter((conv) => conv.type === 'single' && conv.targetId === userId)
 		.map((conv) => conv.id)
