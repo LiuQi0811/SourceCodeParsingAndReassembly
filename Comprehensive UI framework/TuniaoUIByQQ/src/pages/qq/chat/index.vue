@@ -1431,7 +1431,7 @@
 								<tn-icon v-else name="warning" size="13px" color="#C9CDD4" />
 							</view>
 							<view
-								v-if="albumCardRelocation(msg.card)"
+								v-if="!msg.card.deleted && albumCardRelocation(msg.card)"
 								class="gc-relocation"
 								@tap.stop="stopCardSourceTap"
 							>
