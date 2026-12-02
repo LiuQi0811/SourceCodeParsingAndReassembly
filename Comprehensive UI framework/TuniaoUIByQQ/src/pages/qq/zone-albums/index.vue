@@ -8,12 +8,13 @@
 		undoZonePhotoMove,
 		updateZoneAlbumInfo,
 		zoneAlbumCover,
+		zoneAlbumById,
 		zoneAlbumPhotoCount,
 		zoneAlbumsOf,
 		zonePhotoMoveUndoOverview,
 	} from '@/qq/store'
 	import { goDynamicByAlbumReferences, goZoneAlbum } from '@/qq/router'
-	import type { QQZoneAlbum } from '@/qq/types'
+	import type { QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = 'me'
 	const albums = computed(() => zoneAlbumsOf(ownerId))
@@ -26,8 +27,17 @@
 		toName: string
 		photos: { id: string; url: string }[]
 	} | null>(null)
-	const recentListUndo = ref<{ count: number; fromName: string } | null>(null)
-	const recentRestoredAlbum = ref<{ albumId: string; count: number; photoIds: string[] } | null>(null)
+	const recentListUndo = ref<{
+		count: number
+		fromName: string
+		photos: { id: string; url: string }[]
+	} | null>(null)
+	const recentRestoredAlbum = ref<{
+		albumId: string
+		count: number
+		photoIds: string[]
+		photos: { id: string; url: string }[]
+	} | null>(null)
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
 	let listUndoTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -41,13 +51,26 @@
 		recentRestoredAlbum.value = null
 	}
 
+	function photosInAlbum(albumId: string, photoIds: string[]) {
+		const album = zoneAlbumById(ownerId, albumId)
+		return photoIds
+			.map((id) => album?.photos.find((photo) => photo.id === id))
+			.filter((photo): photo is QQZonePhoto => !!photo)
+			.map((photo) => ({ id: photo.id, url: photo.url }))
+	}
+
 	function highlightRestoredAlbum(albumId: string, count: number, photoIds: string[]) {
 		clearRestoredAlbum()
-		recentRestoredAlbum.value = { albumId, count, photoIds }
+		recentRestoredAlbum.value = {
+			albumId,
+			count,
+			photoIds,
+			photos: photosInAlbum(albumId, photoIds),
+		}
 		restoredTimer = setTimeout(() => {
 			recentRestoredAlbum.value = null
 			restoredTimer = null
-		}, 2600)
+		}, 4200)
 	}
 
 	function clearRecentListUndo() {
@@ -56,13 +79,22 @@
 		recentListUndo.value = null
 	}
 
-	function showRecentListUndo(count: number, fromName: string) {
+	function showRecentListUndo(
+		count: number,
+		fromName: string,
+		albumId: string,
+		photoIds: string[]
+	) {
 		clearRecentListUndo()
-		recentListUndo.value = { count, fromName }
+		recentListUndo.value = {
+			count,
+			fromName,
+			photos: photosInAlbum(albumId, photoIds),
+		}
 		listUndoTimer = setTimeout(() => {
 			recentListUndo.value = null
 			listUndoTimer = null
-		}, 2600)
+		}, 4200)
 	}
 
 	function openAlbum(album: QQZoneAlbum) {
@@ -114,6 +146,16 @@
 		goZoneAlbum(undo.toAlbumId, ownerId, photoId, [], true)
 	}
 
+	function openRestoredPhoto(photoId: string) {
+		// 点完成横幅缩略图落到来源相册，打开这张刚恢复的照片并继续高亮本次恢复范围
+		const restored = recentRestoredAlbum.value
+		if (!restored || !restored.photos.some((photo) => photo.id === photoId)) {
+			openMoveBanner()
+			return
+		}
+		goZoneAlbum(restored.albumId, ownerId, photoId, [...restored.photoIds])
+	}
+
 	onLoad(() => refreshLastMoveUndo())
 	onShow(() => refreshLastMoveUndo())
 	onUnload(() => {
@@ -129,7 +171,7 @@
 			return
 		}
 		highlightRestoredAlbum(result.fromAlbumId, result.restored, result.photoIds)
-		showRecentListUndo(result.restored, result.fromName)
+		showRecentListUndo(result.restored, result.fromName, result.fromAlbumId, result.photoIds)
 		uni.showToast({
 			title: `已撤销，${result.restored} 张照片回到「${result.fromName}」`,
 			icon: 'none',
@@ -348,7 +390,17 @@
 		</view>
 
 		<view v-else-if="recentListUndo" class="albums-undo albums-undo--done" @tap="openMoveBanner">
-			<view class="albums-undo__icon">
+			<view v-if="recentListUndo.photos.length" class="albums-undo__thumbs">
+				<image
+					v-for="photo in recentListUndo.photos.slice(0, 3)"
+					:key="photo.id"
+					class="albums-undo__thumb albums-undo__thumb--done"
+					:src="photo.url"
+					mode="aspectFill"
+					@tap.stop="openRestoredPhoto(photo.id)"
+				/>
+			</view>
+			<view v-else class="albums-undo__icon">
 				<text class="albums-undo__glyph">✓</text>
 			</view>
 			<view class="albums-undo__body">
@@ -627,6 +679,10 @@
 
 	.albums-undo__thumb:first-child {
 		margin-left: 0;
+	}
+
+	.albums-undo__thumb--done {
+		border-color: rgba(47, 174, 106, 0.42);
 	}
 
 	.albums-undo__thumb:active {
