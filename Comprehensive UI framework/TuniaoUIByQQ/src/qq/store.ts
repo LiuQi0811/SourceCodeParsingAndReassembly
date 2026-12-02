@@ -1541,6 +1541,20 @@ export function syncZoneAlbumChatCards(ownerId: string, album: QQZoneAlbum) {
 	const ownerLabel = ownerId === 'me' ? '我' : owner.name
 	const cover = zoneAlbumCover(album)
 	const touched = new Set<string>()
+	// 来源相册改名后，照片卡要在相册仍可查时把最终名称记下来，
+	// 否则来源相册之后被删除，只读来源行会继续显示改名前的旧名字。
+	for (const messages of Object.values(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'album' &&
+				message.card.albumOwnerId === ownerId &&
+				message.card.originAlbumId === album.id
+			) {
+				message.card.originAlbumName = album.name
+			}
+		}
+	}
 	for (const [convId, messages] of Object.entries(qqStore.messages)) {
 		for (const message of messages) {
 			if (
