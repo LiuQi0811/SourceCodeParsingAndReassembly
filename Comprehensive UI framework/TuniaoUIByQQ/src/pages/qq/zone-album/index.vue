@@ -886,7 +886,7 @@
 			filterCleared = revealRestoredPhotos(result.photoIds)
 			highlightRestored(result.photoIds)
 		}
-		if (albumId.value === result.toAlbumId && !album.value?.photos.length) {
+		if (albumId.value === result.toAlbumId) {
 			showRecentReturn(result.fromAlbumId, result.fromName, result.restored)
 		}
 		uni.showToast({
@@ -1120,6 +1120,21 @@
 						<tn-icon name="right" size="10px" color="rgba(255,255,255,0.72)" />
 					</view>
 				</view>
+			</view>
+
+			<view
+				v-if="recentReturnTo && photos.length"
+				class="album-return album-return--inline"
+				@tap="openReturnedAlbum"
+			>
+				<view class="album-return__icon">
+					<text class="album-return__glyph">↩</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">照片已回到「{{ recentReturnTo.albumName }}」</text>
+					<text class="album-return__sub">{{ recentReturnTo.count }} 张 · 点这里查看</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#9AA0A8" />
 			</view>
 
 			<view
@@ -2638,6 +2653,21 @@
 		font-size: 9px;
 		line-height: 1.4;
 		color: var(--qq-text-3);
+	}
+
+	.album-return--inline {
+		margin: 10px 16px 0;
+		padding: 8px 10px;
+		gap: 8px;
+	}
+
+	.album-return--inline .album-return__icon {
+		width: 24px;
+		height: 24px;
+	}
+
+	.album-return--inline .album-return__glyph {
+		font-size: 12px;
 	}
 
 	.album-batch-bar {
