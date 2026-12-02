@@ -447,8 +447,7 @@ describe('客户中心领域：URL 状态', () => {
     expect(state.level).toBe(CUSTOMER_ALL);
     expect(state.status).toBe('active');
     expect(state.page).toBe(1);
-    expect(state.sortKey).toBe('');
-    expect(state.sortOrder).toBe('asc');
+    expect(state.sorts).toEqual([]);
   });
 
   it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
@@ -456,8 +455,7 @@ describe('客户中心领域：URL 状态', () => {
       toCustomerUrlQuery({
         ...DEFAULT_CUSTOMER_FILTER,
         page: 1,
-        sortKey: '',
-        sortOrder: 'asc',
+        sorts: [],
       }),
     ).toEqual({});
     const state = {
@@ -465,24 +463,45 @@ describe('客户中心领域：URL 状态', () => {
       keyword: '导出',
       status: 'active',
       page: 3,
-      sortKey: 'creditLimit' as const,
-      sortOrder: 'desc' as const,
+      sorts: [{ key: 'creditLimit' as const, order: 'desc' as const }],
     };
     expect(toCustomerUrlQuery(state)).toEqual({
       keyword: '导出',
       status: 'active',
-      sort: 'creditLimit',
-      order: 'desc',
+      sort: 'creditLimit:desc',
       page: '3',
     });
     const shuffled = {
-      order: 'desc',
       page: '3',
-      sort: 'creditLimit',
+      sort: 'creditLimit:desc',
       status: 'active',
       keyword: '导出',
     };
     expect(toCustomerUrlSearch(readCustomerUrlState(shuffled))).toBe(toCustomerUrlSearch(state));
+  });
+
+  it('多列排序进 URL：sort=列:方向,列:方向；旧链接 sort+order 仍按单列读', () => {
+    const state = readCustomerUrlState({ sort: 'creditLimit:desc,id:asc' });
+    expect(state.sorts).toEqual([
+      { key: 'creditLimit', order: 'desc' },
+      { key: 'id', order: 'asc' },
+    ]);
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        sorts: state.sorts,
+      }).sort,
+    ).toBe('creditLimit:desc,id:asc');
+
+    // 旧链接（sort + order 两个参数）还是单列语义，刷新不丢
+    expect(readCustomerUrlState({ sort: 'creditLimit', order: 'desc' }).sorts).toEqual([
+      { key: 'creditLimit', order: 'desc' },
+    ]);
+    // 非法列丢掉，合法项照读
+    expect(readCustomerUrlState({ sort: 'nope:asc,creditLimit:asc' }).sorts).toEqual([
+      { key: 'creditLimit', order: 'asc' },
+    ]);
   });
 
   it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {
@@ -491,26 +510,61 @@ describe('客户中心领域：URL 状态', () => {
       ...DEFAULT_CUSTOMER_FILTER,
       keyword: '客户',
       page: 1,
-      sortKey: 'creditLimit',
-      sortOrder: 'asc',
+      sorts: [{ key: 'creditLimit', order: 'asc' }],
     });
     const snap = store.get();
     expect(snap.filter.keyword).toBe('客户');
     expect(snap.page).toBe(1);
     expect(snap.result.page).toBe(1);
-    expect(snap.sort).toEqual({ key: 'creditLimit', order: 'asc' });
+    expect(snap.sort).toEqual([{ key: 'creditLimit', order: 'asc' }]);
   });
 
   it('点表头循环排序：升序 → 降序 → 取消，排序变化回到第 1 页', () => {
     const store = createCustomerListStore();
     store.setPage(2);
     store.setSort('creditLimit');
-    expect(store.get().sort).toEqual({ key: 'creditLimit', order: 'asc' });
+    expect(store.get().sort).toEqual([{ key: 'creditLimit', order: 'asc' }]);
     expect(store.get().page).toBe(1);
     store.setSort('creditLimit');
-    expect(store.get().sort).toEqual({ key: 'creditLimit', order: 'desc' });
+    expect(store.get().sort).toEqual([{ key: 'creditLimit', order: 'desc' }]);
     store.setSort('creditLimit');
-    expect(store.get().sort).toBeNull();
+    expect(store.get().sort).toEqual([]);
+  });
+
+  it('Shift 点表头：追加第二列，再点改方向、第三次去掉', () => {
+    const store = createCustomerListStore();
+    store.setSort('creditLimit');
+    store.setSort('level', true);
+    expect(store.get().sort).toEqual([
+      { key: 'creditLimit', order: 'asc' },
+      { key: 'level', order: 'asc' },
+    ]);
+    // 追加不改变第一列的顺序，页码也回到 1
+    expect(store.get().page).toBe(1);
+
+    store.setSort('level', true);
+    expect(store.get().sort[1]).toEqual({ key: 'level', order: 'desc' });
+    store.setSort('level', true);
+    expect(store.get().sort.map((entry) => entry.key)).toEqual(['creditLimit']);
+
+    // 普通点击换列：只留这一列，从升序开始
+    store.setSort('level');
+    expect(store.get().sort).toEqual([{ key: 'level', order: 'asc' }]);
+  });
+
+  it('多列排序：主列相同才看次列，次列方向独立生效', () => {
+    const base = CUSTOMER_CATALOG[0];
+    const second = CUSTOMER_CATALOG[1];
+    const rows = [
+      { ...base, id: 'Z-1', level: 'strategic' },
+      { ...second, id: 'A-2', level: 'strategic' },
+    ];
+    const sorted = sortCustomers(rows, [
+      { key: 'level', order: 'asc' },
+      { key: 'id', order: 'desc' },
+    ]);
+    // 主列一样，次列按 id 降序；只看第一列应该是按原序稳定排列
+    expect(sorted.map((item) => item.id)).toEqual(['Z-1', 'A-2']);
   });
 
   it('本地排序：数字按大小，取消排序回到原序', () => {
@@ -554,8 +608,7 @@ describe('客户中心领域：URL 状态', () => {
     expect(queries).toHaveLength(1);
     expect(queries[0]).toMatchObject({
       level: 'strategic',
-      sort: 'creditLimit',
-      order: 'asc',
+      sorts: 'creditLimit:asc',
     });
     // 导出不分页，也就不会把 page/pageSize 传给后端
     expect(queries[0]).not.toHaveProperty('page');

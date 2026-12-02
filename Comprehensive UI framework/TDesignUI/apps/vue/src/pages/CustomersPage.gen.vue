@@ -62,12 +62,12 @@ onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
   ...state.filter,
   page: state.page,
-  sortKey: state.sort?.key ?? '',
-  sortOrder: state.sort?.order ?? 'asc',
+  sorts: state.sort,
 });
 
 // 表头点一下：同一列 升序 → 降序 → 取消；换列从升序开始，页码回 1
-const onSortChange = (key: string) => store.setSort(key as CustomerSortKey);
+const onSortChange = (key: string, additive?: boolean) =>
+  store.setSort(key as CustomerSortKey, additive);
 
 // URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
 store.restore(readCustomerUrlState(route.query));
@@ -516,8 +516,7 @@ async function save() {
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"
-    :sort-key="snapshot.sort?.key ?? ''"
-    :sort-order="snapshot.sort?.order ?? 'asc'"
+    :sorts="snapshot.sort"
     :hidden-columns="hiddenColumns"
     :column-order="columnOrder"
     :column-widths="columnWidths"

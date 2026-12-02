@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="T">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
-import type { ListColumn, ListPageProps } from '../contract';
+import type { ListColumn, ListPageProps, ListSort } from '../contract';
 import EmptyState from './EmptyState.vue';
 import PageHero from './PageHero.vue';
 import QueryBar from './QueryBar.vue';
@@ -31,8 +31,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   selectable: false,
   selectedKeys: () => [],
   batchActions: () => [],
-  sortKey: '',
-  sortOrder: 'asc',
+  sorts: () => [],
   hiddenColumns: () => [],
   columnOrder: () => [],
   columnWidths: () => ({}),
@@ -48,7 +47,7 @@ const emit = defineEmits<{
   rowClick: [row: T];
   selectionChange: [keys: string[], rows: T[]];
   batchAction: [key: string, rows: T[], keys: string[]];
-  sortChange: [key: string];
+  sortChange: [key: string, additive?: boolean];
   columnToggle: [key: string];
   columnMove: [key: string, offset: -1 | 1];
   columnResize: [key: string, width: number];
@@ -65,14 +64,28 @@ const visibleColumns = computed(() => {
   );
 });
 
-/** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */
-const panelColumns = computed(() => {
-  const visibleKeys = new Set(visibleColumns.value.map((column) => column.key));
-  return [
-    ...visibleColumns.value,
-    ...props.columns.filter((column) => !visibleKeys.has(column.key)),
-  ];
-});
+/** 排序列表里找这一列：-1 就是没参与排序 */
+const sortIndexOf = (key: string) => props.sorts.findIndex((entry) => entry.key === key);
+const sortEntryOf = (key: string): ListSort | undefined =>
+  props.sorts.find((entry) => entry.key === key);
+/** aria-sort 只挂在第一排序列上：次要排序列有箭头和序号，但语义上不是「当前列」 */
+const ariaSortOf = (key: string): 'ascending' | 'descending' | undefined => {
+  if (sortIndexOf(key) !== 0) return undefined;
+  return sortEntryOf(key)?.order === 'desc' ? 'descending' : 'ascending';
+};
+
+/** 表头点击：Shift 表示「加一列」，事件本身转成布尔值，调用方不看 DOM */
+const onSortHeader = (event: MouseEvent, key: string) => emit('sortChange', key, event.shiftKey);
+
+/** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */ const panelColumns = computed(
+  () => {
+    const visibleKeys = new Set(visibleColumns.value.map((column) => column.key));
+    return [
+      ...visibleColumns.value,
+      ...props.columns.filter((column) => !visibleKeys.has(column.key)),
+    ];
+  },
+);
 
 /** 最后一列不给取消：全藏起来只剩空表，用户会以为页面坏了 */
 function canHide(column: { key: string }): boolean {
@@ -323,26 +336,26 @@ function visibleActions(row: T) {
                   :key="column.key"
                   :style="widthOf(column) ? { width: widthOf(column) } : undefined"
                   :data-align="column.align ?? 'left'"
-                  :class="{ 'is-sorted': props.sortKey === column.key }"
-                  :aria-sort="
-                    props.sortKey === column.key
-                      ? props.sortOrder === 'asc'
-                        ? 'ascending'
-                        : 'descending'
-                      : undefined
-                  "
+                  :class="{ 'is-sorted': sortIndexOf(column.key) >= 0 }"
+                  :aria-sort="ariaSortOf(column.key)"
                 >
                   <button
                     v-if="column.sortable"
                     type="button"
                     class="tds-sort-head"
-                    @click="emit('sortChange', column.key)"
+                    @click="onSortHeader($event, column.key)"
                   >
                     <span>{{ column.label }}</span>
-                    <span v-if="props.sortKey === column.key" class="tds-sort-arrow">
-                      {{ props.sortOrder === 'asc' ? '▲' : '▼' }}
+                    <span v-if="sortIndexOf(column.key) >= 0" class="tds-sort-arrow">
+                      {{ sortEntryOf(column.key)?.order === 'asc' ? '▲' : '▼' }}
                     </span>
                     <span v-else class="tds-sort-arrow tds-sort-arrow--idle">↕</span>
+                    <span
+                      v-if="sortIndexOf(column.key) >= 0 && props.sorts.length > 1"
+                      class="tds-sort-index"
+                    >
+                      {{ sortIndexOf(column.key) + 1 }}
+                    </span>
                   </button>
                   <template v-else>{{ column.label }}</template>
                   <span

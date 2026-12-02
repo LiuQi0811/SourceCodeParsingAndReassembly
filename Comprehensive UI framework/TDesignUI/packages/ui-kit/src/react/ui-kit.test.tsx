@@ -471,24 +471,31 @@ describe('ListPage', () => {
     expect(container.querySelector('.tds-batch-bar')).toBeNull();
   });
 
-  it('可排序表头：点一下只回传列 key，已排序列标出方向', () => {
+  it('可排序表头：回传列 key 与 Shift 状态，多列排序带方向与序号', () => {
     const onSortChange = vi.fn();
     const { container } = render(
       <ListPage
         {...baseProps}
         columns={columns.map((column) => ({ ...column, sortable: true }))}
-        sortKey="amount"
-        sortOrder="desc"
+        sorts={[
+          { key: 'amount', order: 'desc' },
+          { key: 'title', order: 'asc' },
+        ]}
         onSortChange={onSortChange}
       />,
     );
     const heads = Array.from(container.querySelectorAll('th'));
     expect(heads[1]!.getAttribute('aria-sort')).toBe('descending');
     expect(heads[1]!.querySelector('.tds-sort-arrow')!.textContent).toBe('▼');
+    expect(heads[1]!.querySelector('.tds-sort-index')!.textContent).toBe('1');
+    // 次要排序列有箭头与序号，但 aria-sort 只挂在第一列
     expect(heads[0]!.getAttribute('aria-sort')).toBeNull();
+    expect(heads[0]!.querySelector('.tds-sort-index')!.textContent).toBe('2');
 
     fireEvent.click(heads[0]!.querySelector('button')!);
-    expect(onSortChange).toHaveBeenCalledWith('title');
+    expect(onSortChange).toHaveBeenCalledWith('title', false);
+    fireEvent.click(heads[2]!.querySelector('button')!, { shiftKey: true });
+    expect(onSortChange).toHaveBeenCalledWith('status', true);
   });
 
   it('列没标 sortable 就保持纯文本表头', () => {

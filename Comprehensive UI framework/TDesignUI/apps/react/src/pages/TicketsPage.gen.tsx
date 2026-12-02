@@ -74,8 +74,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
     ...state.filter,
     page: state.page,
-    sortKey: state.sort?.key ?? '',
-    sortOrder: state.sort?.order ?? 'asc',
+    sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
 
@@ -523,12 +522,11 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}
-        sortKey={snapshot.sort?.key ?? ''}
-        sortOrder={snapshot.sort?.order ?? 'asc'}
+        sorts={snapshot.sort}
         hiddenColumns={hiddenColumns}
         columnOrder={columnOrder}
         columnWidths={columnWidths}
-        onSortChange={(key) => store.setSort(key as TicketSortKey)}
+        onSortChange={(key, additive) => store.setSort(key as TicketSortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
         onColumnResize={resizeColumn}

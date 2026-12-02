@@ -46,8 +46,7 @@ export function ListPage<T>({
   selectable = false,
   selectedKeys = [],
   batchActions = [],
-  sortKey = '',
-  sortOrder = 'asc',
+  sorts = [],
   hiddenColumns = [],
   columnOrder = [],
   columnWidths = {},
@@ -78,6 +77,14 @@ export function ListPage<T>({
   const visibleColumns = [...columns.filter((column) => !hiddenColumns.includes(column.key))].sort(
     (a, b) => rank(a.key) - rank(b.key),
   );
+  /** 排序列表里找这一列：-1 就是没参与排序 */
+  const sortIndexOf = (key: string) => sorts.findIndex((entry) => entry.key === key);
+  /** aria-sort 只挂在第一排序列上：次要排序列有箭头和序号，但语义上不是「当前列」 */
+  const ariaSortOf = (key: string): 'ascending' | 'descending' | undefined => {
+    const index = sortIndexOf(key);
+    if (index !== 0) return undefined;
+    return sorts[index].order === 'desc' ? 'descending' : 'ascending';
+  };
   /** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */
   const panelColumns = [
     ...visibleColumns,
@@ -297,29 +304,26 @@ export function ListPage<T>({
                         key={column.key}
                         style={widthOf(column) ? { width: widthOf(column) } : undefined}
                         data-align={column.align ?? 'left'}
-                        className={sortKey === column.key ? 'is-sorted' : undefined}
-                        aria-sort={
-                          sortKey === column.key
-                            ? sortOrder === 'asc'
-                              ? 'ascending'
-                              : 'descending'
-                            : undefined
-                        }
+                        className={sortIndexOf(column.key) >= 0 ? 'is-sorted' : undefined}
+                        aria-sort={ariaSortOf(column.key)}
                       >
                         {column.sortable ? (
                           <button
                             type="button"
                             className="tds-sort-head"
-                            onClick={() => onSortChange?.(column.key)}
+                            onClick={(event) => onSortChange?.(column.key, event.shiftKey)}
                           >
                             <span>{column.label}</span>
-                            {sortKey === column.key ? (
+                            {sortIndexOf(column.key) >= 0 ? (
                               <span className="tds-sort-arrow">
-                                {sortOrder === 'asc' ? '▲' : '▼'}
+                                {sorts[sortIndexOf(column.key)].order === 'asc' ? '▲' : '▼'}
                               </span>
                             ) : (
                               <span className="tds-sort-arrow tds-sort-arrow--idle">↕</span>
                             )}
+                            {sortIndexOf(column.key) >= 0 && sorts.length > 1 ? (
+                              <span className="tds-sort-index">{sortIndexOf(column.key) + 1}</span>
+                            ) : null}
                           </button>
                         ) : (
                           column.label

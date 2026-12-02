@@ -512,6 +512,21 @@
   color: var(--tds-color-primary);
 }
 
+/* 多列排序：次要列带 1/2 序号，一眼看出哪列先比 */
+.tds-sort-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--tds-color-primary);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
+}
+
 /* 未排序时的 ↕ 只是暗示可点，不抢视线 */
 .tds-sort-arrow--idle {
   opacity: 0;

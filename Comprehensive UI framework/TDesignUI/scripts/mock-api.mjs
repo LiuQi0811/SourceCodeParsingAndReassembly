@@ -237,21 +237,40 @@ const filterRows = (config, rows, params) => {
  * 空值沉底，同值按编号兜底。sort 为空就保持插入顺序（新增的在最前）。
  */
 const sortRows = (rows, params) => {
-  const key = params.get('sort') ?? '';
-  if (!key) return rows;
-  const direction = params.get('order') === 'desc' ? -1 : 1;
+  // 多列排序统一走 sorts=列:方向,列:方向；老调用方仍可只传 sort / order
+  const raw = params.get('sorts') ?? '';
+  const entries = raw
+    ? raw
+        .split(',')
+        .map((part) => {
+          const [key, order] = part.split(':');
+          return key ? { key, direction: order === 'desc' ? -1 : 1 } : null;
+        })
+        .filter(Boolean)
+    : [];
+  if (entries.length === 0) {
+    const key = params.get('sort') ?? '';
+    if (!key) return rows;
+    entries.push({ key, direction: params.get('order') === 'desc' ? -1 : 1 });
+  }
   return [...rows].sort((left, right) => {
-    const a = left[key];
-    const b = right[key];
-    if (typeof a === 'number' && typeof b === 'number' && a !== b) return (a - b) * direction;
-    const textA = String(a ?? '');
-    const textB = String(b ?? '');
-    if (textA === '' || textB === '') {
-      if (textA === textB) return String(left.id).localeCompare(String(right.id));
-      return textA === '' ? 1 : -1;
+    for (const { key, direction } of entries) {
+      const a = left[key];
+      const b = right[key];
+      if (typeof a === 'number' && typeof b === 'number') {
+        if (a !== b) return (a - b) * direction;
+        continue;
+      }
+      const textA = String(a ?? '');
+      const textB = String(b ?? '');
+      if (textA === '' || textB === '') {
+        if (textA !== textB) return textA === '' ? 1 : -1;
+        continue;
+      }
+      const delta = textA.localeCompare(textB, 'zh-Hans-CN');
+      if (delta !== 0) return delta * direction;
     }
-    const delta = textA.localeCompare(textB, 'zh-Hans-CN');
-    return delta === 0 ? String(left.id).localeCompare(String(right.id)) : delta * direction;
+    return String(left.id).localeCompare(String(right.id));
   });
 };
 

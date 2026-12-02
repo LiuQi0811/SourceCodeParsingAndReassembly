@@ -38,6 +38,12 @@ export type ListStatus = 'loading' | 'ready' | 'error';
 /** 排序方向：点表头循环 无 → 升序 → 降序 → 无，循环规则归调用方 */
 export type ListSortOrder = 'asc' | 'desc';
 
+/** 排序的一项：数组顺序就是比较顺序，前一项相同才看下一项 */
+export interface ListSort {
+  key: string;
+  order: ListSortOrder;
+}
+
 /**
  * 列表的一列。文案与标签都由纯函数算出来 —— 领域包不用认识 DOM 和框架，
  * 两端实现只负责把结果摆到格子里。
@@ -133,10 +139,8 @@ export interface ListPageProps<T> {
   selectedKeys?: readonly string[];
   /** 批量操作：有选中行时才在表格上方出现一条操作栏 */
   batchActions?: readonly ListBatchAction[];
-  /** 当前排序列（列 key）；空串表示没排序，表头显示可排但不加箭头 */
-  sortKey?: string;
-  /** 当前排序方向，默认 asc；只在 sortKey 命中某列时显示箭头 */
-  sortOrder?: ListSortOrder;
+  /** 当前排序列表：空数组表示没排序；多项时表头带 1/2 序号，aria-sort 只挂在第一项 */
+  sorts?: readonly ListSort[];
   /** 不渲染的列 key；空数组就是全显示。存哪儿、记不记住由页面决定 */
   hiddenColumns?: readonly string[];
   /** 列顺序（列 key）；声明过的排前面，没声明的按 spec 原序跟在后面 */
@@ -158,8 +162,8 @@ export interface ListPageHandlers<T> {
   onSelectionChange?: (keys: string[], rows: T[]) => void;
   /** 批量操作：rows 是选中行里本页能找到的那些，keys 是全量选中主键（跨页也在里面） */
   onBatchAction?: (key: string, rows: T[], keys: string[]) => void;
-  /** 点了可排序的表头：只给列 key，升序/降序/取消由调用方按当前状态决定 */
-  onSortChange?: (key: string) => void;
+  /** 点了可排序的表头：additive（Shift）为真表示追加一列，怎么变由调用方决定 */
+  onSortChange?: (key: string, additive?: boolean) => void;
   /** 列设置里勾/取消一列：组件只回传 key，隐藏列表与落盘由页面管 */
   onColumnToggle?: (key: string) => void;
   /** 列设置里上移/下移一列：offset 是 -1 / 1，只回传意图，顺序由页面改 */

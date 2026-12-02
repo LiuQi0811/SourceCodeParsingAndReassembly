@@ -438,23 +438,29 @@ describe('ListPage', () => {
     expect(wrapper.find('.tds-batch-bar').exists()).toBe(false);
   });
 
-  it('可排序表头：点一下只回传列 key，已排序列标出方向', async () => {
+  it('可排序表头：回传列 key 与 Shift 状态，多列排序带方向与序号', async () => {
     const wrapper = mount(ListPage, {
       props: {
         ...baseProps,
         columns: columns.map((column) => ({ ...column, sortable: true })),
-        sortKey: 'amount',
-        sortOrder: 'desc',
+        sorts: [
+          { key: 'amount', order: 'desc' },
+          { key: 'title', order: 'asc' },
+        ],
       },
     });
     const heads = wrapper.findAll('th');
     expect(heads[1]!.attributes('aria-sort')).toBe('descending');
     expect(heads[1]!.find('.tds-sort-arrow').text()).toBe('▼');
-    // 没排序的列不给 aria-sort，箭头只是可排的暗示
+    expect(heads[1]!.find('.tds-sort-index').text()).toBe('1');
+    // 次要排序列有箭头与序号，但 aria-sort 只挂在第一列
     expect(heads[0]!.attributes('aria-sort')).toBeUndefined();
+    expect(heads[0]!.find('.tds-sort-index').text()).toBe('2');
 
     await heads[0]!.find('button').trigger('click');
-    expect(wrapper.emitted('sortChange')?.[0]).toEqual(['title']);
+    expect(wrapper.emitted('sortChange')?.[0]).toEqual(['title', false]);
+    await heads[2]!.find('button').trigger('click', { shiftKey: true });
+    expect(wrapper.emitted('sortChange')?.[1]).toEqual(['status', true]);
   });
 
   it('列没标 sortable 就保持纯文本表头，不发排序事件', () => {

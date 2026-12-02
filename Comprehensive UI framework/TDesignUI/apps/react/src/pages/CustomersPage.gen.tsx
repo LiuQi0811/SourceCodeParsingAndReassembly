@@ -73,8 +73,7 @@ export default function CustomersPage({
   const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
     ...state.filter,
     page: state.page,
-    sortKey: state.sort?.key ?? '',
-    sortOrder: state.sort?.order ?? 'asc',
+    sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
 
@@ -507,12 +506,11 @@ export default function CustomersPage({
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}
-        sortKey={snapshot.sort?.key ?? ''}
-        sortOrder={snapshot.sort?.order ?? 'asc'}
+        sorts={snapshot.sort}
         hiddenColumns={hiddenColumns}
         columnOrder={columnOrder}
         columnWidths={columnWidths}
-        onSortChange={(key) => store.setSort(key as CustomerSortKey)}
+        onSortChange={(key, additive) => store.setSort(key as CustomerSortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
         onColumnResize={resizeColumn}
