@@ -870,7 +870,15 @@
 			uni.showToast({ title: '原相册已删除', icon: 'none' })
 			return
 		}
-		goZoneAlbum(card.originAlbumId, card.albumOwnerId || 'me')
+		const query = [
+			`id=${encodeURIComponent(card.originAlbumId)}`,
+			`owner=${encodeURIComponent(card.albumOwnerId || 'me')}`,
+			'sourceMoved=1',
+			`sourceAlbum=${encodeURIComponent(card.albumId || '')}`,
+			`sourceName=${encodeURIComponent(info.toName)}`,
+		]
+		if (card.refId) query.push(`sourcePhoto=${encodeURIComponent(card.refId)}`)
+		uni.navigateTo({ url: `/pages/qq/zone-album/index?${query.join('&')}` })
 	}
 
 	function momentAlbumMissing(card: QQGroupCard) {

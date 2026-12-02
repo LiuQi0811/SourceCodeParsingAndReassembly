@@ -69,6 +69,12 @@
 	const captionPhotoId = ref('')
 	const routePhotoId = ref('')
 	const routeMoved = ref(false)
+	/** 从聊天照片卡的来源行进入原相册时，提示照片已移到目标相册 */
+	const sourceMovedHint = ref<{
+		albumId: string
+		albumName: string
+		photoId: string
+	} | null>(null)
 	const moveUndoHint = ref<{
 		count: number
 		targetName: string
@@ -135,6 +141,13 @@
 					.filter(Boolean)
 			: []
 		routeMoved.value = String(options?.moved || '') === '1'
+		if (String(options?.sourceMoved || '') === '1') {
+			sourceMovedHint.value = {
+				albumId: String(options?.sourceAlbum || ''),
+				albumName: String(options?.sourceName || '当前相册'),
+				photoId: String(options?.sourcePhoto || ''),
+			}
+		}
 		refreshLastMoveUndo()
 		if (routeMoved.value) {
 			setTimeout(() => {
@@ -1014,6 +1027,17 @@
 		}, RESTORE_CONFIRM_MS)
 	}
 
+	function openSourceMovedTarget() {
+		const hint = sourceMovedHint.value
+		if (!hint) return
+		const target = zoneAlbumById(ownerId.value, hint.albumId)
+		if (!target) {
+			uni.showToast({ title: '目标相册已删除', icon: 'none' })
+			return
+		}
+		goZoneAlbum(hint.albumId, ownerId.value, hint.photoId)
+	}
+
 	function openReturnedAlbum() {
 		const target = recentReturnTo.value
 		if (!target) return
@@ -1316,6 +1340,21 @@
 						<tn-icon name="right" size="10px" color="rgba(255,255,255,0.72)" />
 					</view>
 				</view>
+			</view>
+
+			<view
+				v-if="sourceMovedHint"
+				class="album-return album-return--inline album-return--source-moved"
+				@tap="openSourceMovedTarget"
+			>
+				<view class="album-return__icon">
+					<text class="album-return__glyph">↗</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">这张照片已移到「{{ sourceMovedHint.albumName }}」</text>
+					<text class="album-return__sub">原相册里已不再显示 · 点这里去查看</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#12B7F5" />
 			</view>
 
 			<view
@@ -2982,6 +3021,15 @@
 		border: 1px solid rgba(0, 181, 120, 0.2);
 		border-radius: 11px;
 		background: linear-gradient(135deg, rgba(0, 181, 120, 0.1), rgba(18, 183, 245, 0.06));
+	}
+
+	.album-return--source-moved {
+		border-color: rgba(18, 183, 245, 0.24);
+		background: linear-gradient(135deg, rgba(18, 183, 245, 0.12), rgba(124, 92, 255, 0.06));
+	}
+
+	.album-return--source-moved .album-return__icon {
+		background-color: #12b7f5;
 	}
 
 	.album-return__icon {
