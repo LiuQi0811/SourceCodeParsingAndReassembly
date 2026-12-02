@@ -12,7 +12,7 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!findConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
+			goMissingConversation()
 			return
 		}
 	})
