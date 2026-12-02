@@ -2389,7 +2389,7 @@ async function save() {
     @column-move="moveColumn"
     @selection-change="(keys) => (selectedKeys = keys)"
     @batch-action="onBatchAction"
-    @row-click="(row) => router.push('/${n.fileBase}/' + row.id)"
+    @row-click="(row) => router.push({ path: '/${n.fileBase}/' + row.id, query: { from: route.fullPath } })"
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
     @page-change="store.setPage"
@@ -2559,6 +2559,12 @@ export default function ${n.pageComponent}({
     if (to${entity}UrlSearch(nextState) === current) return;
     setSearchParams(to${entity}UrlQuery(nextState), { replace: true });
   }, [snapshot, searchParams, setSearchParams]);
+
+  // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
+  const backTo = (path: string) => {
+    const query = searchParams.toString();
+    return query === '' ? '' : \`?from=\${encodeURIComponent(path + '?' + query)}\`;
+  };
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
@@ -2918,7 +2924,7 @@ ${inputType}
         onColumnMove={moveColumn}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
-        onRowClick={(row) => navigate('/${n.fileBase}/' + row.id)}
+        onRowClick={(row) => navigate('/${n.fileBase}/' + row.id + backTo('/${n.fileBase}'))}
         onFilterChange={onFilter}
         onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}
@@ -3045,7 +3051,7 @@ import {
   ${statusTheme},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
-${relations.length > 0 ? "import { allows } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : ''}import { useRoute, useRouter } from 'vue-router';
+${relations.length > 0 ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : "import { safeBackTarget } from '@tdesignui/shared';\n"}import { useRoute, useRouter } from 'vue-router';
 
 // 详情按路由参数取一条：配了后端走 GET /${n.fileBase}/:id，没配就从样例里找
 const route = useRoute();
@@ -3080,8 +3086,9 @@ ${detailFieldEntries(n, 'data')
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
+// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
-  void router.push('/${n.fileBase}');
+  void router.push(safeBackTarget(route.query.from, '/${n.fileBase}'));
 }
 </script>
 
@@ -3152,7 +3159,7 @@ ${relationLoad}
       : '';
 
   return `import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import type {
   DetailField,${relations.length > 0 ? '\n  FormSelectOption,\n  DetailStatus,' : '\n  DetailStatus,'}
@@ -3163,7 +3170,7 @@ import {
   ${statusTheme},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
-${relations.length > 0 ? "import { allows } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : ''}
+${relations.length > 0 ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : "import { safeBackTarget } from '@tdesignui/shared';\n"}
 /** ${entityLabel}详情：只读；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
 export interface ${n.entity}DetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
@@ -3175,6 +3182,7 @@ export default function ${n.entity}DetailPage({
 }: ${n.entity}DetailPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [item, setItem] = useState<${entity}Item | null>(null);
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [error, setError] = useState('');
@@ -3216,7 +3224,7 @@ ${detailFieldEntries(n, 'item')
       fields={allFields}
       status={status}
       error={error}
-      onBack={() => navigate('/${n.fileBase}')}
+      onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/${n.fileBase}'))}
     />
   );
 }

@@ -92,6 +92,12 @@ export default function CustomersPage({
     setSearchParams(toCustomerUrlQuery(nextState), { replace: true });
   }, [snapshot, searchParams, setSearchParams]);
 
+  // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
+  const backTo = (path: string) => {
+    const query = searchParams.toString();
+    return query === '' ? '' : `?from=${encodeURIComponent(path + '?' + query)}`;
+  };
+
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, CUSTOMER_PERMISSION_WRITE);
@@ -490,7 +496,7 @@ export default function CustomersPage({
         onColumnMove={moveColumn}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
-        onRowClick={(row) => navigate('/customers/' + row.id)}
+        onRowClick={(row) => navigate('/customers/' + row.id + backTo('/customers'))}
         onFilterChange={onFilter}
         onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}

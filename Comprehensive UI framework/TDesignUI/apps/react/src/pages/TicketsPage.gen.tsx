@@ -93,6 +93,12 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     setSearchParams(toTicketUrlQuery(nextState), { replace: true });
   }, [snapshot, searchParams, setSearchParams]);
 
+  // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
+  const backTo = (path: string) => {
+    const query = searchParams.toString();
+    return query === '' ? '' : `?from=${encodeURIComponent(path + '?' + query)}`;
+  };
+
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, TICKET_PERMISSION_WRITE);
@@ -506,7 +512,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         onColumnMove={moveColumn}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
-        onRowClick={(row) => navigate('/tickets/' + row.id)}
+        onRowClick={(row) => navigate('/tickets/' + row.id + backTo('/tickets'))}
         onFilterChange={onFilter}
         onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}

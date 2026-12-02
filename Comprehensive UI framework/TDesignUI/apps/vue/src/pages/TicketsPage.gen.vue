@@ -515,7 +515,9 @@ async function save() {
     @column-move="moveColumn"
     @selection-change="(keys) => (selectedKeys = keys)"
     @batch-action="onBatchAction"
-    @row-click="(row) => router.push('/tickets/' + row.id)"
+    @row-click="
+      (row) => router.push({ path: '/tickets/' + row.id, query: { from: route.fullPath } })
+    "
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
     @page-change="store.setPage"

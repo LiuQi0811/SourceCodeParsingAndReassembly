@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import type { DetailField, FormSelectOption, DetailStatus } from '@tdesignui/ui-kit/contract';
 import {
@@ -12,7 +12,7 @@ import {
   fetchCustomers,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 
 /** 工单详情：只读；数据来自 getTicket（后端或样例），404 落到「不存在」 */
@@ -24,6 +24,7 @@ export interface TicketDetailPageProps {
 export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [item, setItem] = useState<TicketItem | null>(null);
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [error, setError] = useState('');
@@ -94,7 +95,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       fields={allFields}
       status={status}
       error={error}
-      onBack={() => navigate('/tickets')}
+      onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/tickets'))}
     />
   );
 }

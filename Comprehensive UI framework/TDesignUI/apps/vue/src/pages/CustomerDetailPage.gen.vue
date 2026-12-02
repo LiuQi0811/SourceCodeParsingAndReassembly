@@ -8,6 +8,7 @@ import {
   customerStatusTheme,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
+import { safeBackTarget } from '@tdesignui/shared';
 import { useRoute, useRouter } from 'vue-router';
 
 // 详情按路由参数取一条：配了后端走 GET /customers/:id，没配就从样例里找
@@ -58,8 +59,9 @@ const fields = computed<DetailField[]>(() => {
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
+// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
-  void router.push('/customers');
+  void router.push(safeBackTarget(route.query.from, '/customers'));
 }
 </script>
 

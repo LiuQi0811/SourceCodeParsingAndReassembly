@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import type { DetailField, DetailStatus } from '@tdesignui/ui-kit/contract';
 import {
@@ -9,6 +9,7 @@ import {
   customerStatusTheme,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
+import { safeBackTarget } from '@tdesignui/shared';
 
 /** 客户详情：只读；数据来自 getCustomer（后端或样例），404 落到「不存在」 */
 export interface CustomerDetailPageProps {
@@ -19,6 +20,7 @@ export interface CustomerDetailPageProps {
 export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [item, setItem] = useState<CustomerItem | null>(null);
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [error, setError] = useState('');
@@ -75,7 +77,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
       fields={allFields}
       status={status}
       error={error}
-      onBack={() => navigate('/customers')}
+      onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/customers'))}
     />
   );
 }

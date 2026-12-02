@@ -11,7 +11,7 @@ import {
   fetchCustomers,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -73,8 +73,9 @@ const fields = computed<DetailField[]>(() => {
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
+// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
-  void router.push('/tickets');
+  void router.push(safeBackTarget(route.query.from, '/tickets'));
 }
 </script>
 

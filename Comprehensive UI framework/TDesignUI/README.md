@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，386 个用例）
+npm test                          # 跑全部单测（三个 project，389 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -186,6 +186,16 @@ const extraColumns: ListColumn<TicketItem>[] = [{ key: 'note', label: '备注' }
 
 代价很清楚：详情页只读，改还是回列表弹层；`get<Entity>(id)` 两端各一次往返，没有缓存也没有预取。
 
+### 详情页「返回列表」带着筛选回去
+
+从筛选后的列表点进详情，再点「返回列表」，原来会回到干净的 `/tickets`：筛选、页码、排序全丢，得重新点一遍。列表状态既然已经进了 URL，这件事就只剩把地址带过去：
+
+- 列表点行时把当前地址塞进 query：Vue 用 `route.fullPath`，React 拼 `/tickets?` + 当前查询串，详情 URL 变成 `/tickets/T-1?from=%2Ftickets%3Fkeyword%3D%E5%8A%A0%E6%80%A5%26page%3D2`。
+- 详情页的「返回」不直接 `push('/tickets')`，而是先过 `safeBackTarget(from, '/tickets')`（`packages/shared/src/nav.ts`）：只认指回同一个列表的地址；外站、`//evil.com`、前缀相同的 `/tickets-other`、`/tickets/1`、数组参数一律回落到列表首页。`from` 是 URL 参数，谁都能改，不能拿它当跳板。
+- 3 条用例覆盖：带 query 原样回、缺省与非字符串回落、外站与同前缀路由不认。四道门禁与 `build:all` 全绿（389 用例），两端列表与详情模块 dev 下均 `200`。
+
+边界：`from` 只在点行时带上；直接粘详情链接进来，「返回列表」就是列表首页（没有来源可回）；浏览器自己的后退键仍走历史栈，不受这里影响。
+
 ### 批量操作与导出
 
 单条删够了之后，真正的日常是「这批都不要了」和「导出来发给财务」。这两件事的共同点是「先说清操作对象」，所以先补多选：
@@ -211,7 +221,7 @@ const extraColumns: ListColumn<TicketItem>[] = [{ key: 'note', label: '备注' }
 
 实测（两端 dev 都在跑）：`/tickets?keyword=导出&page=2` 打开即带筛选与页码；改筛选地址栏跟着变、刷新不丢；后退回到上一个筛选；手改成 `priority=zzz&page=-1` 回落到「全部 + 第 1 页」。领域侧 3 条用例覆盖「读非法值回默认」「写默认值省参数、顺序无关还原」「restore 一次还原筛选与页码」。
 
-边界：URL 里放筛选、关键字、页码，排序在下一节补进来；列宽与列显隐还没有这个能力，自然也没进；详情页「返回列表」仍是 `push('/tickets')`，不带回原 query，要连筛选一起回觉得改成 `router.back()`，这一步没做。
+边界：URL 里放筛选、关键字、页码，排序在下一节补进来；列宽与列显隐、列顺序还没有这个能力，自然也没进；详情页「返回列表」当时仍是 `push('/tickets')`，这一块随后补上了（见「详情页带回筛选」一节）。
 
 ### 列表排序：点表头，跟 URL 走
 
@@ -695,18 +705,18 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv）                                                     | 843  | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav）                                               | 863  | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2544 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 1867 | props 契约单一来源，渲染各写一份 |
-| 单测（20 个 test 文件，386 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4193 | 只测 packages，两端共用          |
+| 单测（21 个 test 文件，389 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4219 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 692  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1852 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 1873 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1859 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 1886 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4130 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6181 行 + 4193 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4150 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6201 行 + 4219 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 92 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 33 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
