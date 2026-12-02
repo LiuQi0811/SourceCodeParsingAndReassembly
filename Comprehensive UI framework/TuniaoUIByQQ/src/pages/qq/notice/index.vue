@@ -2,7 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { findConversation } from '@/qq/store'
-	import { goMissingConversation } from '@/qq/router'
+	import { goMissingConversation, isGroupConversation } from '@/qq/router'
 
 	const convId = ref('c3')
 	const acknowledged = ref(false)
@@ -11,8 +11,8 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!findConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
+		if (!isGroupConversation(convId.value)) {
+			goMissingConversation('群聊不存在', 0)
 			return
 		}
 	})

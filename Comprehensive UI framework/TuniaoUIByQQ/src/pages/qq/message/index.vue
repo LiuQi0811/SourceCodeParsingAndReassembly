@@ -23,6 +23,16 @@
 		} catch (e) {
 			statusBarHeight.value = 0
 		}
+		let notice = ''
+		try {
+			notice = uni.getStorageSync('qq-missing-notice') || ''
+			if (notice) uni.removeStorageSync('qq-missing-notice')
+		} catch (e) {
+			notice = ''
+		}
+		if (typeof notice === 'string' && notice) {
+			setTimeout(() => uni.showToast({ title: notice, icon: 'none', duration: 1600 }), 60)
+		}
 	})
 
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))

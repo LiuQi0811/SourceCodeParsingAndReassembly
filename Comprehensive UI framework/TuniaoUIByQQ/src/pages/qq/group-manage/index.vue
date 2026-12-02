@@ -21,6 +21,7 @@
 		goGroupVote,
 		goMembers,
 		goMissingConversation,
+		isGroupConversation,
 		goNotice,
 	} from '@/qq/router'
 
@@ -30,8 +31,8 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		const conv = findConversation(convId.value)
-		if (!conv) goMissingConversation('群聊不存在')
+		const conv = isGroupConversation(convId.value) ? findConversation(convId.value) : undefined
+		if (!conv) goMissingConversation('群聊不存在', 0)
 		renameDraft.value = conv?.name || ''
 	})
 

@@ -10,7 +10,7 @@
 		sendGroupCard,
 		toggleGroupTodo,
 	} from '@/qq/store'
-	import { goChatByConversation, goMissingConversation } from '@/qq/router'
+	import { goChatByConversation, goMissingConversation, isGroupConversation } from '@/qq/router'
 	import type { QQGroupTodo } from '@/qq/types'
 
 	const convId = ref('c3')
@@ -31,8 +31,8 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!findConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
+		if (!isGroupConversation(convId.value)) {
+			goMissingConversation('群聊不存在', 0)
 			return
 		}
 		setTimeout(() => {

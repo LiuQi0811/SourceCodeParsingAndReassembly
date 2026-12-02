@@ -7,7 +7,7 @@
 	findConversation,
 	groupAlbumsOf,
 } from '@/qq/store'
-	import { goMissingConversation } from '@/qq/router'
+	import { goMissingConversation, isGroupConversation } from '@/qq/router'
 	import type { QQGroupAlbum } from '@/qq/types'
 
 	const convId = ref('c3')
@@ -22,8 +22,8 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!findConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
+		if (!isGroupConversation(convId.value)) {
+			goMissingConversation('群聊不存在', 0)
 			return
 		}
 		if (albums.value.length) activeId.value = albums.value[0].id

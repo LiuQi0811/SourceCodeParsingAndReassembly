@@ -7,7 +7,7 @@
 		groupFilesOf,
 		sendGroupFileMessage,
 	} from '@/qq/store'
-	import { goMissingConversation } from '@/qq/router'
+	import { goMissingConversation, isGroupConversation } from '@/qq/router'
 	import type { QQGroupFile } from '@/qq/types'
 
 	const convId = ref('')
@@ -18,8 +18,8 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!findConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
+		if (!isGroupConversation(convId.value)) {
+			goMissingConversation('群聊不存在', 0)
 			return
 		}
 	})

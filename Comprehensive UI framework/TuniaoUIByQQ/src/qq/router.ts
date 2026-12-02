@@ -1,5 +1,5 @@
 /* 页面跳转统一封装：Tab 页用 reLaunch，避免页面栈无限增长 */
-import { openConversationWith } from './store'
+import { findConversation, openConversationWith } from './store'
 
 export const TAB_PATHS = {
 	message: '/pages/qq/message/index',
@@ -232,8 +232,19 @@ export function goBack(fallback: string = TAB_PATHS.message) {
 	}
 }
 
+/** 群页面只接受群会话，单聊 id 不能渲染成群资料 */
+export function isGroupConversation(convId: string) {
+	return findConversation(convId)?.type === 'group'
+}
+
 /** 会话已删除或不存在时，提示后统一回消息列表，避免停留空白页 */
 export function goMissingConversation(message: string = '会话不存在', delay: number = 700) {
+	// delay 为 0 时立即回列表，由消息列表页统一弹出提示，避免先渲染一帧错误页面
+	if (delay <= 0) {
+		uni.setStorageSync('qq-missing-notice', message)
+		uni.reLaunch({ url: TAB_PATHS.message })
+		return
+	}
 	uni.showToast({ title: message, icon: 'none' })
 	setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), delay)
 }
