@@ -861,9 +861,13 @@
 		return { fromName, toName, fromDeleted: !origin }
 	}
 
-	function openCardOrigin(card: QQGroupCard, e?: Event) {
+	function openCardOrigin(card: QQGroupCard, msgId: string, e?: Event) {
 		e?.stopPropagation()
-		if (multiMode.value) return
+		if (multiMode.value) {
+			const msg = messages.value.find((item) => item.id === msgId)
+			if (msg && msg.type !== 'system') toggleSelect(msgId)
+			return
+		}
 		const info = albumCardRelocation(card)
 		if (!info || !card.originAlbumId) return
 		if (info.fromDeleted) {
@@ -1451,7 +1455,7 @@
 								v-if="!msg.card.deleted && albumCardRelocation(msg.card)"
 								class="gc-relocation"
 								:class="{ 'gc-relocation--link': !albumCardRelocation(msg.card)?.fromDeleted }"
-								@tap.stop="openCardOrigin(msg.card, $event)"
+								@tap.stop="openCardOrigin(msg.card, msg.id, $event)"
 							>
 								<text class="gc-relocation__glyph">↪</text>
 								<view class="gc-relocation__body">
