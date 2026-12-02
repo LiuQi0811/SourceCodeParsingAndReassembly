@@ -542,6 +542,10 @@
 	function setPhotoFilter(filter: PhotoFilter) {
 		const option = photoFilterOptions.value.find((item) => item.key === filter)
 		if (!option) return
+		if (filter !== 'all' && !option.count && filter !== photoFilter.value) {
+			uni.showToast({ title: '这个时间范围还没有照片', icon: 'none' })
+			return
+		}
 		photoFilter.value = filter
 		viewerIndex.value = 0
 	}
