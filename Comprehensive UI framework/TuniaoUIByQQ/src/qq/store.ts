@@ -516,7 +516,12 @@ export function setChatFocus(convId: string, msgId: string) {
 }
 
 export function takeChatFocus(convId: string): string {
-	if (qqStore.focusConvId !== convId) return ''
+	// 进入的会话和待定位会话不一致时，清掉上一次未消费的焦点，避免旧会话再次打开时幽灵高亮
+	if (qqStore.focusConvId !== convId) {
+		qqStore.focusConvId = ''
+		qqStore.focusMessageId = ''
+		return ''
+	}
 	const id = qqStore.focusMessageId
 	qqStore.focusConvId = ''
 	qqStore.focusMessageId = ''
@@ -1102,6 +1107,11 @@ export function clearConversationMessages(convId: string) {
 export function removeConversation(convId: string) {
 	const index = qqStore.conversations.findIndex((c) => c.id === convId)
 	if (index > -1) qqStore.conversations.splice(index, 1)
+	// 会话被删除后同步清掉待定位焦点，避免旧链接回跳或重建会话时仍高亮旧消息
+	if (qqStore.focusConvId === convId) {
+		qqStore.focusConvId = ''
+		qqStore.focusMessageId = ''
+	}
 }
 
 /** 更新当前登录用户的个人资料（演示环境只改本地 store，并随快照持久化） */
