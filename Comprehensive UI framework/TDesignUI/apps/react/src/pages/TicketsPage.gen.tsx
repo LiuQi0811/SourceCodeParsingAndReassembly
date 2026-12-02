@@ -1,0 +1,452 @@
+import { useEffect, useState } from 'react';
+import { Button, Dialog } from 'tdesign-react';
+import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import type {
+  FormField,
+  FormSelectOption,
+  ListAction,
+  ListBatchAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
+import {
+  TICKET_ALL,
+  TICKET_PRIORITY_OPTIONS,
+  TICKET_STATUS_OPTIONS,
+  TICKET_PRIORITY_FILTER_OPTIONS,
+  TICKET_STATUS_FILTER_OPTIONS,
+  ticketListStore,
+  createEmptyTicketDraft,
+  isTicketDraftValid,
+  TICKET_EXPORT_LIMIT,
+  TICKET_PERMISSION_WRITE,
+  CUSTOMER_PERMISSION_READ,
+  DEFAULT_CUSTOMER_FILTER,
+  fetchCustomers,
+  toTicketDraft,
+  toTicketInput,
+  validateTicketDraft,
+  ticketPriorityLabel,
+  ticketStatusLabel,
+  ticketStatusTheme,
+  type TicketDraft,
+  type TicketDraftErrors,
+  type TicketItem,
+  type TicketPriority,
+  type TicketStatus,
+  type TicketPriorityFilter,
+  type TicketStatusFilter,
+} from '@tdesignui/demo-domain';
+import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../useAuth';
+
+/** 工单中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
+export default function TicketsPage() {
+  const store = ticketListStore;
+  const navigate = useNavigate();
+  const [snapshot, setSnapshot] = useState(() => store.get());
+
+  useEffect(() => store.subscribe(setSnapshot), [store]);
+  useEffect(() => {
+    void store.refresh();
+  }, [store]);
+
+  // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
+  const auth = useAuth();
+  const canWrite = allows(auth, TICKET_PERMISSION_WRITE);
+
+  // 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+  const [customerIdOptions, setCustomerIdOptions] = useState<FormSelectOption[]>([]);
+  const customerIdLabel = (id: string) =>
+    customerIdOptions.find((option) => option.value === id)?.label ?? (id || '—');
+  const canReadCustomerId = allows(auth, CUSTOMER_PERMISSION_READ);
+  useEffect(() => {
+    if (!canReadCustomerId) return undefined;
+    let alive = true;
+    void fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 }).then((page) => {
+      if (alive) setCustomerIdOptions(page.rows.map((row) => ({ value: row.id, label: row.name })));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [canReadCustomerId]);
+
+  const stats: StatItem[] = [
+    { key: 'total', label: '共', value: `${snapshot.totalItems} 个工单`, theme: 'primary' },
+    {
+      key: 'open',
+      label: '待处理',
+      value: snapshot.summaryKnown ? snapshot.summary['open'] : '—',
+      theme: 'warning',
+    },
+    {
+      key: 'doing',
+      label: '处理中',
+      value: snapshot.summaryKnown ? snapshot.summary['doing'] : '—',
+      theme: 'primary',
+    },
+    {
+      key: 'done',
+      label: '已完成',
+      value: snapshot.summaryKnown ? snapshot.summary['done'] : '—',
+      theme: 'success',
+    },
+    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+  ];
+
+  const priorityText = (value: string) =>
+    value === TICKET_ALL ? '全部优先级' : ticketPriorityLabel(value as TicketPriority);
+
+  const statusText = (value: string) =>
+    value === TICKET_ALL ? '全部状态' : ticketStatusLabel(value as TicketStatus);
+
+  const filters: QueryField[] = [
+    {
+      key: 'keyword',
+      type: 'input',
+      value: snapshot.filter.keyword,
+      placeholder: '搜索工单标题 / 编号 / 负责人',
+    },
+    {
+      key: 'priority',
+      type: 'tags',
+      label: '优先级',
+      options: TICKET_PRIORITY_FILTER_OPTIONS,
+      value: snapshot.filter.priority,
+      text: priorityText,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: TICKET_STATUS_FILTER_OPTIONS,
+      value: snapshot.filter.status,
+      text: statusText,
+    },
+  ];
+
+  const columns: ListColumn<TicketItem>[] = [
+    { key: 'id', label: '编号', width: '96px' },
+    { key: 'title', label: '工单标题' },
+    { key: 'owner', label: '负责人' },
+    {
+      key: 'priority',
+      label: '优先级',
+      text: (row) => ticketPriorityLabel(row.priority),
+    },
+    {
+      key: 'status',
+      label: '状态',
+      tag: (row) => ({ text: ticketStatusLabel(row.status), theme: ticketStatusTheme(row.status) }),
+    },
+    { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
+    { key: 'dueAt', label: '截止日期' },
+    { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
+    { key: 'note', label: '处理备注' },
+    { key: 'updatedAt', label: '更新' },
+  ];
+
+  // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
+  const actions: ListAction<TicketItem>[] = canWrite
+    ? [
+        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        {
+          key: 'delete',
+          label: '删除',
+          theme: 'danger',
+          variant: 'text',
+          confirm: (row) => `删除后不可恢复，确定删除「${row.title}」？`,
+        },
+      ]
+    : [];
+
+  /*
+   * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
+   * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
+   * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
+   */
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const batchActions: ListBatchAction[] = canWrite
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+        },
+      ]
+    : [];
+
+  const onBatchAction = async (key: string, picked: TicketItem[], keys: string[]) => {
+    if (!canWrite || key !== 'delete') return;
+    // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
+    const ok = await store.removeTickets(keys.length > 0 ? [...keys] : picked.map((row) => row.id));
+    if (ok) setSelectedKeys([]);
+  };
+
+  // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+  const [exportHint, setExportHint] = useState('');
+
+  const exportCsv = async () => {
+    setExportHint('');
+    let rows: TicketItem[];
+    try {
+      rows = await store.exportRows();
+    } catch (cause) {
+      setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
+      return;
+    }
+    if (rows.length >= TICKET_EXPORT_LIMIT) {
+      setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
+    }
+    const picked =
+      selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
+    const header = columns.map((column) => column.label);
+    const body = picked.map((row) =>
+      columns.map((column) =>
+        column.tag
+          ? column.tag(row).text
+          : column.text
+            ? column.text(row)
+            : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+      ),
+    );
+    downloadCsv(`tickets-${csvStamp()}.csv`, toCsv([header, ...body]));
+  };
+
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [editingId, setEditingId] = useState('');
+  const [draft, setDraft] = useState<TicketDraft>(() => createEmptyTicketDraft());
+  const [draftErrors, setDraftErrors] = useState<TicketDraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const shown: TicketDraftErrors = attempted ? draftErrors : {};
+
+  const openCreate = () => {
+    if (!canWrite) return;
+    setEditingId('');
+    setDraft(createEmptyTicketDraft());
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const openEdit = (row: TicketItem) => {
+    setEditingId(row.id);
+    setDraft(toTicketDraft(row));
+    setDraftErrors({});
+    setAttempted(false);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const closeDialog = () => {
+    setDialogVisible(false);
+    setEditingId('');
+    setSaveError('');
+  };
+
+  const onFilter = (key: string, value: string) => {
+    // 换条件等于换结果集，之前的勾选不再对应眼前的行
+    setSelectedKeys([]);
+    if (key === 'keyword') store.setKeyword(value);
+    else if (key === 'priority') store.setPriority(value as TicketPriorityFilter);
+    else if (key === 'status') store.setStatus(value as TicketStatusFilter);
+  };
+
+  const onFilterReset = () => {
+    setSelectedKeys([]);
+    store.reset();
+  };
+
+  const onAction = async (key: string, row: TicketItem) => {
+    if (!canWrite) return;
+    if (key === 'edit') openEdit(row);
+    else if (key === 'delete') {
+      const ok = await store.removeTicket(row.id);
+      // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
+      if (ok) setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
+    }
+  };
+
+  const formFields: FormField[] = [
+    {
+      key: 'title',
+      type: 'input',
+
+      label: '工单标题',
+      value: draft.title,
+      placeholder: '一句话说清问题，2-30 个字',
+      hint: '工单标题必填，2-30 个字，不能与已有工单重名',
+      error: shown.title,
+    },
+    {
+      key: 'owner',
+      type: 'input',
+
+      label: '负责人',
+      value: draft.owner,
+      placeholder: '最多 10 个字',
+      hint: '填写实际处理人',
+      error: shown.owner,
+    },
+    {
+      key: 'priority',
+      type: 'tags',
+      label: '优先级',
+      options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
+      value: draft.priority,
+      text: (value) => ticketPriorityLabel(value as TicketPriority),
+      error: shown.priority,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: TICKET_STATUS_OPTIONS.map((option) => option.value),
+      value: draft.status,
+      text: (value) => ticketStatusLabel(value as TicketStatus),
+      error: shown.status,
+    },
+    {
+      key: 'hours',
+      type: 'input',
+      inputType: 'number',
+      label: '预计工时（小时）',
+      value: draft.hours,
+      placeholder: '0.5-999 之间',
+      hint: '按小时估，支持小数',
+      error: shown.hours,
+    },
+    {
+      key: 'dueAt',
+      type: 'input',
+      inputType: 'date',
+      label: '截止日期',
+      value: draft.dueAt,
+      placeholder: '',
+      hint: '日期选择器，存成 2026-12-01',
+      error: shown.dueAt,
+    },
+    {
+      key: 'customerId',
+      type: 'select',
+      label: '客户',
+      value: draft.customerId,
+      options: customerIdOptions,
+      placeholder: '选择客户档案',
+      hint: '下拉来自 customers 业务，可不填',
+      error: shown.customerId,
+    },
+    {
+      key: 'note',
+      type: 'input',
+      inputType: 'textarea',
+      label: '处理备注',
+      value: draft.note,
+      placeholder: '排查过程、影响范围，最多 200 个字',
+      hint: '多行文本，可不填',
+      error: shown.note,
+    },
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const merged = { ...draft, [key]: value } as TicketDraft;
+    setDraft(merged);
+    if (attempted) setDraftErrors(validateTicketDraft(merged, store.names(editingId)));
+  };
+
+  const save = async () => {
+    setAttempted(true);
+    const errors = validateTicketDraft(draft, store.names(editingId));
+    setDraftErrors(errors);
+    if (!isTicketDraftValid(errors) || saving) return;
+
+    setSaving(true);
+    setSaveError('');
+    const input = toTicketInput(draft);
+    const result =
+      editingId === '' ? await store.addTicket(input) : await store.updateTicket(editingId, input);
+    setSaving(false);
+
+    if (!result) {
+      setSaveError(store.get().error || '保存失败，请稍后重试');
+      return;
+    }
+    closeDialog();
+  };
+
+  return (
+    <>
+      <ListPage
+        title="工单中心"
+        subtitle="由 gen:feature 从同一份 spec 生成，Vue 与 React 两端共用这套领域规则"
+        stats={stats}
+        query={filters}
+        filterResetLabel="重置条件"
+        listTitle="工单列表"
+        columns={columns}
+        rows={snapshot.result.rows}
+        rowKey={(row) => row.id}
+        actions={actions}
+        page={snapshot.page}
+        pageSize={snapshot.pageSize}
+        total={snapshot.result.total}
+        status={snapshot.status}
+        error={snapshot.error}
+        emptyText="没有匹配的工单，试试放宽筛选条件"
+        rowClickable
+        selectable
+        selectedKeys={selectedKeys}
+        batchActions={batchActions}
+        onSelectionChange={(keys) => setSelectedKeys(keys)}
+        onBatchAction={onBatchAction}
+        onRowClick={(row) => navigate('/tickets/' + row.id)}
+        onFilterChange={onFilter}
+        onFilterReset={onFilterReset}
+        onPageChange={(page) => store.setPage(page)}
+        onRetry={() => void store.refresh()}
+        onAction={onAction}
+        toolbar={
+          <>
+            {canWrite ? (
+              <Button theme="primary" onClick={openCreate}>
+                新建工单
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={exportCsv}>
+              导出 CSV
+            </Button>
+            {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
+          </>
+        }
+      />
+
+      {dialogVisible ? (
+        <Dialog
+          visible
+          header={editingId === '' ? '新建工单' : `编辑工单 · ${editingId}`}
+          footer={false}
+          width="520px"
+          onClose={closeDialog}
+        >
+          <FormSection
+            fields={formFields}
+            hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+            error={saveError}
+            submitting={saving}
+            onChange={onFieldChange}
+            onSubmit={save}
+            onCancel={closeDialog}
+          />
+        </Dialog>
+      ) : null}
+    </>
+  );
+}

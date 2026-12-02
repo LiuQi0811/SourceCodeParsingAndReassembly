@@ -1,85 +1,84 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError, configureApi } from '@tdesignui/shared';
-import { fetchTickets, getTicket } from './tickets-api';
+import { fetchCustomers, getCustomer } from './customers-api.gen';
 import {
-  DEFAULT_TICKET_FILTER,
-  TICKET_ALL,
-  TICKET_CATALOG,
-  createTicketListStore,
-  createEmptyTicketDraft,
-  isTicketDraftValid,
-  matchTicket,
-  nextTicketId,
-  summarizeTickets,
-  toTicketDraft,
-  toTicketInput,
-  validateTicketDraft,
-  type TicketFilter,
-  type TicketPage,
-  type TicketQuery,
-} from './tickets';
+  DEFAULT_CUSTOMER_FILTER,
+  CUSTOMER_ALL,
+  CUSTOMER_CATALOG,
+  createCustomerListStore,
+  createEmptyCustomerDraft,
+  isCustomerDraftValid,
+  matchCustomer,
+  nextCustomerId,
+  summarizeCustomers,
+  toCustomerDraft,
+  toCustomerInput,
+  validateCustomerDraft,
+  type CustomerFilter,
+  type CustomerPage,
+  type CustomerQuery,
+} from './customers.gen';
 
-const first = TICKET_CATALOG[0];
-const later = TICKET_CATALOG[1] ?? first;
+const first = CUSTOMER_CATALOG[0];
+const later = CUSTOMER_CATALOG[1] ?? first;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('工单中心领域：筛选', () => {
+describe('客户中心领域：筛选', () => {
   it('默认筛选命中全部', () => {
-    expect(matchTicket(first, DEFAULT_TICKET_FILTER)).toBe(true);
+    expect(matchCustomer(first, DEFAULT_CUSTOMER_FILTER)).toBe(true);
   });
 
   it('关键字匹配编号与文本字段', () => {
-    const byId = { ...DEFAULT_TICKET_FILTER, keyword: first.id };
-    expect(matchTicket(first, byId)).toBe(true);
+    const byId = { ...DEFAULT_CUSTOMER_FILTER, keyword: first.id };
+    expect(matchCustomer(first, byId)).toBe(true);
   });
 
   it('枚举筛选按取值过滤', () => {
-    const filter: TicketFilter = { ...DEFAULT_TICKET_FILTER, priority: 'p1' };
-    expect(matchTicket(first, filter)).toBe(first.priority === 'p1');
+    const filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER, level: 'major' };
+    expect(matchCustomer(first, filter)).toBe(first.level === 'major');
   });
 
   it('全部取值不过滤', () => {
-    const filter: TicketFilter = { ...DEFAULT_TICKET_FILTER, status: TICKET_ALL };
-    expect(matchTicket(first, filter)).toBe(true);
+    const filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER, status: CUSTOMER_ALL };
+    expect(matchCustomer(first, filter)).toBe(true);
   });
 });
 
-describe('工单中心领域：统计与编号', () => {
+describe('客户中心领域：统计与编号', () => {
   it('按状态汇总数量', () => {
-    const summary = summarizeTickets(TICKET_CATALOG);
-    const total = summary['open'] + summary['doing'] + summary['done'];
-    expect(total).toBe(TICKET_CATALOG.length);
+    const summary = summarizeCustomers(CUSTOMER_CATALOG);
+    const total = summary['active'] + summary['pending'] + summary['paused'];
+    expect(total).toBe(CUSTOMER_CATALOG.length);
   });
 
   it('编号在最大序号上递增', () => {
-    const id = nextTicketId(TICKET_CATALOG);
-    expect(id.startsWith('T-')).toBe(true);
-    expect(TICKET_CATALOG.some((item) => item.id === id)).toBe(false);
+    const id = nextCustomerId(CUSTOMER_CATALOG);
+    expect(id.startsWith('C-')).toBe(true);
+    expect(CUSTOMER_CATALOG.some((item) => item.id === id)).toBe(false);
   });
 });
 
-describe('工单中心领域：列表状态机', () => {
+describe('客户中心领域：列表状态机', () => {
   it('筛选后页码回到 1，结果只含命中的行', () => {
-    const store = createTicketListStore();
-    store.setStatus('doing');
+    const store = createCustomerListStore();
+    store.setStatus('pending');
     const snapshot = store.get();
     expect(snapshot.page).toBe(1);
-    expect(snapshot.result.rows.every((row) => row.status === 'doing')).toBe(true);
+    expect(snapshot.result.rows.every((row) => row.status === 'pending')).toBe(true);
   });
 
   it('新增排在最前，编号不重复', async () => {
-    const store = createTicketListStore();
+    const store = createCustomerListStore();
     const before = store.get().totalItems;
-    const created = await store.addTicket(
-      toTicketInput({
-        title: '工单标题样例',
+    const created = await store.addCustomer(
+      toCustomerInput({
+        name: '客户名称样例',
         owner: '负责人样例',
-        priority: 'p0',
-        status: 'open',
-        hours: '499.75',
-        dueAt: '2026-12-01',
-        customerId: '客户样例',
-        note: '处理备注样例',
+        level: 'strategic',
+        status: 'active',
+        creditLimit: '2500000',
+        signedAt: '2026-12-01',
+        note: '合作备注样例',
       }),
       new Date(2026, 0, 2),
     );
@@ -90,19 +89,18 @@ describe('工单中心领域：列表状态机', () => {
   });
 
   it('修改不换编号、刷新日期', async () => {
-    const store = createTicketListStore();
-    const target = TICKET_CATALOG[0];
-    const updated = await store.updateTicket(
+    const store = createCustomerListStore();
+    const target = CUSTOMER_CATALOG[0];
+    const updated = await store.updateCustomer(
       target.id,
-      toTicketInput({
-        title: '工单标题样例',
+      toCustomerInput({
+        name: '客户名称样例',
         owner: '负责人样例',
-        priority: 'p0',
-        status: 'open',
-        hours: '499.75',
-        dueAt: '2026-12-01',
-        customerId: '客户样例',
-        note: '处理备注样例',
+        level: 'strategic',
+        status: 'active',
+        creditLimit: '2500000',
+        signedAt: '2026-12-01',
+        note: '合作备注样例',
       }),
       new Date(2026, 1, 3),
     );
@@ -111,27 +109,27 @@ describe('工单中心领域：列表状态机', () => {
   });
 
   it('删除后总数减一，找不到返回 false', async () => {
-    const store = createTicketListStore();
-    const target = TICKET_CATALOG[0];
-    expect(await store.removeTicket(target.id)).toBe(true);
-    expect(await store.removeTicket(target.id)).toBe(false);
+    const store = createCustomerListStore();
+    const target = CUSTOMER_CATALOG[0];
+    expect(await store.removeCustomer(target.id)).toBe(true);
+    expect(await store.removeCustomer(target.id)).toBe(false);
   });
 
   it('导出本地全量：不受分页限制，按当前筛选给', async () => {
-    const store = createTicketListStore();
+    const store = createCustomerListStore();
     const all = await store.exportRows();
-    expect(all).toHaveLength(TICKET_CATALOG.length);
+    expect(all).toHaveLength(CUSTOMER_CATALOG.length);
 
     // 换一个筛选条件，导出的就是筛选后的那批，而不是当前页
-    store.setPriority('p0');
+    store.setLevel('strategic');
     const filtered = await store.exportRows();
-    const expected = TICKET_CATALOG.filter((item) => item.priority === 'p0');
+    const expected = CUSTOMER_CATALOG.filter((item) => item.level === 'strategic');
     expect(filtered.map((item) => item.id)).toEqual(expected.map((item) => item.id));
   });
 
   it('批量删除走一次批量接口，成功后本地一起消失', async () => {
     const calls: string[][] = [];
-    const store = createTicketListStore(undefined, undefined, undefined, {
+    const store = createCustomerListStore(undefined, undefined, undefined, {
       create: () => Promise.resolve(null),
       update: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
@@ -140,10 +138,10 @@ describe('工单中心领域：列表状态机', () => {
         return Promise.resolve(ids.length);
       },
     });
-    const ids = TICKET_CATALOG.slice(0, 2).map((item) => item.id);
+    const ids = CUSTOMER_CATALOG.slice(0, 2).map((item) => item.id);
     const before = store.get().totalItems;
 
-    expect(await store.removeTickets(ids)).toBe(true);
+    expect(await store.removeCustomers(ids)).toBe(true);
     expect(calls).toEqual([ids]);
     expect(store.get().totalItems).toBe(before - 2);
     expect(store.get().result.rows.some((row) => ids.includes(row.id))).toBe(false);
@@ -151,7 +149,7 @@ describe('工单中心领域：列表状态机', () => {
 
   it('批量接口 404 时逐条退回，单条接口仍然被调用', async () => {
     const removed: string[] = [];
-    const store = createTicketListStore(undefined, undefined, undefined, {
+    const store = createCustomerListStore(undefined, undefined, undefined, {
       create: () => Promise.resolve(null),
       update: () => Promise.resolve(null),
       remove: (id) => {
@@ -161,15 +159,15 @@ describe('工单中心领域：列表状态机', () => {
       removeMany: () =>
         Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
     });
-    const ids = TICKET_CATALOG.slice(0, 2).map((item) => item.id);
+    const ids = CUSTOMER_CATALOG.slice(0, 2).map((item) => item.id);
 
-    expect(await store.removeTickets(ids)).toBe(true);
+    expect(await store.removeCustomers(ids)).toBe(true);
     expect(removed).toEqual(ids);
     expect(store.get().status).toBe('ready');
   });
 
   it('写远端失败时本地不动，错误交给页面', async () => {
-    const store = createTicketListStore(undefined, undefined, undefined, {
+    const store = createCustomerListStore(undefined, undefined, undefined, {
       create: () => Promise.reject(new Error('后端 500')),
       update: () => Promise.reject(new Error('后端 500')),
       remove: () => Promise.reject(new Error('后端 500')),
@@ -177,16 +175,15 @@ describe('工单中心领域：列表状态机', () => {
     const before = store.get().totalItems;
 
     expect(
-      await store.addTicket(
-        toTicketInput({
-          title: '工单标题样例',
+      await store.addCustomer(
+        toCustomerInput({
+          name: '客户名称样例',
           owner: '负责人样例',
-          priority: 'p0',
-          status: 'open',
-          hours: '499.75',
-          dueAt: '2026-12-01',
-          customerId: '客户样例',
-          note: '处理备注样例',
+          level: 'strategic',
+          status: 'active',
+          creditLimit: '2500000',
+          signedAt: '2026-12-01',
+          note: '合作备注样例',
         }),
       ),
     ).toBeNull();
@@ -195,22 +192,21 @@ describe('工单中心领域：列表状态机', () => {
     expect(store.get().error).toBe('后端 500');
 
     // 成功的写入会把错误状态清掉
-    const store2 = createTicketListStore(undefined, undefined, undefined, {
+    const store2 = createCustomerListStore(undefined, undefined, undefined, {
       create: () => Promise.resolve(null),
       update: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
     });
     expect(
-      await store2.addTicket(
-        toTicketInput({
-          title: '工单标题样例',
+      await store2.addCustomer(
+        toCustomerInput({
+          name: '客户名称样例',
           owner: '负责人样例',
-          priority: 'p0',
-          status: 'open',
-          hours: '499.75',
-          dueAt: '2026-12-01',
-          customerId: '客户样例',
-          note: '处理备注样例',
+          level: 'strategic',
+          status: 'active',
+          creditLimit: '2500000',
+          signedAt: '2026-12-01',
+          note: '合作备注样例',
         }),
       ),
     ).not.toBeNull();
@@ -218,7 +214,7 @@ describe('工单中心领域：列表状态机', () => {
   });
 
   it('订阅能收到快照，取消后不再收到', () => {
-    const store = createTicketListStore();
+    const store = createCustomerListStore();
     const seen: number[] = [];
     const stop = store.subscribe((snapshot) => seen.push(snapshot.totalItems));
     store.setPage(2);
@@ -228,90 +224,89 @@ describe('工单中心领域：列表状态机', () => {
   });
 });
 
-describe('工单中心领域：表单校验', () => {
+describe('客户中心领域：表单校验', () => {
   it('空草稿必填项全部报错', () => {
-    const errors = validateTicketDraft(createEmptyTicketDraft());
-    expect(isTicketDraftValid(errors)).toBe(false);
-    for (const key of ['title', 'owner', 'hours', 'dueAt']) {
+    const errors = validateCustomerDraft(createEmptyCustomerDraft());
+    expect(isCustomerDraftValid(errors)).toBe(false);
+    for (const key of ['name', 'creditLimit', 'signedAt']) {
       expect(errors[key as keyof typeof errors]).toBeTruthy();
     }
   });
 
   it('名称重名会被拦下，排除自己则不报', () => {
-    const draft = { ...createEmptyTicketDraft(), title: '订单导出按钮点了没反应' };
-    expect(validateTicketDraft(draft, ['订单导出按钮点了没反应']).title).toBeTruthy();
-    expect(validateTicketDraft(draft, []).title).toBeUndefined();
+    const draft = { ...createEmptyCustomerDraft(), name: '徐州云仓供应链有限公司' };
+    expect(validateCustomerDraft(draft, ['徐州云仓供应链有限公司']).name).toBeTruthy();
+    expect(validateCustomerDraft(draft, []).name).toBeUndefined();
   });
 
   it('合法草稿转 input 时会去空格', () => {
-    const draft = toTicketDraft(TICKET_CATALOG[0]);
-    const input = toTicketInput(draft);
-    expect(input.title).toBe(input.title.trim());
+    const draft = toCustomerDraft(CUSTOMER_CATALOG[0]);
+    const input = toCustomerInput(draft);
+    expect(input.name).toBe(input.name.trim());
     expect(input.owner).toBe(input.owner.trim());
     expect(input.note).toBe(input.note.trim());
-    expect(input.customerId).toBe(input.customerId.trim());
   });
 
   it('数字字段要拦非数字与越界值', () => {
-    const base = validateTicketDraft(toTicketDraft(TICKET_CATALOG[0]));
-    expect(base.hours).toBeUndefined();
+    const base = validateCustomerDraft(toCustomerDraft(CUSTOMER_CATALOG[0]));
+    expect(base.creditLimit).toBeUndefined();
 
-    const notANumber = validateTicketDraft({
-      ...toTicketDraft(TICKET_CATALOG[0]),
-      hours: 'abc',
+    const notANumber = validateCustomerDraft({
+      ...toCustomerDraft(CUSTOMER_CATALOG[0]),
+      creditLimit: 'abc',
     });
-    expect(notANumber.hours).toBeTruthy();
+    expect(notANumber.creditLimit).toBeTruthy();
 
-    const tooBig = validateTicketDraft({
-      ...toTicketDraft(TICKET_CATALOG[0]),
-      hours: String(999 + 1),
+    const tooBig = validateCustomerDraft({
+      ...toCustomerDraft(CUSTOMER_CATALOG[0]),
+      creditLimit: String(5000000 + 1),
     });
-    expect(tooBig.hours).toBeTruthy();
+    expect(tooBig.creditLimit).toBeTruthy();
 
     // 草稿里是字符串，转 input 时必须已经变成 number
-    expect(typeof toTicketInput(toTicketDraft(TICKET_CATALOG[0])).hours).toBe('number');
+    expect(typeof toCustomerInput(toCustomerDraft(CUSTOMER_CATALOG[0])).creditLimit).toBe('number');
   });
 
   it('日期字段要拦格式不对的值', () => {
-    const base = validateTicketDraft(toTicketDraft(TICKET_CATALOG[0]));
-    expect(base.dueAt).toBeUndefined();
+    const base = validateCustomerDraft(toCustomerDraft(CUSTOMER_CATALOG[0]));
+    expect(base.signedAt).toBeUndefined();
 
-    const badFormat = validateTicketDraft({
-      ...toTicketDraft(TICKET_CATALOG[0]),
-      dueAt: '2026/12/01',
+    const badFormat = validateCustomerDraft({
+      ...toCustomerDraft(CUSTOMER_CATALOG[0]),
+      signedAt: '2026/12/01',
     });
-    expect(badFormat.dueAt).toBeTruthy();
+    expect(badFormat.signedAt).toBeTruthy();
   });
 });
 
-describe('工单中心数据源：接口回包映射', () => {
+describe('客户中心数据源：接口回包映射', () => {
   it('后端行转成列表项，缺字段与非法枚举都走兜底', async () => {
     configureApi({
       baseUrl: '/api',
       fetchImpl: async () =>
         new Response(
           JSON.stringify({
-            rows: [{ id: 7, title: '来自后端' }],
+            rows: [{ id: 7, name: '来自后端' }],
             total: 42,
-            summary: { open: 1, doing: 2, done: 3 },
+            summary: { active: 1, pending: 2, paused: 3 },
           }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         ),
     });
 
-    const page = await fetchTickets();
+    const page = await fetchCustomers();
     expect(page.total).toBe(42);
-    expect(page.summary).toEqual({ open: 1, doing: 2, done: 3 });
+    expect(page.summary).toEqual({ active: 1, pending: 2, paused: 3 });
     const rows = page.rows;
     expect(rows).toHaveLength(1);
     expect(rows[0].id).toBe('7');
-    expect(rows[0].title).toBe('来自后端');
-    for (const field of ['owner', 'note', 'dueAt', 'customerId'] as const) {
+    expect(rows[0].name).toBe('来自后端');
+    for (const field of ['owner', 'note', 'signedAt'] as const) {
       expect(rows[0][field]).toBe('');
     }
-    expect(rows[0].hours).toBe(0); // 后端没给数字就兜成 0，别让列表出现 undefined
-    expect(rows[0].priority).toBe('p0'); // 非法/缺失取第一个选项
-    expect(rows[0].status).toBe('open'); // 非法/缺失取第一个选项
+    expect(rows[0].creditLimit).toBe(0); // 后端没给数字就兜成 0，别让列表出现 undefined
+    expect(rows[0].level).toBe('strategic'); // 非法/缺失取第一个选项
+    expect(rows[0].status).toBe('active'); // 非法/缺失取第一个选项
 
     configureApi({ baseUrl: '' });
   });
@@ -329,46 +324,46 @@ describe('工单中心数据源：接口回包映射', () => {
       },
     });
 
-    const query: TicketQuery = {
-      ...DEFAULT_TICKET_FILTER,
+    const query: CustomerQuery = {
+      ...DEFAULT_CUSTOMER_FILTER,
       keyword: '来自后端',
-      priority: 'p0',
+      level: 'strategic',
       page: 2,
       pageSize: 10,
     };
-    const page = await fetchTickets(query);
+    const page = await fetchCustomers(query);
     expect(page.rows).toHaveLength(1);
     expect(page.total).toBe(1);
     expect(page.summary).toBeUndefined(); // 没给 summary 就让页面显示占位，不要编数字
     expect(urls[0]).toContain('page=2');
     expect(urls[0]).toContain('pageSize=10');
-    expect(urls[0]).toContain('priority=p0');
+    expect(urls[0]).toContain('level=strategic');
     // 「全部」是界面占位，不该出现在请求里
-    expect(urls[0]).not.toContain(encodeURIComponent(TICKET_ALL));
+    expect(urls[0]).not.toContain(encodeURIComponent(CUSTOMER_ALL));
 
     configureApi({ baseUrl: '' });
   });
 
   it('按编号取单条：样例里能命中，找不到返回 null', async () => {
     configureApi({ baseUrl: '' });
-    const hit = await getTicket(first.id);
+    const hit = await getCustomer(first.id);
     expect(hit?.id).toBe(first.id);
-    expect(await getTicket('NOPE-404')).toBeNull();
+    expect(await getCustomer('NOPE-404')).toBeNull();
   });
 });
 
-describe('工单中心领域：远端分页状态机', () => {
-  const makeSource = (pages: TicketPage[]) => {
-    const source = vi.fn<(TicketQuery) => Promise<TicketPage>>();
+describe('客户中心领域：远端分页状态机', () => {
+  const makeSource = (pages: CustomerPage[]) => {
+    const source = vi.fn<(CustomerQuery) => Promise<CustomerPage>>();
     pages.forEach((page) => source.mockResolvedValueOnce(page));
     return source;
   };
 
   it('首屏带默认筛选请求第一页，快照吃 rows / total / summary', async () => {
     const source = makeSource([
-      { rows: [first, later], total: 25, summary: { open: 2, doing: 0, done: 0 } },
+      { rows: [first, later], total: 25, summary: { active: 2, pending: 0, paused: 0 } },
     ]);
-    const store = createTicketListStore([], 10, source);
+    const store = createCustomerListStore([], 10, source);
     expect(store.get().status).toBe('loading');
 
     await store.refresh();
@@ -379,7 +374,7 @@ describe('工单中心领域：远端分页状态机', () => {
     expect(snapshot.totalItems).toBe(25);
     expect(snapshot.result.totalPages).toBe(3);
     expect(snapshot.summaryKnown).toBe(true);
-    expect(snapshot.summary['open']).toBe(2);
+    expect(snapshot.summary['active']).toBe(2);
   });
 
   it('翻页与改筛选都会重新请求，改筛选回到第一页', async () => {
@@ -388,16 +383,18 @@ describe('工单中心领域：远端分页状态机', () => {
       { rows: [later], total: 25 },
       { rows: [], total: 0 },
     ]);
-    const store = createTicketListStore([], 10, source);
+    const store = createCustomerListStore([], 10, source);
     await store.refresh();
 
     store.setPage(3);
     await settle();
     expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }));
 
-    store.setPriority('p0');
+    store.setLevel('strategic');
     await settle();
-    expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, priority: 'p0' }));
+    expect(source).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, level: 'strategic' }),
+    );
     // 远端没给 summary 时页面显示占位，而不是拿当前页瞎算
     expect(store.get().summaryKnown).toBe(false);
   });
@@ -408,7 +405,7 @@ describe('工单中心领域：远端分页状态机', () => {
       { rows: [first], total: 2 }, // 导出第 1 页
       { rows: [later], total: 2 }, // 导出第 2 页
     ]);
-    const store = createTicketListStore([], 10, source);
+    const store = createCustomerListStore([], 10, source);
     await store.refresh();
 
     const all = await store.exportRows();
@@ -420,7 +417,7 @@ describe('工单中心领域：远端分页状态机', () => {
   it('请求失败保留上一页数据，只把错误交给页面', async () => {
     const source = makeSource([{ rows: [first], total: 25 }]);
     source.mockRejectedValueOnce(new Error('后端 502'));
-    const store = createTicketListStore([], 10, source);
+    const store = createCustomerListStore([], 10, source);
     await store.refresh();
     expect(store.get().result.rows).toHaveLength(1);
 

@@ -30,6 +30,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const domainDir = path.join(rootDir, 'packages/demo-domain/src');
 
 function usage() {
   console.log(`用法:
@@ -1006,7 +1007,7 @@ function apiSource(n) {
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
 import { api, HttpError, hasApiBackend, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
-import { ${domainImports.join(', ')} } from './${n.fileBase}';
+import { ${domainImports.join(', ')} } from './${n.fileBase}.gen';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
 export const ${ENTITY}_API_PATH = ${q(n.apiPath)};
@@ -1136,14 +1137,14 @@ import {
   ${ENTITY}_PAGE_SIZE,
   create${n.entity}ListStore,
   type ${n.entity}Writer,
-} from './${n.fileBase}';
+} from './${n.fileBase}.gen';
 import {
   create${n.entity},
   fetch${n.entity}s,
   remove${n.entity},
   remove${n.entity}s,
   update${n.entity},
-} from './${n.fileBase}-api';
+} from './${n.fileBase}-api.gen';
 
 // 有后端就把筛选/分页交给接口；没后端留在本地全量筛（演示不用起服务）
 // source 在模块求值时确定，所以 src/api.ts 必须是 main 的第一个 import（README「接真后端」）
@@ -1200,7 +1201,7 @@ function domainTestSource(n) {
 
   return `import { describe, expect, it, vi } from 'vitest';
 import { HttpError, configureApi } from '@tdesignui/shared';
-import { fetch${entity}s, get${entity} } from './${n.fileBase}-api';
+import { fetch${entity}s, get${entity} } from './${n.fileBase}-api.gen';
 import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
   ${n.entity.toUpperCase()}_ALL,
@@ -1217,7 +1218,7 @@ import {
   type ${entity}Filter,
   type ${entity}Page,
   type ${entity}Query,
-} from './${n.fileBase}';
+} from './${n.fileBase}.gen';
 
 const first = ${n.entity.toUpperCase()}_CATALOG[0];
 const later = ${n.entity.toUpperCase()}_CATALOG[1] ?? first;
@@ -2730,9 +2731,10 @@ ${detailFieldEntries(n, 'item')
 `;
 }
 
-async function patchByMarker(file, marker, snippet) {
+async function patchByMarker(file, marker, snippet, once = null) {
   const text = await readFile(file, 'utf8');
-  if (text.includes(snippet.trim())) return false;
+  // 生成物会被 prettier 重新折行，字面量比对会失效；调用方可以给一段折行也命中得住的「已存在判据」
+  if (text.includes(once ?? snippet.trim())) return false;
   const lines = text.split('\n');
   const index = lines.findIndex((line) => line.includes(marker));
   if (index === -1) throw new Error(`找不到注入标记「${marker}」：${path.relative(rootDir, file)}`);
@@ -2757,6 +2759,85 @@ async function exists(target) {
   }
 }
 
+/*
+ * 生成物分层：gen:feature 只写 *.gen.*（只读，重跑时整体替换），
+ * 手写层（<key>.ts / <key>-api.ts / <key>-store.ts / 页面同名文件）只在缺失时创建，
+ * 之后永远不覆盖——改规则、改视图都在手写层做，生成器重跑不会动它们。
+ */
+function extensionSources(n, stack) {
+  const list = [
+    {
+      file: path.join(domainDir, `${n.fileBase}.ts`),
+      source: `/*
+ * 手写层：gen:feature 只写 ${n.fileBase}.gen.ts，这个文件永远不会被覆盖。
+ * 覆盖一条规则：import * as gen from './${n.fileBase}.gen'; 再导出同名实现（本地导出优先于 export *）。
+ * 加新字段处理、改默认筛选、补业务校验，都写在这里。
+ */
+export * from './${n.fileBase}.gen';
+`,
+    },
+    {
+      file: path.join(domainDir, `${n.fileBase}-api.ts`),
+      source: `// 手写层：生成器只写 ${n.fileBase}-api.gen.ts；要改请求形状或加接口写在这里。
+export * from './${n.fileBase}-api.gen';
+`,
+    },
+    {
+      file: path.join(domainDir, `${n.fileBase}-store.ts`),
+      source: `// 手写层：生成器只写 ${n.fileBase}-store.gen.ts；要换单例装配（接另一个后端、改初始查询）写在这里。
+export * from './${n.fileBase}-store.gen';
+`,
+    },
+  ];
+  if (stack !== 'react') {
+    list.push(
+      {
+        file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.vue`),
+        source: `<script setup lang="ts">
+// 手写层：生成器只写 ${n.pageComponent}.gen.vue，这个文件永远不会被覆盖。
+// 要加标题区、额外按钮、埋点，就在这里包一层；要彻底改版式，直接替换实现。
+import ${n.pageComponent}Gen from './${n.pageComponent}.gen.vue';
+</script>
+
+<template>
+  <${n.pageComponent}Gen />
+</template>
+`,
+      },
+      {
+        file: path.join(rootDir, 'apps/vue/src/pages', `${n.entity}DetailPage.vue`),
+        source: `<script setup lang="ts">
+// 手写层：生成器只写 ${n.entity}DetailPage.gen.vue；详情页要加操作区就包在这里。
+import ${n.entity}DetailPageGen from './${n.entity}DetailPage.gen.vue';
+</script>
+
+<template>
+  <${n.entity}DetailPageGen />
+</template>
+`,
+      },
+    );
+  }
+  if (stack !== 'vue') {
+    list.push(
+      {
+        file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.tsx`),
+        source: `// 手写层：生成器只写 ${n.pageComponent}.gen.tsx，这个文件永远不会被覆盖。
+// 要加标题区、额外按钮、埋点，就在这里包一层；要彻底改版式，直接替换实现。
+export { default } from './${n.pageComponent}.gen';
+`,
+      },
+      {
+        file: path.join(rootDir, 'apps/react/src/pages', `${n.entity}DetailPage.tsx`),
+        source: `// 手写层：生成器只写 ${n.entity}DetailPage.gen.tsx；详情页要加操作区就包在这里。
+export { default } from './${n.entity}DetailPage.gen';
+`,
+      },
+    );
+  }
+  return list;
+}
+
 /* ---------------------------------- main ---------------------------------- */
 
 async function main() {
@@ -2768,52 +2849,61 @@ async function main() {
   await resolveRelations(spec);
   const n = normalize(spec);
 
-  const targets = [];
-  const domainDir = path.join(rootDir, 'packages/demo-domain/src');
-  targets.push({ file: path.join(domainDir, `${n.fileBase}.ts`), source: domainSource(n) });
-  targets.push({
-    file: path.join(domainDir, `${n.fileBase}-api.ts`),
+  const genTargets = [];
+  genTargets.push({ file: path.join(domainDir, `${n.fileBase}.gen.ts`), source: domainSource(n) });
+  genTargets.push({
+    file: path.join(domainDir, `${n.fileBase}-api.gen.ts`),
     source: apiSource(n),
   });
-  targets.push({
-    file: path.join(domainDir, `${n.fileBase}-store.ts`),
+  genTargets.push({
+    file: path.join(domainDir, `${n.fileBase}-store.gen.ts`),
     source: storeSource(n),
   });
-  targets.push({
-    file: path.join(domainDir, `${n.fileBase}.test.ts`),
+  genTargets.push({
+    file: path.join(domainDir, `${n.fileBase}.gen.test.ts`),
     source: domainTestSource(n),
   });
   if (stack !== 'react') {
-    targets.push({
-      file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.vue`),
+    genTargets.push({
+      file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.gen.vue`),
       source: vuePageSource(n),
     });
-    targets.push({
-      file: path.join(rootDir, 'apps/vue/src/pages', `${n.entity}DetailPage.vue`),
+    genTargets.push({
+      file: path.join(rootDir, 'apps/vue/src/pages', `${n.entity}DetailPage.gen.vue`),
       source: vueDetailSource(n),
     });
   }
   if (stack !== 'vue') {
-    targets.push({
-      file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.tsx`),
+    genTargets.push({
+      file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.gen.tsx`),
       source: reactPageSource(n),
     });
-    targets.push({
-      file: path.join(rootDir, 'apps/react/src/pages', `${n.entity}DetailPage.tsx`),
+    genTargets.push({
+      file: path.join(rootDir, 'apps/react/src/pages', `${n.entity}DetailPage.gen.tsx`),
       source: reactDetailSource(n),
     });
   }
 
-  for (const target of targets) {
+  for (const target of genTargets) {
     if (await exists(target.file)) {
       throw new Error(`已存在，拒绝覆盖：${path.relative(rootDir, target.file)}（删掉后重跑）`);
     }
   }
 
-  for (const target of targets) {
+  for (const target of genTargets) {
     await mkdir(path.dirname(target.file), { recursive: true });
     await writeFormatted(target.file, target.source);
     console.log(`✓ ${path.relative(rootDir, target.file)}`);
+  }
+
+  for (const target of extensionSources(n, stack)) {
+    if (await exists(target.file)) {
+      console.log(`· 保留手写层 ${path.relative(rootDir, target.file)}`);
+      continue;
+    }
+    await mkdir(path.dirname(target.file), { recursive: true });
+    await writeFormatted(target.file, target.source);
+    console.log(`✚ 新建手写层 ${path.relative(rootDir, target.file)}`);
   }
 
   const patches = [
@@ -2849,6 +2939,7 @@ async function main() {
         file: path.join(rootDir, 'apps/vue/src/router.ts'),
         marker: 'gen:feature detail routes',
         snippet: `    { path: '/${n.fileBase}/:id', name: '${n.fileBase}-detail', component: ${n.entity}DetailPage, meta: { title: '${n.entityLabel}详情' } },`,
+        once: `name: '${n.fileBase}-detail'`,
       },
     );
   }
@@ -2878,7 +2969,12 @@ async function main() {
   }
 
   for (const patch of patches) {
-    const changed = await patchByMarker(patch.file, patch.marker, patch.snippet);
+    const changed = await patchByMarker(
+      patch.file,
+      patch.marker,
+      patch.snippet,
+      patch.once ?? null,
+    );
     console.log(`${changed ? '✓ 注册' : '· 已注册'} ${path.relative(rootDir, patch.file)}`);
   }
 

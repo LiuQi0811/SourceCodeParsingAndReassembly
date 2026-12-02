@@ -20,4 +20,3 @@ export * from './customers-store';
 export * from './tickets';
 export * from './tickets-api';
 export * from './tickets-store';
-export * from './tickets';
