@@ -50,7 +50,7 @@
 		goUserDetail,
 		goZoneAlbum,
 	} from '@/qq/router'
-	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
+	import type { QQConversation, QQGroupCard, QQMergeItem, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
 	const convId = ref('')
 	const conv = ref<QQConversation | undefined>()
@@ -92,6 +92,7 @@
 	const forwardMulti = ref(false)
 	const forwardTargetIds = ref<string[]>([])
 	const mergeOpen = ref<QQGroupCard | null>(null)
+	const mergeExpandIndex = ref(-1)
 	const forwardTargetCount = computed(() => forwardTargetIds.value.length)
 	const cleanConfirmOpen = ref(false)
 	const deletedCardCount = computed(
@@ -746,6 +747,25 @@
 		if (msg.image) uni.previewImage({ urls: [msg.image] })
 	}
 
+	function isLongMergeText(item: QQMergeItem) {
+		return item.type === 'text' && (item.text || '').length > 72
+	}
+
+	function mergeTextOf(item: QQMergeItem, index: number) {
+		const text = item.text || item.preview || ''
+		if (!isLongMergeText(item) || mergeExpandIndex.value === index) return text
+		return `${text.slice(0, 72).trimEnd()}…`
+	}
+
+	function toggleMergeText(index: number) {
+		mergeExpandIndex.value = mergeExpandIndex.value === index ? -1 : index
+	}
+
+	function previewMergeImage(item: QQMergeItem) {
+		if (!item.image) return
+		uni.previewImage({ urls: [item.image] })
+	}
+
 	function openProfile(senderId: string) {
 		if (multiMode.value || senderId === 'me') return
 		goUserDetail(senderId)
@@ -759,6 +779,7 @@
 		}
 		if (card.kind === 'merge') {
 			mergeOpen.value = card
+			mergeExpandIndex.value = -1
 			return
 		}
 		if (card.kind === 'todo') return goGroupTodo(conv.value.id)
@@ -2038,7 +2059,14 @@
 					</view>
 					<text class="merge-head__close" @tap="mergeOpen = null">关闭</text>
 				</view>
-				<scroll-view class="merge-list" :class="{ 'merge-list--short': (mergeOpen.mergeItems || []).length <= 3 }" scroll-y>
+				<scroll-view
+					class="merge-list"
+					:class="{
+						'merge-list--short': (mergeOpen.mergeItems || []).length <= 2,
+						'merge-list--medium': (mergeOpen.mergeItems || []).length === 3,
+					}"
+					scroll-y
+				>
 					<view
 						v-for="(item, index) in mergeOpen.mergeItems || []"
 						:key="index"
@@ -2055,8 +2083,20 @@
 								class="merge-image"
 								:src="item.image"
 								mode="aspectFill"
+								@tap="previewMergeImage(item)"
 							/>
-							<text v-else class="merge-text">{{ item.type === 'text' ? item.text : item.preview }}</text>
+							<view v-else class="merge-text-wrap">
+								<text class="merge-text">
+									{{ mergeTextOf(item, index) }}
+								</text>
+								<text
+									v-if="isLongMergeText(item)"
+									class="merge-expand"
+									@tap="toggleMergeText(index)"
+								>
+									{{ mergeExpandIndex === index ? '收起' : '展开全文' }}
+								</text>
+							</view>
 						</view>
 					</view>
 					<view v-if="!(mergeOpen.mergeItems || []).length" class="merge-empty">没有可展示的消息</view>
@@ -4762,6 +4802,10 @@
 		height: 30vh;
 	}
 
+	.merge-list--medium {
+		height: 46vh;
+	}
+
 	.merge-item {
 		display: flex;
 		gap: 9px;
@@ -4810,9 +4854,12 @@
 		color: var(--qq-text-3);
 	}
 
+	.merge-text-wrap {
+		margin-top: 4px;
+	}
+
 	.merge-text {
 		display: block;
-		margin-top: 4px;
 		padding: 6px 9px;
 		border-radius: 8px;
 		background-color: var(--qq-bg);
@@ -4821,6 +4868,13 @@
 		color: var(--qq-text);
 		white-space: pre-wrap;
 		word-break: break-word;
+	}
+
+	.merge-expand {
+		display: inline-block;
+		margin-top: 2px;
+		font-size: 10px;
+		color: #12b7f5;
 	}
 
 	.merge-image {
