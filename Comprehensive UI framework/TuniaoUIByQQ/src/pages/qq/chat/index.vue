@@ -860,8 +860,16 @@
 		return { fromName, toName, fromDeleted: !origin }
 	}
 
-	function stopCardSourceTap() {
-		// 来源信息只读：吞掉行内点击，避免误以为能跳到原相册
+	function openCardOrigin(card: QQGroupCard, e?: Event) {
+		e?.stopPropagation()
+		if (multiMode.value) return
+		const info = albumCardRelocation(card)
+		if (!info || !card.originAlbumId) return
+		if (info.fromDeleted) {
+			uni.showToast({ title: '原相册已删除', icon: 'none' })
+			return
+		}
+		goZoneAlbum(card.originAlbumId, card.albumOwnerId || 'me')
 	}
 
 	function momentAlbumMissing(card: QQGroupCard) {
@@ -1433,7 +1441,8 @@
 							<view
 								v-if="!msg.card.deleted && albumCardRelocation(msg.card)"
 								class="gc-relocation"
-								@tap.stop="stopCardSourceTap"
+								:class="{ 'gc-relocation--link': !albumCardRelocation(msg.card)?.fromDeleted }"
+								@tap.stop="openCardOrigin(msg.card, $event)"
 							>
 								<text class="gc-relocation__glyph">↪</text>
 								<view class="gc-relocation__body">
@@ -1442,7 +1451,13 @@
 										<text
 											class="gc-relocation__readonly"
 											:class="{ 'gc-relocation__readonly--deleted': albumCardRelocation(msg.card)?.fromDeleted }"
-										>{{ albumCardRelocation(msg.card)?.fromDeleted ? '已删除' : '仅展示' }}</text>
+										>{{ albumCardRelocation(msg.card)?.fromDeleted ? '已删除' : '可回看' }}</text>
+										<tn-icon
+											v-if="!albumCardRelocation(msg.card)?.fromDeleted"
+											name="right"
+											size="10px"
+											color="#7C5CFF"
+										/>
 									</view>
 									<text class="gc-relocation__text gc-relocation__text--sub">当前在「{{ albumCardRelocation(msg.card)?.toName }}」</text>
 								</view>
@@ -2771,6 +2786,11 @@
 		border: 1px dashed rgba(124, 92, 255, 0.22);
 		border-radius: 8px;
 		background-color: rgba(124, 92, 255, 0.07);
+	}
+
+	.gc-relocation--link:active {
+		border-color: rgba(124, 92, 255, 0.42);
+		background-color: rgba(124, 92, 255, 0.12);
 	}
 
 	.gc-relocation__glyph {
