@@ -368,6 +368,76 @@ describe('ListPage', () => {
     const { container } = render(<ListPage {...baseProps} total={12} pageSize={10} page={2} />);
     expect(container.querySelector('.tds-hint')?.textContent).toContain('第 2 / 2 页，共 12 条');
   });
+
+  it('selectable 时首列是勾选框，勾一行回传主键与整行', () => {
+    const calls: Array<{ keys: string[]; ids: string[] }> = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={[]}
+        onSelectionChange={(keys, picked) => calls.push({ keys, ids: picked.map((row) => row.id) })}
+      />,
+    );
+    const boxes = container.querySelectorAll<HTMLInputElement>('.tds-table-check input');
+    expect(boxes).toHaveLength(3);
+
+    fireEvent.click(boxes[1]!);
+    expect(calls[0]).toEqual({ keys: ['B-1'], ids: ['B-1'] });
+  });
+
+  it('表头勾选本页全选，已选了一部分时表头是 indeterminate', () => {
+    const calls: string[][] = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={['B-1']}
+        onSelectionChange={(keys) => calls.push(keys)}
+      />,
+    );
+    const header = container.querySelector<HTMLInputElement>('.tds-table-check input')!;
+    // TDesign 把「半选」画成 class，原生 indeterminate 只作用在视觉上
+    expect(header.closest('.t-checkbox')?.className).toContain('t-is-indeterminate');
+
+    fireEvent.click(header);
+    expect(calls[0]).toEqual(['B-1', 'B-2']);
+  });
+
+  it('选中后出现批量栏，按钮回传 key 与选中行，清空回传空数组', () => {
+    const batches: Array<{ key: string; ids: string[] }> = [];
+    const selections: string[][] = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={['B-2']}
+        batchActions={[{ key: 'export', label: '导出选中' }]}
+        onBatchAction={(key, picked) => batches.push({ key, ids: picked.map((row) => row.id) })}
+        onSelectionChange={(keys) => selections.push(keys)}
+      />,
+    );
+    const bar = container.querySelector('.tds-batch-bar')!;
+    expect(bar.textContent).toContain('已选 1 条');
+
+    fireEvent.click(screen.getByText('导出选中'));
+    expect(batches[0]).toEqual({ key: 'export', ids: ['B-2'] });
+
+    fireEvent.click(screen.getByText('清空选择'));
+    expect(selections[0]).toEqual([]);
+  });
+
+  it('没开 selectable 不出勾选框，也不会凭空出现批量栏', () => {
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectedKeys={['B-1']}
+        batchActions={[{ key: 'x', label: '导出' }]}
+      />,
+    );
+    expect(container.querySelector('.tds-table-check')).toBeNull();
+    expect(container.querySelector('.tds-batch-bar')).toBeNull();
+  });
 });
 
 describe('FormSection', () => {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { Switch } from 'tdesign-vue-next';
+import { Switch, Checkbox } from 'tdesign-vue-next';
 import { themeStore } from '@tdesignui/shared';
 import PageHero from './PageHero.vue';
 import StatBar from './StatBar.vue';
@@ -348,6 +348,63 @@ describe('ListPage', () => {
       props: { ...baseProps, total: 12, pageSize: 10, page: 2 },
     });
     expect(wrapper.find('.tds-hint').text()).toContain('第 2 / 2 页，共 12 条');
+  });
+
+  it('selectable 时首列是勾选框，勾一行回传主键与整行', async () => {
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, selectable: true, selectedKeys: [] },
+    });
+    // 表头一个「本页全选」，每行一个
+    const boxes = wrapper.findAllComponents(Checkbox);
+    expect(boxes).toHaveLength(3);
+
+    boxes[1]!.vm.$emit('change', true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.emitted('selectionChange')?.[0]).toEqual([['B-1'], [rows[0]]]);
+  });
+
+  it('表头勾选把本页全选，再点一次全不选', async () => {
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, selectable: true, selectedKeys: ['B-1'] },
+    });
+    const header = wrapper.findAllComponents(Checkbox)[0]!;
+    // 只选中了一条：表头是 indeterminate，不是勾满
+    expect(header.props('indeterminate')).toBe(true);
+
+    header.vm.$emit('change', true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.emitted('selectionChange')?.[0]?.[0]).toEqual(['B-1', 'B-2']);
+
+    await wrapper.setProps({ selectedKeys: ['B-1', 'B-2'] });
+    wrapper.findAllComponents(Checkbox)[0]!.vm.$emit('change', false);
+    expect(wrapper.emitted('selectionChange')?.[1]?.[0]).toEqual([]);
+  });
+
+  it('选中后出现批量栏，按钮回传 key 与选中行，清空回传空数组', async () => {
+    const wrapper = mount(ListPage, {
+      props: {
+        ...baseProps,
+        selectable: true,
+        selectedKeys: ['B-2'],
+        batchActions: [{ key: 'export', label: '导出选中' }],
+      },
+    });
+    const bar = wrapper.find('.tds-batch-bar');
+    expect(bar.text()).toContain('已选 1 条');
+
+    await bar.findAll('button')[0]!.trigger('click');
+    expect(wrapper.emitted('batchAction')?.[0]).toEqual(['export', [rows[1]]]);
+
+    await bar.findAll('button')[1]!.trigger('click');
+    expect(wrapper.emitted('selectionChange')?.[0]).toEqual([[], []]);
+  });
+
+  it('没开 selectable 不出勾选框，也不会凭空出现批量栏', () => {
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, selectedKeys: ['B-1'], batchActions: [{ key: 'x', label: '导出' }] },
+    });
+    expect(wrapper.find('.tds-table-check').exists()).toBe(false);
+    expect(wrapper.find('.tds-batch-bar').exists()).toBe(false);
   });
 });
 

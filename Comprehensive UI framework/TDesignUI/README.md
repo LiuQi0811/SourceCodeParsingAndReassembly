@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，337 个用例）
+npm test                          # 跑全部单测（三个 project，350 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -142,7 +142,7 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 2. `packages/demo-domain/src/<key>-api.ts`：`<ENTITY>_API_PATH`、`to<Entity>Item()` 容错映射、`fetch<Entity>s()`、`get<Entity>(id)`（没配后端从样例里找，配了走 `GET /<path>/:id`，404 退化成 `null`）。
 3. `packages/demo-domain/src/<key>-store.ts`：单例，`hasApiBackend() ? fetch<Entity>s : undefined` 决定走接口还是走样例。
 4. `packages/demo-domain/src/<key>.test.ts`：筛选、汇总、编号、状态机增删改、订阅、校验（含数字 / 日期字段）、接口回包映射、按编号取单条共 23 条用例（含远端分页状态机），生成即可跑。
-5. `apps/vue/src/pages/<Name>Page.vue` 与 `apps/react/src/pages/<Name>Page.tsx`：`ListPage` 声明列 / 筛选 / 操作 + `#toolbar` 里的「新建」+ `FormSection` 新建/编辑共用弹层，约 334 / 348 行（含关联字段的候选项加载与行点击跳转）。
+5. `apps/vue/src/pages/<Name>Page.vue` 与 `apps/react/src/pages/<Name>Page.tsx`：`ListPage` 声明列 / 筛选 / 操作 / 批量操作 + `#toolbar` 里的「新建」与「导出 CSV」+ `FormSection` 新建/编辑共用弹层，约 382 / 396 行（含关联字段的候选项加载、行点击跳转与勾选状态）。
 6. `apps/vue/src/pages/<Entity>DetailPage.vue` 与 `apps/react/src/pages/<Entity>DetailPage.tsx`：只读详情（78 / 87 行），`get<Entity>(id)` + loading / ready / missing / error 四态，字段全部由 spec 推导。
 7. 路由登记：`demo-domain` 的 `ROUTES`、两端 `router` 的 import 与页面映射，各插一行；详情页另插 `gen:feature detail imports` / `detail routes` 两处。
 
@@ -175,7 +175,20 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 
 跑起来的样子：列表点行 → `/tickets/:id` → 真后端拿一条 → 字段铺开；手改 URL 成 `T-NOPE` 是「没有这条记录」，把 mock 停掉则是 error 态加「返回列表」。两端都验证过：`GET /api/tickets/T-1` 回 200、`/api/tickets/NOPE` 回 404。
 
-代价很清楚：详情页只读，改还是回列表弹层；`get<Entity>(id)` 两端各一次往返，没有缓存也没有预取。结构性缺口只剩**批量操作 / 导出**、**跨字段联动与唯一键之外的业务校验**、**远程搜索型下拉**。
+代价很清楚：详情页只读，改还是回列表弹层；`get<Entity>(id)` 两端各一次往返，没有缓存也没有预取。
+
+### 批量操作与导出
+
+单条删够了之后，真正的日常是「这批都不要了」和「导出来发给财务」。这两件事的共同点是「先说清操作对象」，所以先补多选：
+
+- `ListPage` 多了 `selectable` / `selectedKeys` / `batchActions`：首列出现勾选框，表头那个是**本页全选**（已选一部分时是半选态），并**不动其它页已选的键**——翻页之后选择还在，这是「跨页选一批」的前提。
+- 选中之后表格上方浮出一条批量栏：「已选 N 条」+ 声明的批量按钮 + 清空。按钮同样只回传 `key` 与选中行，带 `confirm` 的走二次确认（文案拿得到条数）。
+- 页面侧只加一段状态：`selectedKeys`（受控）、`batchActions`（按写权限给不给）、`onBatchAction`（逐条走 `remove<Entity>`，成功后清空选择）。
+- 导出不新增任何业务代码：**表头就是列定义的 `label`，取值就是列的 `text` / `tag`**。选了行就导选中的，没选就导当前页；`shared` 新增 `toCsv`（RFC 4180 转义）+ `downloadCsv`（加 UTF-8 BOM，Excel 打开中文不乱码），`csvStamp()` 拼文件名日期。
+
+写权限照旧管到底：`viewer` 看不到批量栏（`batchActions` 为空），也看不到单行「删除」；`admin` 删完立刻发 `DELETE /api/tickets/:id`，失败时列表保留旧数据并显示错误。实测：14 条 → 删一条 → `204`，再查 `total` 变 13，重启 mock 回到种子。
+
+代价：导出只覆盖**当前页**（远端模式下就是这一页 10 条），「导出全部筛选结果」需要分页拉全量，生成器还没做；批量删除是逐条串行请求，没有批量接口，也没有事务语义——第 3 条失败时前 2 条已经删了，界面会提示但不会回滚。结构性缺口只剩**导出全量 / 批量接口**、**跨字段联动与唯一键之外的业务校验**、**远程搜索型下拉**。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -439,19 +452,19 @@ VITE_API_BASE=http://localhost:8080/api
 
 跨框架的**渲染**没法共享，所以 ui-kit 不追求「一份代码两端跑」，它共享的是**组件契约**：同一组 props 名字与语义，两端各写一份实现，样式全部来自 `@tdesignui/theme`，谁都不许在页面里再拼一遍骨架。
 
-| 组件            | props                                                                                                                                                           | 用在哪儿                                           |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `PageHero`      | `title` / `subtitle?`                                                                                                                                           | 三个页面的标题区                                   |
-| `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                                                                                        | 页面顶部的数字概览（一栏多块）                     |
-| `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调                                                                    | 筛选区、新建页、编辑弹层的分类与状态               |
-| `EmptyState`    | `description`                                                                                                                                                   | 列表空态 / 加载失败的兜底文案                      |
-| `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                                                                                               | 404 页、渲染崩溃页                                 |
-| `ErrorBoundary` | `title?` / `description?`（包住子树，Vue 用 `onErrorCaptured`、React 用类组件）                                                                                 | 两端 `App` 里包住 `router-view`                    |
-| `AppShell`      | `product` / `stackLabel?` / `hint?` + 导航插槽 + 内容插槽                                                                                                       | 应用外壳：导航、主题开关、页脚、边界               |
-| `ListPage`      | `title` / `stats?` / `query?` / `columns` / `rows` / `rowKey` / `actions?` / `rowClickable?` / 分页与状态 + 回调 + `#toolbar`                                   | 列表页：概览、筛选、表格、分页、空态错误态一次排好 |
-| `DetailPage`    | `title` / `subtitle?` / `backLabel` / `fields: DetailField[]` / `status`（`loading` / `ready` / `error` / `missing`）/ `error?` / `missingText?` + 返回回调     | 只读详情：标题、返回、字段网格、四态切换           |
-| `QueryBar`      | `fields: QueryField[]`（`input` / `tags` 两种字段）/ `resetLabel?` + 变更回调                                                                                   | 查询区，被 `ListPage` 复用，也可单独用在非列表页   |
-| `FormSection`   | `fields: FormField[]`（`input` 可带 `inputType: text/password/number/date/textarea`、`tags`）/ `hint?` / `error?` / `submitting?` / 提交取消文案 + 字段变更回调 | 新建 / 编辑表单：字段、错误回填、保存取消一次排好  |
+| 组件            | props                                                                                                                                                                             | 用在哪儿                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `PageHero`      | `title` / `subtitle?`                                                                                                                                                             | 三个页面的标题区                                         |
+| `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                                                                                                          | 页面顶部的数字概览（一栏多块）                           |
+| `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调                                                                                      | 筛选区、新建页、编辑弹层的分类与状态                     |
+| `EmptyState`    | `description`                                                                                                                                                                     | 列表空态 / 加载失败的兜底文案                            |
+| `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                                                                                                                 | 404 页、渲染崩溃页                                       |
+| `ErrorBoundary` | `title?` / `description?`（包住子树，Vue 用 `onErrorCaptured`、React 用类组件）                                                                                                   | 两端 `App` 里包住 `router-view`                          |
+| `AppShell`      | `product` / `stackLabel?` / `hint?` + 导航插槽 + 内容插槽                                                                                                                         | 应用外壳：导航、主题开关、页脚、边界                     |
+| `ListPage`      | `title` / `stats?` / `query?` / `columns` / `rows` / `rowKey` / `actions?` / `rowClickable?` / `selectable?` / `selectedKeys?` / `batchActions?` + 分页与状态 + 回调 + `#toolbar` | 列表页：概览、筛选、表格、多选、分页、空态错误态一次排好 |
+| `DetailPage`    | `title` / `subtitle?` / `backLabel` / `fields: DetailField[]` / `status`（`loading` / `ready` / `error` / `missing`）/ `error?` / `missingText?` + 返回回调                       | 只读详情：标题、返回、字段网格、四态切换                 |
+| `QueryBar`      | `fields: QueryField[]`（`input` / `tags` 两种字段）/ `resetLabel?` + 变更回调                                                                                                     | 查询区，被 `ListPage` 复用，也可单独用在非列表页         |
+| `FormSection`   | `fields: FormField[]`（`input` 可带 `inputType: text/password/number/date/textarea`、`tags`）/ `hint?` / `error?` / `submitting?` / 提交取消文案 + 字段变更回调                   | 新建 / 编辑表单：字段、错误回填、保存取消一次排好        |
 
 ```ts
 // 两端入口不同，组件名与 props 完全一样
@@ -632,20 +645,20 @@ onUnmounted(stop);
 
 | 部分                                                                                                                | 行数 | 重复情况                         |
 | ------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth）                           | 796  | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv）                     | 843  | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets 三件套 / customers 三件套） | 2053 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                 | 1476 | props 契约单一来源，渲染各写一份 |
-| 单测（18 个 test 文件，337 个用例：领域 + 两端组件 + 生成物）                                                       | 3529 | 只测 packages，两端共用          |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                 | 1666 | props 契约单一来源，渲染各写一份 |
+| 单测（19 个 test 文件，350 个用例：领域 + 两端组件 + 生成物）                                                       | 3675 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                    | 533  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                            | 1452 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                               | 1507 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                            | 1572 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                               | 1603 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3027 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）5093 行 + 3529 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3580 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）5330 行 + 3675 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 70 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 23 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 78 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 23 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 
@@ -673,9 +686,9 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表页、表单页、详情页、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是乐观更新与冲突处理、refresh token、字段级权限、i18n、e2e。
+- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + CSV 导出）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是乐观更新与冲突处理、refresh token、字段级权限、i18n、e2e。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
-- 生成器还不支持**批量操作 / 导出**：列表只有单行操作与行点击进详情，没有多选与「导出当前筛选」。关联字段（`type: 'relation'`）已经补齐，但只做单选 + 一次拉 100 条候选，没有远程搜索、多选与级联；详情页只读，改仍在列表弹层。
+- 生成器还不支持**导出全量 / 批量接口**：多选与批量删除、本页 CSV 导出已经就位，但「导出全部筛选结果」要分页拉全量，批量删除是逐条串行请求、没有事务语义。关联字段（`type: 'relation'`）已经补齐，但只做单选 + 一次拉 100 条候选，没有远程搜索、多选与级联；详情页只读，改仍在列表弹层。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
 - demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。
 - 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。

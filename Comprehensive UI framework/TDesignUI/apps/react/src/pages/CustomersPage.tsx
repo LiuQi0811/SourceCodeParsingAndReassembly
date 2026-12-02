@@ -4,6 +4,7 @@ import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
 import type {
   FormField,
   ListAction,
+  ListBatchAction,
   ListColumn,
   QueryField,
   StatItem,
@@ -32,7 +33,7 @@ import {
   type CustomerLevelFilter,
   type CustomerStatusFilter,
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
@@ -146,6 +147,46 @@ export default function CustomersPage() {
         },
       ]
     : [];
+
+  /*
+   * 多选与导出：勾选状态留在页面（列表组件只回传主键），
+   * 批量删除逐条走同一套写入链路，导出直接借列定义的表头与取值函数。
+   */
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const batchActions: ListBatchAction[] = canWrite
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+        },
+      ]
+    : [];
+
+  const onBatchAction = async (key: string, picked: CustomerItem[]) => {
+    if (!canWrite || key !== 'delete') return;
+    for (const row of picked) await store.removeCustomer(row.id);
+    setSelectedKeys([]);
+  };
+
+  const exportCsv = () => {
+    const { rows } = snapshot.result;
+    const picked =
+      selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
+    const header = columns.map((column) => column.label);
+    const body = picked.map((row) =>
+      columns.map((column) =>
+        column.tag
+          ? column.tag(row).text
+          : column.text
+            ? column.text(row)
+            : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+      ),
+    );
+    downloadCsv(`customers-${csvStamp()}.csv`, toCsv([header, ...body]));
+  };
 
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editingId, setEditingId] = useState('');
@@ -313,6 +354,11 @@ export default function CustomersPage() {
         error={snapshot.error}
         emptyText="没有匹配的客户，试试放宽筛选条件"
         rowClickable
+        selectable
+        selectedKeys={selectedKeys}
+        batchActions={batchActions}
+        onSelectionChange={(keys) => setSelectedKeys(keys)}
+        onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/customers/' + row.id)}
         onFilterChange={onFilter}
         onFilterReset={() => store.reset()}
@@ -320,11 +366,16 @@ export default function CustomersPage() {
         onRetry={() => void store.refresh()}
         onAction={onAction}
         toolbar={
-          canWrite ? (
-            <Button theme="primary" onClick={openCreate}>
-              新建客户
+          <>
+            {canWrite ? (
+              <Button theme="primary" onClick={openCreate}>
+                新建客户
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={exportCsv}>
+              导出 CSV
             </Button>
-          ) : null
+          </>
         }
       />
 

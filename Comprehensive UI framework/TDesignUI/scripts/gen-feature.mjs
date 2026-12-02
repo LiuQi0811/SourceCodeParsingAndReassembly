@@ -1512,6 +1512,7 @@ import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
 import type {
   FormField,
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
+  ListBatchAction,
   ListColumn,
   QueryField,
   StatItem,
@@ -1535,7 +1536,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRouter } from 'vue-router';
 
@@ -1635,6 +1636,49 @@ const actions = computed<ListAction<${entity}Item>[]>(() =>
 );
 
 const rowKey = (row: ${entity}Item) => row.id;
+
+/*
+ * 多选与导出：勾选状态留在页面（列表组件只回传主键），
+ * 批量删除逐条走同一套写入链路，导出直接借列定义的表头与取值函数。
+ */
+const selectedKeys = ref<string[]>([]);
+const batchActions = computed<ListBatchAction[]>(() =>
+  canWrite.value
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
+        },
+      ]
+    : [],
+);
+
+async function onBatchAction(key: string, rows: ${entity}Item[]) {
+  if (!canWrite.value || key !== 'delete') return;
+  for (const row of rows) await store.remove${entity}(row.id);
+  selectedKeys.value = [];
+}
+
+function exportCsv() {
+  const { rows } = snapshot.value.result;
+  const picked = selectedKeys.value.length > 0
+    ? rows.filter((row) => selectedKeys.value.includes(row.id))
+    : rows;
+  const header = columns.map((column) => column.label);
+  const body = picked.map((row) =>
+    columns.map((column) =>
+      column.tag
+        ? column.tag(row).text
+        : column.text
+          ? column.text(row)
+          : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+    ),
+  );
+  downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, toCsv([header, ...body]));
+}
 
 function onFilter(key: string, value: string) {
   if (key === 'keyword') store.setKeyword(value);
@@ -1782,6 +1826,11 @@ async function save() {
     :error="snapshot.error"
     empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
     row-clickable
+    selectable
+    :selected-keys="selectedKeys"
+    :batch-actions="batchActions"
+    @selection-change="(keys) => (selectedKeys = keys)"
+    @batch-action="onBatchAction"
     @row-click="(row) => router.push('/${n.fileBase}/' + row.id)"
     @filter-change="onFilter"
     @filter-reset="store.reset()"
@@ -1791,6 +1840,7 @@ async function save() {
   >
     <template #toolbar>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建${entityLabel}</t-button>
+      <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
     </template>
   </ListPage>
 
@@ -1876,6 +1926,7 @@ import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
 import type {
   FormField,
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
+  ListBatchAction,
   ListColumn,
   QueryField,
   StatItem,
@@ -1899,7 +1950,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
@@ -1997,6 +2048,46 @@ ${fields
         },
       ]
     : [];
+
+  /*
+   * 多选与导出：勾选状态留在页面（列表组件只回传主键），
+   * 批量删除逐条走同一套写入链路，导出直接借列定义的表头与取值函数。
+   */
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const batchActions: ListBatchAction[] = canWrite
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
+        },
+      ]
+    : [];
+
+  const onBatchAction = async (key: string, picked: ${entity}Item[]) => {
+    if (!canWrite || key !== 'delete') return;
+    for (const row of picked) await store.remove${entity}(row.id);
+    setSelectedKeys([]);
+  };
+
+  const exportCsv = () => {
+    const { rows } = snapshot.result;
+    const picked =
+      selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
+    const header = columns.map((column) => column.label);
+    const body = picked.map((row) =>
+      columns.map((column) =>
+        column.tag
+          ? column.tag(row).text
+          : column.text
+            ? column.text(row)
+            : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+      ),
+    );
+    downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, toCsv([header, ...body]));
+  };
 
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editingId, setEditingId] = useState('');
@@ -2138,6 +2229,11 @@ ${inputType}
         error={snapshot.error}
         emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
         rowClickable
+        selectable
+        selectedKeys={selectedKeys}
+        batchActions={batchActions}
+        onSelectionChange={(keys) => setSelectedKeys(keys)}
+        onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/${n.fileBase}/' + row.id)}
         onFilterChange={onFilter}
         onFilterReset={() => store.reset()}
@@ -2145,11 +2241,16 @@ ${inputType}
         onRetry={() => void store.refresh()}
         onAction={onAction}
         toolbar={
-          canWrite ? (
-            <Button theme="primary" onClick={openCreate}>
-              新建${entityLabel}
+          <>
+            {canWrite ? (
+              <Button theme="primary" onClick={openCreate}>
+                新建${entityLabel}
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={exportCsv}>
+              导出 CSV
             </Button>
-          ) : null
+          </>
         }
       />
 

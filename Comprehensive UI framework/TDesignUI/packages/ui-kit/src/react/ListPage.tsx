@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Alert, Button, Card, Pagination, Popconfirm, Tag } from 'tdesign-react';
+import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
 import { EmptyState } from './EmptyState';
 import { PageHero } from './PageHero';
@@ -42,6 +42,9 @@ export function ListPage<T>({
   note,
   noteAction,
   rowClickable = false,
+  selectable = false,
+  selectedKeys = [],
+  batchActions = [],
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -50,10 +53,42 @@ export function ListPage<T>({
   onAction,
   onNoteAction,
   onRowClick,
+  onSelectionChange,
+  onBatchAction,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const showPager = total > pageSize && pageSize > 0;
   const showLoading = status === 'loading' && rows.length === 0;
+
+  // 选中状态是受控的：组件只算「这一下该变成什么」，记不记得住交给页面
+  const selectedSet = new Set(selectedKeys);
+  const pageKeys = rows.map((row) => rowKey(row));
+  const allSelected = pageKeys.length > 0 && pageKeys.every((key) => selectedSet.has(key));
+  const someSelected = !allSelected && pageKeys.some((key) => selectedSet.has(key));
+  const selectedRows = rows.filter((row) => selectedSet.has(rowKey(row)));
+
+  const emitSelection = (keys: string[]) => {
+    onSelectionChange?.(
+      keys,
+      rows.filter((row) => keys.includes(rowKey(row))),
+    );
+  };
+
+  const toggleRow = (row: T) => {
+    const key = rowKey(row);
+    const next = selectedSet.has(key)
+      ? selectedKeys.filter((item) => item !== key)
+      : [...selectedKeys, key];
+    emitSelection([...next]);
+  };
+
+  /** 表头那个勾：本页全选 / 全不选，不动其它页已经选中的键 */
+  const togglePage = () => {
+    const next = allSelected
+      ? selectedKeys.filter((key) => !pageKeys.includes(key))
+      : [...new Set([...selectedKeys, ...pageKeys])];
+    emitSelection(next);
+  };
 
   return (
     <div className="tds-page">
@@ -92,11 +127,58 @@ export function ListPage<T>({
 
           {rows.length === 0 && status === 'ready' ? <EmptyState description={emptyText} /> : null}
 
+          {/* 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 */}
+          {selectable && selectedKeys.length > 0 ? (
+            <div className="tds-batch-bar">
+              <span className="tds-hint">已选 {selectedKeys.length} 条</span>
+              {batchActions.map((action) =>
+                action.confirm ? (
+                  <Popconfirm
+                    key={action.key}
+                    content={action.confirm(selectedRows.length)}
+                    theme="danger"
+                    onConfirm={() => onBatchAction?.(action.key, selectedRows)}
+                  >
+                    <Button
+                      theme={action.theme ?? 'default'}
+                      variant={action.variant ?? 'outline'}
+                      size="small"
+                    >
+                      {action.label}
+                    </Button>
+                  </Popconfirm>
+                ) : (
+                  <Button
+                    key={action.key}
+                    theme={action.theme ?? 'default'}
+                    variant={action.variant ?? 'outline'}
+                    size="small"
+                    onClick={() => onBatchAction?.(action.key, selectedRows)}
+                  >
+                    {action.label}
+                  </Button>
+                ),
+              )}
+              <Button variant="text" size="small" onClick={() => emitSelection([])}>
+                清空选择
+              </Button>
+            </div>
+          ) : null}
+
           {rows.length > 0 ? (
             <div className="tds-table-wrap">
               <table className="tds-table">
                 <thead>
                   <tr>
+                    {selectable ? (
+                      <th className="tds-table-check">
+                        <Checkbox
+                          checked={allSelected}
+                          indeterminate={someSelected}
+                          onChange={togglePage}
+                        />
+                      </th>
+                    ) : null}
                     {columns.map((column) => (
                       <th
                         key={column.key}
@@ -116,6 +198,17 @@ export function ListPage<T>({
                       className={rowClickable ? 'is-clickable' : undefined}
                       onClick={rowClickable ? () => onRowClick?.(row) : undefined}
                     >
+                      {selectable ? (
+                        <td
+                          className="tds-table-check"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <Checkbox
+                            checked={selectedSet.has(rowKey(row))}
+                            onChange={() => toggleRow(row)}
+                          />
+                        </td>
+                      ) : null}
                       {columns.map((column) => (
                         <td key={column.key} data-align={column.align ?? 'left'}>
                           {column.tag ? (

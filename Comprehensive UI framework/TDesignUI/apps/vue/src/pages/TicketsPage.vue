@@ -4,6 +4,7 @@ import type {
   FormField,
   FormSelectOption,
   ListAction,
+  ListBatchAction,
   ListColumn,
   QueryField,
   StatItem,
@@ -35,7 +36,7 @@ import {
   type TicketPriorityFilter,
   type TicketStatusFilter,
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRouter } from 'vue-router';
 
@@ -145,6 +146,50 @@ const actions = computed<ListAction<TicketItem>[]>(() =>
 );
 
 const rowKey = (row: TicketItem) => row.id;
+
+/*
+ * 多选与导出：勾选状态留在页面（列表组件只回传主键），
+ * 批量删除逐条走同一套写入链路，导出直接借列定义的表头与取值函数。
+ */
+const selectedKeys = ref<string[]>([]);
+const batchActions = computed<ListBatchAction[]>(() =>
+  canWrite.value
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+        },
+      ]
+    : [],
+);
+
+async function onBatchAction(key: string, rows: TicketItem[]) {
+  if (!canWrite.value || key !== 'delete') return;
+  for (const row of rows) await store.removeTicket(row.id);
+  selectedKeys.value = [];
+}
+
+function exportCsv() {
+  const { rows } = snapshot.value.result;
+  const picked =
+    selectedKeys.value.length > 0
+      ? rows.filter((row) => selectedKeys.value.includes(row.id))
+      : rows;
+  const header = columns.map((column) => column.label);
+  const body = picked.map((row) =>
+    columns.map((column) =>
+      column.tag
+        ? column.tag(row).text
+        : column.text
+          ? column.text(row)
+          : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+    ),
+  );
+  downloadCsv(`tickets-${csvStamp()}.csv`, toCsv([header, ...body]));
+}
 
 function onFilter(key: string, value: string) {
   if (key === 'keyword') store.setKeyword(value);
@@ -328,6 +373,11 @@ async function save() {
     :error="snapshot.error"
     empty-text="没有匹配的工单，试试放宽筛选条件"
     row-clickable
+    selectable
+    :selected-keys="selectedKeys"
+    :batch-actions="batchActions"
+    @selection-change="(keys) => (selectedKeys = keys)"
+    @batch-action="onBatchAction"
     @row-click="(row) => router.push('/tickets/' + row.id)"
     @filter-change="onFilter"
     @filter-reset="store.reset()"
@@ -337,6 +387,7 @@ async function save() {
   >
     <template #toolbar>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建工单</t-button>
+      <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
     </template>
   </ListPage>
 

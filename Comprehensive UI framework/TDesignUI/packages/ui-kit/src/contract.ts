@@ -83,6 +83,18 @@ export interface QueryTagsField {
 export type QueryField = QueryInputField | QueryTagsField;
 
 /**
+ * 批量操作：只有选中行数不为 0 时才出现。
+ * confirm 收选中条数，返回一句二次确认文案；没有就不确认。
+ */
+export interface ListBatchAction {
+  key: string;
+  label: string;
+  theme?: 'primary' | 'default' | 'danger';
+  variant?: 'text' | 'outline' | 'base' | 'dashed';
+  confirm?: (count: number) => string;
+}
+
+/**
  * 列表页：标题区 + 概览条 + 查询区 + 表格 + 分页 + 空态/错误态 + 底部说明。
  * 页面只声明「有哪些列、哪些操作、哪些筛选」，排列组合归组件。
  */
@@ -111,6 +123,12 @@ export interface ListPageProps<T> {
   noteAction?: string;
   /** 整行可点：有详情页时打开，光标与键盘提示都跟着变 */
   rowClickable?: boolean;
+  /** 多选：首列出现勾选框，表头那个是「本页全选」 */
+  selectable?: boolean;
+  /** 已选主键，受控；组件只负责渲染与回传，记不记得住由调用方决定 */
+  selectedKeys?: readonly string[];
+  /** 批量操作：有选中行时才在表格上方出现一条操作栏 */
+  batchActions?: readonly ListBatchAction[];
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -122,6 +140,10 @@ export interface ListPageHandlers<T> {
   onAction?: (key: string, row: T) => void;
   onNoteAction?: () => void;
   onRowClick?: (row: T) => void;
+  /** 勾选变化：给的是全量主键，以及本页里命中的行（调用方不必再按 id 回查） */
+  onSelectionChange?: (keys: string[], rows: T[]) => void;
+  /** 批量操作：rows 是选中行里本页能找到的那些 */
+  onBatchAction?: (key: string, rows: T[]) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

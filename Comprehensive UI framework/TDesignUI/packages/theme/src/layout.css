@@ -445,6 +445,23 @@
   margin-bottom: 12px;
 }
 
+/* 选中一条之后出现的批量栏：数字在左，按钮跟着，清空在最后 */
+.tds-batch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-brand-surface);
+}
+
+/* 勾选列只占一个控件宽，不参与内容对齐 */
+.tds-table-check {
+  width: 44px;
+}
+
 /* 窄屏时横向滚动，列不被压扁 */
 .tds-table-wrap {
   overflow-x: auto;

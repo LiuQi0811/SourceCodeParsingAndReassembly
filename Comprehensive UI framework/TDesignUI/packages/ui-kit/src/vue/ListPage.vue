@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { computed } from 'vue';
-import { Alert, Button, Card, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
+import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
 import type { ListColumn, ListPageProps } from '../contract';
 import EmptyState from './EmptyState.vue';
 import PageHero from './PageHero.vue';
@@ -28,6 +28,9 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   note: '',
   noteAction: '',
   rowClickable: false,
+  selectable: false,
+  selectedKeys: () => [],
+  batchActions: () => [],
 });
 
 const emit = defineEmits<{
@@ -38,7 +41,50 @@ const emit = defineEmits<{
   action: [key: string, row: T];
   noteAction: [];
   rowClick: [row: T];
+  selectionChange: [keys: string[], rows: T[]];
+  batchAction: [key: string, rows: T[]];
 }>();
+
+const selectedSet = computed(() => new Set(props.selectedKeys));
+const pageKeys = computed(() => props.rows.map((row) => props.rowKey(row)));
+const allSelected = computed(
+  () => pageKeys.value.length > 0 && pageKeys.value.every((key) => selectedSet.value.has(key)),
+);
+const someSelected = computed(
+  () => !allSelected.value && pageKeys.value.some((key) => selectedSet.value.has(key)),
+);
+/** 选中行里本页找得到的那些：跨页选中的行不在本页，批量操作也就不该动它 */
+const selectedRows = computed(() =>
+  props.rows.filter((row) => selectedSet.value.has(props.rowKey(row))),
+);
+
+function isSelected(row: T): boolean {
+  return selectedSet.value.has(props.rowKey(row));
+}
+
+function emitSelection(keys: string[]) {
+  emit(
+    'selectionChange',
+    keys,
+    props.rows.filter((row) => keys.includes(props.rowKey(row))),
+  );
+}
+
+function toggleRow(row: T) {
+  const key = props.rowKey(row);
+  const next = selectedSet.value.has(key)
+    ? props.selectedKeys.filter((item) => item !== key)
+    : [...props.selectedKeys, key];
+  emitSelection([...next]);
+}
+
+/** 表头那个勾：本页全选 / 全不选，不动其它页已经选中的键 */
+function togglePage() {
+  const next = allSelected.value
+    ? props.selectedKeys.filter((key) => !pageKeys.value.includes(key))
+    : [...new Set([...props.selectedKeys, ...pageKeys.value])];
+  emitSelection(next);
+}
 
 const totalPages = computed(() =>
   props.pageSize > 0 ? Math.max(1, Math.ceil(props.total / props.pageSize)) : 1,
@@ -88,6 +134,37 @@ function visibleActions(row: T) {
           <Button size="small" variant="outline" @click="emit('retry')">重试</Button>
         </div>
 
+        <!-- 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 -->
+        <div v-if="props.selectable && props.selectedKeys.length > 0" class="tds-batch-bar">
+          <span class="tds-hint">已选 {{ props.selectedKeys.length }} 条</span>
+          <template v-for="action in props.batchActions" :key="action.key">
+            <Popconfirm
+              v-if="action.confirm"
+              :content="action.confirm(props.selectedRows.length)"
+              theme="danger"
+              @confirm="emit('batchAction', action.key, selectedRows)"
+            >
+              <Button
+                :theme="action.theme ?? 'default'"
+                :variant="action.variant ?? 'outline'"
+                size="small"
+              >
+                {{ action.label }}
+              </Button>
+            </Popconfirm>
+            <Button
+              v-else
+              :theme="action.theme ?? 'default'"
+              :variant="action.variant ?? 'outline'"
+              size="small"
+              @click="emit('batchAction', action.key, selectedRows)"
+            >
+              {{ action.label }}
+            </Button>
+          </template>
+          <Button variant="text" size="small" @click="emitSelection([])">清空选择</Button>
+        </div>
+
         <EmptyState
           v-if="props.rows.length === 0 && props.status === 'ready'"
           :description="props.emptyText"
@@ -97,6 +174,13 @@ function visibleActions(row: T) {
           <table class="tds-table">
             <thead>
               <tr>
+                <th v-if="props.selectable" class="tds-table-check">
+                  <Checkbox
+                    :checked="allSelected"
+                    :indeterminate="someSelected"
+                    @change="togglePage"
+                  />
+                </th>
                 <th
                   v-for="column in props.columns"
                   :key="column.key"
@@ -115,6 +199,9 @@ function visibleActions(row: T) {
                 :class="{ 'is-clickable': props.rowClickable }"
                 @click="props.rowClickable && emit('rowClick', row)"
               >
+                <td v-if="props.selectable" class="tds-table-check" @click.stop>
+                  <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
+                </td>
                 <td
                   v-for="column in props.columns"
                   :key="column.key"
