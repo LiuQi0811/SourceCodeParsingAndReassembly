@@ -231,3 +231,9 @@ export function goBack(fallback: string = TAB_PATHS.message) {
 		uni.reLaunch({ url: fallback })
 	}
 }
+
+/** 会话已删除或不存在时，提示后统一回消息列表，避免停留空白页 */
+export function goMissingConversation(message: string = '会话不存在', delay: number = 700) {
+	uni.showToast({ title: message, icon: 'none' })
+	setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), delay)
+}

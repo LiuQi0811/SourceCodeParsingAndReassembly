@@ -9,7 +9,7 @@
 		removeGroupMember,
 		setGroupAdmin,
 	} from '@/qq/store'
-	import { goUserDetail } from '@/qq/router'
+	import { goMissingConversation, goUserDetail } from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const convId = ref('')
@@ -19,6 +19,7 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
+		if (!findConversation(convId.value)) goMissingConversation('群聊不存在')
 		manageMode.value = options?.manage === '1'
 	})
 
