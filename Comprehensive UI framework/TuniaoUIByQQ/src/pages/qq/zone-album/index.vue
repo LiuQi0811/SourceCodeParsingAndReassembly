@@ -1556,7 +1556,8 @@
 						:class="{
 							'album-photo--manage': manageMode,
 							'album-photo--selected': isPhotoSelected(photo.id),
-							'album-photo--restored': recentRestoredIds.includes(photo.id),
+							'album-photo--restored':
+								recentRestoredIds.includes(photo.id) && !isPhotoSelected(photo.id),
 						}"
 						@tap="onPhotoTap(photo, index)"
 					>
