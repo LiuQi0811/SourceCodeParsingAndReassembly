@@ -28,6 +28,18 @@ const STORAGE_KEY = 'qq-demo-state'
 const VERSION = 1
 const SAVE_DELAY = 160
 
+function isMoveUndoRecord(undo: ZoneMoveUndoRecord | null | undefined): undo is ZoneMoveUndoRecord {
+	return (
+		!!undo &&
+		typeof undo.userId === 'string' &&
+		typeof undo.fromAlbumId === 'string' &&
+		typeof undo.toAlbumId === 'string' &&
+		Array.isArray(undo.photoIds) &&
+		Array.isArray(undo.fromPhotoIds) &&
+		Array.isArray(undo.toPhotoIds)
+	)
+}
+
 interface PersistedState {
 	version: number
 	savedAt: string
@@ -45,6 +57,8 @@ interface PersistedState {
 	zoneVisitors?: QQZoneVisitor[]
 	zoneBoards?: Record<string, QQGuestbookEntry[]>
 	zoneAlbums?: Record<string, QQZoneAlbum[]>
+	zoneMoveHistory?: ZoneMoveUndoRecord[]
+	/** 旧快照兼容：只有最近一次记录，恢复时并入 history */
 	zoneMoveUndo?: ZoneMoveUndoRecord | null
 	friendRequests: typeof qqStore.friendRequests
 	groupMeta: Record<string, QQGroupMeta>
@@ -90,7 +104,7 @@ function makeSnapshot(): PersistedState {
 		zoneVisitors: qqStore.zoneVisitors,
 		zoneBoards: qqStore.zoneBoards,
 		zoneAlbums: qqStore.zoneAlbums,
-		zoneMoveUndo: qqStore.zoneMoveUndo,
+		zoneMoveHistory: qqStore.zoneMoveHistory,
 		friendRequests: qqStore.friendRequests,
 		groupMeta: qqStore.groupMeta,
 		groupTodos: qqStore.groupTodos,
@@ -191,18 +205,13 @@ function restorePersistedState() {
 				qqStore.zoneAlbums[userId] = JSON.parse(JSON.stringify(albums)) as QQZoneAlbum[]
 			}
 		})
-		// 最近一次移动记录随快照恢复；旧快照没有该字段时保持空，避免出现不可撤销的入口
-		const undo = saved.zoneMoveUndo
-		qqStore.zoneMoveUndo =
-			undo &&
-			typeof undo.userId === 'string' &&
-			typeof undo.fromAlbumId === 'string' &&
-			typeof undo.toAlbumId === 'string' &&
-			Array.isArray(undo.photoIds) &&
-			Array.isArray(undo.fromPhotoIds) &&
-			Array.isArray(undo.toPhotoIds)
-				? undo
-				: null
+		// 移动历史随快照恢复；旧快照只有一条记录时并入数组，最多保留 8 步
+		const history = Array.isArray(saved.zoneMoveHistory)
+			? saved.zoneMoveHistory
+			: saved.zoneMoveUndo
+				? [saved.zoneMoveUndo]
+				: []
+		qqStore.zoneMoveHistory = history.filter(isMoveUndoRecord).slice(-8)
 		// T 版本快照里的照片没有点赞/评论字段，按 photo id 从种子里补默认值，保留已有互动
 		Object.entries(qqStore.zoneAlbums).forEach(([userId, albums]) => {
 			const seeds = initialZoneAlbums[userId] || []

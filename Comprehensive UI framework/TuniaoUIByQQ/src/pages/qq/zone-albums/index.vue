@@ -14,6 +14,7 @@
 		zonePhotoMoveUndoOverview,
 	} from '@/qq/store'
 	import { goDynamicByAlbumReferences, goZoneAlbum } from '@/qq/router'
+	import { LIST_RESTORE_MS } from '@/qq/feedback'
 	import type { QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 
 	const ownerId = 'me'
@@ -26,6 +27,7 @@
 		fromName: string
 		toName: string
 		photos: { id: string; url: string }[]
+		remaining: number
 	} | null>(null)
 	const recentListUndo = ref<{
 		count: number
@@ -70,7 +72,7 @@
 		restoredTimer = setTimeout(() => {
 			recentRestoredAlbum.value = null
 			restoredTimer = null
-		}, 4200)
+		}, LIST_RESTORE_MS)
 	}
 
 	function clearRecentListUndo() {
@@ -94,7 +96,7 @@
 		listUndoTimer = setTimeout(() => {
 			recentListUndo.value = null
 			listUndoTimer = null
-		}, 4200)
+		}, LIST_RESTORE_MS)
 	}
 
 	function openAlbum(album: QQZoneAlbum) {
@@ -383,7 +385,9 @@
 			</view>
 			<view class="albums-undo__body">
 				<text class="albums-undo__title">最近一次移动 · {{ lastMoveUndo.count }} 张</text>
-				<text class="albums-undo__desc">「{{ lastMoveUndo.fromName }}」→「{{ lastMoveUndo.toName }}」</text>
+				<text class="albums-undo__desc">
+					「{{ lastMoveUndo.fromName }}」→「{{ lastMoveUndo.toName }}」{{ lastMoveUndo.remaining > 1 ? ` · 共 ${lastMoveUndo.remaining} 步可撤销` : '' }}
+				</text>
 			</view>
 			<view class="albums-undo__action" @tap.stop="applyListUndo">撤销</view>
 			<text class="albums-undo__chev">›</text>

@@ -32,6 +32,7 @@
 		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
+	import { MOVE_ACTION_MS, MOVE_RESULT_MS, RESTORE_CONFIRM_MS, RESTORE_HIGHLIGHT_MS } from '@/qq/feedback'
 	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goPublishMoment, goZoneAlbum } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
 
@@ -82,6 +83,7 @@
 		albumName: string
 		albumId: string
 		photos: { id: string; url: string }[]
+		remaining: number
 	} | null>(null)
 	const recentRestoredIds = ref<string[]>([])
 	const restoredConfirm = ref<{
@@ -917,6 +919,7 @@
 					albumName: summary.role === 'from' ? summary.toName : summary.fromName,
 					albumId: summary.role === 'from' ? summary.toAlbumId : summary.fromAlbumId,
 					photos: summary.photos,
+					remaining: summary.remaining,
 				}
 			: null
 	}
@@ -930,12 +933,12 @@
 	function showMoveUndo(count: number, targetName: string, targetId: string, synced: number, kept: number) {
 		dismissMoveUndo()
 		moveUndoHint.value = { count, targetName, synced, kept }
-		lastMoveUndo.value = { count, role: 'from', albumName: targetName, albumId: targetId, photos: [] }
+		lastMoveUndo.value = { count, role: 'from', albumName: targetName, albumId: targetId, photos: [], remaining: 1 }
 		refreshLastMoveUndo()
 		moveUndoTimer = setTimeout(() => {
 			moveUndoHint.value = null
 			moveUndoTimer = null
-		}, 8000)
+		}, MOVE_ACTION_MS)
 	}
 
 	function showMoveUndoDone(count: number, filterCleared: boolean) {
@@ -944,7 +947,7 @@
 		moveUndoTimer = setTimeout(() => {
 			moveUndoHint.value = null
 			moveUndoTimer = null
-		}, 2600)
+		}, MOVE_RESULT_MS)
 	}
 
 	function clearRestoredHighlight() {
@@ -960,7 +963,7 @@
 		restoredTimer = setTimeout(() => {
 			recentRestoredIds.value = []
 			restoredTimer = null
-		}, 2600)
+		}, RESTORE_HIGHLIGHT_MS)
 	}
 
 	function clearRestoredConfirm() {
@@ -976,7 +979,7 @@
 		restoredConfirmTimer = setTimeout(() => {
 			restoredConfirm.value = null
 			restoredConfirmTimer = null
-		}, 8000)
+		}, RESTORE_CONFIRM_MS)
 	}
 
 	/** 来源端确认条：点缩略图或整条都打开恢复后的照片，并继续高亮这批恢复范围 */
@@ -1008,7 +1011,7 @@
 		returnTimer = setTimeout(() => {
 			recentReturnTo.value = null
 			returnTimer = null
-		}, 8000)
+		}, RESTORE_CONFIRM_MS)
 	}
 
 	function openReturnedAlbum() {
@@ -1067,6 +1070,7 @@
 		dismissMoveUndo()
 		lastMoveUndo.value = null
 		if (!result) {
+			refreshLastMoveUndo()
 			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
 			return
 		}
@@ -1086,6 +1090,7 @@
 				: `已撤销，${result.restored} 张照片已回到「${result.fromName}」`,
 			icon: 'none',
 		})
+		refreshLastMoveUndo()
 	}
 
 	function pickMoveTarget(albumIdValue: string) {
@@ -1385,7 +1390,9 @@
 					<text class="album-return__title">
 						{{ lastMoveUndo.count }} 张已移入「{{ lastMoveUndo.albumName }}」
 					</text>
-					<text class="album-return__sub">点这里查看照片当前位置</text>
+					<text class="album-return__sub">
+						{{ lastMoveUndo.remaining > 1 ? `点这里查看照片当前位置 · 还有 ${lastMoveUndo.remaining - 1} 步可撤销` : '点这里查看照片当前位置' }}
+					</text>
 				</view>
 				<view class="album-return__actions">
 					<text class="album-return__undo" @tap.stop="applyMoveUndo">撤销</text>
@@ -1416,7 +1423,9 @@
 					<text class="album-return__title">
 						{{ lastMoveUndo.count }} 张刚从「{{ lastMoveUndo.albumName }}」移入
 					</text>
-					<text class="album-return__sub">点这里查看来源相册</text>
+					<text class="album-return__sub">
+						{{ lastMoveUndo.remaining > 1 ? `点这里查看来源相册 · 还有 ${lastMoveUndo.remaining - 1} 步可撤销` : '点这里查看来源相册' }}
+					</text>
 				</view>
 				<view class="album-return__actions">
 					<text class="album-return__undo" @tap.stop="applyMoveUndo">撤销</text>
@@ -1593,7 +1602,9 @@
 						@tap="applyMoveUndo"
 					>
 						<tn-icon name="undo" size="14px" color="#7c5cff" />
-						<text>撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.albumName }}」</text>
+						<text>
+							撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.albumName }}」{{ lastMoveUndo.remaining > 1 ? ` · 还有 ${lastMoveUndo.remaining - 1} 步` : '' }}
+						</text>
 					</view>
 					<view v-if="recentReturnTo" class="album-return" @tap="openReturnedAlbum">
 						<view v-if="returnPhotos.length" class="album-return__thumbs">

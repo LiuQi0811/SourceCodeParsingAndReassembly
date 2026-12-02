@@ -105,8 +105,8 @@ export const qqStore = reactive({
 	// QQ 空间相册，按空间主人分组；本人可管理，好友相册只读展示
 	// 必须深拷贝种子，避免持久化恢复和相册编辑改动模块级初始数据
 	zoneAlbums: JSON.parse(JSON.stringify(initialZoneAlbums)) as Record<string, QQZoneAlbum[]>,
-	// 最近一次跨相册移动，随演示快照持久化，供来源、目标和列表撤销
-	zoneMoveUndo: null as ZoneMoveUndoRecord | null,
+	// 跨相册移动历史，按时间顺序保存，支持从最近一次开始连续撤销
+	zoneMoveHistory: [] as ZoneMoveUndoRecord[],
 })
 
 let seq = 0
@@ -651,12 +651,31 @@ export function removeMessages(convId: string, msgIds: string[]) {
 	return removed
 }
 
-/** 清理当前会话里已经置灰的分享卡片（说说 / 相册 / 照片），返回实际清理数量 */
-export function clearDeletedChatCards(convId: string) {
-	const ids = getMessages(convId)
-		.filter((msg) => msg.type === 'group-card' && msg.card?.deleted)
-		.map((msg) => msg.id)
-	return removeMessages(convId, ids)
+/** 统计失效分享卡片：传入会话只算当前会话，不传则统计全部会话 */
+export function deletedChatCardCount(convId?: string) {
+	if (convId) {
+		return getMessages(convId).filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length
+	}
+	return Object.values(qqStore.messages).reduce(
+		(total, list) =>
+			total + list.filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length,
+		0
+	)
+}
+
+/** 清理失效分享卡片（说说 / 相册 / 照片）：传入会话只清当前会话，不传则清理全部会话 */
+export function clearDeletedChatCards(convId?: string) {
+	const scopes: [string, QQMessage[]][] = convId
+		? [[convId, getMessages(convId)]]
+		: Object.entries(qqStore.messages)
+	let removed = 0
+	for (const [scopeId, list] of scopes) {
+		const ids = list
+			.filter((msg) => msg.type === 'group-card' && msg.card?.deleted)
+			.map((msg) => msg.id)
+		if (ids.length) removed += removeMessages(scopeId, ids)
+	}
+	return removed
 }
 
 /**
@@ -1821,7 +1840,7 @@ export function deleteZoneAlbum(userId: string, albumId: string) {
 	const index = list.findIndex((album) => album.id === albumId)
 	if (index < 0) return false
 	const [album] = list.splice(index, 1)
-	pruneZoneMoveUndo(userId)
+	pruneZoneMoveUndo(userId, [], albumId)
 	syncMomentAlbumSource(userId, album, true)
 	markZoneAlbumChatCardsDeleted(userId, album)
 	return true
@@ -1851,7 +1870,7 @@ export function deleteZonePhoto(userId: string, albumId: string, photoId: string
 	const index = album.photos.findIndex((photo) => photo.id === photoId)
 	if (index < 0) return false
 	const [photo] = album.photos.splice(index, 1)
-	pruneZoneMoveUndo(userId)
+	pruneZoneMoveUndo(userId, [photoId])
 	if (album.coverPhotoId === photoId) album.coverPhotoId = album.photos[0]?.id
 	markZonePhotoChatCardsDeleted(userId, albumId, [photo])
 	syncZoneAlbumChatCards(userId, album)
@@ -1868,7 +1887,7 @@ export function deleteZonePhotos(userId: string, albumId: string, photoIds: stri
 	album.photos = album.photos.filter((photo) => !ids.has(photo.id))
 	const after = album.photos.length
 	if (before === after) return 0
-	pruneZoneMoveUndo(userId)
+	pruneZoneMoveUndo(userId, removed.map((photo) => photo.id))
 	if (!album.photos.some((photo) => photo.id === album.coverPhotoId)) {
 		album.coverPhotoId = album.photos[0]?.id
 	}
@@ -1888,14 +1907,33 @@ export interface ZoneMoveUndoRecord {
 	toCoverPhotoId?: string
 }
 
-export function pruneZoneMoveUndo(userId?: string) {
-	const undo = qqStore.zoneMoveUndo
-	if (!undo || (userId && undo.userId !== userId)) return
-	const from = zoneAlbumById(undo.userId, undo.fromAlbumId)
-	const to = zoneAlbumById(undo.userId, undo.toAlbumId)
-	const stillInTarget = !!to && undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
-	if (from && to && stillInTarget) return
-	qqStore.zoneMoveUndo = null
+/**
+ * 删除照片或相册后处理移动历史：只移除确实被这次删除影响的历史记录，
+ * 避免删掉无关照片时把其他仍可撤销的移动一起作废。
+ */
+export function pruneZoneMoveUndo(userId?: string, removedPhotoIds: string[] = [], removedAlbumId = '') {
+	const history = qqStore.zoneMoveHistory
+	if (!history.length) return
+	const ids = new Set(removedPhotoIds)
+	const affected = history.some((undo) => {
+		if (userId && undo.userId !== userId) return false
+		if (removedAlbumId && (undo.fromAlbumId === removedAlbumId || undo.toAlbumId === removedAlbumId)) {
+			return true
+		}
+		return undo.photoIds.some((id) => ids.has(id))
+	})
+	if (!affected) return
+	if (userId) {
+		qqStore.zoneMoveHistory = history.filter((undo) => {
+			if (undo.userId !== userId) return true
+			if (removedAlbumId && (undo.fromAlbumId === removedAlbumId || undo.toAlbumId === removedAlbumId)) {
+				return false
+			}
+			return !undo.photoIds.some((id) => ids.has(id))
+		})
+	} else {
+		qqStore.zoneMoveHistory = []
+	}
 }
 
 function orderZonePhotos(photos: QQZonePhoto[], orderedIds: string[]) {
@@ -1912,7 +1950,8 @@ export function moveZonePhotos(
 	userId: string,
 	fromAlbumId: string,
 	toAlbumId: string,
-	photoIds: string[]
+	photoIds: string[],
+	remember = true
 ): { moved: number; syncedMoments: number; keptMoments: number } {
 	const empty = { moved: 0, syncedMoments: 0, keptMoments: 0 }
 	if (fromAlbumId === toAlbumId || !photoIds.length) return empty
@@ -1922,15 +1961,18 @@ export function moveZonePhotos(
 	const ids = new Set(photoIds)
 	const moving = from.photos.filter((photo) => ids.has(photo.id))
 	if (!moving.length) return empty
-	qqStore.zoneMoveUndo = {
-		userId,
-		fromAlbumId,
-		toAlbumId,
-		photoIds: moving.map((photo) => photo.id),
-		fromPhotoIds: from.photos.map((photo) => photo.id),
-		toPhotoIds: to.photos.map((photo) => photo.id),
-		fromCoverPhotoId: from.coverPhotoId,
-		toCoverPhotoId: to.coverPhotoId,
+	if (remember) {
+		qqStore.zoneMoveHistory.push({
+			userId,
+			fromAlbumId,
+			toAlbumId,
+			photoIds: moving.map((photo) => photo.id),
+			fromPhotoIds: from.photos.map((photo) => photo.id),
+			toPhotoIds: to.photos.map((photo) => photo.id),
+			fromCoverPhotoId: from.coverPhotoId,
+			toCoverPhotoId: to.coverPhotoId,
+		})
+		if (qqStore.zoneMoveHistory.length > 8) qqStore.zoneMoveHistory.shift()
 	}
 	from.photos = from.photos.filter((photo) => !ids.has(photo.id))
 	if (!from.photos.some((photo) => photo.id === from.coverPhotoId)) {
@@ -1969,21 +2011,22 @@ export function moveZonePhotos(
 
 /**
  * 撤销最近一次相册移动：把照片移回原相册，并按移动前的快照恢复两本相册的照片顺序和封面。
- * 说说来源与聊天卡由反向移动重新同步；若照片已被再次移动或删除，则放弃撤销。
+ * 历史按时间顺序保存，每次撤销最近一步，可连续撤销直到历史清空。
  */
 export function undoZonePhotoMove() {
-	const undo = qqStore.zoneMoveUndo
+	const history = qqStore.zoneMoveHistory
+	const undo = history[history.length - 1]
 	if (!undo) return null
 	const from = zoneAlbumById(undo.userId, undo.fromAlbumId)
 	const to = zoneAlbumById(undo.userId, undo.toAlbumId)
 	const stillInTarget = !!to && undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
 	if (!from || !to || !stillInTarget) {
-		qqStore.zoneMoveUndo = null
+		qqStore.zoneMoveHistory = []
 		return null
 	}
-	const result = moveZonePhotos(undo.userId, undo.toAlbumId, undo.fromAlbumId, undo.photoIds)
+	const result = moveZonePhotos(undo.userId, undo.toAlbumId, undo.fromAlbumId, undo.photoIds, false)
 	if (!result.moved) {
-		qqStore.zoneMoveUndo = null
+		qqStore.zoneMoveHistory = []
 		return null
 	}
 	from.photos = orderZonePhotos(from.photos, undo.fromPhotoIds)
@@ -2000,7 +2043,7 @@ export function undoZonePhotoMove() {
 	}
 	syncZoneAlbumChatCards(undo.userId, from)
 	syncZoneAlbumChatCards(undo.userId, to)
-	qqStore.zoneMoveUndo = null
+	history.pop()
 	return {
 		restored: result.moved,
 		syncedMoments: result.syncedMoments,
@@ -2009,19 +2052,26 @@ export function undoZonePhotoMove() {
 		fromAlbumId: undo.fromAlbumId,
 		toAlbumId: undo.toAlbumId,
 		photoIds: [...undo.photoIds],
+		remaining: history.filter((item) => item.userId === undo.userId).length,
 	}
 }
 
 /** 最近一次移动是否仍可撤销：两本相册都在且照片仍在目标相册 */
 function liveZoneMoveUndo(userId: string) {
-	const undo = qqStore.zoneMoveUndo
+	const history = qqStore.zoneMoveHistory
+	const undo = history[history.length - 1]
 	if (!undo || undo.userId !== userId) return null
 	const from = zoneAlbumById(userId, undo.fromAlbumId)
 	const to = zoneAlbumById(userId, undo.toAlbumId)
 	if (!from || !to) return null
 	const stillInTarget = undo.photoIds.every((id) => to.photos.some((photo) => photo.id === id))
 	if (!stillInTarget) return null
-	return { undo, from, to }
+	return {
+		undo,
+		from,
+		to,
+		remaining: history.filter((item) => item.userId === userId).length,
+	}
 }
 
 /** 查询指定相册是否处在最近一次移动的任一端；来源和目标相册都能拿到撤销摘要 */
@@ -2042,6 +2092,7 @@ export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
 		toName: to.name,
 		role: albumId === from.id ? ('from' as const) : ('to' as const),
 		photos,
+		remaining: live.remaining,
 	}
 }
 
@@ -2060,6 +2111,7 @@ export function zonePhotoMoveUndoOverview(userId: string) {
 		fromName: live.from.name,
 		toName: live.to.name,
 		photos,
+		remaining: live.remaining,
 	}
 }
 

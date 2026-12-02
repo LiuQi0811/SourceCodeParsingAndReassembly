@@ -5,6 +5,7 @@
 		appendMessage,
 		clearDeletedChatCards,
 		conversationDraftOf,
+		deletedChatCardCount,
 		conversationMentionMessages,
 		findConversation,
 		findUser,
@@ -91,6 +92,7 @@
 	const deletedCardCount = computed(
 		() => messages.value.filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length
 	)
+	const allDeletedCardCount = computed(() => deletedChatCardCount())
 	const forwardTargets = computed(() =>
 		sortedConversations.value.filter((item) => item.id !== convId.value)
 	)
@@ -1020,15 +1022,22 @@
 		cleanConfirmOpen.value = false
 	}
 
+	function finishCleanDeletedCards(count: number) {
+		if (conv.value) messages.value = getMessages(conv.value.id)
+		cleanConfirmOpen.value = false
+		if (!count) return
+		uni.showToast({ title: `已清理 ${count} 张失效卡片`, icon: 'none' })
+		scrollToBottom()
+	}
+
 	function confirmCleanDeletedCards() {
 		if (!conv.value || !deletedCardCount.value) return
-		const count = clearDeletedChatCards(conv.value.id)
-		messages.value = getMessages(conv.value.id)
-		cleanConfirmOpen.value = false
-		if (count) {
-			uni.showToast({ title: `已清理 ${count} 张失效卡片`, icon: 'none' })
-			scrollToBottom()
-		}
+		finishCleanDeletedCards(clearDeletedChatCards(conv.value.id))
+	}
+
+	function confirmCleanAllDeletedCards() {
+		if (!allDeletedCardCount.value) return
+		finishCleanDeletedCards(clearDeletedChatCards())
 	}
 
 	function openForwardPicker() {
@@ -1976,6 +1985,14 @@
 			<view class="confirm-box" @tap.stop>
 				<text class="confirm-box__title">清理 {{ deletedCardCount }} 张失效卡片？</text>
 				<text class="confirm-box__sub">这些分享卡片的原内容已被删除，仅移除聊天里的卡片，清理后不可恢复。</text>
+				<view
+					v-if="allDeletedCardCount > deletedCardCount"
+					class="confirm-box__extra"
+					@tap="confirmCleanAllDeletedCards"
+				>
+					<text>清理全部会话的 {{ allDeletedCardCount }} 张</text>
+					<text class="confirm-box__extra-arrow">›</text>
+				</view>
 				<view class="confirm-box__actions">
 					<view class="confirm-box__btn" @tap="closeCleanConfirm">取消</view>
 					<view class="confirm-box__btn confirm-box__btn--danger" @tap="confirmCleanDeletedCards">清理</view>
@@ -4555,6 +4572,22 @@
 		margin-top: 8px;
 		font-size: 11.5px;
 		line-height: 1.5;
+		color: var(--qq-text-3);
+	}
+
+	.confirm-box__extra {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin: 14px -18px 0;
+		padding: 11px 18px;
+		border-top: 1px solid var(--qq-line);
+		font-size: 13px;
+		color: #fa5151;
+	}
+
+	.confirm-box__extra-arrow {
+		font-size: 16px;
 		color: var(--qq-text-3);
 	}
 
