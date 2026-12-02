@@ -137,6 +137,8 @@ export interface ListPageProps<T> {
   sortKey?: string;
   /** 当前排序方向，默认 asc；只在 sortKey 命中某列时显示箭头 */
   sortOrder?: ListSortOrder;
+  /** 不渲染的列 key；空数组就是全显示。存哪儿、记不记住由页面决定 */
+  hiddenColumns?: readonly string[];
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -154,6 +156,8 @@ export interface ListPageHandlers<T> {
   onBatchAction?: (key: string, rows: T[], keys: string[]) => void;
   /** 点了可排序的表头：只给列 key，升序/降序/取消由调用方按当前状态决定 */
   onSortChange?: (key: string) => void;
+  /** 列设置里勾/取消一列：组件只回传 key，隐藏列表与落盘由页面管 */
+  onColumnToggle?: (key: string) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

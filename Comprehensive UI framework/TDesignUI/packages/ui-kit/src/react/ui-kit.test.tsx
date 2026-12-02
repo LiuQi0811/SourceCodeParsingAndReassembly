@@ -495,6 +495,33 @@ describe('ListPage', () => {
     const { container } = render(<ListPage {...baseProps} />);
     expect(container.querySelectorAll('.tds-sort-head')).toHaveLength(0);
   });
+
+  it('列设置：勾掉的列不渲染，标题给出「显示 / 总数」', () => {
+    const { container } = render(<ListPage {...baseProps} hiddenColumns={['amount']} />);
+    expect(Array.from(container.querySelectorAll('th')).map((th) => th.textContent)).toEqual([
+      '账单',
+      '状态',
+    ]);
+    expect(container.querySelector('.tds-column-settings summary')!.textContent).toContain('2/3');
+  });
+
+  it('列设置：勾选回传列 key，只剩一列时不能再取消', () => {
+    const onColumnToggle = vi.fn();
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        hiddenColumns={['amount', 'status']}
+        onColumnToggle={onColumnToggle}
+      />,
+    );
+    const boxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('.tds-column-menu input'),
+    );
+    expect(boxes).toHaveLength(3);
+    fireEvent.click(boxes[2]!);
+    expect(onColumnToggle).toHaveBeenCalledWith('status');
+    expect(boxes[0]!.disabled).toBe(true);
+  });
 });
 
 describe('FormSection', () => {

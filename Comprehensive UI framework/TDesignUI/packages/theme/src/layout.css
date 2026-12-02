@@ -526,6 +526,51 @@
   color: var(--tds-color-primary);
 }
 
+/* 列设置：原生 details 下拉，不依赖弹层组件，键盘也能开 */
+.tds-column-settings {
+  position: relative;
+  margin: 0 0 8px;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-column-settings > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-sm);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.tds-column-settings > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tds-column-settings[open] > summary {
+  color: var(--tds-color-primary);
+  border-color: var(--tds-color-primary);
+}
+
+.tds-column-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+  padding: 10px 12px;
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-sm);
+  background: var(--tds-color-surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+
 .tds-table tbody tr:last-child td {
   border-bottom: none;
 }

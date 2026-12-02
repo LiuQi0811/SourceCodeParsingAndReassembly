@@ -47,6 +47,7 @@ export function ListPage<T>({
   batchActions = [],
   sortKey = '',
   sortOrder = 'asc',
+  hiddenColumns = [],
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -58,10 +59,13 @@ export function ListPage<T>({
   onSelectionChange,
   onBatchAction,
   onSortChange,
+  onColumnToggle,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const showPager = total > pageSize && pageSize > 0;
   const showLoading = status === 'loading' && rows.length === 0;
+  /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
+  const visibleColumns = columns.filter((column) => !hiddenColumns.includes(column.key));
 
   // 选中状态是受控的：组件只算「这一下该变成什么」，记不记得住交给页面
   const selectedSet = new Set(selectedKeys);
@@ -130,6 +134,27 @@ export function ListPage<T>({
 
           {rows.length === 0 && status === 'ready' ? <EmptyState description={emptyText} /> : null}
 
+          {/* 列设置：原生 details，不弹层；勾选只回传 key */}
+          {columns.length > 1 ? (
+            <details className="tds-column-settings">
+              <summary>
+                列设置 · {visibleColumns.length}/{columns.length}
+              </summary>
+              <div className="tds-column-menu">
+                {columns.map((column) => (
+                  <Checkbox
+                    key={column.key}
+                    checked={!hiddenColumns.includes(column.key)}
+                    disabled={!hiddenColumns.includes(column.key) && visibleColumns.length <= 1}
+                    onChange={() => onColumnToggle?.(column.key)}
+                  >
+                    {column.label}
+                  </Checkbox>
+                ))}
+              </div>
+            </details>
+          ) : null}
+
           {/* 选中之后才出现的批量栏；按钮都是声明，点了回传 key、本页选中行与全量选中主键 */}
           {selectable && selectedKeys.length > 0 ? (
             <div className="tds-batch-bar">
@@ -182,7 +207,7 @@ export function ListPage<T>({
                         />
                       </th>
                     ) : null}
-                    {columns.map((column) => (
+                    {visibleColumns.map((column) => (
                       <th
                         key={column.key}
                         style={column.width ? { width: column.width } : undefined}
@@ -237,7 +262,7 @@ export function ListPage<T>({
                           />
                         </td>
                       ) : null}
-                      {columns.map((column) => (
+                      {visibleColumns.map((column) => (
                         <td key={column.key} data-align={column.align ?? 'left'}>
                           {column.tag ? (
                             <Tag

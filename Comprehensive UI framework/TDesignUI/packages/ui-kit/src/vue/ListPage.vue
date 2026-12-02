@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   batchActions: () => [],
   sortKey: '',
   sortOrder: 'asc',
+  hiddenColumns: () => [],
 });
 
 const emit = defineEmits<{
@@ -46,7 +47,18 @@ const emit = defineEmits<{
   selectionChange: [keys: string[], rows: T[]];
   batchAction: [key: string, rows: T[], keys: string[]];
   sortChange: [key: string];
+  columnToggle: [key: string];
 }>();
+
+/** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
+const visibleColumns = computed(() =>
+  props.columns.filter((column) => !props.hiddenColumns.includes(column.key)),
+);
+
+/** 最后一列不给取消：全藏起来只剩空表，用户会以为页面坏了 */
+function canHide(column: { key: string }): boolean {
+  return props.hiddenColumns.includes(column.key) || visibleColumns.value.length > 1;
+}
 
 const selectedSet = computed(() => new Set(props.selectedKeys));
 const pageKeys = computed(() => props.rows.map((row) => props.rowKey(row)));
@@ -173,6 +185,22 @@ function visibleActions(row: T) {
           :description="props.emptyText"
         />
 
+        <!-- 列设置：原生的 details，不弹层、不进 portal；勾选只回传 key -->
+        <details v-if="props.columns.length > 1" class="tds-column-settings">
+          <summary>列设置 · {{ visibleColumns.length }}/{{ props.columns.length }}</summary>
+          <div class="tds-column-menu">
+            <Checkbox
+              v-for="column in props.columns"
+              :key="column.key"
+              :checked="!props.hiddenColumns.includes(column.key)"
+              :disabled="!canHide(column)"
+              @change="emit('columnToggle', column.key)"
+            >
+              {{ column.label }}
+            </Checkbox>
+          </div>
+        </details>
+
         <div v-if="props.rows.length > 0" class="tds-table-wrap">
           <table class="tds-table">
             <thead>
@@ -185,7 +213,7 @@ function visibleActions(row: T) {
                   />
                 </th>
                 <th
-                  v-for="column in props.columns"
+                  v-for="column in visibleColumns"
                   :key="column.key"
                   :style="column.width ? { width: column.width } : undefined"
                   :data-align="column.align ?? 'left'"
@@ -226,7 +254,7 @@ function visibleActions(row: T) {
                   <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
                 </td>
                 <td
-                  v-for="column in props.columns"
+                  v-for="column in visibleColumns"
                   :key="column.key"
                   :data-align="column.align ?? 'left'"
                 >

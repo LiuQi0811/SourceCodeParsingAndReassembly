@@ -354,8 +354,10 @@ describe('ListPage', () => {
     const wrapper = mount(ListPage, {
       props: { ...baseProps, selectable: true, selectedKeys: [] },
     });
-    // 表头一个「本页全选」，每行一个
-    const boxes = wrapper.findAllComponents(Checkbox);
+    // 表头一个「本页全选」，每行一个；列设置面板里的勾选框不算
+    const boxes = wrapper
+      .findAllComponents(Checkbox)
+      .filter((box) => !box.element.closest('.tds-column-menu'));
     expect(boxes).toHaveLength(3);
 
     boxes[1]!.vm.$emit('change', true);
@@ -367,7 +369,9 @@ describe('ListPage', () => {
     const wrapper = mount(ListPage, {
       props: { ...baseProps, selectable: true, selectedKeys: ['B-1'] },
     });
-    const header = wrapper.findAllComponents(Checkbox)[0]!;
+    const header = wrapper
+      .findAllComponents(Checkbox)
+      .filter((box) => !box.element.closest('.tds-column-menu'))[0]!;
     // 只选中了一条：表头是 indeterminate，不是勾满
     expect(header.props('indeterminate')).toBe(true);
 
@@ -376,7 +380,7 @@ describe('ListPage', () => {
     expect(wrapper.emitted('selectionChange')?.[0]?.[0]).toEqual(['B-1', 'B-2']);
 
     await wrapper.setProps({ selectedKeys: ['B-1', 'B-2'] });
-    wrapper.findAllComponents(Checkbox)[0]!.vm.$emit('change', false);
+    header.vm.$emit('change', false);
     expect(wrapper.emitted('selectionChange')?.[1]?.[0]).toEqual([]);
   });
 
@@ -456,6 +460,23 @@ describe('ListPage', () => {
   it('列没标 sortable 就保持纯文本表头，不发排序事件', () => {
     const wrapper = mount(ListPage, { props: baseProps });
     expect(wrapper.findAll('.tds-sort-head')).toHaveLength(0);
+  });
+
+  it('列设置：勾掉的列不渲染，标题给出「显示 / 总数」', () => {
+    const wrapper = mount(ListPage, { props: { ...baseProps, hiddenColumns: ['amount'] } });
+    expect(wrapper.findAll('th').map((th) => th.text())).toEqual(['账单', '状态']);
+    expect(wrapper.find('.tds-column-settings summary').text()).toContain('2/3');
+  });
+
+  it('列设置：勾选回传列 key，只剩一列时不能再取消', async () => {
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, hiddenColumns: ['amount', 'status'] },
+    });
+    const boxes = wrapper.findAllComponents(Checkbox);
+    // 勾选框顺序跟列一致：账单、金额、状态
+    await boxes[2]!.vm.$emit('change', true);
+    expect(wrapper.emitted('columnToggle')?.[0]).toEqual(['status']);
+    expect(boxes[0]!.props('disabled')).toBe(true);
   });
 });
 

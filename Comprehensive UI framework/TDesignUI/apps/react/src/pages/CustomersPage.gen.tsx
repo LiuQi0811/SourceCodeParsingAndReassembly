@@ -40,7 +40,15 @@ import {
   type CustomerLevelFilter,
   type CustomerStatusFilter,
 } from '@tdesignui/demo-domain';
-import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
+import {
+  allows,
+  csvStamp,
+  defaultStorage,
+  downloadCsv,
+  readPersisted,
+  toCsv,
+  writePersisted,
+} from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
@@ -192,6 +200,32 @@ export default function CustomersPage({
   const allActions = [...actions, ...extraActions];
 
   /*
+   * 列设置：勾掉的列不渲染，选择记在本机（按业务分键），刷新、重开浏览器都还在。
+   * 至少留一列——全藏起来只剩空表，用户会以为坏了。
+   */
+  const COLUMN_STORAGE_KEY = 'tds-columns:customers';
+  const columnStorage = defaultStorage();
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(
+    () =>
+      readPersisted<string[]>(
+        columnStorage,
+        COLUMN_STORAGE_KEY,
+        1,
+        (value): value is string[] =>
+          Array.isArray(value) && value.every((item) => typeof item === 'string'),
+      ) ?? [],
+  );
+  const visibleColumns = allColumns.filter((column) => !hiddenColumns.includes(column.key));
+
+  const toggleColumn = (key: string) => {
+    const hiding = !hiddenColumns.includes(key);
+    if (hiding && visibleColumns.length <= 1) return;
+    const next = hiding ? [...hiddenColumns, key] : hiddenColumns.filter((item) => item !== key);
+    setHiddenColumns(next);
+    writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, next);
+  };
+
+  /*
    * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
    * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
    * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
@@ -235,9 +269,10 @@ export default function CustomersPage({
     }
     const picked =
       selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
-    const header = allColumns.map((column) => column.label);
+    // 导出只按「看得见的列」走：藏起来又出现在文件里，用户会以为导错了表
+    const header = visibleColumns.map((column) => column.label);
     const body = picked.map((row) =>
-      allColumns.map((column) =>
+      visibleColumns.map((column) =>
         column.tag
           ? column.tag(row).text
           : column.text
@@ -430,7 +465,9 @@ export default function CustomersPage({
         batchActions={batchActions}
         sortKey={snapshot.sort?.key ?? ''}
         sortOrder={snapshot.sort?.order ?? 'asc'}
+        hiddenColumns={hiddenColumns}
         onSortChange={(key) => store.setSort(key as CustomerSortKey)}
+        onColumnToggle={toggleColumn}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/customers/' + row.id)}

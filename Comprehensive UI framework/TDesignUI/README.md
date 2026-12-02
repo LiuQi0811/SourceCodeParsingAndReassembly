@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，378 个用例）
+npm test                          # 跑全部单测（三个 project，382 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -142,7 +142,7 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 2. `packages/demo-domain/src/<key>-api.gen.ts`：`<ENTITY>_API_PATH`、`to<Entity>Item()` 容错映射、`fetch<Entity>s()`、`get<Entity>(id)`（没配后端从样例里找，配了走 `GET /<path>/:id`，404 退化成 `null`）。手写层 `<key>-api.ts` 同样是转发。
 3. `packages/demo-domain/src/<key>-store.gen.ts`：单例，`hasApiBackend() ? fetch<Entity>s : undefined` 决定走接口还是走样例。手写层 `<key>-store.ts` 转发。
 4. `packages/demo-domain/src/<key>.gen.test.ts`：筛选、汇总、编号、状态机增删改、订阅、校验（含数字 / 日期字段）、接口回包映射、按编号取单条、URL 状态与排序共 33 条用例（含远端分页状态机），生成即可跑；测的是生成物本身。
-5. `apps/vue/src/pages/<Name>Page.gen.vue` 与 `apps/react/src/pages/<Name>Page.gen.tsx`：`ListPage` 声明列 / 筛选 / 操作 / 批量操作 / 排序 + `#toolbar` 里的「新建」与「导出 CSV」+ `FormSection` 新建/编辑共用弹层，约 454 / 460 行（含关联字段的候选项加载、行点击跳转、勾选状态、导出全量与 URL 状态双向同步）。手写层页面是一个几行的壳：Vue 里 `<Gen />`，React 里 `export { default } from './<Name>Page.gen'`。
+5. `apps/vue/src/pages/<Name>Page.gen.vue` 与 `apps/react/src/pages/<Name>Page.gen.tsx`：`ListPage` 声明列 / 筛选 / 操作 / 批量操作 / 排序 + `#toolbar` 里的「新建」与「导出 CSV」+ `FormSection` 新建/编辑共用弹层，约 491 / 495 行（含关联字段的候选项加载、行点击跳转、勾选状态、导出全量与 URL 状态双向同步）。手写层页面是一个几行的壳：Vue 里 `<Gen />`，React 里 `export { default } from './<Name>Page.gen'`。
 6. `apps/vue/src/pages/<Entity>DetailPage.gen.vue` 与 `apps/react/src/pages/<Entity>DetailPage.gen.tsx`：只读详情（83 / 93 行），`get<Entity>(id)` + loading / ready / missing / error 四态，字段全部由 spec 推导。手写层同样转发。
 7. 路由登记：`demo-domain` 的 `ROUTES`、两端 `router` 的 import 与页面映射，各插一行；详情页另插 `gen:feature detail imports` / `detail routes` 两处。登记指向手写层文件名，路由不用跟着生成物改名。
 
@@ -225,6 +225,19 @@ const extraColumns: ListColumn<TicketItem>[] = [{ key: 'note', label: '备注' }
 实测：`sort=hours&order=asc` 第一页 `1,1,2`、第二页 `2,3.5,3.5`（全局有序，不是每页内部排）；`desc` 首屏 `12,12,8`；`sort=title` 按中文顺序；手改 `sort=nope&order=sideways` 回落成不排序。领域侧 3 条新用例覆盖表头循环、本地排序与导出跟随排序，ui-kit 两端各 2 条覆盖表头事件与 `aria-sort`。
 
 边界：单列排序；比较规则只有「数字 / 本地化文本」两档——日期按 `YYYY-MM-DD` 字符串比（等价于时间序），枚举按原始值而不是中文文案；后端必须认 `sort` / `order`，不认就退回数据源原序而箭头照亮，这一点没有额外提示。
+
+### 列表列设置：藏起来的列不渲染，也不导出
+
+字段一多，表就宽到要横向拖；可每个人关心的就那么几列。列设置做成「勾掉即不渲染」，而且记在本机：
+
+- `contract.ts` 加 `hiddenColumns`（受控）与 `onColumnToggle(key)`；两端 `ListPage` 都先算 `visibleColumns`，表头与单元格一起按它遍历——藏起来的列不占宽度，也不出现在 DOM 里。
+- 面板是原生 `<details>`（不进 portal、不弹层），`summary` 写「列设置 · 可见/总数」，里面每条一个 `Checkbox`。**只剩一列时那一列不能再取消**，否则就是一张空表，看起来像坏了。
+- 页面侧只管状态：`hiddenColumns` 从本机存储读（键 `tds-columns:<key>`，带版本号与「字符串数组」校验，脏数据当没存），勾选后写回。刷新、关掉浏览器再开，选择还在。
+- 导出跟着可见列走：表头与取值都换成 `visibleColumns`。**藏起来又出现在 CSV 里**，用户会以为导错了表。
+
+实测：ui-kit 两端各 2 条用例（藏一列后表头只剩两列且标题 `2/3`；勾选回传列 key、只剩一列时该列 `disabled`）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（382 用例），两端 dev 模块 `200`。
+
+边界：只能显隐，不能调列顺序；设置存在各自浏览器里，换设备/换浏览器不同步，也不按用户区分；「导出只导可见列」是本轮口径，若业务上要求「导出全字段」需要再改。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -684,17 +697,17 @@ onUnmounted(stop);
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv）                                                     | 843  | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2544 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 1727 | props 契约单一来源，渲染各写一份 |
-| 单测（20 个 test 文件，378 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4115 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 533  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1738 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 1765 | 同上                             |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 1780 | props 契约单一来源，渲染各写一份 |
+| 单测（20 个 test 文件，382 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4159 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                    | 676  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1812 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 1835 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3908 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）5882 行 + 4115 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4052 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6078 行 + 4159 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 84 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 33 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 88 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 33 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 
