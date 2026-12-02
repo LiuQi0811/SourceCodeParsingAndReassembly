@@ -196,6 +196,13 @@
 			? zonePhotoMoveOrigin(ownerId.value, album.value.id, viewerPhoto.value.id)
 			: null
 	)
+	const recentMovedIds = computed(() => {
+		const current = album.value
+		if (!current) return []
+		return current.photos
+			.filter((photo) => !!zonePhotoMoveOrigin(ownerId.value, current.id, photo.id))
+			.map((photo) => photo.id)
+	})
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
 	)
@@ -1272,6 +1279,12 @@
 					>
 						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
 						<view v-if="photo.id === album.coverPhotoId" class="album-photo__cover">封面</view>
+						<view
+							v-if="recentMovedIds.includes(photo.id)"
+							class="album-photo__moved"
+						>
+							刚移入
+						</view>
 						<view
 							v-if="recentRestoredIds.includes(photo.id)"
 							class="album-photo__restored"
@@ -2565,6 +2578,22 @@
 		background-color: rgba(18, 183, 245, 0.82);
 		font-size: 8.5px;
 		color: #ffffff;
+	}
+
+	.album-photo__moved {
+		position: absolute;
+		right: 5px;
+		bottom: 27px;
+		padding: 1px 5px;
+		border-radius: 5px;
+		background-color: rgba(101, 72, 255, 0.9);
+		font-size: 8.5px;
+		line-height: 1.5;
+		color: #ffffff;
+		white-space: nowrap;
+		box-shadow: 0 2px 7px rgba(50, 28, 155, 0.3);
+		z-index: 3;
+		pointer-events: none;
 	}
 
 	.album-photo__social {
