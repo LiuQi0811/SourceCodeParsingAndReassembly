@@ -115,6 +115,18 @@ describe('客户中心领域：列表状态机', () => {
     expect(await store.removeCustomer(target.id)).toBe(false);
   });
 
+  it('导出本地全量：不受分页限制，按当前筛选给', async () => {
+    const store = createCustomerListStore();
+    const all = await store.exportRows();
+    expect(all).toHaveLength(CUSTOMER_CATALOG.length);
+
+    // 换一个筛选条件，导出的就是筛选后的那批，而不是当前页
+    store.setLevel('strategic');
+    const filtered = await store.exportRows();
+    const expected = CUSTOMER_CATALOG.filter((item) => item.level === 'strategic');
+    expect(filtered.map((item) => item.id)).toEqual(expected.map((item) => item.id));
+  });
+
   it('写远端失败时本地不动，错误交给页面', async () => {
     const store = createCustomerListStore(undefined, undefined, undefined, {
       create: () => Promise.reject(new Error('后端 500')),
@@ -346,6 +358,21 @@ describe('客户中心领域：远端分页状态机', () => {
     );
     // 远端没给 summary 时页面显示占位，而不是拿当前页瞎算
     expect(store.get().summaryKnown).toBe(false);
+  });
+
+  it('导出走远端时按 100 条翻页拉全，拉够 total 就停', async () => {
+    const source = makeSource([
+      { rows: [first], total: 2 }, // 首屏
+      { rows: [first], total: 2 }, // 导出第 1 页
+      { rows: [later], total: 2 }, // 导出第 2 页
+    ]);
+    const store = createCustomerListStore([], 10, source);
+    await store.refresh();
+
+    const all = await store.exportRows();
+    expect(all.map((item) => item.id)).toEqual([first.id, later.id]);
+    expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 100 }));
+    expect(source).toHaveBeenCalledTimes(3); // refresh 一次 + 导出两页
   });
 
   it('请求失败保留上一页数据，只把错误交给页面', async () => {

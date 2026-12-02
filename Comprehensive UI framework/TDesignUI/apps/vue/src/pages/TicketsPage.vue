@@ -18,6 +18,7 @@ import {
   ticketListStore,
   createEmptyTicketDraft,
   isTicketDraftValid,
+  TICKET_EXPORT_LIMIT,
   TICKET_PERMISSION_WRITE,
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
@@ -172,8 +173,21 @@ async function onBatchAction(key: string, rows: TicketItem[]) {
   selectedKeys.value = [];
 }
 
-function exportCsv() {
-  const { rows } = snapshot.value.result;
+// 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+const exportHint = ref('');
+
+async function exportCsv() {
+  exportHint.value = '';
+  let rows: TicketItem[];
+  try {
+    rows = await store.exportRows();
+  } catch (cause) {
+    exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
+    return;
+  }
+  if (rows.length >= TICKET_EXPORT_LIMIT) {
+    exportHint.value = `超过 2000 条，只导出了前 2000 条，请缩小筛选范围`;
+  }
   const picked =
     selectedKeys.value.length > 0
       ? rows.filter((row) => selectedKeys.value.includes(row.id))
@@ -388,6 +402,7 @@ async function save() {
     <template #toolbar>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建工单</t-button>
       <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
+      <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
     </template>
   </ListPage>
 

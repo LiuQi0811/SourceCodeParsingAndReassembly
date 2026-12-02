@@ -18,6 +18,7 @@ import {
   customerListStore,
   createEmptyCustomerDraft,
   isCustomerDraftValid,
+  CUSTOMER_EXPORT_LIMIT,
   CUSTOMER_PERMISSION_WRITE,
   toCustomerDraft,
   toCustomerInput,
@@ -171,8 +172,21 @@ export default function CustomersPage() {
     setSelectedKeys([]);
   };
 
-  const exportCsv = () => {
-    const { rows } = snapshot.result;
+  // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+  const [exportHint, setExportHint] = useState('');
+
+  const exportCsv = async () => {
+    setExportHint('');
+    let rows: CustomerItem[];
+    try {
+      rows = await store.exportRows();
+    } catch (cause) {
+      setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
+      return;
+    }
+    if (rows.length >= CUSTOMER_EXPORT_LIMIT) {
+      setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
+    }
     const picked =
       selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
     const header = columns.map((column) => column.label);
@@ -375,6 +389,7 @@ export default function CustomersPage() {
             <Button variant="outline" onClick={exportCsv}>
               导出 CSV
             </Button>
+            {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
           </>
         }
       />

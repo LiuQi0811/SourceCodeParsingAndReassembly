@@ -246,10 +246,18 @@ export interface CustomerListStore {
   removeCustomer: (id: string) => Promise<boolean>;
   /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */
   refresh: () => Promise<boolean>;
+  /**
+   * 导出用：当前筛选下的全部记录（本地直接筛；远端按 100 条分页拉全）。
+   * 上限 2000 条，超出时只给前 2000 条并在界面提示。
+   */
+  exportRows: () => Promise<CustomerItem[]>;
 }
 
 /** 每页条数：页面、store、单测都用这一份 */
 export const CUSTOMER_PAGE_SIZE = 5;
+
+/** 导出上限：超过就只给前这么多条，界面据此提示收窄筛选 */
+export const CUSTOMER_EXPORT_LIMIT = 2000;
 
 /** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */
 export const CUSTOMER_PERMISSION_WRITE = 'customers:write';
@@ -526,6 +534,19 @@ export function createCustomerListStore(
     refresh: async () => {
       if (!source) return true;
       return load();
+    },
+    exportRows: async () => {
+      // 本地模式：全量在内存里，按当前筛选算一遍就好
+      if (!source) return filterCustomers(list, filter);
+      // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停
+      const picked: CustomerItem[] = [];
+      const step = 100;
+      for (let next = 1; picked.length < CUSTOMER_EXPORT_LIMIT; next += 1) {
+        const result = await source({ ...filter, page: next, pageSize: step });
+        picked.push(...result.rows);
+        if (result.rows.length === 0 || picked.length >= result.total) break;
+      }
+      return picked.slice(0, CUSTOMER_EXPORT_LIMIT);
     },
   };
 }

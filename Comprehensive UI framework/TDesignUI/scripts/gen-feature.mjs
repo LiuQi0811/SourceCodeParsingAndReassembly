@@ -218,6 +218,7 @@ function enumLabelFn(n, field) {
 
 function domainSource(n) {
   const { entity, fields, statusField, nameField, pageSize } = n;
+  const EXPORT_LIMIT = 2000;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const { enumFields, textLikeFields } = n.groups;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
@@ -456,11 +457,19 @@ function domainSource(n) {
   lines.push(`  remove${entity}: (id: string) => Promise<boolean>;`);
   lines.push(`  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */`);
   lines.push('  refresh: () => Promise<boolean>;');
+  lines.push('  /**');
+  lines.push('   * 导出用：当前筛选下的全部记录（本地直接筛；远端按 100 条分页拉全）。');
+  lines.push(`   * 上限 ${EXPORT_LIMIT} 条，超出时只给前 ${EXPORT_LIMIT} 条并在界面提示。`);
+  lines.push('   */');
+  lines.push(`  exportRows: () => Promise<${entity}Item[]>;`);
   lines.push('}');
 
   lines.push('');
   lines.push(`/** 每页条数：页面、store、单测都用这一份 */`);
   lines.push(`export const ${n.entity.toUpperCase()}_PAGE_SIZE = ${pageSize};`);
+  lines.push('');
+  lines.push('/** 导出上限：超过就只给前这么多条，界面据此提示收窄筛选 */');
+  lines.push(`export const ${n.entity.toUpperCase()}_EXPORT_LIMIT = ${EXPORT_LIMIT};`);
   lines.push('');
   lines.push('/** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */');
   lines.push(
@@ -740,6 +749,21 @@ function domainSource(n) {
   lines.push('    refresh: async () => {');
   lines.push('      if (!source) return true;');
   lines.push('      return load();');
+  lines.push('    },');
+  lines.push('    exportRows: async () => {');
+  lines.push('      // 本地模式：全量在内存里，按当前筛选算一遍就好');
+  lines.push(`      if (!source) return filter${entity}s(list, filter);`);
+  lines.push('      // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停');
+  lines.push(`      const picked: ${entity}Item[] = [];`);
+  lines.push(`      const step = 100;`);
+  lines.push(
+    `      for (let next = 1; picked.length < ${n.entity.toUpperCase()}_EXPORT_LIMIT; next += 1) {`,
+  );
+  lines.push('        const result = await source({ ...filter, page: next, pageSize: step });');
+  lines.push('        picked.push(...result.rows);');
+  lines.push('        if (result.rows.length === 0 || picked.length >= result.total) break;');
+  lines.push('      }');
+  lines.push(`      return picked.slice(0, ${n.entity.toUpperCase()}_EXPORT_LIMIT);`);
   lines.push('    },');
   lines.push('  };');
   lines.push('}');
@@ -1209,6 +1233,20 @@ describe('${n.title}领域：列表状态机', () => {
     expect(await store.remove${entity}(target.id)).toBe(false);
   });
 
+  it('导出本地全量：不受分页限制，按当前筛选给', async () => {
+    const store = create${entity}ListStore();
+    const all = await store.exportRows();
+    expect(all).toHaveLength(${n.entity.toUpperCase()}_CATALOG.length);
+
+    // 换一个筛选条件，导出的就是筛选后的那批，而不是当前页
+    store.set${cap(enumFields[0].key)}(${q(firstEnum.options[0].value)});
+    const filtered = await store.exportRows();
+    const expected = ${n.entity.toUpperCase()}_CATALOG.filter(
+      (item) => item.${firstEnum.key} === ${q(firstEnum.options[0].value)},
+    );
+    expect(filtered.map((item) => item.id)).toEqual(expected.map((item) => item.id));
+  });
+
   it('写远端失败时本地不动，错误交给页面', async () => {
     const store = create${entity}ListStore(undefined, undefined, undefined, {
       create: () => Promise.reject(new Error('后端 500')),
@@ -1446,8 +1484,22 @@ describe('${n.title}领域：远端分页状态机', () => {
     expect(store.get().summaryKnown).toBe(false);
   });
 
-  it('请求失败保留上一页数据，只把错误交给页面', async () => {
-    const source = makeSource([{ rows: [first], total: 25 }]);
+  it('导出走远端时按 100 条翻页拉全，拉够 total 就停', async () => {
+    const source = makeSource([
+      { rows: [first], total: 2 }, // 首屏
+      { rows: [first], total: 2 }, // 导出第 1 页
+      { rows: [later], total: 2 }, // 导出第 2 页
+    ]);
+    const store = create${entity}ListStore([], 10, source);
+    await store.refresh();
+
+    const all = await store.exportRows();
+    expect(all.map((item) => item.id)).toEqual([first.id, later.id]);
+    expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 100 }));
+    expect(source).toHaveBeenCalledTimes(3); // refresh 一次 + 导出两页
+  });
+
+  it('请求失败保留上一页数据，只把错误交给页面', async () => {    const source = makeSource([{ rows: [first], total: 25 }]);
     source.mockRejectedValueOnce(new Error('后端 502'));
     const store = create${entity}ListStore([], 10, source);
     await store.refresh();
@@ -1524,6 +1576,7 @@ import {
   ${n.storeName},
   createEmpty${entity}Draft,
   is${entity}DraftValid,
+  ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
 ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   to${entity}Input,
@@ -1662,8 +1715,21 @@ async function onBatchAction(key: string, rows: ${entity}Item[]) {
   selectedKeys.value = [];
 }
 
-function exportCsv() {
-  const { rows } = snapshot.value.result;
+// 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+const exportHint = ref('');
+
+async function exportCsv() {
+  exportHint.value = '';
+  let rows: ${entity}Item[];
+  try {
+    rows = await store.exportRows();
+  } catch (cause) {
+    exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
+    return;
+  }
+  if (rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
+    exportHint.value = \`超过 2000 条，只导出了前 2000 条，请缩小筛选范围\`;
+  }
   const picked = selectedKeys.value.length > 0
     ? rows.filter((row) => selectedKeys.value.includes(row.id))
     : rows;
@@ -1841,6 +1907,7 @@ async function save() {
     <template #toolbar>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建${entityLabel}</t-button>
       <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
+      <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
     </template>
   </ListPage>
 
@@ -1938,6 +2005,7 @@ import {
   ${n.storeName},
   createEmpty${entity}Draft,
   is${entity}DraftValid,
+  ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
 ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   to${entity}Input,
@@ -2072,8 +2140,21 @@ ${fields
     setSelectedKeys([]);
   };
 
-  const exportCsv = () => {
-    const { rows } = snapshot.result;
+  // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+  const [exportHint, setExportHint] = useState('');
+
+  const exportCsv = async () => {
+    setExportHint('');
+    let rows: ${entity}Item[];
+    try {
+      rows = await store.exportRows();
+    } catch (cause) {
+      setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
+      return;
+    }
+    if (rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
+      setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
+    }
     const picked =
       selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
     const header = columns.map((column) => column.label);
@@ -2250,6 +2331,7 @@ ${inputType}
             <Button variant="outline" onClick={exportCsv}>
               导出 CSV
             </Button>
+            {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
           </>
         }
       />
