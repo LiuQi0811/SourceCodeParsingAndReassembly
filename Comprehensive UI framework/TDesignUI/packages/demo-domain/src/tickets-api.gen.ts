@@ -16,6 +16,7 @@ import {
   type TicketItem,
   type TicketPage,
   type TicketQuery,
+  type TicketExportQuery,
 } from './tickets.gen';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
@@ -85,6 +86,18 @@ export async function fetchTickets(query?: TicketQuery): Promise<TicketPage> {
   );
   const rows = readRows(payload).map(toTicketItem);
   return { rows, total: readTotal(payload, rows.length), summary: readTicketSummary(payload) };
+}
+
+/**
+ * 服务端导出：同一套筛选与排序，但不分页——一次拿回全部命中行。
+ * 列定义仍留在页面，表头与屏幕一致；后端没有 /export 时 store 会退回分页拉全。
+ */
+export async function exportTickets(query: TicketExportQuery): Promise<TicketItem[]> {
+  const params = toTicketQuery({ ...query, page: 1, pageSize: 1 });
+  delete params.page;
+  delete params.pageSize;
+  const payload = await api.get<unknown>(`${TICKET_API_PATH}/export`, { query: params });
+  return readRows(payload).map(toTicketItem);
 }
 
 function readTicketSummary(payload: unknown): TicketPage['summary'] {

@@ -323,6 +323,10 @@ export type CustomerPage = {
 };
 /** 数据源：整页由它给。数据量小的时候自己 slice 一下传进来，语义与后端一致 */
 export type CustomerSource = (query: CustomerQuery) => Promise<CustomerPage>;
+/** 服务端导出：同样的筛选与排序，但不分页，一次给全量 */
+/** 导出查询：和列表同一套筛选与排序，但不带分页 */
+export type CustomerExportQuery = Omit<CustomerQuery, 'page' | 'pageSize'>;
+export type CustomerExportSource = (query: CustomerExportQuery) => Promise<CustomerItem[]>;
 /** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */
 export type CustomerWriter = {
   /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */
@@ -375,8 +379,9 @@ export interface CustomerListStore {
   /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */
   refresh: () => Promise<boolean>;
   /**
-   * 导出用：当前筛选下的全部记录（本地直接筛；远端按 100 条分页拉全）。
-   * 上限 2000 条，超出时只给前 2000 条并在界面提示。
+   * 导出用：当前筛选下的全部记录。
+   * 有 exportSource 就一次请求拿全量（不受前端上限约束）；
+   * 否则本地直接筛，或按 100 条分页拉全（兜底上限 2000 条）。
    */
   exportRows: () => Promise<CustomerItem[]>;
 }
@@ -405,6 +410,8 @@ export function createCustomerListStore(
   pageSize = CUSTOMER_PAGE_SIZE,
   source?: CustomerSource,
   writer?: CustomerWriter,
+  /** 服务端导出：给了就一次请求拿全量，没给就退回分页拉全（受前端上限保护） */
+  exportSource?: CustomerExportSource,
 ): CustomerListStore {
   let list: CustomerItem[] = [...initialItems];
   // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数
@@ -738,6 +745,13 @@ export function createCustomerListStore(
       return load();
     },
     exportRows: async () => {
+      // 服务端导出：筛选、排序都由后端算，一次拿全量，不占前端内存
+      if (exportSource) {
+        return exportSource({
+          ...filter,
+          ...(sort ? { sort: sort.key, order: sort.order } : {}),
+        });
+      }
       // 本地模式：全量在内存里，按当前筛选与排序算一遍就好
       if (!source) return sortCustomers(filterCustomers(list, filter), sort);
       // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停

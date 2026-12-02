@@ -21,6 +21,7 @@ import {
   type TicketFilter,
   type TicketPage,
   type TicketQuery,
+  type TicketExportQuery,
 } from './tickets.gen';
 
 const first = TICKET_CATALOG[0];
@@ -538,5 +539,29 @@ describe('工单中心领域：URL 状态', () => {
         : String(a).localeCompare(String(b), 'zh-Hans-CN'),
     );
     expect(values).toEqual(expected);
+  });
+
+  it('服务端导出：一次请求交给 exportSource，带上筛选与排序，不带分页', async () => {
+    const queries: TicketExportQuery[] = [];
+    const store = createTicketListStore(undefined, undefined, undefined, undefined, (query) => {
+      queries.push(query);
+      return Promise.resolve([TICKET_CATALOG[0]]);
+    });
+    store.setPriority('p0');
+    store.setSort('hours');
+
+    const rows = await store.exportRows();
+
+    // 页面拿到的就是后端那批，不再二次筛选或排序
+    expect(rows.map((item) => item.id)).toEqual([TICKET_CATALOG[0].id]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({
+      priority: 'p0',
+      sort: 'hours',
+      order: 'asc',
+    });
+    // 导出不分页，也就不会把 page/pageSize 传给后端
+    expect(queries[0]).not.toHaveProperty('page');
+    expect(queries[0]).not.toHaveProperty('pageSize');
   });
 });

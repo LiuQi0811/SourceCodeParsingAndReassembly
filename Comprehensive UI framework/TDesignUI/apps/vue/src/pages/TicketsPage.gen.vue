@@ -48,6 +48,7 @@ import {
   csvStamp,
   defaultStorage,
   downloadCsv,
+  hasApiBackend,
   readPersisted,
   toCsv,
   writePersisted,
@@ -305,7 +306,8 @@ async function exportCsv() {
     exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
     return;
   }
-  if (rows.length >= TICKET_EXPORT_LIMIT) {
+  // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
+  if (!hasApiBackend() && rows.length >= TICKET_EXPORT_LIMIT) {
     exportHint.value = `超过 2000 条，只导出了前 2000 条，请缩小筛选范围`;
   }
   const picked =

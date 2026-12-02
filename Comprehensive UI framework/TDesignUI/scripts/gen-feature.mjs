@@ -517,6 +517,12 @@ function domainSource(n) {
   lines.push('};');
   lines.push(`/** 数据源：整页由它给。数据量小的时候自己 slice 一下传进来，语义与后端一致 */`);
   lines.push(`export type ${entity}Source = (query: ${entity}Query) => Promise<${entity}Page>;`);
+  lines.push(`/** 服务端导出：同样的筛选与排序，但不分页，一次给全量 */`);
+  lines.push(`/** 导出查询：和列表同一套筛选与排序，但不带分页 */`);
+  lines.push(`export type ${entity}ExportQuery = Omit<${entity}Query, 'page' | 'pageSize'>;`);
+  lines.push(
+    `export type ${entity}ExportSource = (query: ${entity}ExportQuery) => Promise<${entity}Item[]>;`,
+  );
   lines.push(
     `/** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */`,
   );
@@ -583,8 +589,9 @@ function domainSource(n) {
   lines.push(`  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */`);
   lines.push('  refresh: () => Promise<boolean>;');
   lines.push('  /**');
-  lines.push('   * 导出用：当前筛选下的全部记录（本地直接筛；远端按 100 条分页拉全）。');
-  lines.push(`   * 上限 ${EXPORT_LIMIT} 条，超出时只给前 ${EXPORT_LIMIT} 条并在界面提示。`);
+  lines.push('   * 导出用：当前筛选下的全部记录。');
+  lines.push('   * 有 exportSource 就一次请求拿全量（不受前端上限约束）；');
+  lines.push(`   * 否则本地直接筛，或按 100 条分页拉全（兜底上限 ${EXPORT_LIMIT} 条）。`);
   lines.push('   */');
   lines.push(`  exportRows: () => Promise<${entity}Item[]>;`);
   lines.push('}');
@@ -618,6 +625,8 @@ function domainSource(n) {
   lines.push(`  pageSize = ${n.entity.toUpperCase()}_PAGE_SIZE,`);
   lines.push(`  source?: ${entity}Source,`);
   lines.push(`  writer?: ${entity}Writer,`);
+  lines.push(`  /** 服务端导出：给了就一次请求拿全量，没给就退回分页拉全（受前端上限保护） */`);
+  lines.push(`  exportSource?: ${entity}ExportSource,`);
   lines.push(`): ${entity}ListStore {`);
   lines.push(`  let list: ${entity}Item[] = [...initialItems];`);
   lines.push(`  // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数`);
@@ -952,6 +961,13 @@ function domainSource(n) {
   lines.push('      return load();');
   lines.push('    },');
   lines.push('    exportRows: async () => {');
+  lines.push('      // 服务端导出：筛选、排序都由后端算，一次拿全量，不占前端内存');
+  lines.push('      if (exportSource) {');
+  lines.push('        return exportSource({');
+  lines.push('          ...filter,');
+  lines.push('          ...(sort ? { sort: sort.key, order: sort.order } : {}),');
+  lines.push('        });');
+  lines.push('      }');
   lines.push('      // 本地模式：全量在内存里，按当前筛选与排序算一遍就好');
   lines.push(`      if (!source) return sort${entity}s(filter${entity}s(list, filter), sort);`);
   lines.push('      // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停');
@@ -1165,6 +1181,7 @@ function apiSource(n) {
     `type ${entity}Item`,
     `type ${entity}Page`,
     `type ${entity}Query`,
+    `type ${entity}ExportQuery`,
   ];
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
@@ -1240,8 +1257,19 @@ export async function fetch${entity}s(query?: ${entity}Query): Promise<${entity}
   return { rows, total: readTotal(payload, rows.length), summary: read${entity}Summary(payload) };
 }
 
-function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {
-  const raw = (payload as { summary?: unknown } | null)?.summary;
+/**
+ * 服务端导出：同一套筛选与排序，但不分页——一次拿回全部命中行。
+ * 列定义仍留在页面，表头与屏幕一致；后端没有 /export 时 store 会退回分页拉全。
+ */
+export async function export${entity}s(query: ${entity}ExportQuery): Promise<${entity}Item[]> {
+  const params = to${entity}Query({ ...query, page: 1, pageSize: 1 });
+  delete params.page;
+  delete params.pageSize;
+  const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/export\`, { query: params });
+  return readRows(payload).map(to${entity}Item);
+}
+
+function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {  const raw = (payload as { summary?: unknown } | null)?.summary;
   if (!raw || typeof raw !== 'object') return undefined;
   const record = raw as Record<string, unknown>;
   const pick = (key: string): number => {
@@ -1307,6 +1335,7 @@ import {
 } from './${n.fileBase}.gen';
 import {
   create${n.entity},
+  export${n.entity}s,
   fetch${n.entity}s,
   remove${n.entity},
   remove${n.entity}s,
@@ -1330,6 +1359,8 @@ export const ${n.storeName} = create${n.entity}ListStore(
   ${ENTITY}_PAGE_SIZE,
   source,
   writer,
+  // 导出走服务端：不分页、不收前端上限，筛选与排序都由后端算
+  hasApiBackend() ? export${n.entity}s : undefined,
 );
 `;
 }
@@ -1392,6 +1423,7 @@ import {
   type ${entity}Filter,
   type ${entity}Page,
   type ${entity}Query,
+  type ${entity}ExportQuery,
 } from './${n.fileBase}.gen';
 
 const first = ${n.entity.toUpperCase()}_CATALOG[0];
@@ -1889,6 +1921,36 @@ describe('${n.title}领域：URL 状态', () => {
     );
     expect(values).toEqual(expected);
   });
+
+  it('服务端导出：一次请求交给 exportSource，带上筛选与排序，不带分页', async () => {
+    const queries: ${entity}ExportQuery[] = [];
+    const store = create${entity}ListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (query) => {
+        queries.push(query);
+        return Promise.resolve([${n.entity.toUpperCase()}_CATALOG[0]]);
+      },
+    );
+    store.set${cap(enumFields[0].key)}(${q(firstEnum.options[0].value)});
+    store.setSort('${sortSample}');
+
+    const rows = await store.exportRows();
+
+    // 页面拿到的就是后端那批，不再二次筛选或排序
+    expect(rows.map((item) => item.id)).toEqual([${n.entity.toUpperCase()}_CATALOG[0].id]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({
+      ${firstEnum.key}: ${q(firstEnum.options[0].value)},
+      sort: '${sortSample}',
+      order: 'asc',
+    });
+    // 导出不分页，也就不会把 page/pageSize 传给后端
+    expect(queries[0]).not.toHaveProperty('page');
+    expect(queries[0]).not.toHaveProperty('pageSize');
+  });
 });
 `;
 }
@@ -1974,7 +2036,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-import { allows, csvStamp, defaultStorage, downloadCsv, readPersisted, toCsv, writePersisted } from '@tdesignui/shared';
+import { allows, csvStamp, defaultStorage, downloadCsv, hasApiBackend, readPersisted, toCsv, writePersisted } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -2216,7 +2278,8 @@ async function exportCsv() {
     exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
     return;
   }
-  if (rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
+  // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
+  if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
     exportHint.value = \`超过 2000 条，只导出了前 2000 条，请缩小筛选范围\`;
   }
   const picked = selectedKeys.value.length > 0
@@ -2534,7 +2597,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-import { allows, csvStamp, defaultStorage, downloadCsv, readPersisted, toCsv, writePersisted } from '@tdesignui/shared';
+import { allows, csvStamp, defaultStorage, downloadCsv, hasApiBackend, readPersisted, toCsv, writePersisted } from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
@@ -2779,7 +2842,8 @@ ${fields
       setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
       return;
     }
-    if (rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
+    // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
+    if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
       setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
     }
     const picked =

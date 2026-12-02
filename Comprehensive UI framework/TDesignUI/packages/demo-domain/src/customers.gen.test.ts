@@ -21,6 +21,7 @@ import {
   type CustomerFilter,
   type CustomerPage,
   type CustomerQuery,
+  type CustomerExportQuery,
 } from './customers.gen';
 
 const first = CUSTOMER_CATALOG[0];
@@ -535,5 +536,29 @@ describe('客户中心领域：URL 状态', () => {
         : String(a).localeCompare(String(b), 'zh-Hans-CN'),
     );
     expect(values).toEqual(expected);
+  });
+
+  it('服务端导出：一次请求交给 exportSource，带上筛选与排序，不带分页', async () => {
+    const queries: CustomerExportQuery[] = [];
+    const store = createCustomerListStore(undefined, undefined, undefined, undefined, (query) => {
+      queries.push(query);
+      return Promise.resolve([CUSTOMER_CATALOG[0]]);
+    });
+    store.setLevel('strategic');
+    store.setSort('creditLimit');
+
+    const rows = await store.exportRows();
+
+    // 页面拿到的就是后端那批，不再二次筛选或排序
+    expect(rows.map((item) => item.id)).toEqual([CUSTOMER_CATALOG[0].id]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({
+      level: 'strategic',
+      sort: 'creditLimit',
+      order: 'asc',
+    });
+    // 导出不分页，也就不会把 page/pageSize 传给后端
+    expect(queries[0]).not.toHaveProperty('page');
+    expect(queries[0]).not.toHaveProperty('pageSize');
   });
 });

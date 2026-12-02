@@ -8,6 +8,7 @@ import {
 } from './customers.gen';
 import {
   createCustomer,
+  exportCustomers,
   fetchCustomers,
   removeCustomer,
   removeCustomers,
@@ -31,4 +32,6 @@ export const customerListStore = createCustomerListStore(
   CUSTOMER_PAGE_SIZE,
   source,
   writer,
+  // 导出走服务端：不分页、不收前端上限，筛选与排序都由后端算
+  hasApiBackend() ? exportCustomers : undefined,
 );

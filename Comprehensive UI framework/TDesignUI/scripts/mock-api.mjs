@@ -320,6 +320,13 @@ const server = createServer(async (req, res) => {
     return json(res, 403, { message: `没有 ${resource}:write 权限` });
   }
 
+  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行（前端仍用自己的列定义拼 CSV）
+  if (req.method === 'GET' && id === 'export') {
+    const filtered = filterRows(config, store.rows, url.searchParams);
+    const sorted = sortRows(filtered, url.searchParams);
+    return json(res, 200, { rows: sorted, total: sorted.length });
+  }
+
   if (req.method === 'GET' && !id) {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
     const filtered = filterRows(config, store.rows, url.searchParams);
