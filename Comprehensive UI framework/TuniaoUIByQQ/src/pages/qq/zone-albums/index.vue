@@ -18,7 +18,13 @@
 	const ownerId = 'me'
 	const albums = computed(() => zoneAlbumsOf(ownerId))
 	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
-	const lastMoveUndo = ref<{ count: number; fromName: string; toName: string } | null>(null)
+	const lastMoveUndo = ref<{
+		count: number
+		fromAlbumId: string
+		toAlbumId: string
+		fromName: string
+		toName: string
+	} | null>(null)
 	const recentListUndo = ref<{ count: number; fromName: string } | null>(null)
 	const recentRestoredAlbum = ref<{ albumId: string; count: number; photoIds: string[] } | null>(null)
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
@@ -309,7 +315,10 @@
 					v-for="album in albums"
 					:key="album.id"
 					class="album-card"
-					:class="{ 'album-card--restored': recentRestoredAlbum?.albumId === album.id }"
+					:class="{
+						'album-card--restored': recentRestoredAlbum?.albumId === album.id,
+						'album-card--received': lastMoveUndo?.toAlbumId === album.id,
+					}"
 					@tap="openAlbum(album)"
 				>
 					<view class="album-card__cover">
@@ -329,6 +338,12 @@
 							class="album-card__restored"
 						>
 							✓ {{ recentRestoredAlbum.count }} 张已恢复
+						</view>
+						<view
+							v-if="lastMoveUndo?.toAlbumId === album.id"
+							class="album-card__received"
+						>
+							↑ {{ lastMoveUndo.count }} 张刚移入
 						</view>
 						<view class="album-card__badges">
 							<view class="album-card__badge">{{ album.photos.length }} 张</view>
@@ -645,6 +660,35 @@
 			opacity: 1;
 			transform: translate(-50%, -50%) scale(1);
 		}
+	}
+
+	.album-card--received::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 2px solid rgba(124, 92, 255, 0.82);
+		border-radius: 13px;
+		pointer-events: none;
+		z-index: 6;
+	}
+
+	.album-card__received {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
+		padding: 4px 9px;
+		border-radius: 9px;
+		background-color: rgba(101, 72, 255, 0.94);
+		font-size: 10px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: #ffffff;
+		white-space: nowrap;
+		box-shadow: 0 4px 14px rgba(72, 46, 190, 0.3);
+		pointer-events: none;
+		z-index: 7;
+		animation: album-card-restored-in 0.24s ease-out;
 	}
 
 	.album-card__cover {

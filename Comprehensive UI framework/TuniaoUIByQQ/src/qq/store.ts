@@ -2040,6 +2040,8 @@ export function zonePhotoMoveUndoOverview(userId: string) {
 	if (!live) return null
 	return {
 		count: live.undo.photoIds.length,
+		fromAlbumId: live.from.id,
+		toAlbumId: live.to.id,
 		fromName: live.from.name,
 		toName: live.to.name,
 	}
