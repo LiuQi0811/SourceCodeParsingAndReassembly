@@ -84,6 +84,21 @@
 		photos: { id: string; url: string }[]
 	} | null>(null)
 	const recentRestoredIds = ref<string[]>([])
+	const restoredConfirm = ref<{
+		count: number
+		photoIds: string[]
+	} | null>(null)
+	/** 来源端「已恢复」条的照片缩略图，直接在当前相册解析 */
+	const restoredConfirmPhotos = computed(() => {
+		const target = restoredConfirm.value
+		const current = album.value
+		if (!target || !current) return []
+		return target.photoIds
+			.map((id) => current.photos.find((photo) => photo.id === id))
+			.filter((photo): photo is QQZonePhoto => Boolean(photo))
+			.slice(0, 3)
+			.map((photo) => ({ id: photo.id, url: photo.url }))
+	})
 	const recentReturnTo = ref<{
 		albumId: string
 		albumName: string
@@ -104,6 +119,7 @@
 	})
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
+	let restoredConfirmTimer: ReturnType<typeof setTimeout> | null = null
 	let returnTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
@@ -127,6 +143,7 @@
 			setTimeout(() => {
 				revealRestoredPhotos(routeRestoredIds)
 				highlightRestored(routeRestoredIds)
+				showRestoredConfirm(routeRestoredIds)
 			}, 0)
 		}
 		if (routePhotoId.value) {
@@ -144,6 +161,7 @@
 	onUnload(() => {
 		if (moveUndoTimer) clearTimeout(moveUndoTimer)
 		if (restoredTimer) clearTimeout(restoredTimer)
+		if (restoredConfirmTimer) clearTimeout(restoredConfirmTimer)
 		if (returnTimer) clearTimeout(returnTimer)
 	})
 
@@ -952,6 +970,34 @@
 		}, 2600)
 	}
 
+	function clearRestoredConfirm() {
+		if (restoredConfirmTimer) clearTimeout(restoredConfirmTimer)
+		restoredConfirmTimer = null
+		restoredConfirm.value = null
+	}
+
+	function showRestoredConfirm(photoIds: string[]) {
+		clearRestoredConfirm()
+		if (!photoIds.length) return
+		restoredConfirm.value = { count: photoIds.length, photoIds: [...photoIds] }
+		restoredConfirmTimer = setTimeout(() => {
+			restoredConfirm.value = null
+			restoredConfirmTimer = null
+		}, 8000)
+	}
+
+	/** 来源端确认条：点缩略图或整条都打开恢复后的照片，并继续高亮这批恢复范围 */
+	function openRestoredConfirmPhoto(photoId: string) {
+		const target = restoredConfirm.value
+		if (!target) return
+		clearRestoredConfirm()
+		photoFilter.value = 'all'
+		photoKeyword.value = ''
+		searchOpen.value = false
+		const index = visiblePhotos.value.findIndex((photo) => photo.id === photoId)
+		if (index >= 0) openViewer(index)
+	}
+
 	function clearRecentReturn() {
 		if (returnTimer) clearTimeout(returnTimer)
 		returnTimer = null
@@ -1272,6 +1318,29 @@
 						<tn-icon name="right" size="10px" color="rgba(255,255,255,0.72)" />
 					</view>
 				</view>
+			</view>
+
+			<view
+				v-if="restoredConfirm && restoredConfirmPhotos.length"
+				class="album-return album-return--inline album-return--restored-confirm"
+				@tap="openRestoredConfirmPhoto(restoredConfirmPhotos[0].id)"
+			>
+				<view class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in restoredConfirmPhotos"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openRestoredConfirmPhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">{{ restoredConfirm.count }} 张照片已恢复</text>
+					<text class="album-return__sub">点这里查看 · 本次恢复照片已高亮</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#18B47B" />
 			</view>
 
 			<view
@@ -3018,6 +3087,11 @@
 
 	.album-return--outbound .album-return__icon {
 		background-color: rgba(124, 92, 255, 0.92);
+	}
+
+	.album-return--restored-confirm {
+		border-color: rgba(0, 181, 120, 0.3);
+		background: linear-gradient(135deg, rgba(0, 181, 120, 0.14), rgba(18, 183, 245, 0.07));
 	}
 
 	.album-return__actions {
