@@ -20,7 +20,7 @@ import type {
 	QQZoneAlbum,
 	QQZoneVisitor,
 } from './types'
-import { qqStore, pruneZoneMoveUndo } from './store'
+import { qqStore, pruneZoneMoveUndo, repairMergeConversationPreviews } from './store'
 import type { ZoneMoveUndoRecord } from './store'
 import { initialZoneAlbums } from './zone-album-seeds'
 
@@ -290,6 +290,9 @@ export function initPersistence() {
 	// 快照里的撤销记录可能因手工改库或旧版本写入而失效，启动后按相册数据校验一次；
 	// 放在 watch 之后，失效记录被清空时也能立刻触发快照回写。
 	pruneZoneMoveUndo()
+	// 旧版本只给合并卡写过 `[合并转发] 聊天记录`，这里按最后一条消息补成新的预览，
+	// 放在 watch 之后，修复结果会随即写回本地快照。
+	repairMergeConversationPreviews()
 }
 
 /** 清空本地演示快照，不处理登录态与主题（由调用方决定是否一并重置） */

@@ -582,6 +582,33 @@ export function groupCardLabel(card: QQGroupCard) {
 	return '群签到'
 }
 
+/** 旧快照的合并卡可能还保留旧预览，启动恢复后按最后一条消息重算 */
+export function repairMergeConversationPreviews() {
+	let changed = 0
+	for (const conv of qqStore.conversations) {
+		const list = qqStore.messages[conv.id] || []
+		const last = list[list.length - 1]
+		if (
+			!last ||
+			last.type !== 'group-card' ||
+			!last.card ||
+			last.card.kind !== 'merge' ||
+			last.card.deleted
+		) {
+			continue
+		}
+		const base = previewOf(last)
+		const sender =
+			last.senderId === 'me' ? qqStore.user.name : last.senderName || findUser(last.senderId).name
+		const preview = conv.type === 'group' && last.senderId !== 'me' ? `${sender}：${base}` : base
+		if (conv.lastMessage !== preview) {
+			conv.lastMessage = preview
+			changed += 1
+		}
+	}
+	return changed
+}
+
 /** 模拟自己消息的送达过程：发送中 → 已送达 → 单聊已读 */
 function simulateDelivery(convId: string, msgId: string) {
 	const findMessage = () => (qqStore.messages[convId] || []).find((item) => item.id === msgId)
