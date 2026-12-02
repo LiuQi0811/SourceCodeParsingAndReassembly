@@ -592,6 +592,13 @@
 		openViewerOrigin()
 	}
 
+	/** 查看器菜单里的撤销移入：先收起查看器，再复用相册页的撤销完成态 */
+	function undoViewerMove() {
+		if (!viewerMoveOrigin.value) return
+		closeViewer()
+		applyMoveUndo()
+	}
+
 	function openViewerMenu() {
 		if (!viewerOpen.value || !viewerPhoto.value) return
 		photoInfoOpen.value = false
@@ -1677,6 +1684,23 @@
 							</view>
 							<text>保存照片</text>
 						</view>
+					</view>
+
+					<view
+						v-if="isOwner && viewerMoveOrigin"
+						class="album-viewer-menu__undo"
+						@tap="undoViewerMove"
+					>
+						<view class="album-viewer-menu__icon album-viewer-menu__icon--purple">
+							<text class="album-viewer-menu__glyph">↺</text>
+						</view>
+						<view class="album-viewer-menu__undo-body">
+							<text class="album-viewer-menu__undo-title">撤销本次移入</text>
+							<text class="album-viewer-menu__undo-sub">
+								照片回到「{{ viewerMoveOrigin.name }}」
+							</text>
+						</view>
+						<tn-icon name="right" size="12px" color="#7C5CFF" />
 					</view>
 
 					<view class="album-viewer-menu__cancel" @tap="closeViewerMenu">取消</view>
@@ -3400,6 +3424,13 @@
 		background-color: rgba(124, 92, 255, 0.11);
 	}
 
+	.album-viewer-menu__glyph {
+		font-size: 17px;
+		font-weight: 600;
+		line-height: 1;
+		color: #7c5cff;
+	}
+
 	.album-viewer-menu__icon--pink {
 		background-color: rgba(255, 107, 129, 0.12);
 	}
@@ -3414,6 +3445,42 @@
 
 	.album-viewer-menu__icon--yellow {
 		background-color: rgba(242, 165, 26, 0.13);
+	}
+
+	.album-viewer-menu__undo {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin-top: 8px;
+		padding: 8px 10px;
+		border: 1px solid rgba(124, 92, 255, 0.16);
+		border-radius: 12px;
+		background-color: rgba(124, 92, 255, 0.06);
+	}
+
+	.album-viewer-menu__undo:active {
+		background-color: rgba(124, 92, 255, 0.11);
+	}
+
+	.album-viewer-menu__undo-body {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.album-viewer-menu__undo-title {
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.35;
+		color: var(--qq-text);
+	}
+
+	.album-viewer-menu__undo-sub {
+		font-size: 9.5px;
+		line-height: 1.35;
+		color: var(--qq-text-3);
 	}
 
 	.album-viewer-menu__cancel {
