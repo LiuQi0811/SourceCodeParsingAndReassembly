@@ -142,13 +142,20 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 2. `packages/demo-domain/src/<key>-api.gen.ts`：`<ENTITY>_API_PATH`、`to<Entity>Item()` 容错映射、`fetch<Entity>s()`、`get<Entity>(id)`（没配后端从样例里找，配了走 `GET /<path>/:id`，404 退化成 `null`）。手写层 `<key>-api.ts` 同样是转发。
 3. `packages/demo-domain/src/<key>-store.gen.ts`：单例，`hasApiBackend() ? fetch<Entity>s : undefined` 决定走接口还是走样例。手写层 `<key>-store.ts` 转发。
 4. `packages/demo-domain/src/<key>.gen.test.ts`：筛选、汇总、编号、状态机增删改、订阅、校验（含数字 / 日期字段）、接口回包映射、按编号取单条共 23 条用例（含远端分页状态机），生成即可跑；测的是生成物本身。
-5. `apps/vue/src/pages/<Name>Page.gen.vue` 与 `apps/react/src/pages/<Name>Page.gen.tsx`：`ListPage` 声明列 / 筛选 / 操作 / 批量操作 + `#toolbar` 里的「新建」与「导出 CSV」+ `FormSection` 新建/编辑共用弹层，约 408 / 422 行（含关联字段的候选项加载、行点击跳转、勾选状态与导出全量）。手写层页面是一个几行的壳：Vue 里 `<Gen />`，React 里 `export { default } from './<Name>Page.gen'`。
+5. `apps/vue/src/pages/<Name>Page.gen.vue` 与 `apps/react/src/pages/<Name>Page.gen.tsx`：`ListPage` 声明列 / 筛选 / 操作 / 批量操作 + `#toolbar` 里的「新建」与「导出 CSV」+ `FormSection` 新建/编辑共用弹层，约 418 / 431 行（含关联字段的候选项加载、行点击跳转、勾选状态与导出全量）。手写层页面是一个几行的壳：Vue 里 `<Gen />`，React 里 `export { default } from './<Name>Page.gen'`。
 6. `apps/vue/src/pages/<Entity>DetailPage.gen.vue` 与 `apps/react/src/pages/<Entity>DetailPage.gen.tsx`：只读详情（78 / 87 行），`get<Entity>(id)` + loading / ready / missing / error 四态，字段全部由 spec 推导。手写层同样转发。
 7. 路由登记：`demo-domain` 的 `ROUTES`、两端 `router` 的 import 与页面映射，各插一行；详情页另插 `gen:feature detail imports` / `detail routes` 两处。登记指向手写层文件名，路由不用跟着生成物改名。
 
 注入靠标记行（`// gen:feature routes`、`imports`、`pages`、`exports`、`detail imports`、`detail routes`）。判重用语义判据而不是整行字面量——prettier 会把长路由折成多行，字面量比对会失配，早先每重跑一次就多一对重复路由，现在按 `name: '<key>-detail'` 判，重跑只补缺的。
 
-**为什么这么分**：生成物不可改、手写层可改。改规则就覆盖生成物里的同名导出（`export * from './<key>.gen'` 之上再 `export function validate<Entity>Draft(...)`，本地导出优先）；改视图就在手写层页面里换实现或包一层（标题、额外按钮、埋点）。重跑 `gen:feature` 只会替换 `.gen.*`，手写层原样保留，不再需要「先删掉八个文件」这种会连自定义一起删光的操作。
+**扩展点**：生成页留了 props，手写层不用复制页面就能加东西——列表 `extraColumns` / `extraActions`，详情 `extraFields`。合并后一起进 `ListPage`，导出的 CSV 也跟着走同一组列，页面、表头、文件三处不会对不上。`apps/vue/src/pages/TicketsPage.vue` 里就是一个真例子：生成物一行没改，手写层传了一列「备注」。
+
+```ts
+// 手写层（Vue 用 :extra-columns，React 用 extraColumns={...}）
+const extraColumns: ListColumn<TicketItem>[] = [{ key: 'note', label: '备注' }];
+```
+
+**为什么这么分**：生成物不可改、手写层可改。改规则就覆盖生成物里的同名导出（`export * from './<key>.gen'` 之上再 `export function validate<Entity>Draft(...)`，本地导出优先）；改视图就在手写层页面里换实现或包一层（标题、额外按钮、埋点、加列）。重跑 `gen:feature` 只会替换 `.gen.*`，手写层原样保留，不再需要「先删掉八个文件」这种会连自定义一起删光的操作。
 
 当前 `tickets` 就是生成的成品：导航里多一个「工单」，两端走同一套筛选 / 分页 / 校验 / 增删改，改规则在手写层 `tickets.ts`，后端地址改 `tickets-api.ts` 里的 `TICKET_API_PATH`。要换一套业务，复制 spec 改字段重跑即可；不需要了就删掉 `.gen.*` 八个文件、手写层七个文件 + 四行登记。
 
@@ -653,12 +660,12 @@ onUnmounted(stop);
 | ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                              | 1666 | props 契约单一来源，渲染各写一份 |
 | 单测（20 个 test 文件，362 个用例：领域 + 两端组件 + 生成物）                                                                    | 3864 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                 | 533  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                         | 1631 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                            | 1667 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                         | 1665 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                            | 1707 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                    | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                  | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3703 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）5513 行 + 3864 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 3777 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）5513 行 + 3864 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 80 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 23 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 

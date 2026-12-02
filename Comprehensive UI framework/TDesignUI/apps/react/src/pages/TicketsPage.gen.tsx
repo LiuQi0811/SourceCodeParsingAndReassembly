@@ -43,7 +43,14 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** 工单中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
-export default function TicketsPage() {
+export interface TicketsPageProps {
+  /** 手写层扩展点：追加到生成列之后，导出 CSV 也一起带上 */
+  extraColumns?: ListColumn<TicketItem>[];
+  /** 手写层扩展点：追加到「修改 / 删除」之后，权限判断仍由调用方负责 */
+  extraActions?: ListAction<TicketItem>[];
+}
+
+export default function TicketsPage({ extraColumns = [], extraActions = [] }: TicketsPageProps) {
   const store = ticketListStore;
   const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState(() => store.get());
@@ -162,6 +169,10 @@ export default function TicketsPage() {
       ]
     : [];
 
+  // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
+  const allColumns = [...columns, ...extraColumns];
+  const allActions = [...actions, ...extraActions];
+
   /*
    * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
    * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
@@ -204,9 +215,9 @@ export default function TicketsPage() {
     }
     const picked =
       selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
-    const header = columns.map((column) => column.label);
+    const header = allColumns.map((column) => column.label);
     const body = picked.map((row) =>
-      columns.map((column) =>
+      allColumns.map((column) =>
         column.tag
           ? column.tag(row).text
           : column.text
@@ -391,10 +402,10 @@ export default function TicketsPage() {
         query={filters}
         filterResetLabel="重置条件"
         listTitle="工单列表"
-        columns={columns}
+        columns={allColumns}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
-        actions={actions}
+        actions={allActions}
         page={snapshot.page}
         pageSize={snapshot.pageSize}
         total={snapshot.result.total}

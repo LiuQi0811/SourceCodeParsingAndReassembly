@@ -16,7 +16,12 @@ import { allows } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 
 /** 工单详情：只读；数据来自 getTicket（后端或样例），404 落到「不存在」 */
-export default function TicketDetailPage() {
+export interface TicketDetailPageProps {
+  /** 手写层扩展点：追加到生成字段之后，只读展示 */
+  extraFields?: DetailField[];
+}
+
+export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [item, setItem] = useState<TicketItem | null>(null);
@@ -78,12 +83,15 @@ export default function TicketDetailPage() {
       ]
     : [];
 
+  // 手写层扩展：追加字段排在生成字段之后
+  const allFields = [...fields, ...extraFields];
+
   return (
     <DetailPage
       title="工单详情"
       subtitle="由 gen:feature 生成，只读查看；修改仍在列表页弹层里"
       backLabel="返回列表"
-      fields={fields}
+      fields={allFields}
       status={status}
       error={error}
       onBack={() => navigate('/tickets')}

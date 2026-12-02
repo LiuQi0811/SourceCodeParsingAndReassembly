@@ -52,6 +52,12 @@ const fields = computed<DetailField[]>(() => {
   ];
 });
 
+/*
+ * 手写层扩展点：追加字段排在生成字段之后，只读展示。
+ */
+const props = defineProps<{ extraFields?: DetailField[] }>();
+const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
+
 function back() {
   void router.push('/customers');
 }
@@ -62,7 +68,7 @@ function back() {
     title="客户详情"
     subtitle="由 gen:feature 生成，只读查看；修改仍在列表页弹层里"
     back-label="返回列表"
-    :fields="fields"
+    :fields="allFields"
     :status="status"
     :error="error"
     @back="back"

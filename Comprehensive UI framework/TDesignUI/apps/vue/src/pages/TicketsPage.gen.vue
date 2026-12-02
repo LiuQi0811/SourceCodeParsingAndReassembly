@@ -149,6 +149,17 @@ const actions = computed<ListAction<TicketItem>[]>(() =>
 const rowKey = (row: TicketItem) => row.id;
 
 /*
+ * 手写层扩展点：额外列 / 额外操作由手写层以 props 传进来，生成物不用改。
+ * 导出 CSV 也按合并后的列走，表头、页面、文件三处一致。
+ */
+const props = defineProps<{
+  extraColumns?: ListColumn<TicketItem>[];
+  extraActions?: ListAction<TicketItem>[];
+}>();
+const allColumns = computed(() => [...columns, ...(props.extraColumns ?? [])]);
+const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
+
+/*
  * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
  * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
  * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
@@ -194,9 +205,9 @@ async function exportCsv() {
     selectedKeys.value.length > 0
       ? rows.filter((row) => selectedKeys.value.includes(row.id))
       : rows;
-  const header = columns.map((column) => column.label);
+  const header = allColumns.value.map((column) => column.label);
   const body = picked.map((row) =>
-    columns.map((column) =>
+    allColumns.value.map((column) =>
       column.tag
         ? column.tag(row).text
         : column.text
@@ -389,10 +400,10 @@ async function save() {
     :query="filters"
     filter-reset-label="重置条件"
     list-title="工单列表"
-    :columns="columns"
+    :columns="allColumns"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
-    :actions="actions"
+    :actions="allActions"
     :page="snapshot.page"
     :page-size="snapshot.pageSize"
     :total="snapshot.result.total"

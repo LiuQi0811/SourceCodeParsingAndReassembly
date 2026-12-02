@@ -11,7 +11,12 @@ import {
 } from '@tdesignui/demo-domain';
 
 /** 客户详情：只读；数据来自 getCustomer（后端或样例），404 落到「不存在」 */
-export default function CustomerDetailPage() {
+export interface CustomerDetailPageProps {
+  /** 手写层扩展点：追加到生成字段之后，只读展示 */
+  extraFields?: DetailField[];
+}
+
+export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [item, setItem] = useState<CustomerItem | null>(null);
@@ -59,12 +64,15 @@ export default function CustomerDetailPage() {
       ]
     : [];
 
+  // 手写层扩展：追加字段排在生成字段之后
+  const allFields = [...fields, ...extraFields];
+
   return (
     <DetailPage
       title="客户详情"
       subtitle="由 gen:feature 生成，只读查看；修改仍在列表页弹层里"
       backLabel="返回列表"
-      fields={fields}
+      fields={allFields}
       status={status}
       error={error}
       onBack={() => navigate('/customers')}

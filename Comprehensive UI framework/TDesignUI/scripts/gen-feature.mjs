@@ -1790,6 +1790,17 @@ const actions = computed<ListAction<${entity}Item>[]>(() =>
 const rowKey = (row: ${entity}Item) => row.id;
 
 /*
+ * 手写层扩展点：额外列 / 额外操作由手写层以 props 传进来，生成物不用改。
+ * 导出 CSV 也按合并后的列走，表头、页面、文件三处一致。
+ */
+const props = defineProps<{
+  extraColumns?: ListColumn<${entity}Item>[];
+  extraActions?: ListAction<${entity}Item>[];
+}>();
+const allColumns = computed(() => [...columns, ...(props.extraColumns ?? [])]);
+const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
+
+/*
  * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
  * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
  * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
@@ -1834,9 +1845,9 @@ async function exportCsv() {
   const picked = selectedKeys.value.length > 0
     ? rows.filter((row) => selectedKeys.value.includes(row.id))
     : rows;
-  const header = columns.map((column) => column.label);
+  const header = allColumns.value.map((column) => column.label);
   const body = picked.map((row) =>
-    columns.map((column) =>
+    allColumns.value.map((column) =>
       column.tag
         ? column.tag(row).text
         : column.text
@@ -1993,10 +2004,10 @@ async function save() {
     :query="filters"
     filter-reset-label="重置条件"
     list-title=${JSON.stringify(`${entityLabel}列表`)}
-    :columns="columns"
+    :columns="allColumns"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
-    :actions="actions"
+    :actions="allActions"
     :page="snapshot.page"
     :page-size="snapshot.pageSize"
     :total="snapshot.result.total"
@@ -2135,7 +2146,17 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** ${title}：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
-export default function ${n.pageComponent}() {
+export interface ${n.pageComponent}Props {
+  /** 手写层扩展点：追加到生成列之后，导出 CSV 也一起带上 */
+  extraColumns?: ListColumn<${entity}Item>[];
+  /** 手写层扩展点：追加到「修改 / 删除」之后，权限判断仍由调用方负责 */
+  extraActions?: ListAction<${entity}Item>[];
+}
+
+export default function ${n.pageComponent}({
+  extraColumns = [],
+  extraActions = [],
+}: ${n.pageComponent}Props) {
   const store = ${n.storeName};
   const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState(() => store.get());
@@ -2229,6 +2250,10 @@ ${fields
       ]
     : [];
 
+  // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
+  const allColumns = [...columns, ...extraColumns];
+  const allActions = [...actions, ...extraActions];
+
   /*
    * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
    * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
@@ -2273,9 +2298,9 @@ ${fields
     }
     const picked =
       selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
-    const header = columns.map((column) => column.label);
+    const header = allColumns.map((column) => column.label);
     const body = picked.map((row) =>
-      columns.map((column) =>
+      allColumns.map((column) =>
         column.tag
           ? column.tag(row).text
           : column.text
@@ -2426,10 +2451,10 @@ ${inputType}
         query={filters}
         filterResetLabel="重置条件"
         listTitle=${JSON.stringify(`${entityLabel}列表`)}
-        columns={columns}
+        columns={allColumns}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
-        actions={actions}
+        actions={allActions}
         page={snapshot.page}
         pageSize={snapshot.pageSize}
         total={snapshot.result.total}
@@ -2598,6 +2623,12 @@ ${detailFieldEntries(n, 'data')
   ];
 });
 
+/*
+ * 手写层扩展点：追加字段排在生成字段之后，只读展示。
+ */
+const props = defineProps<{ extraFields?: DetailField[] }>();
+const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
+
 function back() {
   void router.push('/${n.fileBase}');
 }
@@ -2608,7 +2639,7 @@ function back() {
     title=${JSON.stringify(`${entityLabel}详情`)}
     subtitle=${JSON.stringify(`由 gen:feature 生成，只读查看；修改仍在列表页弹层里`)}
     back-label="返回列表"
-    :fields="fields"
+    :fields="allFields"
     :status="status"
     :error="error"
     @back="back"
@@ -2683,7 +2714,14 @@ ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${relations.length > 0 ? "import { allows } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : ''}
 /** ${entityLabel}详情：只读；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
-export default function ${n.entity}DetailPage() {
+export interface ${n.entity}DetailPageProps {
+  /** 手写层扩展点：追加到生成字段之后，只读展示 */
+  extraFields?: DetailField[];
+}
+
+export default function ${n.entity}DetailPage({
+  extraFields = [],
+}: ${n.entity}DetailPageProps) {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [item, setItem] = useState<${entity}Item | null>(null);
@@ -2716,12 +2754,15 @@ ${detailFieldEntries(n, 'item')
       ]
     : [];
 
+  // 手写层扩展：追加字段排在生成字段之后
+  const allFields = [...fields, ...extraFields];
+
   return (
     <DetailPage
       title=${JSON.stringify(`${entityLabel}详情`)}
       subtitle=${JSON.stringify(`由 gen:feature 生成，只读查看；修改仍在列表页弹层里`)}
       backLabel="返回列表"
-      fields={fields}
+      fields={allFields}
       status={status}
       error={error}
       onBack={() => navigate('/${n.fileBase}')}
@@ -2796,6 +2837,7 @@ export * from './${n.fileBase}-store.gen';
         source: `<script setup lang="ts">
 // 手写层：生成器只写 ${n.pageComponent}.gen.vue，这个文件永远不会被覆盖。
 // 要加标题区、额外按钮、埋点，就在这里包一层；要彻底改版式，直接替换实现。
+// 生成页留了扩展 props：extraColumns / extraActions（详情页是 extraFields），不改生成物也能加列、加操作。
 import ${n.pageComponent}Gen from './${n.pageComponent}.gen.vue';
 </script>
 
