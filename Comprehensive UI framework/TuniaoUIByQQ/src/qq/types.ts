@@ -113,7 +113,18 @@ export type QQMessageType =
 	| 'location'
 	| 'contact'
 
-export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article' | 'album' | 'moment'
+export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article' | 'album' | 'moment' | 'merge'
+
+/** 合并转发卡里的单条消息快照，用于打开「聊天记录」面板 */
+export interface QQMergeItem {
+	senderId: string
+	senderName: string
+	type: QQMessageType
+	text?: string
+	image?: string
+	preview?: string
+	time: string
+}
 
 /** 位置消息里保存的地点信息（本地演示，不接地图 SDK） */
 export interface QQLocationInfo {
@@ -168,6 +179,9 @@ export interface QQGroupCard {
 	/** 说说卡片记录说说 id，点卡片回到说说详情 */
 	momentId?: string
 	momentOwnerId?: string
+	/** 合并转发卡里的消息快照与来源会话名 */
+	mergeItems?: QQMergeItem[]
+	mergeSource?: string
 	/** 说说来源相册，用于聊天卡片内的来源胶囊 */
 	albumName?: string
 	albumDeleted?: boolean

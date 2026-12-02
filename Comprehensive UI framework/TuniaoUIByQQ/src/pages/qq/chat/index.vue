@@ -10,6 +10,7 @@
 		findConversation,
 		findUser,
 		forwardMessages,
+		forwardMergedMessages,
 		getMessages,
 		groupMetaOf,
 		groupCardLabel,
@@ -88,6 +89,10 @@
 	const deleteConfirmOpen = ref(false)
 	const forwardOpen = ref(false)
 	const selectedCount = computed(() => selectedIds.value.length)
+	const forwardMulti = ref(false)
+	const forwardTargetIds = ref<string[]>([])
+	const mergeOpen = ref<QQGroupCard | null>(null)
+	const forwardTargetCount = computed(() => forwardTargetIds.value.length)
 	const cleanConfirmOpen = ref(false)
 	const deletedCardCount = computed(
 		() => messages.value.filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length
@@ -752,6 +757,10 @@
 			uni.showToast({ title: card.deletedHint || '原内容已被删除', icon: 'none' })
 			return
 		}
+		if (card.kind === 'merge') {
+			mergeOpen.value = card
+			return
+		}
 		if (card.kind === 'todo') return goGroupTodo(conv.value.id)
 		if (card.kind === 'vote') return goGroupVote(conv.value.id)
 		if (card.kind === 'channel' && card.channelId) {
@@ -1042,11 +1051,30 @@
 
 	function openForwardPicker() {
 		if (!selectedCount.value) return
+		forwardMulti.value = false
+		forwardTargetIds.value = []
+		mergeOpen.value = null
 		forwardOpen.value = true
 	}
 
 	function closeForwardPicker() {
 		forwardOpen.value = false
+		forwardMulti.value = false
+		forwardTargetIds.value = []
+	}
+
+	function toggleForwardMulti() {
+		forwardMulti.value = !forwardMulti.value
+		forwardTargetIds.value = []
+	}
+
+	function toggleForwardTarget(targetConvId: string) {
+		const index = forwardTargetIds.value.indexOf(targetConvId)
+		if (index >= 0) {
+			forwardTargetIds.value.splice(index, 1)
+			return
+		}
+		forwardTargetIds.value.push(targetConvId)
 	}
 
 	function forwardTo(targetConvId: string) {
@@ -1058,6 +1086,19 @@
 		selectedIds.value = []
 		uni.showToast({
 			title: count ? `已转发 ${count} 条到 ${target?.name || '会话'}` : '没有可转发的消息',
+			icon: 'none',
+		})
+	}
+
+	function sendMergedForward() {
+		if (!conv.value || !selectedCount.value || !forwardTargetCount.value) return
+		const count = forwardMergedMessages(conv.value.id, selectedIds.value, forwardTargetIds.value)
+		const targets = forwardTargetCount.value
+		closeForwardPicker()
+		multiMode.value = false
+		selectedIds.value = []
+		uni.showToast({
+			title: count ? `已合并 ${count} 条到 ${targets} 个聊天` : '没有可转发的消息',
 			icon: 'none',
 		})
 	}
@@ -1323,7 +1364,7 @@
 									:class="`gc-icon--${msg.card.kind}`"
 								>
 									<tn-icon
-										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : 'check'"
+										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : msg.card.kind === 'merge' ? 'message' : 'check'"
 										size="18px"
 										color="#FFFFFF"
 									/>
@@ -1394,7 +1435,7 @@
 									{{ msg.card.deleted ? (msg.card.deletedBadge || '说说 · 已删除') : groupCardLabel(msg.card) }}
 								</text>
 								<text class="gc-foot__hint">
-									{{ msg.card.deleted ? (msg.card.deletedHint || '原内容已删除') : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
+									{{ msg.card.deleted ? (msg.card.deletedHint || '原内容已删除') : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : msg.card.kind === 'merge' ? '点击查看聊天记录' : '点击查看详情' }}
 								</text>
 							</view>
 						</view>
@@ -1942,14 +1983,20 @@
 				<view class="forward-head">
 					<text class="forward-head__title">转发给</text>
 					<text class="forward-head__sub">已选 {{ selectedCount }} 条消息</text>
-					<text class="forward-head__close" @tap="closeForwardPicker">关闭</text>
+					<view class="forward-head__actions">
+						<text class="forward-head__mode" @tap="toggleForwardMulti">
+							{{ forwardMulti ? '取消多选' : '多选' }}
+						</text>
+						<text class="forward-head__close" @tap="closeForwardPicker">关闭</text>
+					</view>
 				</view>
 				<scroll-view class="forward-list" scroll-y>
 					<view
 						v-for="target in forwardTargets"
 						:key="target.id"
 						class="forward-item"
-						@tap="forwardTo(target.id)"
+						:class="{ 'forward-item--selected': forwardMulti && forwardTargetIds.includes(target.id) }"
+						@tap="forwardMulti ? toggleForwardTarget(target.id) : forwardTo(target.id)"
 					>
 						<qq-avatar
 							:name="target.name"
@@ -1961,10 +2008,60 @@
 							<text class="forward-item__name">{{ target.name }}</text>
 							<text class="forward-item__sub">{{ target.type === 'group' ? '群聊' : '好友' }} · {{ target.lastMessage }}</text>
 						</view>
-						<tn-icon name="right" size="14px" color="#C9CDD4" />
+						<view v-if="forwardMulti" class="forward-check" :class="{ 'forward-check--on': forwardTargetIds.includes(target.id) }">
+							<text v-if="forwardTargetIds.includes(target.id)" class="forward-check__tick">✓</text>
+						</view>
+						<tn-icon v-else name="right" size="14px" color="#C9CDD4" />
 					</view>
 					<view v-if="!forwardTargets.length" class="forward-empty">暂无可转发的会话</view>
 				</scroll-view>
+				<view v-if="forwardMulti" class="forward-foot">
+					<text class="forward-foot__count">已选 {{ forwardTargetCount }} 个聊天</text>
+					<view
+						class="forward-foot__send"
+						:class="{ 'forward-foot__send--disabled': !forwardTargetCount }"
+						@tap="sendMergedForward"
+					>
+						合并转发
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 合并转发聊天记录 -->
+		<view v-if="mergeOpen" class="merge-mask" @tap="mergeOpen = null">
+			<view class="merge-sheet" @tap.stop>
+				<view class="merge-head">
+					<view>
+						<text class="merge-head__title">聊天记录</text>
+						<text class="merge-head__sub">来自「{{ mergeOpen.mergeSource || '聊天' }}」 · {{ (mergeOpen.mergeItems || []).length }} 条</text>
+					</view>
+					<text class="merge-head__close" @tap="mergeOpen = null">关闭</text>
+				</view>
+				<scroll-view class="merge-list" :class="{ 'merge-list--short': (mergeOpen.mergeItems || []).length <= 3 }" scroll-y>
+					<view
+						v-for="(item, index) in mergeOpen.mergeItems || []"
+						:key="index"
+						class="merge-item"
+					>
+						<view class="merge-avatar">{{ item.senderName.slice(0, 1) }}</view>
+						<view class="merge-main">
+							<view class="merge-meta">
+								<text class="merge-meta__name">{{ item.senderName }}</text>
+								<text class="merge-meta__time">{{ item.time }}</text>
+							</view>
+							<image
+								v-if="item.image && (item.type === 'image' || item.type === 'video')"
+								class="merge-image"
+								:src="item.image"
+								mode="aspectFill"
+							/>
+							<text v-else class="merge-text">{{ item.type === 'text' ? item.text : item.preview }}</text>
+						</view>
+					</view>
+					<view v-if="!(mergeOpen.mergeItems || []).length" class="merge-empty">没有可展示的消息</view>
+				</scroll-view>
+				<text class="merge-foot">合并转发内容仅供演示，不支持逐条恢复或再次转发</text>
 			</view>
 		</view>
 
@@ -2529,6 +2626,10 @@
 
 	.gc-icon--moment {
 		background: linear-gradient(135deg, #12b7f5, #4776e6);
+	}
+
+	.gc-icon--merge {
+		background: linear-gradient(135deg, #6d7cff, #9b6cff);
 	}
 
 	.gc-main {
@@ -4486,6 +4587,18 @@
 		color: var(--qq-text-3);
 	}
 
+	.forward-head__actions {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin-left: auto;
+	}
+
+	.forward-head__mode {
+		font-size: 12px;
+		color: #12b7f5;
+	}
+
 	.forward-head__close {
 		font-size: 12px;
 		color: var(--qq-text-2);
@@ -4493,6 +4606,60 @@
 
 	.forward-list {
 		height: 48vh;
+	}
+
+	.forward-item--selected {
+		border-radius: 10px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.forward-check {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		border: 1px solid var(--qq-line);
+		background-color: var(--qq-card);
+	}
+
+	.forward-check--on {
+		border-color: #12b7f5;
+		background-color: #12b7f5;
+	}
+
+	.forward-check__tick {
+		font-size: 12px;
+		font-weight: 700;
+		color: #ffffff;
+	}
+
+	.forward-foot {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding-top: 10px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.forward-foot__count {
+		flex: 1;
+		font-size: 11.5px;
+		color: var(--qq-text-3);
+	}
+
+	.forward-foot__send {
+		padding: 8px 16px;
+		border-radius: 8px;
+		background-color: #12b7f5;
+		font-size: 12px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.forward-foot__send--disabled {
+		opacity: 0.42;
 	}
 
 	.forward-item {
@@ -4533,6 +4700,148 @@
 		padding: 26px 0;
 		text-align: center;
 		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.merge-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 100%;
+		max-width: 430px;
+		z-index: 88;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.38);
+	}
+
+	.merge-sheet {
+		max-height: 78vh;
+		display: flex;
+		flex-direction: column;
+		padding: 14px 14px calc(10px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.merge-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		padding-bottom: 10px;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.merge-head__title {
+		display: block;
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.merge-head__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.merge-head__close {
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.merge-list {
+		height: 56vh;
+	}
+
+	.merge-list--short {
+		height: 30vh;
+	}
+
+	.merge-item {
+		display: flex;
+		gap: 9px;
+		padding: 10px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.merge-item:last-child {
+		border-bottom: none;
+	}
+
+	.merge-avatar {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 8px;
+		flex-shrink: 0;
+		background: linear-gradient(135deg, #6d7cff, #9b6cff);
+		font-size: 12px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.merge-main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.merge-meta {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.merge-meta__name {
+		font-size: 11px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.merge-meta__time {
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.merge-text {
+		display: block;
+		margin-top: 4px;
+		padding: 6px 9px;
+		border-radius: 8px;
+		background-color: var(--qq-bg);
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--qq-text);
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+
+	.merge-image {
+		width: 90px;
+		height: 90px;
+		margin-top: 4px;
+		border-radius: 8px;
+		background-color: var(--qq-bg);
+	}
+
+	.merge-empty {
+		padding: 30px 0;
+		text-align: center;
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.merge-foot {
+		padding: 9px 0 2px;
+		text-align: center;
+		font-size: 10px;
 		color: var(--qq-text-3);
 	}
 

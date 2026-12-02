@@ -31,6 +31,7 @@ import type {
 	QQGroupVote,
 	QQMoment,
 	QQMessage,
+	QQMergeItem,
 	QQLocationInfo,
 	QQOfficialAccount,
 	QQOfficialArticle,
@@ -574,6 +575,7 @@ export function groupCardLabel(card: QQGroupCard) {
 	if (card.kind === 'article') return '公众号文章'
 	if (card.kind === 'album') return '空间相册'
 	if (card.kind === 'moment') return '说说'
+	if (card.kind === 'merge') return '合并转发'
 	return '群签到'
 }
 
@@ -708,6 +710,61 @@ export function forwardMessages(sourceConvId: string, msgIds: string[], targetCo
 		appendMessage(targetConvId, copy)
 	}
 	return selected.length
+}
+
+/** 合并转发卡里的单条消息快照：只保留展示所需字段，避免把 @、引用和支付状态带过去 */
+function mergeItemOf(msg: QQMessage): QQMergeItem {
+	const senderName = msg.senderId === 'me' ? '我' : msg.senderName || findUser(msg.senderId).name
+	let preview = previewOf(msg)
+	if (msg.type === 'file') {
+		preview = `[文件] ${msg.text || ''}${msg.file?.size ? ` · ${msg.file.size}` : ''}`.trim()
+	}
+	return {
+		senderId: msg.senderId,
+		senderName,
+		type: msg.type,
+		text: msg.type === 'text' ? msg.text : undefined,
+		image: msg.image,
+		preview,
+		time: msg.time,
+	}
+}
+
+/**
+ * 把多条消息合并成一张「聊天记录」卡，并分别发到多个会话。
+ * 每个目标各收到一张同样的卡，点开可查看合并前的消息快照。
+ */
+export function forwardMergedMessages(
+	sourceConvId: string,
+	msgIds: string[],
+	targetConvIds: string[]
+) {
+	const sourceList = getMessages(sourceConvId)
+	const ids = new Set(msgIds)
+	const selected = sourceList.filter((msg) => ids.has(msg.id) && msg.type !== 'system')
+	const targets = [...new Set(targetConvIds)].filter((id) => findConversation(id))
+	if (!selected.length || !targets.length) return 0
+	const mergeItems = selected.map(mergeItemOf)
+	const sourceName = findConversation(sourceConvId)?.name || '聊天'
+	for (const targetConvId of targets) {
+		appendMessage(targetConvId, {
+			id: uid('msg'),
+			convId: targetConvId,
+			senderId: 'me',
+			type: 'group-card',
+			card: {
+				kind: 'merge',
+				refId: uid('merge'),
+				title: '聊天记录',
+				sub: `${mergeItems.length} 条消息 · 来自「${sourceName}」`,
+				badge: '合并转发',
+				mergeSource: sourceName,
+				mergeItems,
+			},
+			time: nowTime(),
+		})
+	}
+	return mergeItems.length
 }
 
 /** 我发送文字消息 */
