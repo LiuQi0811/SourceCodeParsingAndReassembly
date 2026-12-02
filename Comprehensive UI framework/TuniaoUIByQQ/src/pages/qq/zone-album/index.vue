@@ -1564,7 +1564,7 @@
 						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
 						<view v-if="photo.id === album.coverPhotoId" class="album-photo__cover">封面</view>
 						<view
-							v-if="recentMovedIds.includes(photo.id)"
+							v-if="recentMovedIds.includes(photo.id) && !recentRestoredIds.includes(photo.id)"
 							class="album-photo__moved"
 						>
 							刚移入
@@ -2846,7 +2846,7 @@
 	.album-photo__restored {
 		position: absolute;
 		left: 50%;
-		bottom: 6px;
+		bottom: 28px;
 		transform: translateX(-50%);
 		padding: 1px 5px;
 		border-radius: 5px;
