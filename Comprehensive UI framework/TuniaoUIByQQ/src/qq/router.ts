@@ -242,14 +242,8 @@ export function isSingleConversation(convId: string) {
 	return findConversation(convId)?.type === 'single'
 }
 
-/** 会话已删除或不存在时，提示后统一回消息列表，避免停留空白页 */
-export function goMissingConversation(message: string = '会话不存在', delay: number = 700) {
-	// delay 为 0 时立即回列表，由消息列表页统一弹出提示，避免先渲染一帧错误页面
-	if (delay <= 0) {
-		uni.setStorageSync('qq-missing-notice', message)
-		uni.reLaunch({ url: TAB_PATHS.message })
-		return
-	}
-	uni.showToast({ title: message, icon: 'none' })
-	setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), delay)
+/** 会话已删除或不存在时立即回消息列表，由列表页统一弹出提示，避免先渲染空白或错误页面 */
+export function goMissingConversation(message: string = '会话不存在') {
+	uni.setStorageSync('qq-missing-notice', message)
+	uni.reLaunch({ url: TAB_PATHS.message })
 }

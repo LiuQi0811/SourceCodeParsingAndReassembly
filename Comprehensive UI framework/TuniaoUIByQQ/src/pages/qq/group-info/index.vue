@@ -32,7 +32,7 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) goMissingConversation('群聊不存在', 0)
+		if (!isGroupConversation(convId.value)) goMissingConversation('群聊不存在')
 	})
 
 	const conv = computed(() => findConversation(convId.value))

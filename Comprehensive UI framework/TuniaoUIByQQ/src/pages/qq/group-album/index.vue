@@ -23,7 +23,7 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!isGroupConversation(convId.value)) {
-			goMissingConversation('群聊不存在', 0)
+			goMissingConversation('群聊不存在')
 			return
 		}
 		if (albums.value.length) activeId.value = albums.value[0].id

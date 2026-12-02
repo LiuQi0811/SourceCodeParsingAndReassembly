@@ -32,7 +32,7 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		const conv = isGroupConversation(convId.value) ? findConversation(convId.value) : undefined
-		if (!conv) goMissingConversation('群聊不存在', 0)
+		if (!conv) goMissingConversation('群聊不存在')
 		renameDraft.value = conv?.name || ''
 	})
 

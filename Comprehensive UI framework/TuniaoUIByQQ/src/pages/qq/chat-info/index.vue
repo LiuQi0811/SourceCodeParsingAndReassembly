@@ -42,7 +42,7 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || ''
 		if (!isSingleConversation(convId.value)) {
-			goMissingConversation('聊天信息不存在', 0)
+			goMissingConversation('聊天信息不存在')
 			return
 		}
 	})
