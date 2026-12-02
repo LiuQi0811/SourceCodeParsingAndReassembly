@@ -24,6 +24,7 @@
 		toAlbumId: string
 		fromName: string
 		toName: string
+		photos: { id: string; url: string }[]
 	} | null>(null)
 	const recentListUndo = ref<{ count: number; fromName: string } | null>(null)
 	const recentRestoredAlbum = ref<{ albumId: string; count: number; photoIds: string[] } | null>(null)
@@ -101,6 +102,16 @@
 		if (restored) {
 			goZoneAlbum(restored.albumId, ownerId, '', [...restored.photoIds])
 		}
+	}
+
+	function openMovePhoto(photoId: string) {
+		// 点横幅缩略图直接落到目标相册并打开这张照片；记录失效则回到横幅默认入口
+		const undo = lastMoveUndo.value
+		if (!undo || !undo.photos.some((photo) => photo.id === photoId)) {
+			openMoveBanner()
+			return
+		}
+		goZoneAlbum(undo.toAlbumId, ownerId, photoId, [], true)
 	}
 
 	onLoad(() => refreshLastMoveUndo())
@@ -315,7 +326,17 @@
 		</view>
 
 		<view v-if="lastMoveUndo" class="albums-undo" @tap="openMoveBanner">
-			<view class="albums-undo__icon">
+			<view v-if="lastMoveUndo.photos.length" class="albums-undo__thumbs">
+				<image
+					v-for="photo in lastMoveUndo.photos.slice(0, 3)"
+					:key="photo.id"
+					class="albums-undo__thumb"
+					:src="photo.url"
+					mode="aspectFill"
+					@tap.stop="openMovePhoto(photo.id)"
+				/>
+			</view>
+			<view v-else class="albums-undo__icon">
 				<text class="albums-undo__glyph">↺</text>
 			</view>
 			<view class="albums-undo__body">
@@ -584,6 +605,32 @@
 		font-weight: 600;
 		line-height: 1;
 		color: #7c5cff;
+	}
+
+	.albums-undo__thumbs {
+		display: flex;
+		align-items: center;
+		flex: none;
+		height: 24px;
+	}
+
+	.albums-undo__thumb {
+		flex: none;
+		width: 24px;
+		height: 24px;
+		margin-left: -6px;
+		border: 2px solid var(--qq-card);
+		border-radius: 7px;
+		background-color: var(--qq-card-2);
+		box-sizing: border-box;
+	}
+
+	.albums-undo__thumb:first-child {
+		margin-left: 0;
+	}
+
+	.albums-undo__thumb:active {
+		opacity: 0.82;
 	}
 
 	.albums-undo__body {

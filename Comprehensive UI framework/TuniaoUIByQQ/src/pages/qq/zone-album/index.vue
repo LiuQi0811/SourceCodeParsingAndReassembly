@@ -67,6 +67,7 @@
 	const captionDraft = ref('')
 	const captionPhotoId = ref('')
 	const routePhotoId = ref('')
+	const routeMoved = ref(false)
 	const moveUndoHint = ref<{
 		count: number
 		targetName: string
@@ -102,9 +103,9 @@
 					.map((id) => id.trim())
 					.filter(Boolean)
 			: []
-		const routeMoved = String(options?.moved || '') === '1'
+		routeMoved.value = String(options?.moved || '') === '1'
 		refreshLastMoveUndo()
-		if (routeMoved) {
+		if (routeMoved.value) {
 			setTimeout(() => {
 				if (recentMovedIds.value.length) photoFilter.value = 'moved'
 			}, 0)
@@ -541,7 +542,8 @@
 		}
 		manageMode.value = false
 		photoKeyword.value = ''
-		photoFilter.value = 'all'
+		// 带 moved=1 直达照片时保留「刚移入」筛选，避免关掉查看器后跳出本次移动范围
+		photoFilter.value = routeMoved.value && recentMovedIds.value.length ? 'moved' : 'all'
 		searchOpen.value = false
 		const index = visiblePhotos.value.findIndex((photo) => photo.id === routePhotoId.value)
 		if (index < 0) {

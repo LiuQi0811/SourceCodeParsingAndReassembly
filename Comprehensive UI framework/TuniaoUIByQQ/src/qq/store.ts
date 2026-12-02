@@ -2040,12 +2040,17 @@ export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
 export function zonePhotoMoveUndoOverview(userId: string) {
 	const live = liveZoneMoveUndo(userId)
 	if (!live) return null
+	const photos = live.undo.photoIds
+		.map((id) => live.to.photos.find((photo) => photo.id === id))
+		.filter((photo): photo is QQZonePhoto => !!photo)
+		.map((photo) => ({ id: photo.id, url: photo.url }))
 	return {
 		count: live.undo.photoIds.length,
 		fromAlbumId: live.from.id,
 		toAlbumId: live.to.id,
 		fromName: live.from.name,
 		toName: live.to.name,
+		photos,
 	}
 }
 
