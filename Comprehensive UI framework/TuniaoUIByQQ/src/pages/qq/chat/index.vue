@@ -338,10 +338,11 @@
 	})
 
 	function scrollToBottom() {
-		const last = messages.value[messages.value.length - 1]
-		if (last) scrollTarget.value = ''
+		// 卡片消息比普通文字高，滚到最后一条消息顶部会把卡片底部（来源行 / 脚注）
+		// 留在输入栏后面；统一滚到底部锚点，让整张最新卡片完整露出。
+		scrollTarget.value = ''
 		nextTick(() => {
-			if (last) scrollTarget.value = `msg-${last.id}`
+			scrollTarget.value = 'chat-bottom'
 		})
 	}
 
@@ -1632,7 +1633,7 @@
 				<text class="chat-typing__text">对方正在输入…</text>
 			</view>
 
-			<view class="chat-body__footer" />
+			<view id="chat-bottom" class="chat-body__footer" />
 		</scroll-view>
 
 		<!-- 多选操作栏 -->
