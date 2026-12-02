@@ -237,6 +237,11 @@ export function isGroupConversation(convId: string) {
 	return findConversation(convId)?.type === 'group'
 }
 
+/** 单聊信息页只接受单聊会话，群聊 id 不能渲染成好友聊天信息 */
+export function isSingleConversation(convId: string) {
+	return findConversation(convId)?.type === 'single'
+}
+
 /** 会话已删除或不存在时，提示后统一回消息列表，避免停留空白页 */
 export function goMissingConversation(message: string = '会话不存在', delay: number = 700) {
 	// delay 为 0 时立即回列表，由消息列表页统一弹出提示，避免先渲染一帧错误页面

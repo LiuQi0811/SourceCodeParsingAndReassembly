@@ -13,10 +13,11 @@
 	} from '@/qq/store'
 	import {
 		TAB_PATHS,
-		goBack,
 		goChatHistory,
 		goGroupInfo,
+		goMissingConversation,
 		goUserDetail,
+		isSingleConversation,
 	} from '@/qq/router'
 	import type { QQConversation, QQUser } from '@/qq/types'
 
@@ -40,9 +41,9 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || ''
-		if (!conv.value || conv.value.type !== 'single') {
-			uni.showToast({ title: '聊天信息不存在', icon: 'none' })
-			setTimeout(() => goBack(), 500)
+		if (!isSingleConversation(convId.value)) {
+			goMissingConversation('聊天信息不存在', 0)
+			return
 		}
 	})
 
