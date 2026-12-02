@@ -34,6 +34,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   sortKey: '',
   sortOrder: 'asc',
   hiddenColumns: () => [],
+  columnOrder: () => [],
 });
 
 const emit = defineEmits<{
@@ -48,16 +49,40 @@ const emit = defineEmits<{
   batchAction: [key: string, rows: T[], keys: string[]];
   sortChange: [key: string];
   columnToggle: [key: string];
+  columnMove: [key: string, offset: -1 | 1];
 }>();
 
 /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
-const visibleColumns = computed(() =>
-  props.columns.filter((column) => !props.hiddenColumns.includes(column.key)),
-);
+const visibleColumns = computed(() => {
+  const visible = props.columns.filter((column) => !props.hiddenColumns.includes(column.key));
+  const rank = new Map(props.columnOrder.map((key, index) => [key, index]));
+  // 排过的列按记下的顺序在前，没进顺序表的保持 spec 原序跟在后面（加了新列不用等用户重排）
+  return [...visible].sort(
+    (a, b) =>
+      (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.key) ?? Number.MAX_SAFE_INTEGER),
+  );
+});
+
+/** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */
+const panelColumns = computed(() => {
+  const visibleKeys = new Set(visibleColumns.value.map((column) => column.key));
+  return [
+    ...visibleColumns.value,
+    ...props.columns.filter((column) => !visibleKeys.has(column.key)),
+  ];
+});
 
 /** 最后一列不给取消：全藏起来只剩空表，用户会以为页面坏了 */
 function canHide(column: { key: string }): boolean {
   return props.hiddenColumns.includes(column.key) || visibleColumns.value.length > 1;
+}
+
+/** 调序只在看得见的列之间发生，藏起来的列不会挤在中间当“隐形邻居” */
+function canMove(column: { key: string }, offset: -1 | 1): boolean {
+  const index = visibleColumns.value.findIndex((item) => item.key === column.key);
+  if (index < 0) return false;
+  const target = index + offset;
+  return target >= 0 && target < visibleColumns.value.length;
 }
 
 const selectedSet = computed(() => new Set(props.selectedKeys));
@@ -185,19 +210,39 @@ function visibleActions(row: T) {
           :description="props.emptyText"
         />
 
-        <!-- 列设置：原生的 details，不弹层、不进 portal；勾选只回传 key -->
+        <!-- 列设置：原生的 details，不弹层、不进 portal；勾选与调序都只回传意图 -->
         <details v-if="props.columns.length > 1" class="tds-column-settings">
           <summary>列设置 · {{ visibleColumns.length }}/{{ props.columns.length }}</summary>
           <div class="tds-column-menu">
-            <Checkbox
-              v-for="column in props.columns"
-              :key="column.key"
-              :checked="!props.hiddenColumns.includes(column.key)"
-              :disabled="!canHide(column)"
-              @change="emit('columnToggle', column.key)"
-            >
-              {{ column.label }}
-            </Checkbox>
+            <div v-for="column in panelColumns" :key="column.key" class="tds-column-row">
+              <Checkbox
+                :checked="!props.hiddenColumns.includes(column.key)"
+                :disabled="!canHide(column)"
+                @change="emit('columnToggle', column.key)"
+              >
+                {{ column.label }}
+              </Checkbox>
+              <span class="tds-column-move">
+                <Button
+                  variant="text"
+                  size="small"
+                  title="上移"
+                  :disabled="!canMove(column, -1)"
+                  @click="emit('columnMove', column.key, -1)"
+                >
+                  ↑
+                </Button>
+                <Button
+                  variant="text"
+                  size="small"
+                  title="下移"
+                  :disabled="!canMove(column, 1)"
+                  @click="emit('columnMove', column.key, 1)"
+                >
+                  ↓
+                </Button>
+              </span>
+            </div>
           </div>
         </details>
 

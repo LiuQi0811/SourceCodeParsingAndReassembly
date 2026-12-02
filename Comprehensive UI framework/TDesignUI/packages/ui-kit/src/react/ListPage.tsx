@@ -48,6 +48,7 @@ export function ListPage<T>({
   sortKey = '',
   sortOrder = 'asc',
   hiddenColumns = [],
+  columnOrder = [],
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -60,12 +61,25 @@ export function ListPage<T>({
   onBatchAction,
   onSortChange,
   onColumnToggle,
+  onColumnMove,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const showPager = total > pageSize && pageSize > 0;
   const showLoading = status === 'loading' && rows.length === 0;
+  const rank = (key: string) => {
+    const index = columnOrder.indexOf(key);
+    // 排过的列按记下的顺序在前，没进顺序表的保持 spec 原序跟在后面
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
   /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
-  const visibleColumns = columns.filter((column) => !hiddenColumns.includes(column.key));
+  const visibleColumns = [...columns.filter((column) => !hiddenColumns.includes(column.key))].sort(
+    (a, b) => rank(a.key) - rank(b.key),
+  );
+  /** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */
+  const panelColumns = [
+    ...visibleColumns,
+    ...columns.filter((column) => !visibleColumns.some((item) => item.key === column.key)),
+  ];
 
   // 选中状态是受控的：组件只算「这一下该变成什么」，记不记得住交给页面
   const selectedSet = new Set(selectedKeys);
@@ -134,23 +148,49 @@ export function ListPage<T>({
 
           {rows.length === 0 && status === 'ready' ? <EmptyState description={emptyText} /> : null}
 
-          {/* 列设置：原生 details，不弹层；勾选只回传 key */}
+          {/* 列设置：原生 details，不弹层；勾选与调序都只回传意图 */}
           {columns.length > 1 ? (
             <details className="tds-column-settings">
               <summary>
                 列设置 · {visibleColumns.length}/{columns.length}
               </summary>
               <div className="tds-column-menu">
-                {columns.map((column) => (
-                  <Checkbox
-                    key={column.key}
-                    checked={!hiddenColumns.includes(column.key)}
-                    disabled={!hiddenColumns.includes(column.key) && visibleColumns.length <= 1}
-                    onChange={() => onColumnToggle?.(column.key)}
-                  >
-                    {column.label}
-                  </Checkbox>
-                ))}
+                {panelColumns.map((column) => {
+                  const index = visibleColumns.findIndex((item) => item.key === column.key);
+                  // 调序只在看得见的列之间发生，藏起来的列不会挤在中间当“隐形邻居”
+                  const movable = index >= 0;
+                  return (
+                    <div key={column.key} className="tds-column-row">
+                      <Checkbox
+                        checked={!hiddenColumns.includes(column.key)}
+                        disabled={!hiddenColumns.includes(column.key) && visibleColumns.length <= 1}
+                        onChange={() => onColumnToggle?.(column.key)}
+                      >
+                        {column.label}
+                      </Checkbox>
+                      <span className="tds-column-move">
+                        <Button
+                          variant="text"
+                          size="small"
+                          title="上移"
+                          disabled={!movable || index === 0}
+                          onClick={() => onColumnMove?.(column.key, -1)}
+                        >
+                          ↑
+                        </Button>
+                        <Button
+                          variant="text"
+                          size="small"
+                          title="下移"
+                          disabled={!movable || index === visibleColumns.length - 1}
+                          onClick={() => onColumnMove?.(column.key, 1)}
+                        >
+                          ↓
+                        </Button>
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </details>
           ) : null}

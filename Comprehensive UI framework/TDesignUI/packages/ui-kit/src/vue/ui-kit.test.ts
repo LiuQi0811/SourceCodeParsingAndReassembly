@@ -478,6 +478,22 @@ describe('ListPage', () => {
     expect(wrapper.emitted('columnToggle')?.[0]).toEqual(['status']);
     expect(boxes[0]!.props('disabled')).toBe(true);
   });
+
+  it('列顺序：按 columnOrder 渲染，没进顺序表的列保持原序跟在后面', () => {
+    const wrapper = mount(ListPage, { props: { ...baseProps, columnOrder: ['status', 'bill'] } });
+    expect(wrapper.findAll('th').map((th) => th.text())).toEqual(['状态', '账单', '金额']);
+  });
+
+  it('列设置：上移/下移只回传意向，第一列不能上移、最后一列不能下移', async () => {
+    const wrapper = mount(ListPage, { props: baseProps });
+    const rows = wrapper.findAll('.tds-column-row');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.find('button').attributes('disabled')).toBeDefined();
+    expect(rows[2]!.findAll('button')[1]!.attributes('disabled')).toBeDefined();
+
+    await rows[1]!.find('button').trigger('click');
+    expect(wrapper.emitted('columnMove')?.[0]).toEqual(['amount', -1]);
+  });
 });
 
 describe('FormSection', () => {

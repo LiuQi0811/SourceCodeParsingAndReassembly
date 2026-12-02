@@ -522,6 +522,30 @@ describe('ListPage', () => {
     expect(onColumnToggle).toHaveBeenCalledWith('status');
     expect(boxes[0]!.disabled).toBe(true);
   });
+
+  it('列顺序：按 columnOrder 渲染，没进顺序表的列保持原序跟在后面', () => {
+    const { container } = render(<ListPage {...baseProps} columnOrder={['status', 'bill']} />);
+    expect(Array.from(container.querySelectorAll('th')).map((th) => th.textContent)).toEqual([
+      '状态',
+      '账单',
+      '金额',
+    ]);
+  });
+
+  it('列设置：上移/下移只回传意向，第一列不能上移、最后一列不能下移', () => {
+    const onColumnMove = vi.fn();
+    const { container } = render(<ListPage {...baseProps} onColumnMove={onColumnMove} />);
+    const rows = Array.from(container.querySelectorAll('.tds-column-row'));
+    expect(rows).toHaveLength(3);
+    const up = (row: Element) => row.querySelectorAll('.tds-column-move > *')[0]!;
+    const down = (row: Element) => row.querySelectorAll('.tds-column-move > *')[1]!;
+    // TDesign 的 Button 一禁用就渲染成 div，只能看 class
+    expect(up(rows[0]!).className).toContain('t-is-disabled');
+    expect(down(rows[2]!).className).toContain('t-is-disabled');
+
+    fireEvent.click(up(rows[1]!));
+    expect(onColumnMove).toHaveBeenCalledWith('amount', -1);
+  });
 });
 
 describe('FormSection', () => {

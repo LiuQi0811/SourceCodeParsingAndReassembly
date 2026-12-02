@@ -139,6 +139,8 @@ export interface ListPageProps<T> {
   sortOrder?: ListSortOrder;
   /** 不渲染的列 key；空数组就是全显示。存哪儿、记不记住由页面决定 */
   hiddenColumns?: readonly string[];
+  /** 列顺序（列 key）；声明过的排前面，没声明的按 spec 原序跟在后面 */
+  columnOrder?: readonly string[];
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -158,6 +160,8 @@ export interface ListPageHandlers<T> {
   onSortChange?: (key: string) => void;
   /** 列设置里勾/取消一列：组件只回传 key，隐藏列表与落盘由页面管 */
   onColumnToggle?: (key: string) => void;
+  /** 列设置里上移/下移一列：offset 是 -1 / 1，只回传意图，顺序由页面改 */
+  onColumnMove?: (key: string, offset: -1 | 1) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

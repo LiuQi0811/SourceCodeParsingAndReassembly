@@ -571,6 +571,25 @@
   box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
 }
 
+/* 一行 = 勾选框 + 上移/下移；箭头常驻但两端置灰，位置不跳 */
+.tds-column-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tds-column-move {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.tds-column-move .t-button {
+  min-width: 20px;
+  padding: 0 2px;
+  line-height: 20px;
+}
+
 .tds-table tbody tr:last-child td {
   border-bottom: none;
 }

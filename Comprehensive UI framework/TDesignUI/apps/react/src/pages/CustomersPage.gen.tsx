@@ -204,17 +204,22 @@ export default function CustomersPage({
    * 至少留一列——全藏起来只剩空表，用户会以为坏了。
    */
   const COLUMN_STORAGE_KEY = 'tds-columns:customers';
+  const COLUMN_ORDER_KEY = 'tds-column-order:customers';
   const columnStorage = defaultStorage();
+  const isKeyList = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string');
   const [hiddenColumns, setHiddenColumns] = useState<string[]>(
-    () =>
-      readPersisted<string[]>(
-        columnStorage,
-        COLUMN_STORAGE_KEY,
-        1,
-        (value): value is string[] =>
-          Array.isArray(value) && value.every((item) => typeof item === 'string'),
-      ) ?? [],
+    () => readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
   );
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => {
+    const stored = readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [];
+    const keys = allColumns.map((column) => column.key);
+    // 补齐新加的列、丢掉已经删掉的列，顺序表才跟当前 spec 对得上
+    return [
+      ...stored.filter((key) => keys.includes(key)),
+      ...keys.filter((key) => !stored.includes(key)),
+    ];
+  });
   const visibleColumns = allColumns.filter((column) => !hiddenColumns.includes(column.key));
 
   const toggleColumn = (key: string) => {
@@ -223,6 +228,19 @@ export default function CustomersPage({
     const next = hiding ? [...hiddenColumns, key] : hiddenColumns.filter((item) => item !== key);
     setHiddenColumns(next);
     writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, next);
+  };
+
+  const moveColumn = (key: string, offset: -1 | 1) => {
+    // 换的是「看得见的邻居」：藏起来的列不参与调序，否则点了箭头画面不动
+    const visibleKeys = columnOrder.filter((item) => !hiddenColumns.includes(item));
+    const from = visibleKeys.indexOf(key);
+    const target = visibleKeys[from + offset];
+    if (from < 0 || !target) return;
+    const next = [...columnOrder];
+    next[next.indexOf(key)] = target;
+    next[next.indexOf(target)] = key;
+    setColumnOrder(next);
+    writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
   };
 
   /*
@@ -466,8 +484,10 @@ export default function CustomersPage({
         sortKey={snapshot.sort?.key ?? ''}
         sortOrder={snapshot.sort?.order ?? 'asc'}
         hiddenColumns={hiddenColumns}
+        columnOrder={columnOrder}
         onSortChange={(key) => store.setSort(key as CustomerSortKey)}
         onColumnToggle={toggleColumn}
+        onColumnMove={moveColumn}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/customers/' + row.id)}
