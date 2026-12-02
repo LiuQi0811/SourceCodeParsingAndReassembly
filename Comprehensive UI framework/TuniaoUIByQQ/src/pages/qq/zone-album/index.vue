@@ -102,7 +102,13 @@
 					.map((id) => id.trim())
 					.filter(Boolean)
 			: []
+		const routeMoved = String(options?.moved || '') === '1'
 		refreshLastMoveUndo()
+		if (routeMoved) {
+			setTimeout(() => {
+				if (recentMovedIds.value.length) photoFilter.value = 'moved'
+			}, 0)
+		}
 		if (routeRestoredIds.length) {
 			setTimeout(() => {
 				revealRestoredPhotos(routeRestoredIds)
@@ -949,7 +955,8 @@
 	function openMoveAlbum() {
 		const undo = lastMoveUndo.value
 		if (!undo) return
-		goZoneAlbum(undo.albumId, ownerId.value)
+		// 从来源相册回跳目标时直接聚焦刚移入，其他方向仍按普通相册打开
+		goZoneAlbum(undo.albumId, ownerId.value, '', [], undo.role === 'from')
 	}
 
 	function revealRestoredPhotos(photoIds: string[]) {

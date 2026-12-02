@@ -70,6 +70,16 @@
 		goZoneAlbum(album.id, ownerId, '', restoredIds)
 	}
 
+	function openReceivedAlbum(album: QQZoneAlbum) {
+		// 点「刚移入」标记时直接进入目标相册的刚移入筛选；记录失效则按普通相册打开
+		const undo = lastMoveUndo.value
+		if (!undo || undo.toAlbumId !== album.id) {
+			openAlbum(album)
+			return
+		}
+		goZoneAlbum(album.id, ownerId, '', [], true)
+	}
+
 	onLoad(() => refreshLastMoveUndo())
 	onShow(() => refreshLastMoveUndo())
 	onUnload(() => {
@@ -342,8 +352,9 @@
 						<view
 							v-if="lastMoveUndo?.toAlbumId === album.id"
 							class="album-card__received"
+							@tap.stop="openReceivedAlbum(album)"
 						>
-							↑ {{ lastMoveUndo.count }} 张刚移入
+							↑ {{ lastMoveUndo.count }} 张刚移入 ›
 						</view>
 						<view class="album-card__badges">
 							<view class="album-card__badge">{{ album.photos.length }} 张</view>
@@ -686,9 +697,15 @@
 		color: #ffffff;
 		white-space: nowrap;
 		box-shadow: 0 4px 14px rgba(72, 46, 190, 0.3);
-		pointer-events: none;
+		pointer-events: auto;
+		cursor: pointer;
 		z-index: 7;
+		transition: transform 0.15s ease;
 		animation: album-card-restored-in 0.24s ease-out;
+	}
+
+	.album-card__received:active {
+		transform: translate(-50%, -50%) scale(0.94);
 	}
 
 	.album-card__cover {

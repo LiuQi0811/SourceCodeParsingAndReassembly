@@ -150,14 +150,21 @@ export function goZoneAlbums() {
 	uni.navigateTo({ url: '/pages/qq/zone-albums/index' })
 }
 
-/** 单个空间相册详情；ownerId 用于查看好友相册，photoId 可直接打开某张照片，restoredIds 用于回跳后高亮恢复照片 */
-export function goZoneAlbum(albumId: string, ownerId = 'me', photoId = '', restoredIds: string[] = []) {
+/** 单个空间相册详情；ownerId 用于查看好友相册，photoId 可直接打开某张照片，restoredIds 用于回跳后高亮恢复照片，moved 用于直接进入「刚移入」筛选 */
+export function goZoneAlbum(
+	albumId: string,
+	ownerId = 'me',
+	photoId = '',
+	restoredIds: string[] = [],
+	moved = false
+) {
 	const query = [
 		`id=${encodeURIComponent(albumId)}`,
 		`owner=${encodeURIComponent(ownerId)}`,
 	]
 	if (photoId) query.push(`photo=${encodeURIComponent(photoId)}`)
 	if (restoredIds.length) query.push(`restored=${restoredIds.map(encodeURIComponent).join(',')}`)
+	if (moved) query.push('moved=1')
 	uni.navigateTo({
 		url: `/pages/qq/zone-album/index?${query.join('&')}`,
 	})
