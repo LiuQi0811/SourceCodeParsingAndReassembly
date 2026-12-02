@@ -194,7 +194,7 @@
 	const viewerMoveOrigin = computed(() =>
 		viewerPhoto.value && album.value
 			? zonePhotoMoveOrigin(ownerId.value, album.value.id, viewerPhoto.value.id)
-			: ''
+			: null
 	)
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
@@ -540,6 +540,14 @@
 		captionEditOpen.value = false
 		captionDraft.value = ''
 		captionPhotoId.value = ''
+	}
+
+	/** 查看器里的移入来源胶囊：收起查看器并回到来源相册，便于核对原相册剩余照片 */
+	function openViewerOrigin() {
+		const origin = viewerMoveOrigin.value
+		if (!origin) return
+		closeViewer()
+		goZoneAlbum(origin.albumId, ownerId.value)
 	}
 
 	function openViewerMenu() {
@@ -1453,9 +1461,10 @@
 				<view class="album-viewer__bottom">
 					<text class="album-viewer__owner">{{ ownerLabel }} · {{ album.name }}</text>
 					<text class="album-viewer__caption">{{ viewerPhoto.caption || '这张照片' }}</text>
-					<view v-if="viewerMoveOrigin" class="album-viewer__origin">
+					<view v-if="viewerMoveOrigin" class="album-viewer__origin" @tap.stop="openViewerOrigin">
 						<text class="album-viewer__origin-glyph">↩</text>
-						<text>本次移入自「{{ viewerMoveOrigin }}」</text>
+						<text>本次移入自「{{ viewerMoveOrigin.name }}」</text>
+						<text class="album-viewer__origin-arrow">›</text>
 					</view>
 					<view
 						v-if="viewerRelatedMomentCount"
@@ -1798,7 +1807,7 @@
 							class="album-photo-info__cell album-photo-info__cell--full"
 						>
 							<text class="album-photo-info__label">移入来源</text>
-							<text class="album-photo-info__value">来自「{{ viewerMoveOrigin }}」</text>
+							<text class="album-photo-info__value">来自「{{ viewerMoveOrigin.name }}」</text>
 						</view>
 					</view>
 
@@ -3041,6 +3050,18 @@
 		font-size: 11px;
 		line-height: 1;
 		color: #b8aaff;
+	}
+
+	.album-viewer__origin-arrow {
+		margin-left: 1px;
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.album-viewer__origin:active {
+		background-color: rgba(124, 92, 255, 0.3);
 	}
 
 	.album-viewer__related {

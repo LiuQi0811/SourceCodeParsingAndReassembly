@@ -2045,11 +2045,11 @@ export function zonePhotoMoveUndoOverview(userId: string) {
 	}
 }
 
-/** 照片是否刚由最近一次移动移入当前相册；返回来源相册名，否则为空 */
+/** 照片是否刚由最近一次移动移入当前相册；返回来源相册 ID 与名称，否则为空 */
 export function zonePhotoMoveOrigin(userId: string, albumId: string, photoId: string) {
 	const live = liveZoneMoveUndo(userId)
-	if (!live || live.undo.toAlbumId !== albumId || !live.undo.photoIds.includes(photoId)) return ''
-	return live.from.name
+	if (!live || live.undo.toAlbumId !== albumId || !live.undo.photoIds.includes(photoId)) return null
+	return { albumId: live.from.id, name: live.from.name }
 }
 
 /** 按给定的完整照片 ID 顺序重排相册，返回是否成功；封面按 ID 绑定，不随顺序改变 */
