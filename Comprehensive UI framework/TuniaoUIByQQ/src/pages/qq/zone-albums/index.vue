@@ -19,7 +19,7 @@
 	const albums = computed(() => zoneAlbumsOf(ownerId))
 	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
 	const lastMoveUndo = ref<{ count: number; fromName: string; toName: string } | null>(null)
-	const recentRestoredAlbum = ref<{ albumId: string; count: number } | null>(null)
+	const recentRestoredAlbum = ref<{ albumId: string; count: number; photoIds: string[] } | null>(null)
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
 
 	function refreshLastMoveUndo() {
@@ -32,13 +32,19 @@
 		recentRestoredAlbum.value = null
 	}
 
-	function highlightRestoredAlbum(albumId: string, count: number) {
+	function highlightRestoredAlbum(albumId: string, count: number, photoIds: string[]) {
 		clearRestoredAlbum()
-		recentRestoredAlbum.value = { albumId, count }
+		recentRestoredAlbum.value = { albumId, count, photoIds }
 		restoredTimer = setTimeout(() => {
 			recentRestoredAlbum.value = null
 			restoredTimer = null
 		}, 2600)
+	}
+
+	function openAlbum(album: QQZoneAlbum) {
+		const restoredIds =
+			recentRestoredAlbum.value?.albumId === album.id ? [...recentRestoredAlbum.value.photoIds] : []
+		goZoneAlbum(album.id, ownerId, '', restoredIds)
 	}
 
 	onLoad(() => refreshLastMoveUndo())
@@ -52,7 +58,7 @@
 			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
 			return
 		}
-		highlightRestoredAlbum(result.fromAlbumId, result.restored)
+		highlightRestoredAlbum(result.fromAlbumId, result.restored, result.photoIds)
 		uni.showToast({
 			title: `已撤销，${result.restored} 张照片回到「${result.fromName}」`,
 			icon: 'none',
@@ -271,7 +277,7 @@
 					:key="album.id"
 					class="album-card"
 					:class="{ 'album-card--restored': recentRestoredAlbum?.albumId === album.id }"
-					@tap="goZoneAlbum(album.id)"
+					@tap="openAlbum(album)"
 				>
 					<view class="album-card__cover">
 						<image

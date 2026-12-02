@@ -73,7 +73,12 @@
 		albumName: string
 	} | null>(null)
 	const recentRestoredIds = ref<string[]>([])
-	const recentReturnTo = ref<{ albumId: string; albumName: string; count: number } | null>(null)
+	const recentReturnTo = ref<{
+		albumId: string
+		albumName: string
+		count: number
+		photoIds: string[]
+	} | null>(null)
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
 	let returnTimer: ReturnType<typeof setTimeout> | null = null
@@ -82,7 +87,19 @@
 		ownerId.value = options?.owner || 'me'
 		albumId.value = options?.id || ''
 		routePhotoId.value = options?.photo ? String(options.photo) : ''
+		const routeRestoredIds = options?.restored
+			? String(options.restored)
+					.split(',')
+					.map((id) => id.trim())
+					.filter(Boolean)
+			: []
 		refreshLastMoveUndo()
+		if (routeRestoredIds.length) {
+			setTimeout(() => {
+				revealRestoredPhotos(routeRestoredIds)
+				highlightRestored(routeRestoredIds)
+			}, 0)
+		}
 		if (routePhotoId.value) {
 			setTimeout(openRoutePhoto, 0)
 		} else {
@@ -845,9 +862,14 @@
 		recentReturnTo.value = null
 	}
 
-	function showRecentReturn(albumId: string, albumName: string, count: number) {
+	function showRecentReturn(
+		albumId: string,
+		albumName: string,
+		count: number,
+		photoIds: string[]
+	) {
 		clearRecentReturn()
-		recentReturnTo.value = { albumId, albumName, count }
+		recentReturnTo.value = { albumId, albumName, count, photoIds }
 		returnTimer = setTimeout(() => {
 			recentReturnTo.value = null
 			returnTimer = null
@@ -857,8 +879,9 @@
 	function openReturnedAlbum() {
 		const target = recentReturnTo.value
 		if (!target) return
+		const restoredIds = [...target.photoIds]
 		clearRecentReturn()
-		goZoneAlbum(target.albumId, ownerId.value)
+		goZoneAlbum(target.albumId, ownerId.value, '', restoredIds)
 	}
 
 	function revealRestoredPhotos(photoIds: string[]) {
@@ -887,7 +910,7 @@
 			highlightRestored(result.photoIds)
 		}
 		if (albumId.value === result.toAlbumId) {
-			showRecentReturn(result.fromAlbumId, result.fromName, result.restored)
+			showRecentReturn(result.fromAlbumId, result.fromName, result.restored, result.photoIds)
 		}
 		uni.showToast({
 			title: filterCleared
