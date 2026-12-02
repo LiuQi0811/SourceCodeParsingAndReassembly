@@ -2,6 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { onLoad, onUnload } from '@dcloudio/uni-app'
 	import { findConversation, findUser, qqStore } from '@/qq/store'
+	import { goMissingConversation } from '@/qq/router'
 
 	const convId = ref('')
 	const mode = ref<'voice' | 'video'>('voice')
@@ -16,6 +17,10 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c1'
+		if (!findConversation(convId.value)) {
+			goMissingConversation()
+			return
+		}
 		mode.value = options?.mode === 'video' ? 'video' : 'voice'
 		answerTimer = setTimeout(() => {
 			phase.value = 'connected'
