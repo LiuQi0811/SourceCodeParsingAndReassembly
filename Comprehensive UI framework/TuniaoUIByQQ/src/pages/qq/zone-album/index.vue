@@ -924,10 +924,10 @@
 		goZoneAlbum(target.albumId, ownerId.value, '', restoredIds)
 	}
 
-	/** 来源相册的移出去向条：进入目标相册查看照片当前位置 */
-	function openMoveTarget() {
+	/** 来源相册的移出去向条 / 目标相册的移入来源条：进入记录另一端的相册 */
+	function openMoveAlbum() {
 		const undo = lastMoveUndo.value
-		if (!undo || undo.role !== 'from') return
+		if (!undo) return
 		goZoneAlbum(undo.albumId, ownerId.value)
 	}
 
@@ -1211,7 +1211,7 @@
 			<view
 				v-if="lastMoveUndo?.role === 'from' && !moveUndoHint"
 				class="album-return album-return--inline album-return--outbound"
-				@tap="openMoveTarget"
+				@tap="openMoveAlbum"
 			>
 				<view class="album-return__icon">
 					<text class="album-return__glyph">→</text>
@@ -1221,6 +1221,23 @@
 						{{ lastMoveUndo.count }} 张已移入「{{ lastMoveUndo.albumName }}」
 					</text>
 					<text class="album-return__sub">点这里查看照片当前位置</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#9AA0A8" />
+			</view>
+
+			<view
+				v-if="lastMoveUndo?.role === 'to' && !moveUndoHint"
+				class="album-return album-return--inline album-return--outbound"
+				@tap="openMoveAlbum"
+			>
+				<view class="album-return__icon">
+					<text class="album-return__glyph">↩</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">
+						{{ lastMoveUndo.count }} 张刚从「{{ lastMoveUndo.albumName }}」移入
+					</text>
+					<text class="album-return__sub">点这里查看来源相册</text>
 				</view>
 				<tn-icon name="right" size="12px" color="#9AA0A8" />
 			</view>
