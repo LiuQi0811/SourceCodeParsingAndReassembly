@@ -562,6 +562,9 @@ function previewOf(msg: QQMessage) {
 	}
 	if (msg.type === 'group-card' && msg.card) {
 		if (msg.card.deleted) return `[${groupCardLabel(msg.card)}] ${msg.card.deletedHint || '原内容已删除'}`
+		if (msg.card.kind === 'merge') {
+			return `[聊天记录] ${(msg.card.mergeItems || []).length} 条消息`
+		}
 		return `[${groupCardLabel(msg.card)}] ${msg.card.title}`
 	}
 	return msg.text || ''
