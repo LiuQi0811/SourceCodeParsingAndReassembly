@@ -2143,7 +2143,22 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-import { allows, csvStamp, defaultStorage, downloadCsv, hasApiBackend, readPersisted, toCsv, writePersisted } from '@tdesignui/shared';
+import {
+  allows,
+  csvStamp,
+  defaultStorage,
+  downloadCsv,
+  hasApiBackend,
+  isColumnWidth,
+  normalizeColumnOrder,
+  readColumnView,
+  readPersisted,
+  toColumnViewQuery,
+  toCsv,
+  toQueryString,
+  writePersisted,
+  type ColumnView,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -2170,15 +2185,19 @@ watch(snapshot, (next) => {
   const nextState = urlStateOf(next);
   if (to${entity}UrlSearch(nextState) === to${entity}UrlSearch(read${entity}UrlState(route.query)))
     return;
-  void router.replace({ query: to${entity}UrlQuery(nextState) });
+  void router.replace({ query: { ...to${entity}UrlQuery(nextState), ...viewQuery() } });
 });
 // 浏览器前进/后退改的是 URL：对得上就不动，对不上才让 store 跟上
 watch(
   () => route.query,
   (query) => {
     const next = read${entity}UrlState(query);
-    if (to${entity}UrlSearch(next) === to${entity}UrlSearch(urlStateOf(snapshot.value))) return;
-    store.restore(next);
+    if (to${entity}UrlSearch(next) !== to${entity}UrlSearch(urlStateOf(snapshot.value))) {
+      store.restore(next);
+    }
+    // 列设置也随链接走：后退到带另一组列参数的历史记录时，列跟着换
+    const view = readColumnView(query, columnKeys.value);
+    if (view) applyColumnView(view);
   },
 );
 
@@ -2287,11 +2306,13 @@ const allColumns = computed(() =>
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
 /*
- * 列设置：勾掉的列不渲染、顺序可调，都记在本机（按业务分键），刷新、重开浏览器都还在。
+ * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
+ * 链接里（分享/刷新都能复现同一张表）与本机存储（没带视图参数的链接沿用上次）。
  * 至少留一列——全藏起来只剩空表，用户会以为坏了。
  */
 const COLUMN_STORAGE_KEY = 'tds-columns:${n.fileBase}';
 const COLUMN_ORDER_KEY = 'tds-column-order:${n.fileBase}';
+const COLUMN_WIDTH_KEY = 'tds-col-widths:${n.fileBase}';
 const columnStorage = defaultStorage();
 const isKeyList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -2300,19 +2321,41 @@ const isWidthMap = (value: unknown): value is Record<string, number> =>
   typeof value === 'object' &&
   value !== null &&
   !Array.isArray(value) &&
-  Object.values(value).every((item) => typeof item === 'number' && item >= 64 && item <= 640);
-const hiddenColumns = ref<string[]>(
-  readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
-);
-const columnOrder = ref<string[]>(() => {
-  const stored = readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [];
-  const keys = allColumns.value.map((column) => column.key);
-  // 补齐新加的列、丢掉已经删掉的列，顺序表才跟当前 spec 对得上
-  return [...stored.filter((key) => keys.includes(key)), ...keys.filter((key) => !stored.includes(key))];
-});
+  Object.values(value).every((item) => isColumnWidth(item));
+const columnKeys = computed(() => allColumns.value.map((column) => column.key));
+// 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
+const storedView: ColumnView = {
+  hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
+  order: readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [],
+  widths:
+    readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+};
+const initialView: ColumnView = readColumnView(route.query, columnKeys.value) ?? {
+  hidden: storedView.hidden,
+  order: normalizeColumnOrder(storedView.order, columnKeys.value),
+  widths: storedView.widths,
+};
+const hiddenColumns = ref<string[]>(initialView.hidden);
+const columnOrder = ref<string[]>(initialView.order);
+const columnWidths = ref<Record<string, number>>(initialView.widths);
 const visibleColumns = computed(() =>
   allColumns.value.filter((column) => !hiddenColumns.value.includes(column.key)),
 );
+
+// 当前的列设置 → URL 参数；全默认时是空对象，链接保持干净
+function viewQuery(): Record<string, string> {
+  return toColumnViewQuery(
+    { hidden: hiddenColumns.value, order: columnOrder.value, widths: columnWidths.value },
+    columnKeys.value,
+  );
+}
+
+function applyColumnView(view: ColumnView) {
+  if (toQueryString(toColumnViewQuery(view, columnKeys.value)) === toQueryString(viewQuery())) return;
+  hiddenColumns.value = view.hidden;
+  columnOrder.value = view.order;
+  columnWidths.value = view.widths;
+}
 
 function toggleColumn(key: string) {
   const hiding = !hiddenColumns.value.includes(key);
@@ -2336,15 +2379,21 @@ function moveColumn(key: string, offset: -1 | 1) {
   writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
 }
 
-const COLUMN_WIDTH_KEY = 'tds-col-widths:${n.fileBase}';
-const columnWidths = ref<Record<string, number>>(
-  readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
-);
-
 function resizeColumn(key: string, width: number) {
   columnWidths.value = { ...columnWidths.value, [key]: width };
   writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, columnWidths.value);
 }
+
+// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列与列宽
+watch(
+  [hiddenColumns, columnOrder, columnWidths],
+  () => {
+    const query = { ...to${entity}UrlQuery(urlStateOf(snapshot.value)), ...viewQuery() };
+    if (router.resolve({ query }).fullPath === route.fullPath) return;
+    void router.replace({ query });
+  },
+  { deep: true },
+);
 
 /*
  * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
@@ -2703,7 +2752,22 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-import { allows, csvStamp, defaultStorage, downloadCsv, hasApiBackend, readPersisted, toCsv, writePersisted } from '@tdesignui/shared';
+import {
+  allows,
+  csvStamp,
+  defaultStorage,
+  downloadCsv,
+  hasApiBackend,
+  isColumnWidth,
+  normalizeColumnOrder,
+  readColumnView,
+  readPersisted,
+  toColumnViewQuery,
+  toCsv,
+  toQueryString,
+  writePersisted,
+  type ColumnView,
+} from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
@@ -2743,7 +2807,13 @@ export default function ${n.pageComponent}({
     const nextState = urlStateOf(snapshot);
     const current = to${entity}UrlSearch(read${entity}UrlState(Object.fromEntries(searchParams)));
     if (to${entity}UrlSearch(nextState) === current) return;
-    setSearchParams(to${entity}UrlQuery(nextState), { replace: true });
+    // 列设置参数不在领域状态里，写回筛选时原样带上，别被冲掉
+    const query = to${entity}UrlQuery(nextState);
+    for (const key of ['hide', 'cols', 'widths']) {
+      const value = searchParams.get(key);
+      if (value !== null) query[key] = value;
+    }
+    setSearchParams(query, { replace: true });
   }, [snapshot, searchParams, setSearchParams]);
 
   // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
@@ -2844,11 +2914,13 @@ ${fields
   const allActions = [...actions, ...extraActions];
 
   /*
-   * 列设置：勾掉的列不渲染，选择记在本机（按业务分键），刷新、重开浏览器都还在。
+   * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
+   * 链接里（分享/刷新都能复现同一张表）与本机存储（没带视图参数的链接沿用上次）。
    * 至少留一列——全藏起来只剩空表，用户会以为坏了。
    */
   const COLUMN_STORAGE_KEY = 'tds-columns:${n.fileBase}';
   const COLUMN_ORDER_KEY = 'tds-column-order:${n.fileBase}';
+  const COLUMN_WIDTH_KEY = 'tds-col-widths:${n.fileBase}';
   const columnStorage = defaultStorage();
   const isKeyList = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -2857,22 +2929,56 @@ ${fields
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
-    Object.values(value).every(
-      (item) => typeof item === 'number' && item >= 64 && item <= 640,
-    );
-  const [hiddenColumns, setHiddenColumns] = useState<string[]>(
-    () => readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
-  );
-  const [columnOrder, setColumnOrder] = useState<string[]>(() => {
-    const stored = readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [];
-    const keys = allColumns.map((column) => column.key);
-    // 补齐新加的列、丢掉已经删掉的列，顺序表才跟当前 spec 对得上
-    return [
-      ...stored.filter((key) => keys.includes(key)),
-      ...keys.filter((key) => !stored.includes(key)),
-    ];
-  });
+    Object.values(value).every((item) => isColumnWidth(item));
+  const columnKeys = allColumns.map((column) => column.key);
+  // 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
+  const storedView: ColumnView = {
+    hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
+    order: readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [],
+    widths:
+      readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+  };
+  const initialView: ColumnView = readColumnView(Object.fromEntries(searchParams), columnKeys) ?? {
+    hidden: storedView.hidden,
+    order: normalizeColumnOrder(storedView.order, columnKeys),
+    widths: storedView.widths,
+  };
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(initialView.hidden);
+  const [columnOrder, setColumnOrder] = useState<string[]>(initialView.order);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>(initialView.widths);
   const visibleColumns = allColumns.filter((column) => !hiddenColumns.includes(column.key));
+
+  const viewQuery = () =>
+    toColumnViewQuery(
+      { hidden: hiddenColumns, order: columnOrder, widths: columnWidths },
+      columnKeys,
+    );
+
+  const applyColumnView = (view: ColumnView) => {
+    if (toQueryString(toColumnViewQuery(view, columnKeys)) === toQueryString(viewQuery())) return;
+    setHiddenColumns(view.hidden);
+    setColumnOrder(view.order);
+    setColumnWidths(view.widths);
+  };
+
+  // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
+  useEffect(() => {
+    const view = readColumnView(Object.fromEntries(searchParams), columnKeys);
+    // 这里就是要用 URL 覆盖本地列状态：effect 是唯一的 URL→state 入口
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (view) applyColumnView(view);
+    // columnKeys 由 allColumns 派生，applyColumnView 每次渲染新建：只在 URL 变时重跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  // 列设置一改就写回链接（replace：不往历史里堆每一步拖拽）
+  useEffect(() => {
+    const query = { ...to${entity}UrlQuery(urlStateOf(snapshot)), ...viewQuery() };
+    if (toQueryString(Object.fromEntries(searchParams)) === toQueryString(query)) return;
+    setSearchParams(query, { replace: true });
+    // 列设置之外的依赖都是稳定的 store/路由句柄
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams]);
 
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
@@ -2896,11 +3002,6 @@ ${fields
     setColumnOrder(next);
     writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
   };
-
-  const COLUMN_WIDTH_KEY = 'tds-col-widths:${n.fileBase}';
-  const [columnWidths, setColumnWidths] = useState<Record<string, number>>(
-    () => readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
-  );
 
   const resizeColumn = (key: string, width: number) => {
     const next = { ...columnWidths, [key]: width };

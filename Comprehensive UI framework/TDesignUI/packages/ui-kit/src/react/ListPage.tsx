@@ -1,6 +1,7 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useState } from 'react';
 import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN } from '@tdesignui/shared';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
 import { EmptyState } from './EmptyState';
 import { PageHero } from './PageHero';
@@ -100,7 +101,8 @@ export function ListPage<T>({
     const width = dragWidths[column.key] ?? columnWidths[column.key];
     return width === undefined ? column.width : `${width}px`;
   };
-  const clampWidth = (width: number) => Math.round(Math.min(640, Math.max(64, width)));
+  const clampWidth = (width: number) =>
+    Math.round(Math.min(COLUMN_WIDTH_MAX, Math.max(COLUMN_WIDTH_MIN, width)));
 
   const startResize = (event: ReactPointerEvent<HTMLElement>, column: ListColumn<T>) => {
     const th = (event.currentTarget as HTMLElement).closest('th');

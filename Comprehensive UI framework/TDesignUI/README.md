@@ -249,7 +249,7 @@ const extraColumns: ListColumn<TicketItem>[] = [{ key: 'note', label: '备注' }
 
 实测：ui-kit 两端各 6 条用例（藏一列后表头只剩两列且标题 `2/3`；勾选回传列 key、只剩一列时该列 `disabled`；`columnOrder` 决定表头顺序、没进顺序表的列保持原序；上移/下移回传 `key` 与方向、两端按钮置灰；`columnWidths` 同时落到 `colgroup` 与表头；拖动中即时预览、松手才回传一次宽度）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（393 用例），两端 dev 模块 `200`。
 
-边界：列顺序与列宽按业务整体记，不分用户、不随 URL 走；列宽夹在 64–640px，拖不出两位数以下的缝；设置存在各自浏览器里，换设备/换浏览器不同步；「导出只导可见列（并按可见顺序）」是本轮口径，若业务上要求「导出全字段」需要再改。
+边界：列顺序与列宽按业务整体记，不分用户；链接里带 `hide` / `cols` / `widths` 时以链接为准（见下一节「列设置进 URL」），没带才用本机记录；列宽夹在 64–640px，拖不出两位数以下的缝；设置存在各自浏览器里，换设备/换浏览器不同步；「导出只导可见列（并按可见顺序）」是本轮口径，若业务上要求「导出全字段」需要再改。
 
 ### 服务端导出：筛选与排序交给后端，一次拿全量
 
@@ -279,6 +279,21 @@ const extraColumns: ListColumn<TicketItem>[] = [{ key: 'note', label: '备注' }
 实测：`GET /api/tickets?pageSize=50&sorts=priority:asc,hours:desc` —— p0 内 `12, 8, 6, 3.5`，p1 内 `6, 3.5, 2, 1, 1`（两个 1 按编号升序兜底），p2 内 `12, 8, 6, 3.5, 2`；老参数 `sort=hours&order=desc` 仍回 `12, 12, 8`。单测新增 3 条领域用例（Shift 追加/改向/去掉、多列按主次比较、多列 URL 往返含旧链接兼容），ui-kit 两端排序用例扩成「回传 key + Shift、序号 1/2、aria-sort 只在第一列」；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（401 用例），两端 dev 模块 `200`。
 
 边界：排序列数不设上限，但每加一列 URL 就长一截，超过三四列可读性明显下降；被列设置藏起来的列**仍然参与排序**（它只是不显示，不是不存在），导出也按这组顺序；排序状态只活在 URL 里，不落本机——换个链接就是另一组排序，这和「刷新要能复现」是同一件事。后端要么支持 `sorts` 参数，要么在网关层拆成多列 `ORDER BY`，否则只能享受前端本地排序。
+
+### 列设置进 URL：一条链接复现同一张表
+
+显隐、顺序、列宽此前只存在浏览器里。财务把链接发给同事：「按我这几列看」——对面打开还是默认那十几列，得重新勾一遍。所以列设置也进 URL：
+
+- `packages/shared/src/columnView.ts` 收口这套读写：`ColumnView`（`hidden` / `order` / `widths`）、`readColumnView(query, keys)`、`toColumnViewQuery(view, keys)`、`normalizeColumnOrder`、`clampColumnWidth` / `isColumnWidth`、`toQueryString`。跟业务无关，两端页面只负责调。
+- **链接优先，本机兜底**：URL 里出现 `hide` / `cols` / `widths` 任一参数就以链接为准；三个都没有（老链接、第一次打开）才回落到 `tds-*:<业务>` 存储。于是「分享一条带视图的链接」和「自己上次的偏好」不打架。
+- **只写非默认值**：`hide=status,updatedAt`、`cols=` 仅当顺序不等于 spec 原序、`widths=amount:240`。默认视图的链接保持干净，不会一进页面就被塞上一串参数。
+- 读的时候做一次对齐：不认识的列（spec 删了）、重复列直接丢，新加的列补在末尾；宽度按 64–640 取整夹紧。链接被手改成 `widths=amount:12` 也不会把表拖成一条缝。
+- 写回仍是 `replace`：拖一次列宽不该在浏览器历史里留一步。两端判断「要不要写」都用规范化后的查询串比较（`toQueryString` 键排序），顺序不同但语义相同不触发重写，避免自激循环。React 侧在 effect 里覆盖列状态是唯一的 URL→state 入口，单独标了 `react-hooks/set-state-in-effect` 豁免并写明理由。
+- 筛选/翻页写回 URL 时把三个列参数原样带上，排序、翻页不会把列设置冲掉。
+
+实测：shared 侧 6 条用例（无参数回 `null`；未知列/重复列丢弃且 `amount:12`→64、`status:9999`→640、`title:200.4`→200；默认视图不写参数；`read`/`to` 往返一致；`normalizeColumnOrder` 补末尾；`toQueryString` 与参数顺序无关且中文正确编码）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（407 用例，22 个 test 文件），两端 dev 模块 `200`。
+
+边界：列参数按「当前 spec 的列」校验，换一个业务或改 spec 后老链接里的旧列会被丢掉（这是有意的，不比不存在的列）；三个参数走逗号分隔，列名里若含逗号/冒号会错位——列 key 由生成器从字段名派生，不含这两个字符；本机存储仍按业务整体记、不分用户，「链接优先」只解决分享，不解决多账号同机。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -735,18 +750,18 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav）                                               | 863  | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView）                                  | 964  | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2669 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 1996 | props 契约单一来源，渲染各写一份 |
-| 单测（21 个 test 文件，401 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4402 | 只测 packages，两端共用          |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 1997 | props 契约单一来源，渲染各写一份 |
+| 单测（22 个 test 文件，407 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4472 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 724  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1893 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 1922 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1965 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 2004 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4220 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6487 行 + 4402 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4374 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6589 行 + 4472 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 96 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 33 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 

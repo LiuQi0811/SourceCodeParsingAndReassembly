@@ -49,9 +49,15 @@ import {
   defaultStorage,
   downloadCsv,
   hasApiBackend,
+  isColumnWidth,
+  normalizeColumnOrder,
+  readColumnView,
   readPersisted,
+  toColumnViewQuery,
   toCsv,
+  toQueryString,
   writePersisted,
+  type ColumnView,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
@@ -78,15 +84,19 @@ store.restore(readTicketUrlState(route.query));
 watch(snapshot, (next) => {
   const nextState = urlStateOf(next);
   if (toTicketUrlSearch(nextState) === toTicketUrlSearch(readTicketUrlState(route.query))) return;
-  void router.replace({ query: toTicketUrlQuery(nextState) });
+  void router.replace({ query: { ...toTicketUrlQuery(nextState), ...viewQuery() } });
 });
 // 浏览器前进/后退改的是 URL：对得上就不动，对不上才让 store 跟上
 watch(
   () => route.query,
   (query) => {
     const next = readTicketUrlState(query);
-    if (toTicketUrlSearch(next) === toTicketUrlSearch(urlStateOf(snapshot.value))) return;
-    store.restore(next);
+    if (toTicketUrlSearch(next) !== toTicketUrlSearch(urlStateOf(snapshot.value))) {
+      store.restore(next);
+    }
+    // 列设置也随链接走：后退到带另一组列参数的历史记录时，列跟着换
+    const view = readColumnView(query, columnKeys.value);
+    if (view) applyColumnView(view);
   },
 );
 
@@ -205,11 +215,13 @@ const allColumns = computed(() =>
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
 /*
- * 列设置：勾掉的列不渲染、顺序可调，都记在本机（按业务分键），刷新、重开浏览器都还在。
+ * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
+ * 链接里（分享/刷新都能复现同一张表）与本机存储（没带视图参数的链接沿用上次）。
  * 至少留一列——全藏起来只剩空表，用户会以为坏了。
  */
 const COLUMN_STORAGE_KEY = 'tds-columns:tickets';
 const COLUMN_ORDER_KEY = 'tds-column-order:tickets';
+const COLUMN_WIDTH_KEY = 'tds-col-widths:tickets';
 const columnStorage = defaultStorage();
 const isKeyList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -218,22 +230,42 @@ const isWidthMap = (value: unknown): value is Record<string, number> =>
   typeof value === 'object' &&
   value !== null &&
   !Array.isArray(value) &&
-  Object.values(value).every((item) => typeof item === 'number' && item >= 64 && item <= 640);
-const hiddenColumns = ref<string[]>(
-  readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
-);
-const columnOrder = ref<string[]>(() => {
-  const stored = readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [];
-  const keys = allColumns.value.map((column) => column.key);
-  // 补齐新加的列、丢掉已经删掉的列，顺序表才跟当前 spec 对得上
-  return [
-    ...stored.filter((key) => keys.includes(key)),
-    ...keys.filter((key) => !stored.includes(key)),
-  ];
-});
+  Object.values(value).every((item) => isColumnWidth(item));
+const columnKeys = computed(() => allColumns.value.map((column) => column.key));
+// 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
+const storedView: ColumnView = {
+  hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
+  order: readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [],
+  widths:
+    readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+};
+const initialView: ColumnView = readColumnView(route.query, columnKeys.value) ?? {
+  hidden: storedView.hidden,
+  order: normalizeColumnOrder(storedView.order, columnKeys.value),
+  widths: storedView.widths,
+};
+const hiddenColumns = ref<string[]>(initialView.hidden);
+const columnOrder = ref<string[]>(initialView.order);
+const columnWidths = ref<Record<string, number>>(initialView.widths);
 const visibleColumns = computed(() =>
   allColumns.value.filter((column) => !hiddenColumns.value.includes(column.key)),
 );
+
+// 当前的列设置 → URL 参数；全默认时是空对象，链接保持干净
+function viewQuery(): Record<string, string> {
+  return toColumnViewQuery(
+    { hidden: hiddenColumns.value, order: columnOrder.value, widths: columnWidths.value },
+    columnKeys.value,
+  );
+}
+
+function applyColumnView(view: ColumnView) {
+  if (toQueryString(toColumnViewQuery(view, columnKeys.value)) === toQueryString(viewQuery()))
+    return;
+  hiddenColumns.value = view.hidden;
+  columnOrder.value = view.order;
+  columnWidths.value = view.widths;
+}
 
 function toggleColumn(key: string) {
   const hiding = !hiddenColumns.value.includes(key);
@@ -257,15 +289,21 @@ function moveColumn(key: string, offset: -1 | 1) {
   writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
 }
 
-const COLUMN_WIDTH_KEY = 'tds-col-widths:tickets';
-const columnWidths = ref<Record<string, number>>(
-  readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
-);
-
 function resizeColumn(key: string, width: number) {
   columnWidths.value = { ...columnWidths.value, [key]: width };
   writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, columnWidths.value);
 }
+
+// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列与列宽
+watch(
+  [hiddenColumns, columnOrder, columnWidths],
+  () => {
+    const query = { ...toTicketUrlQuery(urlStateOf(snapshot.value)), ...viewQuery() };
+    if (router.resolve({ query }).fullPath === route.fullPath) return;
+    void router.replace({ query });
+  },
+  { deep: true },
+);
 
 /*
  * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；

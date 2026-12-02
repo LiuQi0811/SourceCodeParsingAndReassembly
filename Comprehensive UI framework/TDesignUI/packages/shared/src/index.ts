@@ -12,3 +12,4 @@ export * from './paging';
 export * from './date';
 export * from './csv';
 export * from './nav';
+export * from './columnView';

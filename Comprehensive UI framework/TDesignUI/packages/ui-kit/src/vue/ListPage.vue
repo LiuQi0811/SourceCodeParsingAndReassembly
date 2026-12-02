@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN } from '@tdesignui/shared';
 import type { ListColumn, ListPageProps, ListSort } from '../contract';
 import EmptyState from './EmptyState.vue';
 import PageHero from './PageHero.vue';
@@ -104,8 +105,7 @@ function canMove(column: { key: string }, offset: -1 | 1): boolean {
  * 列宽：拖动时先在本组件里预览（否则要等页面回传才动，手感是断的），
  * 松手才把最终宽度回传。下限 64px，免得拖成一条缝点不回来。
  */
-const MIN_COLUMN_WIDTH = 64;
-const MAX_COLUMN_WIDTH = 640;
+
 const dragWidths = ref<Record<string, number>>({});
 
 function widthOf(column: ListColumn<T>): string | undefined {
@@ -119,8 +119,8 @@ function onResizeMove(event: PointerEvent) {
   if (!resizing) return;
   const width = Math.round(
     Math.min(
-      MAX_COLUMN_WIDTH,
-      Math.max(MIN_COLUMN_WIDTH, resizing.startWidth + event.clientX - resizing.startX),
+      COLUMN_WIDTH_MAX,
+      Math.max(COLUMN_WIDTH_MIN, resizing.startWidth + event.clientX - resizing.startX),
     ),
   );
   dragWidths.value = { ...dragWidths.value, [resizing.key]: width };
