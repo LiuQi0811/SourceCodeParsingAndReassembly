@@ -585,6 +585,11 @@
 		goZoneAlbum(origin.albumId, ownerId.value)
 	}
 
+	/** 照片信息里的移入来源行：同样回到来源相册，信息面板与查看器一起收起 */
+	function openInfoOrigin() {
+		openViewerOrigin()
+	}
+
 	function openViewerMenu() {
 		if (!viewerOpen.value || !viewerPhoto.value) return
 		photoInfoOpen.value = false
@@ -1895,10 +1900,16 @@
 						</view>
 						<view
 							v-if="viewerMoveOrigin"
-							class="album-photo-info__cell album-photo-info__cell--full"
+							class="album-photo-info__cell album-photo-info__cell--full album-photo-info__cell--link"
+							@tap.stop="openInfoOrigin"
 						>
 							<text class="album-photo-info__label">移入来源</text>
-							<text class="album-photo-info__value">来自「{{ viewerMoveOrigin.name }}」</text>
+							<view class="album-photo-info__link">
+								<text class="album-photo-info__value">
+									来自「{{ viewerMoveOrigin.name }}」
+								</text>
+								<text class="album-photo-info__link-arrow">›</text>
+							</view>
 						</view>
 					</view>
 
@@ -1909,7 +1920,7 @@
 						v-if="viewerMoveOrigin"
 						class="album-photo-info__note album-photo-info__note--origin"
 					>
-						「移入来源」来自最近一次可撤销的移动记录，撤销或再次移动后会消失。
+						「移入来源」可点，直接回到来源相册；撤销或再次移动后入口消失。
 					</view>
 				</view>
 			</view>
@@ -3944,6 +3955,29 @@
 
 	.album-photo-info__cell--full {
 		grid-column: 1 / -1;
+	}
+
+	.album-photo-info__cell--link {
+		cursor: pointer;
+		transition: background-color 0.15s ease;
+	}
+
+	.album-photo-info__cell--link:active {
+		background-color: var(--qq-card-2);
+	}
+
+	.album-photo-info__link {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.album-photo-info__link-arrow {
+		flex: none;
+		font-size: 14px;
+		line-height: 1;
+		color: rgba(124, 92, 255, 0.8);
 	}
 
 	.album-photo-info__label {
