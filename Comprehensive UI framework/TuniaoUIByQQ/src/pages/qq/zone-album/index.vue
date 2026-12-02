@@ -320,13 +320,6 @@
 		if (hint.kept) parts.push(`${hint.kept} 条来源保留在原相册`)
 		return parts.length ? parts.join(' · ') : '未影响说说来源'
 	})
-	const lastMoveUndoText = computed(() => {
-		const undo = lastMoveUndo.value
-		if (!undo) return ''
-		return undo.role === 'from'
-			? `撤销上次移动：${undo.count} 张到「${undo.albumName}」`
-			: `撤销上次移入：${undo.count} 张来自「${undo.albumName}」`
-	})
 	const moveAlbums = computed(() => {
 		if (!isOwner.value || !album.value) return []
 		return zoneAlbumsOf(ownerId.value).filter((item) => item.id !== album.value?.id)
@@ -1370,7 +1363,7 @@
 			</view>
 
 			<view
-				v-if="lastMoveUndo?.role === 'from' && !moveUndoHint"
+				v-if="lastMoveUndo?.role === 'from' && !moveUndoHint && photos.length"
 				class="album-return album-return--inline album-return--outbound"
 				@tap="openMoveAlbum"
 			>
@@ -1673,14 +1666,6 @@
 				<text class="album-manage-tip__text">
 					管理模式：点照片可设封面或删除；「排序」调整顺序，「批量选择」批量设封面、移动或删除
 				</text>
-				<view
-					v-if="lastMoveUndo && !moveUndoHint"
-					class="album-manage-tip__undo"
-					@tap="applyMoveUndo"
-				>
-					<tn-icon name="undo" size="13px" color="#7c5cff" />
-					<text>{{ lastMoveUndoText }}</text>
-				</view>
 			</view>
 
 			<view class="album-detail-footer">
@@ -2961,16 +2946,6 @@
 
 	.album-manage-tip__text {
 		display: block;
-	}
-
-	.album-manage-tip__undo {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		margin-top: 7px;
-		padding-top: 7px;
-		border-top: 1px solid rgba(124, 92, 255, 0.18);
-		font-weight: 600;
 	}
 
 	.album-empty-undo {
