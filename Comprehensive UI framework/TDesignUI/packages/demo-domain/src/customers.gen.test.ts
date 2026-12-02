@@ -11,6 +11,7 @@ import {
   matchCustomer,
   nextCustomerId,
   readCustomerUrlState,
+  sortCustomers,
   summarizeCustomers,
   toCustomerDraft,
   toCustomerInput,
@@ -432,50 +433,107 @@ describe('客户中心领域：远端分页状态机', () => {
 });
 
 describe('客户中心领域：URL 状态', () => {
-  it('读 URL：非法枚举、非正整数页码一律回默认', () => {
+  it('读 URL：非法枚举、页码、排序列一律回默认', () => {
     const state = readCustomerUrlState({
       keyword: '  导出 ',
       level: 'nope',
       status: ['active', 'x'],
       page: '0',
+      sort: 'nope',
+      order: 'sideways',
     });
     expect(state.keyword).toBe('导出');
     expect(state.level).toBe(CUSTOMER_ALL);
     expect(state.status).toBe('active');
     expect(state.page).toBe(1);
+    expect(state.sortKey).toBe('');
+    expect(state.sortOrder).toBe('asc');
   });
 
   it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
-    expect(toCustomerUrlQuery({ ...DEFAULT_CUSTOMER_FILTER, page: 1 })).toEqual({});
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        sortKey: '',
+        sortOrder: 'asc',
+      }),
+    ).toEqual({});
     const state = {
       ...DEFAULT_CUSTOMER_FILTER,
       keyword: '导出',
       status: 'active',
       page: 3,
+      sortKey: 'creditLimit' as const,
+      sortOrder: 'desc' as const,
     };
     expect(toCustomerUrlQuery(state)).toEqual({
       keyword: '导出',
       status: 'active',
+      sort: 'creditLimit',
+      order: 'desc',
       page: '3',
     });
     const shuffled = {
+      order: 'desc',
       page: '3',
+      sort: 'creditLimit',
       status: 'active',
       keyword: '导出',
     };
     expect(toCustomerUrlSearch(readCustomerUrlState(shuffled))).toBe(toCustomerUrlSearch(state));
   });
 
-  it('restore 一次还原筛选与页码，结果页跟着走', () => {
+  it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {
     const store = createCustomerListStore();
     store.restore({
       ...DEFAULT_CUSTOMER_FILTER,
       keyword: '客户',
       page: 1,
+      sortKey: 'creditLimit',
+      sortOrder: 'asc',
     });
     const snap = store.get();
     expect(snap.filter.keyword).toBe('客户');
     expect(snap.page).toBe(1);
     expect(snap.result.page).toBe(1);
+    expect(snap.sort).toEqual({ key: 'creditLimit', order: 'asc' });
+  });
+
+  it('点表头循环排序：升序 → 降序 → 取消，排序变化回到第 1 页', () => {
+    const store = createCustomerListStore();
+    store.setPage(2);
+    store.setSort('creditLimit');
+    expect(store.get().sort).toEqual({ key: 'creditLimit', order: 'asc' });
+    expect(store.get().page).toBe(1);
+    store.setSort('creditLimit');
+    expect(store.get().sort).toEqual({ key: 'creditLimit', order: 'desc' });
+    store.setSort('creditLimit');
+    expect(store.get().sort).toBeNull();
+  });
+
+  it('本地排序：数字按大小，取消排序回到原序', () => {
+    const asc = sortCustomers(CUSTOMER_CATALOG, {
+      key: 'creditLimit',
+      order: 'asc',
+    });
+    const values = asc.map((item) => item.creditLimit);
+    expect(values).toEqual([...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(sortCustomers(CUSTOMER_CATALOG, null).map((item) => item.id)).toEqual(
+      CUSTOMER_CATALOG.map((item) => item.id),
+    );
+  });
+
+  it('导出跟着当前排序走，而不是原序', async () => {
+    const store = createCustomerListStore();
+    store.setSort('creditLimit');
+    const exported = await store.exportRows();
+    const values = exported.map((item) => item.creditLimit);
+    const expected = [...values].sort((a, b) =>
+      typeof a === 'number' && typeof b === 'number'
+        ? a - b
+        : String(a).localeCompare(String(b), 'zh-Hans-CN'),
+    );
+    expect(values).toEqual(expected);
   });
 });

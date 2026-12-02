@@ -36,6 +36,7 @@ import {
   type TicketDraft,
   type TicketDraftErrors,
   type TicketItem,
+  type TicketSortKey,
   type TicketSnapshot,
   type TicketUrlState,
   type TicketPriority,
@@ -64,6 +65,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
     ...state.filter,
     page: state.page,
+    sortKey: state.sort?.key ?? '',
+    sortOrder: state.sort?.order ?? 'asc',
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
 
@@ -192,7 +195,10 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     : [];
 
   // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
-  const allColumns = [...columns, ...extraColumns];
+  const allColumns = [...columns, ...extraColumns].map((column) => ({
+    ...column,
+    sortable: true,
+  }));
   const allActions = [...actions, ...extraActions];
 
   /*
@@ -438,6 +444,9 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}
+        sortKey={snapshot.sort?.key ?? ''}
+        sortOrder={snapshot.sort?.order ?? 'asc'}
+        onSortChange={(key) => store.setSort(key as TicketSortKey)}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/tickets/' + row.id)}

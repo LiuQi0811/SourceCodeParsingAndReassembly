@@ -315,9 +315,54 @@ function domainSource(n) {
   lines.push('};');
 
   lines.push('');
-  lines.push('/** URL 里的列表状态：筛选 + 页码，刷新/分享/前进后退都靠它还原 */');
+  lines.push(`/** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */`);
+  lines.push(
+    `export type ${entity}SortKey = ${['id', ...fields.map((field) => field.key)].map((key) => q(key)).join(' | ')};`,
+  );
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_SORT_KEYS: readonly ${entity}SortKey[] = [${['id', ...fields.map((field) => field.key)].map((key) => q(key)).join(', ')}];`,
+  );
+  lines.push('');
+  lines.push(`export type ${entity}SortOrder = 'asc' | 'desc';`);
+  lines.push('');
+  lines.push(`/** 排序状态：null 表示按数据源原序（新增的排最后） */`);
+  lines.push(`export interface ${entity}Sort {`);
+  lines.push(`  key: ${entity}SortKey;`);
+  lines.push(`  order: ${entity}SortOrder;`);
+  lines.push('}');
+  lines.push('');
+  lines.push(`/**`);
+  lines.push(' * 排序：数字按大小，其余按中文本地化比较；空串永远排最后，同值用编号兜底保证稳定。');
+  lines.push(' * 本地模式在分页前排；远端模式把 sort / order 交给后端，语义与这里一致。');
+  lines.push(' */');
+  lines.push(
+    `export function sort${entity}s(items: readonly ${entity}Item[], sort: ${entity}Sort | null): ${entity}Item[] {`,
+  );
+  lines.push('  if (!sort) return [...items];');
+  lines.push("  const direction = sort.order === 'asc' ? 1 : -1;");
+  lines.push('  return [...items].sort((left, right) => {');
+  lines.push('    const a = left[sort.key];');
+  lines.push('    const b = right[sort.key];');
+  lines.push("    if (typeof a === 'number' && typeof b === 'number' && a !== b) {");
+  lines.push('      return (a - b) * direction;');
+  lines.push('    }');
+  lines.push("    const textA = String(a ?? '');");
+  lines.push("    const textB = String(b ?? '');");
+  lines.push('    // 空值不分升降序，一律沉到最后：没填的字段不该占住第一屏');
+  lines.push("    if (textA === '' || textB === '') {");
+  lines.push('      if (textA === textB) return left.id.localeCompare(right.id);');
+  lines.push("      return textA === '' ? 1 : -1;");
+  lines.push('    }');
+  lines.push("    const delta = textA.localeCompare(textB, 'zh-Hans-CN');");
+  lines.push('    return delta === 0 ? left.id.localeCompare(right.id) : delta * direction;');
+  lines.push('  });');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** URL 里的列表状态：筛选 + 页码 + 排序，刷新/分享/前进后退都靠它还原 */');
   lines.push(`export interface ${entity}UrlState extends ${entity}Filter {`);
   lines.push('  page: number;');
+  lines.push(`  sortKey: ${entity}SortKey | '';`);
+  lines.push(`  sortOrder: ${entity}SortOrder;`);
   lines.push('}');
   lines.push('');
   lines.push('function urlText(value: unknown): string {');
@@ -341,6 +386,12 @@ function domainSource(n) {
     lines.push(`      : ${n.entity.toUpperCase()}_ALL,`);
   }
   lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
+  lines.push(
+    `    sortKey: (${n.entity.toUpperCase()}_SORT_KEYS as readonly string[]).includes(urlText(query.sort))`,
+  );
+  lines.push(`      ? (urlText(query.sort) as ${entity}SortKey)`);
+  lines.push("      : '',");
+  lines.push("    sortOrder: urlText(query.order) === 'desc' ? 'desc' : 'asc',");
   lines.push('  };');
   lines.push('}');
   lines.push('');
@@ -355,6 +406,10 @@ function domainSource(n) {
       `  if (state.${field.key} !== ${n.entity.toUpperCase()}_ALL) query.${field.key} = state.${field.key};`,
     );
   }
+  lines.push('  if (state.sortKey) {');
+  lines.push('    query.sort = state.sortKey;');
+  lines.push('    query.order = state.sortOrder;');
+  lines.push('  }');
   lines.push('  if (state.page > 1) query.page = String(state.page);');
   lines.push('  return query;');
   lines.push('}');
@@ -450,8 +505,10 @@ function domainSource(n) {
 
   lines.push('');
   lines.push(`export type ${entity}ListStatus = 'loading' | 'ready' | 'error';`);
-  lines.push(`/** 查询参数：筛选项 + 分页，服务端分页时原样带给后端 */`);
-  lines.push(`export type ${entity}Query = ${entity}Filter & { page: number; pageSize: number };`);
+  lines.push(`/** 查询参数：筛选项 + 分页 + 排序，服务端分页时原样带给后端 */`);
+  lines.push(
+    `export type ${entity}Query = ${entity}Filter & { page: number; pageSize: number; sort?: ${entity}SortKey; order?: ${entity}SortOrder };`,
+  );
   lines.push(`/** 一页结果：total 是筛选后的总条数；summary 可选，给了就把顶部统计当真 */`);
   lines.push(`export type ${entity}Page = {`);
   lines.push(`  rows: readonly ${entity}Item[];`);
@@ -478,6 +535,8 @@ function domainSource(n) {
   lines.push(`  filter: ${entity}Filter;`);
   lines.push('  page: number;');
   lines.push('  pageSize: number;');
+  lines.push(`  /** 当前排序；null 是按数据源原序 */`);
+  lines.push(`  sort: ${entity}Sort | null;`);
   lines.push(`  result: PageResult<${entity}Item>;`);
   lines.push(`  summary: Record<${enumTypeName(n, statusFieldMeta)}, number>;`);
   lines.push(
@@ -500,8 +559,10 @@ function domainSource(n) {
     lines.push(`  set${cap(field.key)}: (value: ${enumFilterTypeName(n, field)}) => void;`);
   }
   lines.push('  setPage: (page: number) => void;');
+  lines.push(`  /** 点表头：同一列 升序 → 降序 → 取消；换一列从升序开始。排序变化回到第 1 页 */`);
+  lines.push(`  setSort: (key: ${entity}SortKey) => void;`);
   lines.push('  reset: () => void;');
-  lines.push(`  /** 从 URL 状态还原：筛选 + 页码一次到位，只拉一次，不经过三次 setter */`);
+  lines.push(`  /** 从 URL 状态还原：筛选 + 页码 + 排序一次到位，只拉一次，不经过三次 setter */`);
   lines.push(`  restore: (state: ${entity}UrlState) => void;`);
   lines.push(
     `  add${entity}: (input: ${entity}Input, today?: Date) => Promise<${entity}Item | null>;`,
@@ -567,6 +628,7 @@ function domainSource(n) {
   );
   lines.push(`  let filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
   lines.push('  let page = 1;');
+  lines.push(`  let sort: ${entity}Sort | null = null;`);
   lines.push(`  let status: ${entity}ListStatus = source ? 'loading' : 'ready';`);
   lines.push(`  let error = '';`);
   lines.push('  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃');
@@ -590,6 +652,7 @@ function domainSource(n) {
   lines.push('        filter: { ...filter },');
   lines.push('        page,');
   lines.push('        pageSize,');
+  lines.push('        sort: sort ? { ...sort } : null,');
   lines.push(`        result: { rows: [...remoteRows], page, pageSize, total, totalPages },`);
   lines.push(`        summary: remoteSummary ?? summarize${entity}s([]),`);
   lines.push('        summaryKnown: remoteSummary !== null,');
@@ -599,12 +662,13 @@ function domainSource(n) {
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
-  lines.push('    const result = paginate(filtered, page, pageSize);');
+  lines.push(`    const result = paginate(sort${entity}s(filtered, sort), page, pageSize);`);
   lines.push('    page = result.page;');
   lines.push('    return {');
   lines.push('      filter: { ...filter },');
   lines.push('      page: result.page,');
   lines.push('      pageSize,');
+  lines.push('      sort: sort ? { ...sort } : null,');
   lines.push('      result,');
   lines.push(`      summary: summarize${entity}s(filtered),`);
   lines.push('      summaryKnown: true,');
@@ -633,7 +697,12 @@ function domainSource(n) {
   lines.push(`    error = '';`);
   lines.push('    emit();');
   lines.push('    try {');
-  lines.push(`      const next = await source({ ...filter, page, pageSize });`);
+  lines.push(`      const next = await source({`);
+  lines.push('        ...filter,');
+  lines.push('        page,');
+  lines.push('        pageSize,');
+  lines.push('        ...(sort ? { sort: sort.key, order: sort.order } : {}),');
+  lines.push('      });');
   lines.push('      if (current !== ticket) return false;');
   lines.push('      remoteRows = [...next.rows];');
   lines.push('      remoteTotal = next.total;');
@@ -748,8 +817,17 @@ function domainSource(n) {
   lines.push('      emit();');
   lines.push('      reloadNow();');
   lines.push('    },');
+  lines.push('    setSort: (key) => {');
+  lines.push(
+    "      sort = !sort || sort.key !== key ? { key, order: 'asc' } : sort.order === 'asc' ? { key, order: 'desc' } : null;",
+  );
+  lines.push('      resetPage();');
+  lines.push('      emit();');
+  lines.push('      reloadNow();');
+  lines.push('    },');
   lines.push('    reset: () => {');
   lines.push(`      filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
+  lines.push('      sort = null;');
   lines.push('      resetPage();');
   lines.push('      emit();');
   lines.push('      reloadNow();');
@@ -762,6 +840,7 @@ function domainSource(n) {
   }
   lines.push('      };');
   lines.push('      page = Math.max(1, state.page);');
+  lines.push('      sort = state.sortKey ? { key: state.sortKey, order: state.sortOrder } : null;');
   lines.push(
     '      // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去',
   );
@@ -873,15 +952,20 @@ function domainSource(n) {
   lines.push('      return load();');
   lines.push('    },');
   lines.push('    exportRows: async () => {');
-  lines.push('      // 本地模式：全量在内存里，按当前筛选算一遍就好');
-  lines.push(`      if (!source) return filter${entity}s(list, filter);`);
+  lines.push('      // 本地模式：全量在内存里，按当前筛选与排序算一遍就好');
+  lines.push(`      if (!source) return sort${entity}s(filter${entity}s(list, filter), sort);`);
   lines.push('      // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停');
   lines.push(`      const picked: ${entity}Item[] = [];`);
   lines.push(`      const step = 100;`);
   lines.push(
     `      for (let next = 1; picked.length < ${n.entity.toUpperCase()}_EXPORT_LIMIT; next += 1) {`,
   );
-  lines.push('        const result = await source({ ...filter, page: next, pageSize: step });');
+  lines.push('        const result = await source({');
+  lines.push('          ...filter,');
+  lines.push('          page: next,');
+  lines.push('          pageSize: step,');
+  lines.push('          ...(sort ? { sort: sort.key, order: sort.order } : {}),');
+  lines.push('        });');
   lines.push('        picked.push(...result.rows);');
   lines.push('        if (result.rows.length === 0 || picked.length >= result.total) break;');
   lines.push('      }');
@@ -1135,6 +1219,11 @@ ${enumFields
       `  if (query.${field.key} !== ${ENTITY}_ALL) params.${field.key} = query.${field.key};`,
   )
   .join('\n')}
+  // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
+  if (query.sort) {
+    params.sort = query.sort;
+    params.order = query.order ?? 'asc';
+  }
   return params;
 }
 
@@ -1258,6 +1347,7 @@ function domainTestSource(n) {
   const firstEnum = enumFields[0];
   const secondEnum = enumFields[1] ?? firstEnum;
   const secondEnumPick = secondEnum.options[0].value;
+  const sortSample = numberFields[0]?.key ?? nameField;
   const secondEnumValue = firstEnum.options[1]?.value ?? firstEnum.options[0].value;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
 
@@ -1292,6 +1382,7 @@ import {
   match${entity},
   next${entity}Id,
   read${entity}UrlState,
+  sort${entity}s,
   summarize${entity}s,
   to${entity}Draft,
   to${entity}Input,
@@ -1695,51 +1786,108 @@ describe('${n.title}领域：远端分页状态机', () => {
 });
 
 describe('${n.title}领域：URL 状态', () => {
-  it('读 URL：非法枚举、非正整数页码一律回默认', () => {
+  it('读 URL：非法枚举、页码、排序列一律回默认', () => {
     const state = read${entity}UrlState({
       keyword: '  导出 ',
       ${firstEnum.key}: 'nope',
       ${secondEnum.key}: [${q(secondEnumPick)}, 'x'],
       page: '0',
+      sort: 'nope',
+      order: 'sideways',
     });
     expect(state.keyword).toBe('导出');
     expect(state.${firstEnum.key}).toBe(${n.entity.toUpperCase()}_ALL);
     expect(state.${secondEnum.key}).toBe(${q(secondEnumPick)});
     expect(state.page).toBe(1);
+    expect(state.sortKey).toBe('');
+    expect(state.sortOrder).toBe('asc');
   });
 
   it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
-    expect(to${entity}UrlQuery({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER, page: 1 })).toEqual({});
+    expect(
+      to${entity}UrlQuery({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        page: 1,
+        sortKey: '',
+        sortOrder: 'asc',
+      }),
+    ).toEqual({});
     const state = {
       ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
       keyword: '导出',
       ${secondEnum.key}: ${q(secondEnumPick)},
       page: 3,
+      sortKey: '${sortSample}' as const,
+      sortOrder: 'desc' as const,
     };
     expect(to${entity}UrlQuery(state)).toEqual({
       keyword: '导出',
       ${secondEnum.key}: ${q(secondEnumPick)},
+      sort: '${sortSample}',
+      order: 'desc',
       page: '3',
     });
     const shuffled = {
+      order: 'desc',
       page: '3',
+      sort: '${sortSample}',
       ${secondEnum.key}: ${q(secondEnumPick)},
       keyword: '导出',
     };
     expect(to${entity}UrlSearch(read${entity}UrlState(shuffled))).toBe(to${entity}UrlSearch(state));
   });
 
-  it('restore 一次还原筛选与页码，结果页跟着走', () => {
+  it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {
     const store = create${entity}ListStore();
     store.restore({
       ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
       keyword: '${n.entityLabel}',
       page: 1,
+      sortKey: '${sortSample}',
+      sortOrder: 'asc',
     });
     const snap = store.get();
     expect(snap.filter.keyword).toBe('${n.entityLabel}');
     expect(snap.page).toBe(1);
     expect(snap.result.page).toBe(1);
+    expect(snap.sort).toEqual({ key: '${sortSample}', order: 'asc' });
+  });
+
+  it('点表头循环排序：升序 → 降序 → 取消，排序变化回到第 1 页', () => {
+    const store = create${entity}ListStore();
+    store.setPage(2);
+    store.setSort('${sortSample}');
+    expect(store.get().sort).toEqual({ key: '${sortSample}', order: 'asc' });
+    expect(store.get().page).toBe(1);
+    store.setSort('${sortSample}');
+    expect(store.get().sort).toEqual({ key: '${sortSample}', order: 'desc' });
+    store.setSort('${sortSample}');
+    expect(store.get().sort).toBeNull();
+  });
+
+  it('本地排序：${numberFields.length > 0 ? '数字按大小' : '文本按本地化顺序'}，取消排序回到原序', () => {
+    const asc = sort${entity}s(${n.entity.toUpperCase()}_CATALOG, {
+      key: '${sortSample}',
+      order: 'asc',
+    });
+    const values = asc.map((item) => item.${sortSample});
+    expect(values).toEqual([...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(sort${entity}s(${n.entity.toUpperCase()}_CATALOG, null).map((item) => item.id)).toEqual(
+      ${n.entity.toUpperCase()}_CATALOG.map((item) => item.id),
+    );
+  });
+
+  it('导出跟着当前排序走，而不是原序', async () => {
+    const store = create${entity}ListStore();
+    store.setSort('${sortSample}');
+    const exported = await store.exportRows();
+    const values = exported.map((item) => item.${sortSample});
+    const expected = [...values].sort((a, b) =>
+      typeof a === 'number' && typeof b === 'number'
+        ? a - b
+        : String(a).localeCompare(String(b), 'zh-Hans-CN'),
+    );
+    expect(values).toEqual(expected);
   });
 });
 `;
@@ -1820,6 +1968,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Item,
+  type ${entity}SortKey,
   type ${entity}Snapshot,
   type ${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
@@ -1839,7 +1988,12 @@ onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
   ...state.filter,
   page: state.page,
+  sortKey: state.sort?.key ?? '',
+  sortOrder: state.sort?.order ?? 'asc',
 });
+
+// 表头点一下：同一列 升序 → 降序 → 取消；换列从升序开始，页码回 1
+const onSortChange = (key: string) => store.setSort(key as ${entity}SortKey);
 
 // URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
 store.restore(read${entity}UrlState(route.query));
@@ -1957,7 +2111,10 @@ const props = defineProps<{
   extraColumns?: ListColumn<${entity}Item>[];
   extraActions?: ListAction<${entity}Item>[];
 }>();
-const allColumns = computed(() => [...columns, ...(props.extraColumns ?? [])]);
+// 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
+const allColumns = computed(() =>
+  [...columns, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+);
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
 /*
@@ -2178,6 +2335,9 @@ async function save() {
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"
+    :sort-key="snapshot.sort?.key ?? ''"
+    :sort-order="snapshot.sort?.order ?? 'asc'"
+    @sort-change="onSortChange"
     @selection-change="(keys) => (selectedKeys = keys)"
     @batch-action="onBatchAction"
     @row-click="(row) => router.push('/${n.fileBase}/' + row.id)"
@@ -2301,6 +2461,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Item,
+  type ${entity}SortKey,
   type ${entity}Snapshot,
   type ${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
@@ -2330,6 +2491,8 @@ export default function ${n.pageComponent}({
   const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
     ...state.filter,
     page: state.page,
+    sortKey: state.sort?.key ?? '',
+    sortOrder: state.sort?.order ?? 'asc',
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
 
@@ -2433,7 +2596,10 @@ ${fields
     : [];
 
   // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
-  const allColumns = [...columns, ...extraColumns];
+  const allColumns = [...columns, ...extraColumns].map((column) => ({
+  ...column,
+  sortable: true,
+}));
   const allActions = [...actions, ...extraActions];
 
   /*
@@ -2647,6 +2813,9 @@ ${inputType}
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}
+        sortKey={snapshot.sort?.key ?? ''}
+        sortOrder={snapshot.sort?.order ?? 'asc'}
+        onSortChange={(key) => store.setSort(key as ${entity}SortKey)}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/${n.fileBase}/' + row.id)}

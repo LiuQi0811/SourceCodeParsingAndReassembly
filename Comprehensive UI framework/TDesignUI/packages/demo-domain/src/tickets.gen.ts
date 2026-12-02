@@ -150,9 +150,59 @@ export const DEFAULT_TICKET_FILTER: TicketFilter = {
   status: TICKET_ALL,
 };
 
-/** URL 里的列表状态：筛选 + 页码，刷新/分享/前进后退都靠它还原 */
+/** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
+export type TicketSortKey =
+  'id' | 'title' | 'owner' | 'priority' | 'status' | 'hours' | 'dueAt' | 'customerId' | 'note';
+export const TICKET_SORT_KEYS: readonly TicketSortKey[] = [
+  'id',
+  'title',
+  'owner',
+  'priority',
+  'status',
+  'hours',
+  'dueAt',
+  'customerId',
+  'note',
+];
+
+export type TicketSortOrder = 'asc' | 'desc';
+
+/** 排序状态：null 表示按数据源原序（新增的排最后） */
+export interface TicketSort {
+  key: TicketSortKey;
+  order: TicketSortOrder;
+}
+
+/**
+ * 排序：数字按大小，其余按中文本地化比较；空串永远排最后，同值用编号兜底保证稳定。
+ * 本地模式在分页前排；远端模式把 sort / order 交给后端，语义与这里一致。
+ */
+export function sortTickets(items: readonly TicketItem[], sort: TicketSort | null): TicketItem[] {
+  if (!sort) return [...items];
+  const direction = sort.order === 'asc' ? 1 : -1;
+  return [...items].sort((left, right) => {
+    const a = left[sort.key];
+    const b = right[sort.key];
+    if (typeof a === 'number' && typeof b === 'number' && a !== b) {
+      return (a - b) * direction;
+    }
+    const textA = String(a ?? '');
+    const textB = String(b ?? '');
+    // 空值不分升降序，一律沉到最后：没填的字段不该占住第一屏
+    if (textA === '' || textB === '') {
+      if (textA === textB) return left.id.localeCompare(right.id);
+      return textA === '' ? 1 : -1;
+    }
+    const delta = textA.localeCompare(textB, 'zh-Hans-CN');
+    return delta === 0 ? left.id.localeCompare(right.id) : delta * direction;
+  });
+}
+
+/** URL 里的列表状态：筛选 + 页码 + 排序，刷新/分享/前进后退都靠它还原 */
 export interface TicketUrlState extends TicketFilter {
   page: number;
+  sortKey: TicketSortKey | '';
+  sortOrder: TicketSortOrder;
 }
 
 function urlText(value: unknown): string {
@@ -174,6 +224,10 @@ export function readTicketUrlState(query: Record<string, unknown>): TicketUrlSta
       ? (urlText(query.status) as TicketStatusFilter)
       : TICKET_ALL,
     page: Number.isInteger(page) && page > 0 ? page : 1,
+    sortKey: (TICKET_SORT_KEYS as readonly string[]).includes(urlText(query.sort))
+      ? (urlText(query.sort) as TicketSortKey)
+      : '',
+    sortOrder: urlText(query.order) === 'desc' ? 'desc' : 'asc',
   };
 }
 
@@ -183,6 +237,10 @@ export function toTicketUrlQuery(state: TicketUrlState): Record<string, string> 
   if (state.keyword) query.keyword = state.keyword;
   if (state.priority !== TICKET_ALL) query.priority = state.priority;
   if (state.status !== TICKET_ALL) query.status = state.status;
+  if (state.sortKey) {
+    query.sort = state.sortKey;
+    query.order = state.sortOrder;
+  }
   if (state.page > 1) query.page = String(state.page);
   return query;
 }
@@ -254,8 +312,13 @@ export function nextTicketId(items: readonly TicketItem[]): string {
 }
 
 export type TicketListStatus = 'loading' | 'ready' | 'error';
-/** 查询参数：筛选项 + 分页，服务端分页时原样带给后端 */
-export type TicketQuery = TicketFilter & { page: number; pageSize: number };
+/** 查询参数：筛选项 + 分页 + 排序，服务端分页时原样带给后端 */
+export type TicketQuery = TicketFilter & {
+  page: number;
+  pageSize: number;
+  sort?: TicketSortKey;
+  order?: TicketSortOrder;
+};
 /** 一页结果：total 是筛选后的总条数；summary 可选，给了就把顶部统计当真 */
 export type TicketPage = {
   rows: readonly TicketItem[];
@@ -278,6 +341,8 @@ export interface TicketSnapshot {
   filter: TicketFilter;
   page: number;
   pageSize: number;
+  /** 当前排序；null 是按数据源原序 */
+  sort: TicketSort | null;
   result: PageResult<TicketItem>;
   summary: Record<TicketStatus, number>;
   /** summary 是不是完整统计：远端只回当前页时为 false，页面据此显示「—」而不是 0 */
@@ -296,8 +361,10 @@ export interface TicketListStore {
   setPriority: (value: TicketPriorityFilter) => void;
   setStatus: (value: TicketStatusFilter) => void;
   setPage: (page: number) => void;
+  /** 点表头：同一列 升序 → 降序 → 取消；换一列从升序开始。排序变化回到第 1 页 */
+  setSort: (key: TicketSortKey) => void;
   reset: () => void;
-  /** 从 URL 状态还原：筛选 + 页码一次到位，只拉一次，不经过三次 setter */
+  /** 从 URL 状态还原：筛选 + 页码 + 排序一次到位，只拉一次，不经过三次 setter */
   restore: (state: TicketUrlState) => void;
   addTicket: (input: TicketInput, today?: Date) => Promise<TicketItem | null>;
   /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */
@@ -350,6 +417,7 @@ export function createTicketListStore(
   let remoteSummary: Record<TicketStatus, number> | null = null;
   let filter: TicketFilter = { ...DEFAULT_TICKET_FILTER };
   let page = 1;
+  let sort: TicketSort | null = null;
   let status: TicketListStatus = source ? 'loading' : 'ready';
   let error = '';
   // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
@@ -371,6 +439,7 @@ export function createTicketListStore(
         filter: { ...filter },
         page,
         pageSize,
+        sort: sort ? { ...sort } : null,
         result: { rows: [...remoteRows], page, pageSize, total, totalPages },
         summary: remoteSummary ?? summarizeTickets([]),
         summaryKnown: remoteSummary !== null,
@@ -380,12 +449,13 @@ export function createTicketListStore(
       };
     }
     const filtered = filterTickets(list, filter);
-    const result = paginate(filtered, page, pageSize);
+    const result = paginate(sortTickets(filtered, sort), page, pageSize);
     page = result.page;
     return {
       filter: { ...filter },
       page: result.page,
       pageSize,
+      sort: sort ? { ...sort } : null,
       result,
       summary: summarizeTickets(filtered),
       summaryKnown: true,
@@ -414,7 +484,12 @@ export function createTicketListStore(
     error = '';
     emit();
     try {
-      const next = await source({ ...filter, page, pageSize });
+      const next = await source({
+        ...filter,
+        page,
+        pageSize,
+        ...(sort ? { sort: sort.key, order: sort.order } : {}),
+      });
       if (current !== ticket) return false;
       remoteRows = [...next.rows];
       remoteTotal = next.total;
@@ -534,8 +609,20 @@ export function createTicketListStore(
       emit();
       reloadNow();
     },
+    setSort: (key) => {
+      sort =
+        !sort || sort.key !== key
+          ? { key, order: 'asc' }
+          : sort.order === 'asc'
+            ? { key, order: 'desc' }
+            : null;
+      resetPage();
+      emit();
+      reloadNow();
+    },
     reset: () => {
       filter = { ...DEFAULT_TICKET_FILTER };
+      sort = null;
       resetPage();
       emit();
       reloadNow();
@@ -547,6 +634,7 @@ export function createTicketListStore(
         status: state.status,
       };
       page = Math.max(1, state.page);
+      sort = state.sortKey ? { key: state.sortKey, order: state.sortOrder } : null;
       // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去
       if (source) {
         void load();
@@ -658,13 +746,18 @@ export function createTicketListStore(
       return load();
     },
     exportRows: async () => {
-      // 本地模式：全量在内存里，按当前筛选算一遍就好
-      if (!source) return filterTickets(list, filter);
+      // 本地模式：全量在内存里，按当前筛选与排序算一遍就好
+      if (!source) return sortTickets(filterTickets(list, filter), sort);
       // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停
       const picked: TicketItem[] = [];
       const step = 100;
       for (let next = 1; picked.length < TICKET_EXPORT_LIMIT; next += 1) {
-        const result = await source({ ...filter, page: next, pageSize: step });
+        const result = await source({
+          ...filter,
+          page: next,
+          pageSize: step,
+          ...(sort ? { sort: sort.key, order: sort.order } : {}),
+        });
         picked.push(...result.rows);
         if (result.rows.length === 0 || picked.length >= result.total) break;
       }

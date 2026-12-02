@@ -143,9 +143,61 @@ export const DEFAULT_CUSTOMER_FILTER: CustomerFilter = {
   status: CUSTOMER_ALL,
 };
 
-/** URL 里的列表状态：筛选 + 页码，刷新/分享/前进后退都靠它还原 */
+/** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
+export type CustomerSortKey =
+  'id' | 'name' | 'owner' | 'level' | 'status' | 'creditLimit' | 'signedAt' | 'note';
+export const CUSTOMER_SORT_KEYS: readonly CustomerSortKey[] = [
+  'id',
+  'name',
+  'owner',
+  'level',
+  'status',
+  'creditLimit',
+  'signedAt',
+  'note',
+];
+
+export type CustomerSortOrder = 'asc' | 'desc';
+
+/** 排序状态：null 表示按数据源原序（新增的排最后） */
+export interface CustomerSort {
+  key: CustomerSortKey;
+  order: CustomerSortOrder;
+}
+
+/**
+ * 排序：数字按大小，其余按中文本地化比较；空串永远排最后，同值用编号兜底保证稳定。
+ * 本地模式在分页前排；远端模式把 sort / order 交给后端，语义与这里一致。
+ */
+export function sortCustomers(
+  items: readonly CustomerItem[],
+  sort: CustomerSort | null,
+): CustomerItem[] {
+  if (!sort) return [...items];
+  const direction = sort.order === 'asc' ? 1 : -1;
+  return [...items].sort((left, right) => {
+    const a = left[sort.key];
+    const b = right[sort.key];
+    if (typeof a === 'number' && typeof b === 'number' && a !== b) {
+      return (a - b) * direction;
+    }
+    const textA = String(a ?? '');
+    const textB = String(b ?? '');
+    // 空值不分升降序，一律沉到最后：没填的字段不该占住第一屏
+    if (textA === '' || textB === '') {
+      if (textA === textB) return left.id.localeCompare(right.id);
+      return textA === '' ? 1 : -1;
+    }
+    const delta = textA.localeCompare(textB, 'zh-Hans-CN');
+    return delta === 0 ? left.id.localeCompare(right.id) : delta * direction;
+  });
+}
+
+/** URL 里的列表状态：筛选 + 页码 + 排序，刷新/分享/前进后退都靠它还原 */
 export interface CustomerUrlState extends CustomerFilter {
   page: number;
+  sortKey: CustomerSortKey | '';
+  sortOrder: CustomerSortOrder;
 }
 
 function urlText(value: unknown): string {
@@ -165,6 +217,10 @@ export function readCustomerUrlState(query: Record<string, unknown>): CustomerUr
       ? (urlText(query.status) as CustomerStatusFilter)
       : CUSTOMER_ALL,
     page: Number.isInteger(page) && page > 0 ? page : 1,
+    sortKey: (CUSTOMER_SORT_KEYS as readonly string[]).includes(urlText(query.sort))
+      ? (urlText(query.sort) as CustomerSortKey)
+      : '',
+    sortOrder: urlText(query.order) === 'desc' ? 'desc' : 'asc',
   };
 }
 
@@ -174,6 +230,10 @@ export function toCustomerUrlQuery(state: CustomerUrlState): Record<string, stri
   if (state.keyword) query.keyword = state.keyword;
   if (state.level !== CUSTOMER_ALL) query.level = state.level;
   if (state.status !== CUSTOMER_ALL) query.status = state.status;
+  if (state.sortKey) {
+    query.sort = state.sortKey;
+    query.order = state.sortOrder;
+  }
   if (state.page > 1) query.page = String(state.page);
   return query;
 }
@@ -248,8 +308,13 @@ export function nextCustomerId(items: readonly CustomerItem[]): string {
 }
 
 export type CustomerListStatus = 'loading' | 'ready' | 'error';
-/** 查询参数：筛选项 + 分页，服务端分页时原样带给后端 */
-export type CustomerQuery = CustomerFilter & { page: number; pageSize: number };
+/** 查询参数：筛选项 + 分页 + 排序，服务端分页时原样带给后端 */
+export type CustomerQuery = CustomerFilter & {
+  page: number;
+  pageSize: number;
+  sort?: CustomerSortKey;
+  order?: CustomerSortOrder;
+};
 /** 一页结果：total 是筛选后的总条数；summary 可选，给了就把顶部统计当真 */
 export type CustomerPage = {
   rows: readonly CustomerItem[];
@@ -272,6 +337,8 @@ export interface CustomerSnapshot {
   filter: CustomerFilter;
   page: number;
   pageSize: number;
+  /** 当前排序；null 是按数据源原序 */
+  sort: CustomerSort | null;
   result: PageResult<CustomerItem>;
   summary: Record<CustomerStatus, number>;
   /** summary 是不是完整统计：远端只回当前页时为 false，页面据此显示「—」而不是 0 */
@@ -290,8 +357,10 @@ export interface CustomerListStore {
   setLevel: (value: CustomerLevelFilter) => void;
   setStatus: (value: CustomerStatusFilter) => void;
   setPage: (page: number) => void;
+  /** 点表头：同一列 升序 → 降序 → 取消；换一列从升序开始。排序变化回到第 1 页 */
+  setSort: (key: CustomerSortKey) => void;
   reset: () => void;
-  /** 从 URL 状态还原：筛选 + 页码一次到位，只拉一次，不经过三次 setter */
+  /** 从 URL 状态还原：筛选 + 页码 + 排序一次到位，只拉一次，不经过三次 setter */
   restore: (state: CustomerUrlState) => void;
   addCustomer: (input: CustomerInput, today?: Date) => Promise<CustomerItem | null>;
   /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */
@@ -344,6 +413,7 @@ export function createCustomerListStore(
   let remoteSummary: Record<CustomerStatus, number> | null = null;
   let filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER };
   let page = 1;
+  let sort: CustomerSort | null = null;
   let status: CustomerListStatus = source ? 'loading' : 'ready';
   let error = '';
   // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
@@ -365,6 +435,7 @@ export function createCustomerListStore(
         filter: { ...filter },
         page,
         pageSize,
+        sort: sort ? { ...sort } : null,
         result: { rows: [...remoteRows], page, pageSize, total, totalPages },
         summary: remoteSummary ?? summarizeCustomers([]),
         summaryKnown: remoteSummary !== null,
@@ -374,12 +445,13 @@ export function createCustomerListStore(
       };
     }
     const filtered = filterCustomers(list, filter);
-    const result = paginate(filtered, page, pageSize);
+    const result = paginate(sortCustomers(filtered, sort), page, pageSize);
     page = result.page;
     return {
       filter: { ...filter },
       page: result.page,
       pageSize,
+      sort: sort ? { ...sort } : null,
       result,
       summary: summarizeCustomers(filtered),
       summaryKnown: true,
@@ -408,7 +480,12 @@ export function createCustomerListStore(
     error = '';
     emit();
     try {
-      const next = await source({ ...filter, page, pageSize });
+      const next = await source({
+        ...filter,
+        page,
+        pageSize,
+        ...(sort ? { sort: sort.key, order: sort.order } : {}),
+      });
       if (current !== ticket) return false;
       remoteRows = [...next.rows];
       remoteTotal = next.total;
@@ -526,8 +603,20 @@ export function createCustomerListStore(
       emit();
       reloadNow();
     },
+    setSort: (key) => {
+      sort =
+        !sort || sort.key !== key
+          ? { key, order: 'asc' }
+          : sort.order === 'asc'
+            ? { key, order: 'desc' }
+            : null;
+      resetPage();
+      emit();
+      reloadNow();
+    },
     reset: () => {
       filter = { ...DEFAULT_CUSTOMER_FILTER };
+      sort = null;
       resetPage();
       emit();
       reloadNow();
@@ -539,6 +628,7 @@ export function createCustomerListStore(
         status: state.status,
       };
       page = Math.max(1, state.page);
+      sort = state.sortKey ? { key: state.sortKey, order: state.sortOrder } : null;
       // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去
       if (source) {
         void load();
@@ -648,13 +738,18 @@ export function createCustomerListStore(
       return load();
     },
     exportRows: async () => {
-      // 本地模式：全量在内存里，按当前筛选算一遍就好
-      if (!source) return filterCustomers(list, filter);
+      // 本地模式：全量在内存里，按当前筛选与排序算一遍就好
+      if (!source) return sortCustomers(filterCustomers(list, filter), sort);
       // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停
       const picked: CustomerItem[] = [];
       const step = 100;
       for (let next = 1; picked.length < CUSTOMER_EXPORT_LIMIT; next += 1) {
-        const result = await source({ ...filter, page: next, pageSize: step });
+        const result = await source({
+          ...filter,
+          page: next,
+          pageSize: step,
+          ...(sort ? { sort: sort.key, order: sort.order } : {}),
+        });
         picked.push(...result.rows);
         if (result.rows.length === 0 || picked.length >= result.total) break;
       }

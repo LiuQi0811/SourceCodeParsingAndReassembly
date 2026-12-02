@@ -470,6 +470,31 @@ describe('ListPage', () => {
     expect(container.querySelector('.tds-table-check')).toBeNull();
     expect(container.querySelector('.tds-batch-bar')).toBeNull();
   });
+
+  it('可排序表头：点一下只回传列 key，已排序列标出方向', () => {
+    const onSortChange = vi.fn();
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        columns={columns.map((column) => ({ ...column, sortable: true }))}
+        sortKey="amount"
+        sortOrder="desc"
+        onSortChange={onSortChange}
+      />,
+    );
+    const heads = Array.from(container.querySelectorAll('th'));
+    expect(heads[1]!.getAttribute('aria-sort')).toBe('descending');
+    expect(heads[1]!.querySelector('.tds-sort-arrow')!.textContent).toBe('▼');
+    expect(heads[0]!.getAttribute('aria-sort')).toBeNull();
+
+    fireEvent.click(heads[0]!.querySelector('button')!);
+    expect(onSortChange).toHaveBeenCalledWith('title');
+  });
+
+  it('列没标 sortable 就保持纯文本表头', () => {
+    const { container } = render(<ListPage {...baseProps} />);
+    expect(container.querySelectorAll('.tds-sort-head')).toHaveLength(0);
+  });
 });
 
 describe('FormSection', () => {

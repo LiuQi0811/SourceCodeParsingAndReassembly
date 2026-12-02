@@ -490,6 +490,42 @@
   vertical-align: middle;
 }
 
+/* 可排序表头：整块可点，箭头只在悬停或已排序时明显 */
+.tds-sort-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tds-sort-head:hover {
+  color: var(--tds-color-primary);
+}
+
+.tds-sort-arrow {
+  font-size: 10px;
+  color: var(--tds-color-primary);
+}
+
+/* 未排序时的 ↕ 只是暗示可点，不抢视线 */
+.tds-sort-arrow--idle {
+  opacity: 0;
+}
+
+.tds-sort-head:hover .tds-sort-arrow--idle {
+  opacity: 0.6;
+  color: inherit;
+}
+
+.tds-table th.is-sorted {
+  color: var(--tds-color-primary);
+}
+
 .tds-table tbody tr:last-child td {
   border-bottom: none;
 }

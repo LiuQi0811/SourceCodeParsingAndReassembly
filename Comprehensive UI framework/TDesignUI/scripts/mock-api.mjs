@@ -232,8 +232,30 @@ const filterRows = (config, rows, params) => {
   });
 };
 
-/** 顶部统计：按状态枚举计数，口径与前端 summarize 一致 */
-const summarize = (config, rows) => {
+/**
+ * 排序：与前端 sort<Entity>s 同一套规则 —— 数字按大小、其余按中文本地化比较，
+ * 空值沉底，同值按编号兜底。sort 为空就保持插入顺序（新增的在最前）。
+ */
+const sortRows = (rows, params) => {
+  const key = params.get('sort') ?? '';
+  if (!key) return rows;
+  const direction = params.get('order') === 'desc' ? -1 : 1;
+  return [...rows].sort((left, right) => {
+    const a = left[key];
+    const b = right[key];
+    if (typeof a === 'number' && typeof b === 'number' && a !== b) return (a - b) * direction;
+    const textA = String(a ?? '');
+    const textB = String(b ?? '');
+    if (textA === '' || textB === '') {
+      if (textA === textB) return String(left.id).localeCompare(String(right.id));
+      return textA === '' ? 1 : -1;
+    }
+    const delta = textA.localeCompare(textB, 'zh-Hans-CN');
+    return delta === 0 ? String(left.id).localeCompare(String(right.id)) : delta * direction;
+  });
+};
+
+/** 顶部统计：按状态枚举计数，口径与前端 summarize 一致 */ const summarize = (config, rows) => {
   const meta = statusEnum(config);
   const summary = Object.fromEntries(meta.values.map((value) => [value, 0]));
   for (const row of rows) {
@@ -301,13 +323,15 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && !id) {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
     const filtered = filterRows(config, store.rows, url.searchParams);
-    const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || filtered.length || 10);
-    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    // 排序在分页之前：客户端翻到第 2 页看到的仍是全局升序，而不是「每页内部排一下」
+    const sorted = sortRows(filtered, url.searchParams);
+    const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || sorted.length || 10);
+    const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
     const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), totalPages);
     const start = (page - 1) * pageSize;
     return json(res, 200, {
-      rows: filtered.slice(start, start + pageSize),
-      total: filtered.length,
+      rows: sorted.slice(start, start + pageSize),
+      total: sorted.length,
       page,
       pageSize,
       summary: summarize(config, filtered),

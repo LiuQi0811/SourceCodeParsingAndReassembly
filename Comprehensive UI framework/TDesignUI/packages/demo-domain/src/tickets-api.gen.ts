@@ -66,6 +66,11 @@ function toTicketQuery(query: TicketQuery): QueryParams {
   };
   if (query.priority !== TICKET_ALL) params.priority = query.priority;
   if (query.status !== TICKET_ALL) params.status = query.status;
+  // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
+  if (query.sort) {
+    params.sort = query.sort;
+    params.order = query.order ?? 'asc';
+  }
   return params;
 }
 

@@ -35,6 +35,8 @@ export interface ErrorBoundaryProps {
 
 export type ListAlign = 'left' | 'center' | 'right';
 export type ListStatus = 'loading' | 'ready' | 'error';
+/** 排序方向：点表头循环 无 → 升序 → 降序 → 无，循环规则归调用方 */
+export type ListSortOrder = 'asc' | 'desc';
 
 /**
  * 列表的一列。文案与标签都由纯函数算出来 —— 领域包不用认识 DOM 和框架，
@@ -50,6 +52,8 @@ export interface ListColumn<T> {
   text?: (row: T) => string;
   /** 有值就把这一列渲染成 Tag，不再走 text */
   tag?: (row: T) => { text: string; theme?: TagTheme; variant?: TagVariant };
+  /** 表头可点：只回传列 key，怎么排序由调用方决定 */
+  sortable?: boolean;
 }
 
 /** 行操作：when 不满足的行不渲染按钮；confirm 有值就先弹二次确认 */
@@ -129,6 +133,10 @@ export interface ListPageProps<T> {
   selectedKeys?: readonly string[];
   /** 批量操作：有选中行时才在表格上方出现一条操作栏 */
   batchActions?: readonly ListBatchAction[];
+  /** 当前排序列（列 key）；空串表示没排序，表头显示可排但不加箭头 */
+  sortKey?: string;
+  /** 当前排序方向，默认 asc；只在 sortKey 命中某列时显示箭头 */
+  sortOrder?: ListSortOrder;
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -144,6 +152,8 @@ export interface ListPageHandlers<T> {
   onSelectionChange?: (keys: string[], rows: T[]) => void;
   /** 批量操作：rows 是选中行里本页能找到的那些，keys 是全量选中主键（跨页也在里面） */
   onBatchAction?: (key: string, rows: T[], keys: string[]) => void;
+  /** 点了可排序的表头：只给列 key，升序/降序/取消由调用方按当前状态决定 */
+  onSortChange?: (key: string) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

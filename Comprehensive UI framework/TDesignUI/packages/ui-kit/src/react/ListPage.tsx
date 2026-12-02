@@ -45,6 +45,8 @@ export function ListPage<T>({
   selectable = false,
   selectedKeys = [],
   batchActions = [],
+  sortKey = '',
+  sortOrder = 'asc',
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -55,6 +57,7 @@ export function ListPage<T>({
   onRowClick,
   onSelectionChange,
   onBatchAction,
+  onSortChange,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const showPager = total > pageSize && pageSize > 0;
@@ -184,8 +187,33 @@ export function ListPage<T>({
                         key={column.key}
                         style={column.width ? { width: column.width } : undefined}
                         data-align={column.align ?? 'left'}
+                        className={sortKey === column.key ? 'is-sorted' : undefined}
+                        aria-sort={
+                          sortKey === column.key
+                            ? sortOrder === 'asc'
+                              ? 'ascending'
+                              : 'descending'
+                            : undefined
+                        }
                       >
-                        {column.label}
+                        {column.sortable ? (
+                          <button
+                            type="button"
+                            className="tds-sort-head"
+                            onClick={() => onSortChange?.(column.key)}
+                          >
+                            <span>{column.label}</span>
+                            {sortKey === column.key ? (
+                              <span className="tds-sort-arrow">
+                                {sortOrder === 'asc' ? '▲' : '▼'}
+                              </span>
+                            ) : (
+                              <span className="tds-sort-arrow tds-sort-arrow--idle">↕</span>
+                            )}
+                          </button>
+                        ) : (
+                          column.label
+                        )}
                       </th>
                     ))}
                     {actions.length > 0 ? <th className="tds-table-actions-head">操作</th> : null}

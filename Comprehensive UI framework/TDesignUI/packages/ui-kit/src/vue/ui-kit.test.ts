@@ -433,6 +433,30 @@ describe('ListPage', () => {
     expect(wrapper.find('.tds-table-check').exists()).toBe(false);
     expect(wrapper.find('.tds-batch-bar').exists()).toBe(false);
   });
+
+  it('可排序表头：点一下只回传列 key，已排序列标出方向', async () => {
+    const wrapper = mount(ListPage, {
+      props: {
+        ...baseProps,
+        columns: columns.map((column) => ({ ...column, sortable: true })),
+        sortKey: 'amount',
+        sortOrder: 'desc',
+      },
+    });
+    const heads = wrapper.findAll('th');
+    expect(heads[1]!.attributes('aria-sort')).toBe('descending');
+    expect(heads[1]!.find('.tds-sort-arrow').text()).toBe('▼');
+    // 没排序的列不给 aria-sort，箭头只是可排的暗示
+    expect(heads[0]!.attributes('aria-sort')).toBeUndefined();
+
+    await heads[0]!.find('button').trigger('click');
+    expect(wrapper.emitted('sortChange')?.[0]).toEqual(['title']);
+  });
+
+  it('列没标 sortable 就保持纯文本表头，不发排序事件', () => {
+    const wrapper = mount(ListPage, { props: baseProps });
+    expect(wrapper.findAll('.tds-sort-head')).toHaveLength(0);
+  });
 });
 
 describe('FormSection', () => {

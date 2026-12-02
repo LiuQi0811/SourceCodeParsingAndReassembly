@@ -32,6 +32,7 @@ import {
   type CustomerDraft,
   type CustomerDraftErrors,
   type CustomerItem,
+  type CustomerSortKey,
   type CustomerSnapshot,
   type CustomerUrlState,
   type CustomerLevel,
@@ -63,6 +64,8 @@ export default function CustomersPage({
   const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
     ...state.filter,
     page: state.page,
+    sortKey: state.sort?.key ?? '',
+    sortOrder: state.sort?.order ?? 'asc',
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
 
@@ -182,7 +185,10 @@ export default function CustomersPage({
     : [];
 
   // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
-  const allColumns = [...columns, ...extraColumns];
+  const allColumns = [...columns, ...extraColumns].map((column) => ({
+    ...column,
+    sortable: true,
+  }));
   const allActions = [...actions, ...extraActions];
 
   /*
@@ -422,6 +428,9 @@ export default function CustomersPage({
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}
+        sortKey={snapshot.sort?.key ?? ''}
+        sortOrder={snapshot.sort?.order ?? 'asc'}
+        onSortChange={(key) => store.setSort(key as CustomerSortKey)}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/customers/' + row.id)}

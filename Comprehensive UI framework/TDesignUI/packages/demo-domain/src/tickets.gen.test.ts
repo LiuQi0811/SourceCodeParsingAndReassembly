@@ -11,6 +11,7 @@ import {
   matchTicket,
   nextTicketId,
   readTicketUrlState,
+  sortTickets,
   summarizeTickets,
   toTicketDraft,
   toTicketInput,
@@ -435,50 +436,107 @@ describe('工单中心领域：远端分页状态机', () => {
 });
 
 describe('工单中心领域：URL 状态', () => {
-  it('读 URL：非法枚举、非正整数页码一律回默认', () => {
+  it('读 URL：非法枚举、页码、排序列一律回默认', () => {
     const state = readTicketUrlState({
       keyword: '  导出 ',
       priority: 'nope',
       status: ['open', 'x'],
       page: '0',
+      sort: 'nope',
+      order: 'sideways',
     });
     expect(state.keyword).toBe('导出');
     expect(state.priority).toBe(TICKET_ALL);
     expect(state.status).toBe('open');
     expect(state.page).toBe(1);
+    expect(state.sortKey).toBe('');
+    expect(state.sortOrder).toBe('asc');
   });
 
   it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
-    expect(toTicketUrlQuery({ ...DEFAULT_TICKET_FILTER, page: 1 })).toEqual({});
+    expect(
+      toTicketUrlQuery({
+        ...DEFAULT_TICKET_FILTER,
+        page: 1,
+        sortKey: '',
+        sortOrder: 'asc',
+      }),
+    ).toEqual({});
     const state = {
       ...DEFAULT_TICKET_FILTER,
       keyword: '导出',
       status: 'open',
       page: 3,
+      sortKey: 'hours' as const,
+      sortOrder: 'desc' as const,
     };
     expect(toTicketUrlQuery(state)).toEqual({
       keyword: '导出',
       status: 'open',
+      sort: 'hours',
+      order: 'desc',
       page: '3',
     });
     const shuffled = {
+      order: 'desc',
       page: '3',
+      sort: 'hours',
       status: 'open',
       keyword: '导出',
     };
     expect(toTicketUrlSearch(readTicketUrlState(shuffled))).toBe(toTicketUrlSearch(state));
   });
 
-  it('restore 一次还原筛选与页码，结果页跟着走', () => {
+  it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {
     const store = createTicketListStore();
     store.restore({
       ...DEFAULT_TICKET_FILTER,
       keyword: '工单',
       page: 1,
+      sortKey: 'hours',
+      sortOrder: 'asc',
     });
     const snap = store.get();
     expect(snap.filter.keyword).toBe('工单');
     expect(snap.page).toBe(1);
     expect(snap.result.page).toBe(1);
+    expect(snap.sort).toEqual({ key: 'hours', order: 'asc' });
+  });
+
+  it('点表头循环排序：升序 → 降序 → 取消，排序变化回到第 1 页', () => {
+    const store = createTicketListStore();
+    store.setPage(2);
+    store.setSort('hours');
+    expect(store.get().sort).toEqual({ key: 'hours', order: 'asc' });
+    expect(store.get().page).toBe(1);
+    store.setSort('hours');
+    expect(store.get().sort).toEqual({ key: 'hours', order: 'desc' });
+    store.setSort('hours');
+    expect(store.get().sort).toBeNull();
+  });
+
+  it('本地排序：数字按大小，取消排序回到原序', () => {
+    const asc = sortTickets(TICKET_CATALOG, {
+      key: 'hours',
+      order: 'asc',
+    });
+    const values = asc.map((item) => item.hours);
+    expect(values).toEqual([...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(sortTickets(TICKET_CATALOG, null).map((item) => item.id)).toEqual(
+      TICKET_CATALOG.map((item) => item.id),
+    );
+  });
+
+  it('导出跟着当前排序走，而不是原序', async () => {
+    const store = createTicketListStore();
+    store.setSort('hours');
+    const exported = await store.exportRows();
+    const values = exported.map((item) => item.hours);
+    const expected = [...values].sort((a, b) =>
+      typeof a === 'number' && typeof b === 'number'
+        ? a - b
+        : String(a).localeCompare(String(b), 'zh-Hans-CN'),
+    );
+    expect(values).toEqual(expected);
   });
 });

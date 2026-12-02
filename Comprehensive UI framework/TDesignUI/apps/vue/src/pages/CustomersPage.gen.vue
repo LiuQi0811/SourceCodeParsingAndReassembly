@@ -31,6 +31,7 @@ import {
   type CustomerDraft,
   type CustomerDraftErrors,
   type CustomerItem,
+  type CustomerSortKey,
   type CustomerSnapshot,
   type CustomerUrlState,
   type CustomerLevel,
@@ -52,7 +53,12 @@ onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
   ...state.filter,
   page: state.page,
+  sortKey: state.sort?.key ?? '',
+  sortOrder: state.sort?.order ?? 'asc',
 });
+
+// 表头点一下：同一列 升序 → 降序 → 取消；换列从升序开始，页码回 1
+const onSortChange = (key: string) => store.setSort(key as CustomerSortKey);
 
 // URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
 store.restore(readCustomerUrlState(route.query));
@@ -185,7 +191,10 @@ const props = defineProps<{
   extraColumns?: ListColumn<CustomerItem>[];
   extraActions?: ListAction<CustomerItem>[];
 }>();
-const allColumns = computed(() => [...columns, ...(props.extraColumns ?? [])]);
+// 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
+const allColumns = computed(() =>
+  [...columns, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+);
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
 /*
@@ -433,6 +442,9 @@ async function save() {
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"
+    :sort-key="snapshot.sort?.key ?? ''"
+    :sort-order="snapshot.sort?.order ?? 'asc'"
+    @sort-change="onSortChange"
     @selection-change="(keys) => (selectedKeys = keys)"
     @batch-action="onBatchAction"
     @row-click="(row) => router.push('/customers/' + row.id)"

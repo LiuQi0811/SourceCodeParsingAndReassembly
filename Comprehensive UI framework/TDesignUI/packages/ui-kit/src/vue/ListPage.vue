@@ -31,6 +31,8 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   selectable: false,
   selectedKeys: () => [],
   batchActions: () => [],
+  sortKey: '',
+  sortOrder: 'asc',
 });
 
 const emit = defineEmits<{
@@ -43,6 +45,7 @@ const emit = defineEmits<{
   rowClick: [row: T];
   selectionChange: [keys: string[], rows: T[]];
   batchAction: [key: string, rows: T[], keys: string[]];
+  sortChange: [key: string];
 }>();
 
 const selectedSet = computed(() => new Set(props.selectedKeys));
@@ -186,8 +189,28 @@ function visibleActions(row: T) {
                   :key="column.key"
                   :style="column.width ? { width: column.width } : undefined"
                   :data-align="column.align ?? 'left'"
+                  :class="{ 'is-sorted': props.sortKey === column.key }"
+                  :aria-sort="
+                    props.sortKey === column.key
+                      ? props.sortOrder === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : undefined
+                  "
                 >
-                  {{ column.label }}
+                  <button
+                    v-if="column.sortable"
+                    type="button"
+                    class="tds-sort-head"
+                    @click="emit('sortChange', column.key)"
+                  >
+                    <span>{{ column.label }}</span>
+                    <span v-if="props.sortKey === column.key" class="tds-sort-arrow">
+                      {{ props.sortOrder === 'asc' ? '▲' : '▼' }}
+                    </span>
+                    <span v-else class="tds-sort-arrow tds-sort-arrow--idle">↕</span>
+                  </button>
+                  <template v-else>{{ column.label }}</template>
                 </th>
                 <th v-if="props.actions.length > 0" class="tds-table-actions-head">操作</th>
               </tr>
