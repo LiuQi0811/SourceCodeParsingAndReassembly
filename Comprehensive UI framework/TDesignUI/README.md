@@ -148,11 +148,15 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 
 注入靠标记行（`// gen:feature routes`、`imports`、`pages`、`exports`、`detail imports`、`detail routes`）。判重用语义判据而不是整行字面量——prettier 会把长路由折成多行，字面量比对会失配，早先每重跑一次就多一对重复路由，现在按 `name: '<key>-detail'` 判，重跑只补缺的。
 
-**扩展点**：生成页留了 props，手写层不用复制页面就能加东西——列表 `extraColumns` / `extraActions`，详情 `extraFields`。合并后一起进 `ListPage`，导出的 CSV 也跟着走同一组列，页面、表头、文件三处不会对不上。`apps/vue/src/pages/TicketsPage.vue` 里就是一个真例子：生成物一行没改，手写层传了一列「备注」。
+**扩展点**：生成页留了 props，手写层不用复制页面就能加东西——列表 `extraColumns` / `extraActions`，详情 `extraFields`。合并后一起进 `ListPage`，导出的 CSV 也跟着走同一组列，页面、表头、文件三处不会对不上。`apps/vue/src/pages/TicketsPage.vue` 里就是一个真例子：生成物一行没改，手写层传了一列「工时档」。
+
+**`key` 必须全局唯一**：列设置按 key 记显隐、顺序与列宽，加进来的列若和 spec 字段重名（比如也叫 `note`），勾掉一列会一起消失、顺序表还会少一项。之前示例就踩过这个坑，现在是 `workload`：
 
 ```ts
 // 手写层（Vue 用 :extra-columns，React 用 extraColumns={...}）
-const extraColumns: ListColumn<TicketItem>[] = [{ key: 'note', label: '备注' }];
+const extraColumns: ListColumn<TicketItem>[] = [
+  { key: 'workload', label: '工时档', text: (row) => (row.hours >= 8 ? '重' : '轻') },
+];
 ```
 
 **为什么这么分**：生成物不可改、手写层可改。改规则就覆盖生成物里的同名导出（`export * from './<key>.gen'` 之上再 `export function validate<Entity>Draft(...)`，本地导出优先）；改视图就在手写层页面里换实现或包一层（标题、额外按钮、埋点、加列）。重跑 `gen:feature` 只会替换 `.gen.*`，手写层原样保留，不再需要「先删掉八个文件」这种会连自定义一起删光的操作。
