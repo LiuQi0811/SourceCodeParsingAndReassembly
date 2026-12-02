@@ -1453,6 +1453,10 @@
 				<view class="album-viewer__bottom">
 					<text class="album-viewer__owner">{{ ownerLabel }} · {{ album.name }}</text>
 					<text class="album-viewer__caption">{{ viewerPhoto.caption || '这张照片' }}</text>
+					<view v-if="viewerMoveOrigin" class="album-viewer__origin">
+						<text class="album-viewer__origin-glyph">↩</text>
+						<text>本次移入自「{{ viewerMoveOrigin }}」</text>
+					</view>
 					<view
 						v-if="viewerRelatedMomentCount"
 						class="album-viewer__related"
@@ -3016,6 +3020,27 @@
 		line-height: 1.45;
 		color: #ffffff;
 		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+	}
+
+	.album-viewer__origin {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		width: fit-content;
+		margin-top: 7px;
+		padding: 3px 9px 3px 7px;
+		border: 1px solid rgba(169, 155, 255, 0.34);
+		border-radius: 999px;
+		background-color: rgba(124, 92, 255, 0.18);
+		font-size: 10px;
+		line-height: 1.4;
+		color: rgba(255, 255, 255, 0.88);
+	}
+
+	.album-viewer__origin-glyph {
+		font-size: 11px;
+		line-height: 1;
+		color: #b8aaff;
 	}
 
 	.album-viewer__related {
