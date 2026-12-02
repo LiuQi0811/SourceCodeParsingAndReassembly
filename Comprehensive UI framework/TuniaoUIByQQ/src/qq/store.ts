@@ -645,6 +645,21 @@ export function appendMessage(convId: string, msg: QQMessage) {
 }
 
 /** 用消息列表的最后一条刷新会话预览 */
+function latestMessageTimeOf(list: QQMessage[]): string {
+	let latest = ''
+	let latestRank = -1
+	for (const msg of list) {
+		const time = msg.time || ''
+		const match = /^(\d{1,2}):(\d{2})$/.exec(time)
+		const rank = match ? Number(match[1]) * 60 + Number(match[2]) : -1
+		if (rank >= latestRank) {
+			latest = time || latest
+			latestRank = rank
+		}
+	}
+	return latest || list[list.length - 1]?.time || ''
+}
+
 function syncConversationPreview(convId: string) {
 	const conv = findConversation(convId)
 	if (!conv) return
@@ -652,9 +667,11 @@ function syncConversationPreview(convId: string) {
 	const last = list[list.length - 1]
 	if (!last) {
 		conv.lastMessage = '开始聊天吧'
+		conv.time = ''
 		return
 	}
 	conv.lastMessage = conversationPreviewOf(conv, last)
+	conv.time = latestMessageTimeOf(list)
 }
 
 /** 删除一条消息，并同步会话的最后一条预览 */
