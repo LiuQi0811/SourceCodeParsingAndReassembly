@@ -570,6 +570,14 @@ function previewOf(msg: QQMessage) {
 	return msg.text || ''
 }
 
+/** 会话列表预览：群聊里别人发来的消息加发送者前缀，自己和系统消息不加 */
+function conversationPreviewOf(conv: QQConversation, msg: QQMessage) {
+	const base = previewOf(msg)
+	if (conv.type !== 'group' || msg.senderId === 'me' || msg.senderId === 'system') return base
+	const sender = msg.senderName || findUser(msg.senderId).name
+	return `${sender}：${base}`
+}
+
 /** 群卡片（含频道卡片）在列表、聊天记录与预览里的统一标签 */
 export function groupCardLabel(card: QQGroupCard) {
 	if (card.kind === 'todo') return '群待办'
@@ -597,10 +605,7 @@ export function repairMergeConversationPreviews() {
 		) {
 			continue
 		}
-		const base = previewOf(last)
-		const sender =
-			last.senderId === 'me' ? qqStore.user.name : last.senderName || findUser(last.senderId).name
-		const preview = conv.type === 'group' && last.senderId !== 'me' ? `${sender}：${base}` : base
+		const preview = conversationPreviewOf(conv, last)
 		if (conv.lastMessage !== preview) {
 			conv.lastMessage = preview
 			changed += 1
@@ -633,10 +638,7 @@ export function appendMessage(convId: string, msg: QQMessage) {
 	if (msg.senderId === 'me' && msg.type !== 'system') simulateDelivery(convId, msg.id)
 	const conv = findConversation(convId)
 	if (!conv) return msg
-	const base = previewOf(msg)
-	const sender =
-		msg.senderId === 'me' ? qqStore.user.name : msg.senderName || findUser(msg.senderId).name
-	conv.lastMessage = conv.type === 'group' && msg.senderId !== 'me' ? `${sender}：${base}` : base
+	conv.lastMessage = conversationPreviewOf(conv, msg)
 	conv.time = nowTime()
 	conv.unread = 0
 	return msg
@@ -652,13 +654,7 @@ function syncConversationPreview(convId: string) {
 		conv.lastMessage = '开始聊天吧'
 		return
 	}
-	const base = previewOf(last)
-	const sender =
-		last.senderId === 'me' ? qqStore.user.name : last.senderName || findUser(last.senderId).name
-	conv.lastMessage =
-		conv.type === 'group' && last.senderId !== 'me' && last.senderId !== 'system'
-			? `${sender}：${base}`
-			: base
+	conv.lastMessage = conversationPreviewOf(conv, last)
 }
 
 /** 删除一条消息，并同步会话的最后一条预览 */
