@@ -679,6 +679,30 @@ export function removeMessage(convId: string, msgId: string) {
 	removeMessages(convId, [msgId])
 }
 
+/** 撤回自己的消息：原位替换为系统提示，并同步会话列表预览与时间 */
+export function revokeMessage(convId: string, msgId: string) {
+	const list = getMessages(convId)
+	const index = list.findIndex((msg) => msg.id === msgId)
+	if (index < 0 || list[index].senderId !== 'me') return false
+	removeMessage(convId, msgId)
+	const time = nowTime()
+	list.splice(Math.min(index, list.length), 0, {
+		id: `msg-sys-${Date.now()}`,
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你撤回了一条消息',
+		time,
+	})
+	const conv = findConversation(convId)
+	if (conv) {
+		conv.lastMessage = '你撤回了一条消息'
+		conv.time = time
+		conv.unread = 0
+	}
+	return true
+}
+
 /** 批量删除消息，返回实际删除的条数 */
 export function removeMessages(convId: string, msgIds: string[]) {
 	const list = getMessages(convId)

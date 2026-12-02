@@ -21,6 +21,7 @@
 		receiveText,
 		removeMessage,
 		removeMessages,
+		revokeMessage,
 		sendRedPacket,
 		sendText,
 		sendTransfer,
@@ -994,17 +995,7 @@
 		const msg = menuMsg.value
 		if (!msg || !conv.value || msg.senderId !== 'me') return
 		const id = conv.value.id
-		const list = getMessages(id)
-		const index = list.findIndex((m) => m.id === msg.id)
-		removeMessage(id, msg.id)
-		list.splice(Math.max(0, index), 0, {
-			id: `msg-sys-${Date.now()}`,
-			convId: id,
-			senderId: 'system',
-			type: 'system',
-			text: '你撤回了一条消息',
-			time: nowTime(),
-		})
+		if (!revokeMessage(id, msg.id)) return
 		messages.value = getMessages(id)
 		closeMenu()
 		scrollToBottom()
