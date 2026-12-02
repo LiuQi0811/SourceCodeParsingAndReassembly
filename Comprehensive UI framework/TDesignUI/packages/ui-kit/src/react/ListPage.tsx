@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { useState } from 'react';
 import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
 import { EmptyState } from './EmptyState';
@@ -49,6 +50,7 @@ export function ListPage<T>({
   sortOrder = 'asc',
   hiddenColumns = [],
   columnOrder = [],
+  columnWidths = {},
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -62,6 +64,7 @@ export function ListPage<T>({
   onSortChange,
   onColumnToggle,
   onColumnMove,
+  onColumnResize,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const showPager = total > pageSize && pageSize > 0;
@@ -80,6 +83,37 @@ export function ListPage<T>({
     ...visibleColumns,
     ...columns.filter((column) => !visibleColumns.some((item) => item.key === column.key)),
   ];
+
+  /*
+   * 列宽：拖动时先在本组件里预览（否则要等页面回传才动，手感是断的），
+   * 松手才把最终宽度回传。下限 64px，免得拖成一条缝点不回来。
+   */
+  const [dragWidths, setDragWidths] = useState<Record<string, number>>({});
+  const widthOf = (column: ListColumn<T>): string | undefined => {
+    const width = dragWidths[column.key] ?? columnWidths[column.key];
+    return width === undefined ? column.width : `${width}px`;
+  };
+  const clampWidth = (width: number) => Math.round(Math.min(640, Math.max(64, width)));
+
+  const startResize = (event: ReactPointerEvent<HTMLElement>, column: ListColumn<T>) => {
+    const th = (event.currentTarget as HTMLElement).closest('th');
+    if (!th) return;
+    const startX = event.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    const move = (moveEvent: PointerEvent) => {
+      const width = clampWidth(startWidth + moveEvent.clientX - startX);
+      setDragWidths((prev) => ({ ...prev, [column.key]: width }));
+    };
+    const up = (upEvent: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      const width = clampWidth(startWidth + upEvent.clientX - startX);
+      setDragWidths((prev) => ({ ...prev, [column.key]: width }));
+      onColumnResize?.(column.key, width);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up, { once: true });
+    event.preventDefault();
+  };
 
   // 选中状态是受控的：组件只算「这一下该变成什么」，记不记得住交给页面
   const selectedSet = new Set(selectedKeys);
@@ -236,6 +270,17 @@ export function ListPage<T>({
           {rows.length > 0 ? (
             <div className="tds-table-wrap">
               <table className="tds-table">
+                {/* 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 */}
+                <colgroup>
+                  {selectable ? <col style={{ width: 48 }} /> : null}
+                  {visibleColumns.map((column) => (
+                    <col
+                      key={column.key}
+                      style={widthOf(column) ? { width: widthOf(column) } : undefined}
+                    />
+                  ))}
+                  {actions.length > 0 ? <col style={{ width: 160 }} /> : null}
+                </colgroup>
                 <thead>
                   <tr>
                     {selectable ? (
@@ -250,7 +295,7 @@ export function ListPage<T>({
                     {visibleColumns.map((column) => (
                       <th
                         key={column.key}
-                        style={column.width ? { width: column.width } : undefined}
+                        style={widthOf(column) ? { width: widthOf(column) } : undefined}
                         data-align={column.align ?? 'left'}
                         className={sortKey === column.key ? 'is-sorted' : undefined}
                         aria-sort={
@@ -279,6 +324,11 @@ export function ListPage<T>({
                         ) : (
                           column.label
                         )}
+                        <span
+                          className="tds-col-resizer"
+                          title="拖动调整列宽"
+                          onPointerDown={(event) => startResize(event, column)}
+                        />
                       </th>
                     ))}
                     {actions.length > 0 ? <th className="tds-table-actions-head">操作</th> : null}

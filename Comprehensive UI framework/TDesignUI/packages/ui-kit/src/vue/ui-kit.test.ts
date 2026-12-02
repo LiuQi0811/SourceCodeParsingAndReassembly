@@ -494,6 +494,25 @@ describe('ListPage', () => {
     await rows[1]!.find('button').trigger('click');
     expect(wrapper.emitted('columnMove')?.[0]).toEqual(['amount', -1]);
   });
+
+  it('列宽：columnWidths 落到 colgroup，表头同步同一宽度', () => {
+    const wrapper = mount(ListPage, { props: { ...baseProps, columnWidths: { amount: 240 } } });
+    expect(wrapper.find('colgroup').html()).toContain('width: 240px');
+    expect(wrapper.findAll('th')[1]!.attributes('style')).toContain('240px');
+  });
+
+  it('拖列宽：拖动中即时预览，松手才回传夹在 64–640 的像素值', async () => {
+    const wrapper = mount(ListPage, { props: baseProps });
+    const handle = wrapper.findAll('.tds-col-resizer')[0]!;
+    await handle.trigger('pointerdown', { clientX: 100 });
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 300 }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('colgroup').html()).toContain('width: 200px');
+
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 300 }));
+    // 只在松手时回传一次：拖动过程中页面不需要跟着存盘
+    expect(wrapper.emitted('columnResize')).toEqual([['title', 200]]);
+  });
 });
 
 describe('FormSection', () => {

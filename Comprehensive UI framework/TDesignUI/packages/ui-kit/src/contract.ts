@@ -141,6 +141,8 @@ export interface ListPageProps<T> {
   hiddenColumns?: readonly string[];
   /** 列顺序（列 key）；声明过的排前面，没声明的按 spec 原序跟在后面 */
   columnOrder?: readonly string[];
+  /** 拖过之后的列宽（px，按列 key）；没记过的列仍用 column.width，再没有就自适应 */
+  columnWidths?: Readonly<Record<string, number>>;
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -162,6 +164,8 @@ export interface ListPageHandlers<T> {
   onColumnToggle?: (key: string) => void;
   /** 列设置里上移/下移一列：offset 是 -1 / 1，只回传意图，顺序由页面改 */
   onColumnMove?: (key: string, offset: -1 | 1) => void;
+  /** 拖完列宽：回传列 key 与像素宽度，记不记住由页面决定 */
+  onColumnResize?: (key: string, width: number) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

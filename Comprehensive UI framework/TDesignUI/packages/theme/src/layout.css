@@ -739,3 +739,24 @@
   gap: 12px;
   flex-wrap: wrap;
 }
+
+/* 表头右缘的拖拽把手：宽 6px，落点在边框上，拖的时候整列跟着走 */
+.tds-table th {
+  position: relative;
+}
+
+.tds-col-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  z-index: 1;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+}
+
+.tds-col-resizer:hover {
+  background: var(--tds-color-primary);
+  opacity: 0.35;
+}

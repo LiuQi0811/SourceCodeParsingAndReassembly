@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
 import type { ListColumn, ListPageProps } from '../contract';
 import EmptyState from './EmptyState.vue';
@@ -35,6 +35,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   sortOrder: 'asc',
   hiddenColumns: () => [],
   columnOrder: () => [],
+  columnWidths: () => ({}),
 });
 
 const emit = defineEmits<{
@@ -50,6 +51,7 @@ const emit = defineEmits<{
   sortChange: [key: string];
   columnToggle: [key: string];
   columnMove: [key: string, offset: -1 | 1];
+  columnResize: [key: string, width: number];
 }>();
 
 /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
@@ -84,6 +86,55 @@ function canMove(column: { key: string }, offset: -1 | 1): boolean {
   const target = index + offset;
   return target >= 0 && target < visibleColumns.value.length;
 }
+
+/*
+ * 列宽：拖动时先在本组件里预览（否则要等页面回传才动，手感是断的），
+ * 松手才把最终宽度回传。下限 64px，免得拖成一条缝点不回来。
+ */
+const MIN_COLUMN_WIDTH = 64;
+const MAX_COLUMN_WIDTH = 640;
+const dragWidths = ref<Record<string, number>>({});
+
+function widthOf(column: ListColumn<T>): string | undefined {
+  const width = dragWidths.value[column.key] ?? props.columnWidths[column.key];
+  return width === undefined ? column.width : `${width}px`;
+}
+
+let resizing: { key: string; startX: number; startWidth: number } | null = null;
+
+function onResizeMove(event: PointerEvent) {
+  if (!resizing) return;
+  const width = Math.round(
+    Math.min(
+      MAX_COLUMN_WIDTH,
+      Math.max(MIN_COLUMN_WIDTH, resizing.startWidth + event.clientX - resizing.startX),
+    ),
+  );
+  dragWidths.value = { ...dragWidths.value, [resizing.key]: width };
+}
+
+function endResize() {
+  window.removeEventListener('pointermove', onResizeMove);
+  if (!resizing) return;
+  const width = dragWidths.value[resizing.key];
+  if (width !== undefined) emit('columnResize', resizing.key, width);
+  resizing = null;
+}
+
+function startResize(event: PointerEvent, column: ListColumn<T>) {
+  const th = (event.currentTarget as HTMLElement).closest('th');
+  if (!th) return;
+  resizing = {
+    key: column.key,
+    startX: event.clientX,
+    startWidth: th.getBoundingClientRect().width,
+  };
+  window.addEventListener('pointermove', onResizeMove);
+  window.addEventListener('pointerup', endResize, { once: true });
+  event.preventDefault();
+}
+
+onBeforeUnmount(() => window.removeEventListener('pointermove', onResizeMove));
 
 const selectedSet = computed(() => new Set(props.selectedKeys));
 const pageKeys = computed(() => props.rows.map((row) => props.rowKey(row)));
@@ -248,6 +299,16 @@ function visibleActions(row: T) {
 
         <div v-if="props.rows.length > 0" class="tds-table-wrap">
           <table class="tds-table">
+            <!-- 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 -->
+            <colgroup>
+              <col v-if="props.selectable" style="width: 48px" />
+              <col
+                v-for="column in visibleColumns"
+                :key="column.key"
+                :style="widthOf(column) ? { width: widthOf(column) } : undefined"
+              />
+              <col v-if="props.actions.length > 0" style="width: 160px" />
+            </colgroup>
             <thead>
               <tr>
                 <th v-if="props.selectable" class="tds-table-check">
@@ -260,7 +321,7 @@ function visibleActions(row: T) {
                 <th
                   v-for="column in visibleColumns"
                   :key="column.key"
-                  :style="column.width ? { width: column.width } : undefined"
+                  :style="widthOf(column) ? { width: widthOf(column) } : undefined"
                   :data-align="column.align ?? 'left'"
                   :class="{ 'is-sorted': props.sortKey === column.key }"
                   :aria-sort="
@@ -284,6 +345,11 @@ function visibleActions(row: T) {
                     <span v-else class="tds-sort-arrow tds-sort-arrow--idle">↕</span>
                   </button>
                   <template v-else>{{ column.label }}</template>
+                  <span
+                    class="tds-col-resizer"
+                    title="拖动调整列宽"
+                    @pointerdown="(event) => startResize(event, column)"
+                  />
                 </th>
                 <th v-if="props.actions.length > 0" class="tds-table-actions-head">操作</th>
               </tr>

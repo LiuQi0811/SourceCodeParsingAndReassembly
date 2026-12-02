@@ -546,6 +546,25 @@ describe('ListPage', () => {
     fireEvent.click(up(rows[1]!));
     expect(onColumnMove).toHaveBeenCalledWith('amount', -1);
   });
+
+  it('列宽：columnWidths 落到 colgroup，表头同步同一宽度', () => {
+    const { container } = render(<ListPage {...baseProps} columnWidths={{ amount: 240 }} />);
+    expect(container.querySelector('colgroup')!.innerHTML).toContain('width: 240px');
+    expect(container.querySelectorAll('th')[1]!.getAttribute('style')).toContain('240px');
+  });
+
+  it('拖列宽：拖动中即时预览，松手才回传夹在 64–640 的像素值', () => {
+    const onColumnResize = vi.fn();
+    const { container } = render(<ListPage {...baseProps} onColumnResize={onColumnResize} />);
+    const handle = container.querySelector('.tds-col-resizer')!;
+    fireEvent.pointerDown(handle, { clientX: 100 });
+    fireEvent.pointerMove(window, { clientX: 300 });
+    expect(container.querySelector('colgroup')!.innerHTML).toContain('width: 200px');
+    expect(onColumnResize).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(window, { clientX: 300 });
+    expect(onColumnResize).toHaveBeenCalledWith('title', 200);
+  });
 });
 
 describe('FormSection', () => {

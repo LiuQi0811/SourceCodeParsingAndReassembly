@@ -214,6 +214,12 @@ const COLUMN_ORDER_KEY = 'tds-column-order:customers';
 const columnStorage = defaultStorage();
 const isKeyList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
+// 记录下来的列宽：只认 64–640 的数字，手改的怪值当没存（组件本身也会夹在这个区间）
+const isWidthMap = (value: unknown): value is Record<string, number> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.values(value).every((item) => typeof item === 'number' && item >= 64 && item <= 640);
 const hiddenColumns = ref<string[]>(
   readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
 );
@@ -250,6 +256,16 @@ function moveColumn(key: string, offset: -1 | 1) {
   next[next.indexOf(target)] = key;
   columnOrder.value = next;
   writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
+}
+
+const COLUMN_WIDTH_KEY = 'tds-col-widths:customers';
+const columnWidths = ref<Record<string, number>>(
+  readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+);
+
+function resizeColumn(key: string, width: number) {
+  columnWidths.value = { ...columnWidths.value, [key]: width };
+  writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, columnWidths.value);
 }
 
 /*
@@ -502,9 +518,11 @@ async function save() {
     :sort-order="snapshot.sort?.order ?? 'asc'"
     :hidden-columns="hiddenColumns"
     :column-order="columnOrder"
+    :column-widths="columnWidths"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
     @column-move="moveColumn"
+    @column-resize="resizeColumn"
     @selection-change="(keys) => (selectedKeys = keys)"
     @batch-action="onBatchAction"
     @row-click="
