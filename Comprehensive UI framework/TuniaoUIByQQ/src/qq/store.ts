@@ -1443,6 +1443,8 @@ export function relocateZonePhotoChatCards(
 			}
 			const photo = moved.get(message.card.refId)
 			if (!photo) continue
+			if (!message.card.originAlbumId) message.card.originAlbumId = fromAlbum.id
+			if (!message.card.originAlbumName) message.card.originAlbumName = fromAlbum.name
 			message.card.albumId = toAlbum.id
 			message.card.title = photo.caption?.trim() || '相册照片'
 			message.card.sub = `${ownerLabel} · ${toAlbum.name}`
@@ -1508,6 +1510,8 @@ export function shareZonePhotoToChat(
 		albumId: album.id,
 		albumOwnerId: ownerId,
 		photoUrl: photo.url,
+		originAlbumId: album.id,
+		originAlbumName: album.name,
 	}
 	return appendMessage(convId, {
 		id: uid('msg-album'),

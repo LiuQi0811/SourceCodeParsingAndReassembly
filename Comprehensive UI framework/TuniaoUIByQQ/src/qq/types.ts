@@ -160,6 +160,9 @@ export interface QQGroupCard {
 	albumId?: string
 	albumOwnerId?: string
 	photoUrl?: string
+	/** 单张照片卡片分享时所在相册，跨相册移动后据此展示来源与当前位置 */
+	originAlbumId?: string
+	originAlbumName?: string
 	/** 整本相册卡片展示的相册描述，随相册信息编辑同步 */
 	desc?: string
 	/** 说说卡片记录说说 id，点卡片回到说说详情 */

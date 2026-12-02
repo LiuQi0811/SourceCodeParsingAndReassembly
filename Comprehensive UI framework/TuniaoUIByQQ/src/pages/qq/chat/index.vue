@@ -802,6 +802,23 @@
 		return `来自「${info.name}」 · 共 ${info.count} 张`
 	}
 
+	/** 单张照片分享卡记住原相册，照片被跨相册移动后展示来源与当前位置 */
+	function albumCardRelocation(card: QQGroupCard) {
+		if (card.kind !== 'album' || !card.refId || !card.albumId || !card.originAlbumId) return null
+		const ownerId = card.albumOwnerId || 'me'
+		const current = zoneAlbumById(ownerId, card.albumId)
+		const origin = zoneAlbumById(ownerId, card.originAlbumId)
+		const fromName = origin?.name || card.originAlbumName || ''
+		const toName = current?.name || ''
+		if (!fromName || !toName || fromName === toName) return null
+		return { fromName, toName }
+	}
+
+	function albumCardRelocationText(card: QQGroupCard) {
+		const info = albumCardRelocation(card)
+		return info ? `来自「${info.fromName}」 · 当前在「${info.toName}」` : ''
+	}
+
 	function momentAlbumMissing(card: QQGroupCard) {
 		return !!momentAlbumOf(card)?.deleted
 	}
@@ -1328,6 +1345,13 @@
 									color="#C9CDD4"
 								/>
 								<tn-icon v-else name="warning" size="13px" color="#C9CDD4" />
+							</view>
+							<view
+								v-if="albumCardRelocationText(msg.card)"
+								class="gc-relocation"
+							>
+								<text class="gc-relocation__glyph">↪</text>
+								<text class="gc-relocation__text">{{ albumCardRelocationText(msg.card) }}</text>
 							</view>
 							<view
 								v-if="msg.card.kind === 'moment' && !msg.card.deleted && momentAlbumOf(msg.card)"
@@ -2550,6 +2574,35 @@
 		padding: 5px 7px;
 		border-radius: 8px;
 		background-color: var(--qq-blue-light);
+	}
+
+	.gc-relocation {
+		display: flex;
+		align-items: flex-start;
+		gap: 5px;
+		margin-top: 8px;
+		padding: 5px 7px;
+		border: 1px dashed rgba(124, 92, 255, 0.22);
+		border-radius: 8px;
+		background-color: rgba(124, 92, 255, 0.07);
+	}
+
+	.gc-relocation__glyph {
+		flex-shrink: 0;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: #7c5cff;
+	}
+
+	.gc-relocation__text {
+		flex: 1;
+		min-width: 0;
+		font-size: 9.5px;
+		line-height: 1.4;
+		color: var(--qq-text-2);
+		white-space: normal;
+		word-break: break-all;
 	}
 
 	.gc-source--deleted {
