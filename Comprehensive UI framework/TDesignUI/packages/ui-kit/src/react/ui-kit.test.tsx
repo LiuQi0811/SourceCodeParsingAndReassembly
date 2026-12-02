@@ -11,6 +11,7 @@ import { AppShell } from './AppShell';
 import { QueryBar } from './QueryBar';
 import { ListPage } from './ListPage';
 import { FormSection } from './FormSection';
+import { DetailPage } from './DetailPage';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
 afterEach(() => {
@@ -516,5 +517,55 @@ describe('FormSection', () => {
     expect(container.querySelector('.t-select')).toBeTruthy();
     expect(container.textContent).toContain('客户');
     expect(container.textContent).toContain('关联客户档案，可不填');
+  });
+});
+
+describe('DetailPage', () => {
+  const fields = [
+    { key: 'id', label: '编号', value: 'T-3001' },
+    { key: 'title', label: '工单标题', value: '导出没反应' },
+    {
+      key: 'status',
+      label: '状态',
+      value: 'open',
+      tag: { text: '待处理', theme: 'warning' as const },
+    },
+    { key: 'note', label: '备注', value: '第一行\n第二行', wide: true },
+  ];
+
+  it('ready 时铺字段、带 tag 的渲染标签，长文本占整行', () => {
+    const { container } = render(
+      <DetailPage
+        title="工单详情"
+        subtitle="只读查看"
+        backLabel="返回列表"
+        fields={fields}
+        status="ready"
+        onBack={() => undefined}
+      />,
+    );
+    expect(
+      Array.from(container.querySelectorAll('.tds-detail-label')).map((node) => node.textContent),
+    ).toEqual(['编号', '工单标题', '状态', '备注']);
+    expect(container.querySelectorAll('.tds-detail-field.is-wide')).toHaveLength(1);
+    expect(container.textContent).toContain('待处理');
+    expect(container.textContent).toContain('返回列表');
+  });
+
+  it('missing 不渲染字段，点返回会冒泡', () => {
+    const backs: number[] = [];
+    const { container } = render(
+      <DetailPage
+        title="工单详情"
+        backLabel="返回列表"
+        fields={fields}
+        status="missing"
+        onBack={() => backs.push(1)}
+      />,
+    );
+    expect(container.querySelector('.tds-detail-grid')).toBeNull();
+    expect(container.textContent).toContain('这条记录不存在');
+    fireEvent.click(screen.getByText('返回列表'));
+    expect(backs).toHaveLength(1);
   });
 });

@@ -13,6 +13,7 @@ import AppShell from './AppShell.vue';
 import QueryBar from './QueryBar.vue';
 import ListPage from './ListPage.vue';
 import FormSection from './FormSection.vue';
+import DetailPage from './DetailPage.vue';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
 // 主题是全局单例，每个用例结束都复位，避免用例之间串味
@@ -472,5 +473,73 @@ describe('FormSection', () => {
     expect(wrapper.find('.t-select').exists()).toBe(true);
     expect(wrapper.text()).toContain('客户');
     expect(wrapper.text()).toContain('关联客户档案，可不填');
+  });
+});
+
+describe('DetailPage', () => {
+  const fields = [
+    { key: 'id', label: '编号', value: 'T-3001' },
+    { key: 'title', label: '工单标题', value: '导出没反应' },
+    {
+      key: 'status',
+      label: '状态',
+      value: 'open',
+      tag: { text: '待处理', theme: 'warning' as const },
+    },
+    { key: 'note', label: '备注', value: '第一行\n第二行', wide: true },
+  ];
+
+  it('ready 时按 label / value 铺字段，带 tag 的字段渲染标签，长文本占满', () => {
+    const wrapper = mount(DetailPage, {
+      props: {
+        title: '工单详情',
+        subtitle: '只读查看',
+        backLabel: '返回列表',
+        fields,
+        status: 'ready',
+      },
+    });
+    expect(wrapper.findAll('.tds-detail-label').map((node) => node.text())).toEqual([
+      '编号',
+      '工单标题',
+      '状态',
+      '备注',
+    ]);
+    expect(wrapper.findAll('.tds-detail-value').map((node) => node.text().trim())).toEqual([
+      'T-3001',
+      '导出没反应',
+      '待处理',
+      '第一行\n第二行',
+    ]);
+    expect(wrapper.find('.tds-detail-field.is-wide').exists()).toBe(true);
+    expect(wrapper.text()).toContain('返回列表');
+  });
+
+  it('missing 与 error 各自走空态 / 出错态，不渲染字段', async () => {
+    const missing = mount(DetailPage, {
+      props: { title: '工单详情', backLabel: '返回列表', fields, status: 'missing' },
+    });
+    expect(missing.find('.tds-detail-grid').exists()).toBe(false);
+    expect(missing.text()).toContain('这条记录不存在');
+
+    const failed = mount(DetailPage, {
+      props: {
+        title: '工单详情',
+        backLabel: '返回列表',
+        fields,
+        status: 'error',
+        error: '后端 502',
+      },
+    });
+    expect(failed.text()).toContain('后端 502');
+    expect(failed.find('[role="alert"]').exists()).toBe(true);
+  });
+
+  it('点返回会通知外层', async () => {
+    const wrapper = mount(DetailPage, {
+      props: { title: '工单详情', backLabel: '返回列表', fields, status: 'ready' },
+    });
+    await wrapper.findAll('button')[0]?.trigger('click');
+    expect(wrapper.emitted('back')).toHaveLength(1);
   });
 });

@@ -1,7 +1,15 @@
 // 数据源：配了后端地址才会被 store 用上（见 customers-store.ts），没配就是纯样例演示
-import { api, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
+import {
+  api,
+  HttpError,
+  hasApiBackend,
+  readRows,
+  readTotal,
+  type QueryParams,
+} from '@tdesignui/shared';
 import {
   CUSTOMER_ALL,
+  CUSTOMER_CATALOG,
   CUSTOMER_LEVEL_OPTIONS,
   CUSTOMER_STATUS_OPTIONS,
   type CustomerInput,
@@ -100,4 +108,19 @@ export async function updateCustomer(
 
 export async function removeCustomer(id: string): Promise<void> {
   await api.del<unknown>(`${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`);
+}
+
+/**
+ * 按编号取一条：详情页用。
+ * 没配后端就从样例里找，配了就 GET /<path>/:id；404 当成「不存在」而不是错误。
+ */
+export async function getCustomer(id: string): Promise<CustomerItem | null> {
+  if (!hasApiBackend()) return CUSTOMER_CATALOG.find((item) => item.id === id) ?? null;
+  try {
+    const payload = await api.get<unknown>(`${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`);
+    return payload ? toCustomerItem(payload) : null;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
 }

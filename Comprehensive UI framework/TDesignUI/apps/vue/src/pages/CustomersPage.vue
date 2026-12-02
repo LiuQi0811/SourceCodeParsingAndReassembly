@@ -33,10 +33,12 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
+import { useRouter } from 'vue-router';
 
 // 列表状态机来自领域包的共享单例：同一页面里的增删改查都订阅这一份状态
 const store = customerListStore;
 const snapshot = ref(store.get());
+const router = useRouter();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 onMounted(() => void store.refresh());
 
@@ -316,6 +318,8 @@ async function save() {
     :status="snapshot.status"
     :error="snapshot.error"
     empty-text="没有匹配的客户，试试放宽筛选条件"
+    row-clickable
+    @row-click="(row) => router.push('/customers/' + row.id)"
     @filter-change="onFilter"
     @filter-reset="store.reset()"
     @page-change="store.setPage"

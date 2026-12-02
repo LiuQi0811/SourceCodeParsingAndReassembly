@@ -109,6 +109,8 @@ export interface ListPageProps<T> {
   emptyText?: string;
   note?: string;
   noteAction?: string;
+  /** 整行可点：有详情页时打开，光标与键盘提示都跟着变 */
+  rowClickable?: boolean;
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -119,6 +121,7 @@ export interface ListPageHandlers<T> {
   onRetry?: () => void;
   onAction?: (key: string, row: T) => void;
   onNoteAction?: () => void;
+  onRowClick?: (row: T) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */
@@ -202,6 +205,39 @@ export interface FormSectionHandlers {
   onChange: (key: string, value: string) => void;
   onSubmit?: () => void;
   onCancel?: () => void;
+}
+
+/** 详情页的交互回调：Vue 端 emit 名为 back */
+export interface DetailPageHandlers {
+  onBack: () => void;
+}
+
+/** 详情里的一行：label + 展示值；tag 有值就渲染成 Tag，wide 占满两列 */
+export interface DetailField {
+  key: string;
+  label: string;
+  value: string;
+  tag?: { text: string; theme?: TagTheme; variant?: TagVariant };
+  wide?: boolean;
+}
+
+export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';
+
+/**
+ * 只读详情页：标题区 + 字段网格 + 返回。
+ * 加载、找不到、加载失败三种状态都由 status 表达，页面不写条件渲染。
+ */
+export interface DetailPageProps {
+  title: string;
+  subtitle?: string;
+  /** 标题右侧的返回按钮文案 */
+  backLabel: string;
+  fields: readonly DetailField[];
+  status: DetailStatus;
+  /** 仅 status === 'error' 时有值 */
+  error?: string;
+  /** status === 'missing' 时的一句话 */
+  missingText?: string;
 }
 
 /**

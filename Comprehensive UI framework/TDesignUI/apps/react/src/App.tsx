@@ -21,6 +21,9 @@ import NotFoundPage from './pages/NotFoundPage';
 // gen:feature imports —— 生成页面的 import 会插在这行下面
 import CustomersPage from './pages/CustomersPage';
 import TicketsPage from './pages/TicketsPage';
+// gen:feature detail imports —— 详情页的 import 会插在这行下面
+import CustomerDetailPage from './pages/CustomerDetailPage';
+import TicketDetailPage from './pages/TicketDetailPage';
 
 // 路径来自 demo-domain 的路由表，组件在这里映射 —— 与 Vue 端共用同一份路径定义
 const pages: Record<string, ComponentType> = {
@@ -112,6 +115,9 @@ export default function App() {
           const Page = pages[route.key];
           return <Route key={route.key} path={route.path} element={<Page />} />;
         })}
+        {/* gen:feature detail routes —— 详情页路由会插在这行下面 */}
+        <Route path="/customers/:id" element={<CustomerDetailPage />} />
+        <Route path="/tickets/:id" element={<TicketDetailPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -9,3 +9,4 @@ export { default as AppShell } from './AppShell.vue';
 export { default as QueryBar } from './QueryBar.vue';
 export { default as ListPage } from './ListPage.vue';
 export { default as FormSection } from './FormSection.vue';
+export { default as DetailPage } from './DetailPage.vue';

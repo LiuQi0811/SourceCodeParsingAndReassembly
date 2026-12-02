@@ -10,6 +10,9 @@ import NotFoundPage from './pages/NotFoundPage.vue';
 // gen:feature imports —— 生成页面的 import 会插在这行下面
 import CustomersPage from './pages/CustomersPage.vue';
 import TicketsPage from './pages/TicketsPage.vue';
+// gen:feature detail imports —— 详情页的 import 会插在这行下面
+import CustomerDetailPage from './pages/CustomerDetailPage.vue';
+import TicketDetailPage from './pages/TicketDetailPage.vue';
 
 // 路径来自 demo-domain 的路由表，组件在这里映射 —— 两端共享路径，各自选择实现
 const components: Record<string, unknown> = {
@@ -30,6 +33,19 @@ export const router = createRouter({
       component: components[route.key] as never,
       meta: { title: route.title },
     })),
+    // gen:feature detail routes —— 详情页路由会插在这行下面
+    {
+      path: '/customers/:id',
+      name: 'customers-detail',
+      component: CustomerDetailPage,
+      meta: { title: '客户详情' },
+    },
+    {
+      path: '/tickets/:id',
+      name: 'tickets-detail',
+      component: TicketDetailPage,
+      meta: { title: '工单详情' },
+    },
     // 登录页不进领域路由表：它属于应用骨架，不属于业务导航
     { path: '/login', name: 'login', component: LoginPage, meta: { title: '登录' } },
     // 兜底路由必须放最后：先匹配具体路径，剩下的才落到 404 页

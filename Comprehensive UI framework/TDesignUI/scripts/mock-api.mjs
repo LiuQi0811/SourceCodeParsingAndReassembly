@@ -328,6 +328,9 @@ const server = createServer(async (req, res) => {
   const index = store.rows.findIndex((row) => row.id === id);
   if (index === -1) return json(res, 404, { message: `没有这条记录：${id}` });
 
+  // 详情页：GET /<集合>/:id 回单条，找不到已经在上面回 404
+  if (req.method === 'GET') return json(res, 200, store.rows[index]);
+
   if (req.method === 'PUT' || req.method === 'PATCH') {
     const body = await readBody(req);
     const current = store.rows[index];

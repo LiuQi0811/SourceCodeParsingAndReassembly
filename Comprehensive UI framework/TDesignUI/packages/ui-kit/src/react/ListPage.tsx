@@ -41,6 +41,7 @@ export function ListPage<T>({
   emptyText = '暂无数据',
   note,
   noteAction,
+  rowClickable = false,
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -48,6 +49,7 @@ export function ListPage<T>({
   onRetry,
   onAction,
   onNoteAction,
+  onRowClick,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   const showPager = total > pageSize && pageSize > 0;
@@ -109,7 +111,11 @@ export function ListPage<T>({
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={rowKey(row)}>
+                    <tr
+                      key={rowKey(row)}
+                      className={rowClickable ? 'is-clickable' : undefined}
+                      onClick={rowClickable ? () => onRowClick?.(row) : undefined}
+                    >
                       {columns.map((column) => (
                         <td key={column.key} data-align={column.align ?? 'left'}>
                           {column.tag ? (
@@ -125,7 +131,10 @@ export function ListPage<T>({
                         </td>
                       ))}
                       {actions.length > 0 ? (
-                        <td className="tds-table-actions">
+                        <td
+                          className="tds-table-actions"
+                          onClick={(event) => event.stopPropagation()}
+                        >
                           <div className="tds-row-actions">
                             {actions
                               .filter((action) => !action.when || action.when(row))

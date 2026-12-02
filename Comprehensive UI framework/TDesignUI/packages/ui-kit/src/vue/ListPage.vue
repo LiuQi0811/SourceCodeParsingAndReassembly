@@ -27,6 +27,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   emptyText: '暂无数据',
   note: '',
   noteAction: '',
+  rowClickable: false,
 });
 
 const emit = defineEmits<{
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   retry: [];
   action: [key: string, row: T];
   noteAction: [];
+  rowClick: [row: T];
 }>();
 
 const totalPages = computed(() =>
@@ -107,7 +109,12 @@ function visibleActions(row: T) {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in props.rows" :key="props.rowKey(row)">
+              <tr
+                v-for="row in props.rows"
+                :key="props.rowKey(row)"
+                :class="{ 'is-clickable': props.rowClickable }"
+                @click="props.rowClickable && emit('rowClick', row)"
+              >
                 <td
                   v-for="column in props.columns"
                   :key="column.key"
@@ -122,7 +129,7 @@ function visibleActions(row: T) {
                   </Tag>
                   <span v-else>{{ cellText(column, row) }}</span>
                 </td>
-                <td v-if="props.actions.length > 0" class="tds-table-actions">
+                <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
                   <div class="tds-row-actions">
                     <template v-for="action in visibleActions(row)" :key="action.key">
                       <Popconfirm

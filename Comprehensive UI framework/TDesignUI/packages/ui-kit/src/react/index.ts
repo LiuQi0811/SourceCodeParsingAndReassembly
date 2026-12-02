@@ -14,3 +14,4 @@ export {
   type FormSectionHandlers,
   type FormField,
 } from './FormSection';
+export { DetailPage, type DetailPageReactProps } from './DetailPage';

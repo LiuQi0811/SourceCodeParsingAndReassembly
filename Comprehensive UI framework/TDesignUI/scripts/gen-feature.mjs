@@ -929,6 +929,7 @@ function apiSource(n) {
     .options.map((option) => option.value);
   const domainImports = [
     `${ENTITY}_ALL`,
+    `${ENTITY}_CATALOG`,
     ...enumFields.map((field) => enumConstName(n, field)),
     `type ${entity}Input`,
     `type ${entity}Item`,
@@ -937,7 +938,7 @@ function apiSource(n) {
   ];
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
-import { api, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
+import { api, HttpError, hasApiBackend, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
 import { ${domainImports.join(', ')} } from './${n.fileBase}';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
@@ -1032,6 +1033,21 @@ export async function update${entity}(
 export async function remove${entity}(id: string): Promise<void> {
   await api.del<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`);
 }
+
+/**
+ * 按编号取一条：详情页用。
+ * 没配后端就从样例里找，配了就 GET /<path>/:id；404 当成「不存在」而不是错误。
+ */
+export async function get${entity}(id: string): Promise<${entity}Item | null> {
+  if (!hasApiBackend()) return ${ENTITY}_CATALOG.find((item) => item.id === id) ?? null;
+  try {
+    const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`);
+    return payload ? to${entity}Item(payload) : null;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
+}
 `;
 }
 
@@ -1101,7 +1117,7 @@ function domainTestSource(n) {
 
   return `import { describe, expect, it, vi } from 'vitest';
 import { configureApi } from '@tdesignui/shared';
-import { fetch${entity}s } from './${n.fileBase}-api';
+import { fetch${entity}s, get${entity} } from './${n.fileBase}-api';
 import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
   ${n.entity.toUpperCase()}_ALL,
@@ -1372,6 +1388,13 @@ ${enumFields
 
     configureApi({ baseUrl: '' });
   });
+
+  it('按编号取单条：样例里能命中，找不到返回 null', async () => {
+    configureApi({ baseUrl: '' });
+    const hit = await get${entity}(first.id);
+    expect(hit?.id).toBe(first.id);
+    expect(await get${entity}('NOPE-404')).toBeNull();
+  });
 });
 
 describe('${n.title}领域：远端分页状态机', () => {
@@ -1514,10 +1537,12 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
+import { useRouter } from 'vue-router';
 
 // 列表状态机来自领域包的共享单例：同一页面里的增删改查都订阅这一份状态
 const store = ${n.storeName};
 const snapshot = ref(store.get());
+const router = useRouter();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 onMounted(() => void store.refresh());
 
@@ -1756,6 +1781,8 @@ async function save() {
     :status="snapshot.status"
     :error="snapshot.error"
     empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+    row-clickable
+    @row-click="(row) => router.push('/${n.fileBase}/' + row.id)"
     @filter-change="onFilter"
     @filter-reset="store.reset()"
     @page-change="store.setPage"
@@ -1873,11 +1900,13 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** ${title}：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
 export default function ${n.pageComponent}() {
   const store = ${n.storeName};
+  const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState(() => store.get());
 
   useEffect(() => store.subscribe(setSnapshot), [store]);
@@ -2108,6 +2137,8 @@ ${inputType}
         status={snapshot.status}
         error={snapshot.error}
         emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+        rowClickable
+        onRowClick={(row) => navigate('/${n.fileBase}/' + row.id)}
         onFilterChange={onFilter}
         onFilterReset={() => store.reset()}
         onPageChange={(page) => store.setPage(page)}
@@ -2147,7 +2178,248 @@ ${inputType}
 `;
 }
 
-/* ------------------------------- 路由 / 导出 ------------------------------- */
+/* -------------------------------- 详情页 -------------------------------- */
+
+/** 详情页里一行怎么取值：数字带千分位、枚举取文案、关联取名称、备注占整行 */
+function detailFieldEntries(n, receiver) {
+  const { fields, statusField } = n;
+  const rows = [{ key: 'id', label: '编号', value: `${receiver}.id` }];
+  for (const field of fields) {
+    const entry = { key: field.key, label: field.label };
+    if (field.type === 'number') entry.value = `${receiver}.${field.key}.toLocaleString('zh-CN')`;
+    else if (field.type === 'relation') entry.value = `${field.key}Label(${receiver}.${field.key})`;
+    else if (field.type === 'enum')
+      entry.value = `${enumLabelFn(n, field)}(${receiver}.${field.key})`;
+    else entry.value = `${receiver}.${field.key}`;
+    if (field.type === 'textarea') entry.wide = true;
+    if (field.type === 'enum' && field.key === statusField) {
+      entry.tag = `{ text: ${enumLabelFn(n, field)}(${receiver}.${field.key}), theme: ${lowerFirst(n.entity)}${cap(field.key)}Theme(${receiver}.${field.key}) }`;
+    }
+    rows.push(entry);
+  }
+  rows.push({ key: 'updatedAt', label: '更新时间', value: `${receiver}.updatedAt` });
+  return rows;
+}
+
+function detailFieldLiteral(row, indent = '    ') {
+  const bits = [`key: ${q(row.key)}`, `label: ${q(row.label)}`, `value: ${row.value}`];
+  if (row.tag) bits.push(`tag: ${row.tag}`);
+  if (row.wide) bits.push('wide: true');
+  return `${indent}{ ${bits.join(', ')} },`;
+}
+
+function vueDetailSource(n) {
+  const { entity, entityLabel } = n;
+  const relations = n.groups.relationFields;
+  const enumFields = n.groups.enumFields;
+  const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  const relationImports = relations
+    .flatMap((field) => [
+      `  ${field.related.readPermission},`,
+      `  ${field.related.defaultFilter},`,
+      `  ${field.related.apiFn},`,
+    ])
+    .join('\n');
+  const relationState = relations
+    .map(
+      (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
+const ${field.key}Label = (id: string) =>
+  ${field.key}Options.value.find((option) => option.value === id)?.label ?? (id || '—');`,
+    )
+    .join('\n\n');
+  const relationLoad = relations
+    .map(
+      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
+    const page = await ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 });
+    ${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} }));
+  }`,
+    )
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+// 关联字段的名称：与列表页同一套降级策略，没有读权限就显示编号
+${relationState}
+
+const auth = useAuth();
+onMounted(async () => {
+${relationLoad}
+});
+`
+      : '';
+
+  return `<script lang="ts" setup>
+import { DetailPage } from '@tdesignui/ui-kit/vue';
+import type {
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}
+} from '@tdesignui/ui-kit/contract';
+import {
+  get${entity},
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${statusTheme},
+${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+} from '@tdesignui/demo-domain';
+${relations.length > 0 ? "import { allows } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : ''}import { useRoute, useRouter } from 'vue-router';
+
+// 详情按路由参数取一条：配了后端走 GET /${n.fileBase}/:id，没配就从样例里找
+const route = useRoute();
+const router = useRouter();
+const item = ref<${entity}Item | null>(null);
+const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
+const error = ref('');
+
+onMounted(async () => {
+  try {
+    item.value = await get${entity}(String(route.params.id ?? ''));
+    status.value = item.value ? 'ready' : 'missing';
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '加载失败';
+    status.value = 'error';
+  }
+});
+${relationBlock}
+const fields = computed<DetailField[]>(() => {
+  const data = item.value;
+  if (!data) return [];
+  return [
+${detailFieldEntries(n, 'data')
+  .map((row) => detailFieldLiteral(row))
+  .join('\n')}
+  ];
+});
+
+function back() {
+  void router.push('/${n.fileBase}');
+}
+</script>
+
+<template>
+  <DetailPage
+    title=${JSON.stringify(`${entityLabel}详情`)}
+    subtitle=${JSON.stringify(`由 gen:feature 生成，只读查看；修改仍在列表页弹层里`)}
+    back-label="返回列表"
+    :fields="fields"
+    :status="status"
+    :error="error"
+    @back="back"
+  />
+</template>
+`;
+}
+
+function reactDetailSource(n) {
+  const { entity, entityLabel } = n;
+  const relations = n.groups.relationFields;
+  const enumFields = n.groups.enumFields;
+  const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  const relationImports = relations
+    .flatMap((field) => [
+      `  ${field.related.readPermission},`,
+      `  ${field.related.defaultFilter},`,
+      `  ${field.related.apiFn},`,
+    ])
+    .join('\n');
+  const relationState = relations
+    .map(
+      (
+        field,
+      ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
+  const ${field.key}Label = (id: string) =>
+    ${field.key}Options.find((option) => option.value === id)?.label ?? (id || '—');`,
+    )
+    .join('\n');
+  const relationPermission = relations
+    .map(
+      (field) =>
+        `  const canRead${cap(field.key)} = allows(auth, ${field.related.readPermission});`,
+    )
+    .join('\n');
+  const relationLoad = relations
+    .map(
+      (field) => `    if (!canRead${cap(field.key)}) return undefined;
+    let alive = true;
+    void ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
+      if (alive) set${cap(field.key)}Options(page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} })));
+    });
+    return () => {
+      alive = false;
+    };`,
+    )
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+  // 关联字段的名称：与列表页同一套降级策略，没有读权限就显示编号
+  const auth = useAuth();
+${relationState}
+${relationPermission}
+  useEffect(() => {
+${relationLoad}
+  }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
+`
+      : '';
+
+  return `import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { DetailPage } from '@tdesignui/ui-kit/react';
+import type {
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,\n  DetailStatus,' : '\n  DetailStatus,'}
+} from '@tdesignui/ui-kit/contract';
+import {
+  get${entity},
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${statusTheme},
+${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+} from '@tdesignui/demo-domain';
+${relations.length > 0 ? "import { allows } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : ''}
+/** ${entityLabel}详情：只读；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
+export default function ${n.entity}DetailPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const [item, setItem] = useState<${entity}Item | null>(null);
+  const [status, setStatus] = useState<DetailStatus>('loading');
+  const [error, setError] = useState('');
+${relationBlock}
+  useEffect(() => {
+    let alive = true;
+    void get${entity}(id)
+      .then((next) => {
+        if (!alive) return;
+        setItem(next);
+        setStatus(next ? 'ready' : 'missing');
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setError(err instanceof Error ? err.message : '加载失败');
+        setStatus('error');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+
+  const fields: DetailField[] = item
+    ? [
+${detailFieldEntries(n, 'item')
+  .map((row) => detailFieldLiteral(row, '        '))
+  .join('\n')}
+      ]
+    : [];
+
+  return (
+    <DetailPage
+      title=${JSON.stringify(`${entityLabel}详情`)}
+      subtitle=${JSON.stringify(`由 gen:feature 生成，只读查看；修改仍在列表页弹层里`)}
+      backLabel="返回列表"
+      fields={fields}
+      status={status}
+      error={error}
+      onBack={() => navigate('/${n.fileBase}')}
+    />
+  );
+}
+`;
+}
 
 async function patchByMarker(file, marker, snippet) {
   const text = await readFile(file, 'utf8');
@@ -2207,11 +2479,19 @@ async function main() {
       file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.vue`),
       source: vuePageSource(n),
     });
+    targets.push({
+      file: path.join(rootDir, 'apps/vue/src/pages', `${n.entity}DetailPage.vue`),
+      source: vueDetailSource(n),
+    });
   }
   if (stack !== 'vue') {
     targets.push({
       file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.tsx`),
       source: reactPageSource(n),
+    });
+    targets.push({
+      file: path.join(rootDir, 'apps/react/src/pages', `${n.entity}DetailPage.tsx`),
+      source: reactDetailSource(n),
     });
   }
 
@@ -2248,8 +2528,18 @@ async function main() {
       },
       {
         file: path.join(rootDir, 'apps/vue/src/router.ts'),
+        marker: 'gen:feature detail imports',
+        snippet: `import ${n.entity}DetailPage from './pages/${n.entity}DetailPage.vue';`,
+      },
+      {
+        file: path.join(rootDir, 'apps/vue/src/router.ts'),
         marker: 'gen:feature pages',
         snippet: `  ${n.fileBase}: ${n.pageComponent},`,
+      },
+      {
+        file: path.join(rootDir, 'apps/vue/src/router.ts'),
+        marker: 'gen:feature detail routes',
+        snippet: `    { path: '/${n.fileBase}/:id', name: '${n.fileBase}-detail', component: ${n.entity}DetailPage, meta: { title: '${n.entityLabel}详情' } },`,
       },
     );
   }
@@ -2262,8 +2552,18 @@ async function main() {
       },
       {
         file: path.join(rootDir, 'apps/react/src/App.tsx'),
+        marker: 'gen:feature detail imports',
+        snippet: `import ${n.entity}DetailPage from './pages/${n.entity}DetailPage';`,
+      },
+      {
+        file: path.join(rootDir, 'apps/react/src/App.tsx'),
         marker: 'gen:feature pages',
         snippet: `  ${n.fileBase}: ${n.pageComponent},`,
+      },
+      {
+        file: path.join(rootDir, 'apps/react/src/App.tsx'),
+        marker: 'gen:feature detail routes',
+        snippet: `        <Route path="/${n.fileBase}/:id" element={<${n.entity}DetailPage />} />`,
       },
     );
   }

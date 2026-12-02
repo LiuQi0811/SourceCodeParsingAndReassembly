@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { configureApi } from '@tdesignui/shared';
-import { fetchCustomers } from './customers-api';
+import { fetchCustomers, getCustomer } from './customers-api';
 import {
   DEFAULT_CUSTOMER_FILTER,
   CUSTOMER_ALL,
@@ -291,6 +291,13 @@ describe('客户中心数据源：接口回包映射', () => {
     expect(urls[0]).not.toContain(encodeURIComponent(CUSTOMER_ALL));
 
     configureApi({ baseUrl: '' });
+  });
+
+  it('按编号取单条：样例里能命中，找不到返回 null', async () => {
+    configureApi({ baseUrl: '' });
+    const hit = await getCustomer(first.id);
+    expect(hit?.id).toBe(first.id);
+    expect(await getCustomer('NOPE-404')).toBeNull();
   });
 });
 

@@ -37,11 +37,13 @@ import {
   type TicketStatusFilter,
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** 工单中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
 export default function TicketsPage() {
   const store = ticketListStore;
+  const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState(() => store.get());
 
   useEffect(() => store.subscribe(setSnapshot), [store]);
@@ -331,6 +333,8 @@ export default function TicketsPage() {
         status={snapshot.status}
         error={snapshot.error}
         emptyText="没有匹配的工单，试试放宽筛选条件"
+        rowClickable
+        onRowClick={(row) => navigate('/tickets/' + row.id)}
         onFilterChange={onFilter}
         onFilterReset={() => store.reset()}
         onPageChange={(page) => store.setPage(page)}

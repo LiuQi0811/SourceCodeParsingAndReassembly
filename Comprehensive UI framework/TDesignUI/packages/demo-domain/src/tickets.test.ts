@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { configureApi } from '@tdesignui/shared';
-import { fetchTickets } from './tickets-api';
+import { fetchTickets, getTicket } from './tickets-api';
 import {
   DEFAULT_TICKET_FILTER,
   TICKET_ALL,
@@ -296,6 +296,13 @@ describe('工单中心数据源：接口回包映射', () => {
     expect(urls[0]).not.toContain(encodeURIComponent(TICKET_ALL));
 
     configureApi({ baseUrl: '' });
+  });
+
+  it('按编号取单条：样例里能命中，找不到返回 null', async () => {
+    configureApi({ baseUrl: '' });
+    const hit = await getTicket(first.id);
+    expect(hit?.id).toBe(first.id);
+    expect(await getTicket('NOPE-404')).toBeNull();
   });
 });
 

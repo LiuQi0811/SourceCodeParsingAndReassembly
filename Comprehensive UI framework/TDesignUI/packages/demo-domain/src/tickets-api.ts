@@ -1,7 +1,15 @@
 // 数据源：配了后端地址才会被 store 用上（见 tickets-store.ts），没配就是纯样例演示
-import { api, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
+import {
+  api,
+  HttpError,
+  hasApiBackend,
+  readRows,
+  readTotal,
+  type QueryParams,
+} from '@tdesignui/shared';
 import {
   TICKET_ALL,
+  TICKET_CATALOG,
   TICKET_PRIORITY_OPTIONS,
   TICKET_STATUS_OPTIONS,
   type TicketInput,
@@ -98,4 +106,19 @@ export async function updateTicket(id: string, input: TicketInput): Promise<Tick
 
 export async function removeTicket(id: string): Promise<void> {
   await api.del<unknown>(`${TICKET_API_PATH}/${encodeURIComponent(id)}`);
+}
+
+/**
+ * 按编号取一条：详情页用。
+ * 没配后端就从样例里找，配了就 GET /<path>/:id；404 当成「不存在」而不是错误。
+ */
+export async function getTicket(id: string): Promise<TicketItem | null> {
+  if (!hasApiBackend()) return TICKET_CATALOG.find((item) => item.id === id) ?? null;
+  try {
+    const payload = await api.get<unknown>(`${TICKET_API_PATH}/${encodeURIComponent(id)}`);
+    return payload ? toTicketItem(payload) : null;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
 }

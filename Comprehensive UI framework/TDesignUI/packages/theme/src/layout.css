@@ -477,6 +477,74 @@
   border-bottom: none;
 }
 
+/* 有详情页时整行可点：光标与悬停底色给出可点的暗示 */
+.tds-table tbody tr.is-clickable {
+  cursor: pointer;
+}
+
+.tds-table tbody tr.is-clickable:hover td {
+  background: var(--tds-color-brand-surface);
+}
+
+/* 详情页：标题与返回同一行，字段两列网格，长文本占满 */
+.tds-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.tds-detail-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  margin: 0;
+  background: var(--tds-color-border);
+  border-radius: var(--tds-radius-md);
+  overflow: hidden;
+}
+
+.tds-detail-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px;
+  background: var(--tds-color-surface);
+}
+
+.tds-detail-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.tds-detail-label {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-detail-value {
+  margin: 0;
+  font-size: var(--tds-font-body);
+  color: var(--tds-color-text);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 768px) {
+  .tds-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .tds-table tbody tr:hover td {
   background: var(--tds-color-brand-surface);
 }
