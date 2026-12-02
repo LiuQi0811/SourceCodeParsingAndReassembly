@@ -766,6 +766,20 @@
 		uni.previewImage({ urls: [item.image] })
 	}
 
+	function mergeGroupStart(index: number) {
+		const items = mergeOpen.value?.mergeItems || []
+		const current = items[index]
+		const previous = items[index - 1]
+		return !previous || !current || previous.senderId !== current.senderId
+	}
+
+	function mergeGroupEnd(index: number) {
+		const items = mergeOpen.value?.mergeItems || []
+		const current = items[index]
+		const next = items[index + 1]
+		return !next || !current || next.senderId !== current.senderId
+	}
+
 	function openProfile(senderId: string) {
 		if (multiMode.value || senderId === 'me') return
 		goUserDetail(senderId)
@@ -2063,7 +2077,7 @@
 					class="merge-list"
 					:class="{
 						'merge-list--short': (mergeOpen.mergeItems || []).length <= 2,
-						'merge-list--medium': (mergeOpen.mergeItems || []).length === 3,
+						'merge-list--medium': (mergeOpen.mergeItems || []).length >= 3 && (mergeOpen.mergeItems || []).length <= 4,
 					}"
 					scroll-y
 				>
@@ -2071,11 +2085,16 @@
 						v-for="(item, index) in mergeOpen.mergeItems || []"
 						:key="index"
 						class="merge-item"
+						:class="{
+							'merge-item--continuation': !mergeGroupStart(index),
+							'merge-item--group-end': mergeGroupEnd(index),
+						}"
 					>
-						<view class="merge-avatar">{{ item.senderName.slice(0, 1) }}</view>
+						<view v-if="mergeGroupStart(index)" class="merge-avatar">{{ item.senderName.slice(0, 1) }}</view>
+						<view v-else class="merge-avatar merge-avatar--ghost" />
 						<view class="merge-main">
-							<view class="merge-meta">
-								<text class="merge-meta__name">{{ item.senderName }}</text>
+							<view class="merge-meta" :class="{ 'merge-meta--grouped': !mergeGroupStart(index) }">
+								<text v-if="mergeGroupStart(index)" class="merge-meta__name">{{ item.senderName }}</text>
 								<text class="merge-meta__time">{{ item.time }}</text>
 							</view>
 							<image
@@ -4810,6 +4829,13 @@
 		display: flex;
 		gap: 9px;
 		padding: 10px 0;
+	}
+
+	.merge-item--continuation {
+		padding-top: 4px;
+	}
+
+	.merge-item--group-end {
 		border-bottom: 1px solid var(--qq-line);
 	}
 
@@ -4831,6 +4857,10 @@
 		color: #ffffff;
 	}
 
+	.merge-avatar--ghost {
+		visibility: hidden;
+	}
+
 	.merge-main {
 		flex: 1;
 		min-width: 0;
@@ -4841,6 +4871,10 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
+	}
+
+	.merge-meta--grouped {
+		justify-content: flex-end;
 	}
 
 	.merge-meta__name {
