@@ -80,6 +80,19 @@
 		goZoneAlbum(album.id, ownerId, '', [], true)
 	}
 
+	function openMoveBanner() {
+		// 横幅本身就是入口：进行中看目标刚移入，完成态看来源恢复照片
+		const undo = lastMoveUndo.value
+		if (undo) {
+			goZoneAlbum(undo.toAlbumId, ownerId, '', [], true)
+			return
+		}
+		const restored = recentRestoredAlbum.value
+		if (restored) {
+			goZoneAlbum(restored.albumId, ownerId, '', [...restored.photoIds])
+		}
+	}
+
 	onLoad(() => refreshLastMoveUndo())
 	onShow(() => refreshLastMoveUndo())
 	onUnload(() => {
@@ -291,7 +304,7 @@
 			</view>
 		</view>
 
-		<view v-if="lastMoveUndo" class="albums-undo">
+		<view v-if="lastMoveUndo" class="albums-undo" @tap="openMoveBanner">
 			<view class="albums-undo__icon">
 				<text class="albums-undo__glyph">↺</text>
 			</view>
@@ -299,10 +312,11 @@
 				<text class="albums-undo__title">最近一次移动 · {{ lastMoveUndo.count }} 张</text>
 				<text class="albums-undo__desc">「{{ lastMoveUndo.fromName }}」→「{{ lastMoveUndo.toName }}」</text>
 			</view>
-			<view class="albums-undo__action" @tap="applyListUndo">撤销</view>
+			<view class="albums-undo__action" @tap.stop="applyListUndo">撤销</view>
+			<text class="albums-undo__chev">›</text>
 		</view>
 
-		<view v-else-if="recentListUndo" class="albums-undo albums-undo--done">
+		<view v-else-if="recentListUndo" class="albums-undo albums-undo--done" @tap="openMoveBanner">
 			<view class="albums-undo__icon">
 				<text class="albums-undo__glyph">✓</text>
 			</view>
@@ -312,6 +326,7 @@
 				</text>
 				<text class="albums-undo__desc">来源相册卡已点亮，可点开查看恢复照片</text>
 			</view>
+			<text class="albums-undo__chev albums-undo__chev--done">›</text>
 		</view>
 
 		<view class="albums-section">
@@ -528,6 +543,11 @@
 		border-radius: 12px;
 		background-color: var(--qq-card);
 		box-shadow: 0 2px 10px rgba(30, 36, 48, 0.04);
+		cursor: pointer;
+	}
+
+	.albums-undo:active {
+		opacity: 0.88;
 	}
 
 	.albums-undo__icon {
@@ -578,6 +598,17 @@
 		font-weight: 600;
 		color: #7c5cff;
 		background-color: rgba(124, 92, 255, 0.1);
+	}
+
+	.albums-undo__chev {
+		flex: none;
+		font-size: 14px;
+		line-height: 1;
+		color: rgba(124, 92, 255, 0.72);
+	}
+
+	.albums-undo__chev--done {
+		color: rgba(47, 174, 106, 0.8);
 	}
 
 	.albums-undo--done {
