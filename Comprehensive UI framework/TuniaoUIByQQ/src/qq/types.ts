@@ -113,7 +113,7 @@ export type QQMessageType =
 	| 'location'
 	| 'contact'
 
-export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article'
+export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article' | 'album' | 'moment'
 
 /** 位置消息里保存的地点信息（本地演示，不接地图 SDK） */
 export interface QQLocationInfo {
@@ -156,6 +156,24 @@ export interface QQGroupCard {
 	channelId?: string
 	/** 公众号文章卡片记录公众号 id */
 	officialId?: string
+	/** 空间相册卡片记录相册 id、空间主人与照片地址，点卡片回到这张照片 */
+	albumId?: string
+	albumOwnerId?: string
+	photoUrl?: string
+	/** 整本相册卡片展示的相册描述，随相册信息编辑同步 */
+	desc?: string
+	/** 说说卡片记录说说 id，点卡片回到说说详情 */
+	momentId?: string
+	momentOwnerId?: string
+	/** 说说来源相册，用于聊天卡片内的来源胶囊 */
+	albumName?: string
+	albumDeleted?: boolean
+	/** 原内容已删除时置为 true，卡片保留但不再跳转 */
+	deleted?: boolean
+	/** 失效卡片的说明文案；不填时按说说默认处理 */
+	deletedSub?: string
+	deletedBadge?: string
+	deletedHint?: string
 }
 
 /** 红包 / 转账的卡片状态 */
@@ -208,6 +226,11 @@ export interface QQComment {
 	name?: string
 	content: string
 	time: string
+	/** 回复某条评论时记录父评论 id（只支持一级回复） */
+	replyToId?: string
+	/** 评论点赞数；种子评论没有时按 0 处理 */
+	likes?: number
+	liked?: boolean
 }
 
 export interface QQMoment {
@@ -216,6 +239,15 @@ export interface QQMoment {
 	content: string
 	images: string[]
 	location?: string
+	/** 配图来源相册（可选，仅说说配图来自同一本本人相册时记录） */
+	albumId?: string
+	albumName?: string
+	/** 来源相册已被删除，保留旧名称用于灰态展示 */
+	albumDeleted?: boolean
+	/** 这条说说的可见范围，旧快照没有该字段时按公开处理 */
+	visibility?: QQDynamicScope
+	/** 编辑过文字 / 配图 / 位置后标记，旧快照没有该字段时按未编辑处理 */
+	edited?: boolean
 	time: string
 	likes: number
 	liked: boolean

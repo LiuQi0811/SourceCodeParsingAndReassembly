@@ -3,30 +3,62 @@
 	import {
 		createZoneAlbum,
 		deleteZoneAlbum,
-		renameZoneAlbum,
+		qqStore,
+		updateZoneAlbumInfo,
 		zoneAlbumCover,
 		zoneAlbumPhotoCount,
 		zoneAlbumsOf,
 	} from '@/qq/store'
-	import { goZoneAlbum } from '@/qq/router'
+	import { goDynamicByAlbumReferences, goZoneAlbum } from '@/qq/router'
 	import type { QQZoneAlbum } from '@/qq/types'
 
 	const ownerId = 'me'
 	const albums = computed(() => zoneAlbumsOf(ownerId))
 	const totalPhotos = computed(() => zoneAlbumPhotoCount(ownerId))
+	const albumMomentCounts = computed<Record<string, number>>(() => {
+		const counts: Record<string, number> = {}
+		albums.value.forEach((album) => {
+			const photoUrls = new Set(album.photos.map((photo) => photo.url))
+			counts[album.id] = qqStore.moments.filter(
+				(moment) =>
+					moment.userId === ownerId &&
+					(moment.albumId === album.id ||
+						(photoUrls.size > 0 && moment.images.some((url) => photoUrls.has(url)))) &&
+					(moment.userId === 'me' || moment.visibility !== 'self')
+			).length
+		})
+		return counts
+	})
 
 	const sheetOpen = ref(false)
-	const sheetMode = ref<'create' | 'rename'>('create')
+	const sheetMode = ref<'create' | 'edit'>('create')
 	const editingId = ref('')
 	const nameInput = ref('')
 	const descInput = ref('')
 
-	const sheetTitle = computed(() => (sheetMode.value === 'create' ? '新建相册' : '重命名相册'))
+	const editingAlbum = computed(() => albums.value.find((album) => album.id === editingId.value))
+	const sheetTitle = computed(() => (sheetMode.value === 'create' ? '新建相册' : '编辑相册信息'))
 	const sheetTip = computed(() =>
 		sheetMode.value === 'create'
 			? '创建后会进入相册，可以继续添加演示照片'
-			: '名称最多 12 个字，照片和封面都不会受影响'
+			: '名称最多 12 个字，描述最多 30 个字；照片和封面都不会受影响'
 	)
+	const canSubmit = computed(() => {
+		const name = nameInput.value.trim()
+		if (!name) return false
+		if (sheetMode.value === 'create') return true
+		const album = editingAlbum.value
+		if (!album) return false
+		return name !== album.name || descInput.value.trim() !== album.description
+	})
+
+	function openAlbumMoments(album: QQZoneAlbum) {
+		if (!albumMomentCounts.value[album.id]) {
+			goZoneAlbum(album.id)
+			return
+		}
+		goDynamicByAlbumReferences(album.id, ownerId)
+	}
 
 	function closeSheet() {
 		sheetOpen.value = false
@@ -43,20 +75,24 @@
 		sheetOpen.value = true
 	}
 
-	function openRename(album: QQZoneAlbum) {
-		sheetMode.value = 'rename'
+	function openEdit(album: QQZoneAlbum) {
+		sheetMode.value = 'edit'
 		editingId.value = album.id
 		nameInput.value = album.name
-		descInput.value = ''
+		descInput.value = album.description
 		sheetOpen.value = true
 	}
 
 	function submitSheet() {
-		const name = nameInput.value.trim()
-		if (!name) {
+		if (!nameInput.value.trim()) {
 			uni.showToast({ title: '请输入相册名称', icon: 'none' })
 			return
 		}
+		if (!canSubmit.value) {
+			uni.showToast({ title: '名称和描述还没有变化', icon: 'none' })
+			return
+		}
+		const name = nameInput.value.trim()
 		if (sheetMode.value === 'create') {
 			const album = createZoneAlbum(ownerId, name, descInput.value)
 			if (!album) {
@@ -68,29 +104,61 @@
 			setTimeout(() => goZoneAlbum(album.id), 350)
 			return
 		}
-		if (!renameZoneAlbum(ownerId, editingId.value, name)) {
+		if (!updateZoneAlbumInfo(ownerId, editingId.value, name, descInput.value)) {
 			uni.showToast({ title: '名称不能为空或重复', icon: 'none' })
 			return
 		}
 		closeSheet()
-		uni.showToast({ title: '已重命名', icon: 'none' })
+		uni.showToast({ title: '相册信息已更新', icon: 'none' })
 	}
 
 	function onMore(album: QQZoneAlbum) {
 		uni.showActionSheet({
-			itemList: ['重命名', '打开相册', '删除相册'],
+			itemList: ['编辑信息', '打开相册', '删除相册'],
 			success: (res) => {
-				if (res.tapIndex === 0) openRename(album)
+				if (res.tapIndex === 0) openEdit(album)
 				if (res.tapIndex === 1) goZoneAlbum(album.id)
 				if (res.tapIndex === 2) confirmDelete(album)
 			},
 		})
 	}
 
+	function albumRelatedMomentCount(album: QQZoneAlbum) {
+		return qqStore.moments.filter(
+			(moment) =>
+				moment.userId === ownerId &&
+				moment.albumId === album.id &&
+				(moment.userId === 'me' || moment.visibility !== 'self')
+		).length
+	}
+
+	function albumOtherPhotoReferencedMomentCount(album: QQZoneAlbum) {
+		const photoUrls = new Set(album.photos.map((photo) => photo.url))
+		if (!photoUrls.size) return 0
+		return qqStore.moments.filter(
+			(moment) =>
+				moment.userId === ownerId &&
+				moment.albumId !== album.id &&
+				(moment.userId === 'me' || moment.visibility !== 'self') &&
+				moment.images.some((url) => photoUrls.has(url))
+		).length
+	}
+
 	function confirmDelete(album: QQZoneAlbum) {
+		const relatedCount = albumRelatedMomentCount(album)
+		const otherReferencedCount = albumOtherPhotoReferencedMomentCount(album)
+		const base = `确定删除「${album.name}」吗？相册里的 ${album.photos.length} 张照片会一起移除。`
+		let content = base
+		if (relatedCount && otherReferencedCount) {
+			content = `${base} 有 ${relatedCount} 条说说以相册为来源，另有 ${otherReferencedCount} 条说说引用了其中的照片。删除后来源标记和照片墙的相关入口都会失效，说说正文与图片仍会保留。`
+		} else if (relatedCount) {
+			content = `${base} 有 ${relatedCount} 条说说以这本相册为来源，删除后来源会标记失效，说说正文和图片仍会保留。`
+		} else if (otherReferencedCount) {
+			content = `${base} 有 ${otherReferencedCount} 条说说引用了其中的照片。删除后照片墙的相关入口会失效，说说正文与图片仍会保留。`
+		}
 		uni.showModal({
 			title: '删除相册',
-			content: `确定删除「${album.name}」吗？相册里的 ${album.photos.length} 张照片会一起移除。`,
+			content,
 			confirmColor: '#FA5151',
 			success: (res) => {
 				if (!res.confirm) return
@@ -159,7 +227,16 @@
 							<text>空相册</text>
 						</view>
 						<view class="album-card__shade" />
-						<view class="album-card__badge">{{ album.photos.length }} 张</view>
+						<view class="album-card__badges">
+							<view class="album-card__badge">{{ album.photos.length }} 张</view>
+							<view
+								v-if="albumMomentCounts[album.id]"
+								class="album-card__badge album-card__badge--moments"
+								@tap.stop="openAlbumMoments(album)"
+							>
+								{{ albumMomentCounts[album.id] }} 说说
+							</view>
+						</view>
 						<view class="album-card__more" @tap.stop="onMore(album)">
 							<tn-icon name="more-horizontal" size="15px" color="#FFFFFF" />
 						</view>
@@ -208,7 +285,7 @@
 					<text class="album-sheet__length">{{ nameInput.length }}/12</text>
 				</view>
 
-				<view v-if="sheetMode === 'create'" class="album-sheet__input-box album-sheet__desc-box">
+				<view class="album-sheet__input-box album-sheet__desc-box">
 					<input
 						v-model="descInput"
 						class="album-sheet__input"
@@ -218,14 +295,15 @@
 						confirm-type="done"
 						@confirm="submitSheet"
 					/>
+					<text class="album-sheet__length">{{ descInput.length }}/30</text>
 				</view>
 
 				<view
 					class="album-sheet__button"
-					:class="{ 'album-sheet__button--active': nameInput.trim().length }"
+					:class="{ 'album-sheet__button--active': canSubmit }"
 					@tap="submitSheet"
 				>
-					{{ sheetMode === 'create' ? '创建相册' : '保存名称' }}
+					{{ sheetMode === 'create' ? '创建相册' : '保存修改' }}
 				</view>
 				<text class="album-sheet__tip">{{ sheetTip }}</text>
 			</view>
@@ -381,16 +459,27 @@
 		background: linear-gradient(180deg, rgba(10, 14, 24, 0.05) 25%, rgba(10, 14, 24, 0.75) 100%);
 	}
 
-	.album-card__badge {
+	.album-card__badges {
 		position: absolute;
 		left: 9px;
 		top: 9px;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.album-card__badge {
 		padding: 2px 6px;
 		border-radius: 7px;
 		background-color: rgba(12, 18, 24, 0.42);
 		font-size: 9px;
 		color: rgba(255, 255, 255, 0.9);
 		backdrop-filter: blur(4px);
+	}
+
+	.album-card__badge--moments {
+		background-color: rgba(18, 122, 255, 0.34);
+		box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 	}
 
 	.album-card__more {

@@ -4,6 +4,7 @@
 	import {
 		findUser,
 		guestbookOf,
+		momentsOfUser,
 		qqStore,
 		todayGuestbookCount,
 		zoneAlbumCover,
@@ -25,9 +26,7 @@
 
 	const isSelf = computed(() => userId.value === 'me')
 
-	const feed = computed<QQMoment[]>(() =>
-		qqStore.moments.filter((m) => m.userId === userId.value)
-	)
+	const feed = computed<QQMoment[]>(() => momentsOfUser(userId.value))
 
 	const albums = computed(() => {
 		if (isSelf.value) return zoneAlbumsOf(userId.value)
@@ -38,7 +37,7 @@
 		if (isSelf.value || albums.value.length) {
 			return albums.value.flatMap((album) => album.photos.map((photo) => photo.url))
 		}
-		return qqStore.moments.filter((m) => m.userId === userId.value).flatMap((m) => m.images)
+		return feed.value.flatMap((m) => m.images)
 	})
 
 	const albumCount = computed(() => albums.value.length)

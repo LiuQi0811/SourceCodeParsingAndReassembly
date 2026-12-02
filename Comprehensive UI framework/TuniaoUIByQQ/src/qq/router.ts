@@ -150,10 +150,57 @@ export function goZoneAlbums() {
 	uni.navigateTo({ url: '/pages/qq/zone-albums/index' })
 }
 
-/** 单个空间相册详情；ownerId 用于查看好友相册 */
-export function goZoneAlbum(albumId: string, ownerId = 'me') {
+/** 单个空间相册详情；ownerId 用于查看好友相册，photoId 可直接打开某张照片 */
+export function goZoneAlbum(albumId: string, ownerId = 'me', photoId = '') {
+	const query = [
+		`id=${encodeURIComponent(albumId)}`,
+		`owner=${encodeURIComponent(ownerId)}`,
+	]
+	if (photoId) query.push(`photo=${encodeURIComponent(photoId)}`)
 	uni.navigateTo({
-		url: `/pages/qq/zone-album/index?id=${encodeURIComponent(albumId)}&owner=${encodeURIComponent(ownerId)}`,
+		url: `/pages/qq/zone-album/index?${query.join('&')}`,
+	})
+}
+
+/** 打开说说发布面板；album 用于从相册进入时默认选中该相册 */
+export function goPublishMoment(albumId = '') {
+	const query = ['publish=1']
+	if (albumId) query.push(`album=${encodeURIComponent(albumId)}`)
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?${query.join('&')}`,
+	})
+}
+
+/** 按相册来源筛选动态流 */
+export function goDynamicByAlbum(albumId: string, ownerId = 'me') {
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?album=${encodeURIComponent(albumId)}&owner=${encodeURIComponent(ownerId)}`,
+	})
+}
+
+/** 按整本相册反查：来源是这本相册，或配图包含这本相册的照片 */
+export function goDynamicByAlbumReferences(albumId: string, ownerId = 'me') {
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?album=${encodeURIComponent(albumId)}&owner=${encodeURIComponent(ownerId)}&refs=1`,
+	})
+}
+
+/** 按单张照片反查用过它的说说 */
+export function goDynamicByPhoto(albumId: string, photoId: string, ownerId = 'me') {
+	const query = [
+		`album=${encodeURIComponent(albumId)}`,
+		`owner=${encodeURIComponent(ownerId)}`,
+		`photo=${encodeURIComponent(photoId)}`,
+	].join('&')
+	uni.reLaunch({
+		url: `/pages/qq/dynamic/index?${query}`,
+	})
+}
+
+/** 说说详情与评论 */
+export function goMomentDetail(momentId: string) {
+	uni.navigateTo({
+		url: `/pages/qq/moment-detail/index?id=${encodeURIComponent(momentId)}`,
 	})
 }
 

@@ -3,6 +3,7 @@
 	import { onLoad, onReady, onShow, onUnload } from '@dcloudio/uni-app'
 	import {
 		appendMessage,
+		clearDeletedChatCards,
 		conversationDraftOf,
 		conversationMentionMessages,
 		findConversation,
@@ -27,6 +28,9 @@
 		setConversationDraft,
 		sortedConversations,
 		takeChatFocus,
+		zoneAlbumById,
+		zoneAlbumCover,
+		zoneAlbumPhotoByUrl,
 	} from '@/qq/store'
 	import {
 		goBack,
@@ -38,9 +42,11 @@
 		goGroupInfo,
 		goGroupTodo,
 		goGroupVote,
+		goMomentDetail,
 		goNotice,
 		goOfficialArticle,
 		goUserDetail,
+		goZoneAlbum,
 	} from '@/qq/router'
 	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
@@ -81,6 +87,10 @@
 	const deleteConfirmOpen = ref(false)
 	const forwardOpen = ref(false)
 	const selectedCount = computed(() => selectedIds.value.length)
+	const cleanConfirmOpen = ref(false)
+	const deletedCardCount = computed(
+		() => messages.value.filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length
+	)
 	const forwardTargets = computed(() =>
 		sortedConversations.value.filter((item) => item.id !== convId.value)
 	)
@@ -736,6 +746,10 @@
 
 	function openGroupCard(card: QQGroupCard) {
 		if (multiMode.value || !conv.value) return
+		if (card.deleted) {
+			uni.showToast({ title: card.deletedHint || '原内容已被删除', icon: 'none' })
+			return
+		}
 		if (card.kind === 'todo') return goGroupTodo(conv.value.id)
 		if (card.kind === 'vote') return goGroupVote(conv.value.id)
 		if (card.kind === 'channel' && card.channelId) {
@@ -744,7 +758,73 @@
 		if (card.kind === 'article') {
 			return goOfficialArticle(card.refId)
 		}
+		if (card.kind === 'album' && card.albumId) {
+			return goZoneAlbum(card.albumId, card.albumOwnerId || 'me', card.refId)
+		}
+		if (card.kind === 'moment' && card.momentId) {
+			return goMomentDetail(card.momentId)
+		}
 		goGroupCheckin(conv.value.id)
+	}
+
+	function momentAlbumOf(card: QQGroupCard) {
+		if (card.kind !== 'moment' || !card.albumId || !card.albumName) return null
+		const ownerId = card.albumOwnerId || 'me'
+		const album = zoneAlbumById(ownerId, card.albumId)
+		const photo = album?.photos.find((item) => item.url === card.photoUrl)
+		const current = card.photoUrl ? zoneAlbumPhotoByUrl(ownerId, card.photoUrl) : undefined
+		const relocated = current && (!album || current.album.id !== album.id) ? current.album : undefined
+		const sourceDeleted = !!card.albumDeleted || !album
+		return {
+			id: (relocated || album)?.id || card.albumId,
+			ownerId,
+			name: album?.name || card.albumName,
+			relocatedName: relocated?.name || '',
+			sourceDeleted,
+			count: album?.photos.length || 0,
+			photoId: (relocated ? current?.photo.id : photo?.id) || '',
+			thumb:
+				(relocated ? current?.photo.url : photo?.url) ||
+				(album ? zoneAlbumCover(album) : card.photoUrl || ''),
+			// 只有原相册失效且照片确实找不回来时，才彻底变成灰色不可点击
+			deleted: sourceDeleted && !relocated,
+		}
+	}
+
+	function momentAlbumText(card: QQGroupCard) {
+		const info = momentAlbumOf(card)
+		if (!info) return ''
+		if (info.deleted) return `原相册「${info.name}」已删除`
+		if (info.sourceDeleted && info.relocatedName) {
+			return `原相册「${info.name}」已删除 · 照片移至「${info.relocatedName}」`
+		}
+		if (info.relocatedName) return `来自「${info.name}」·移至「${info.relocatedName}」`
+		return `来自「${info.name}」 · 共 ${info.count} 张`
+	}
+
+	function momentAlbumMissing(card: QQGroupCard) {
+		return !!momentAlbumOf(card)?.deleted
+	}
+
+	function momentAlbumRecovered(card: QQGroupCard) {
+		const info = momentAlbumOf(card)
+		return !!info && info.sourceDeleted && !info.deleted
+	}
+
+	function momentAlbumThumb(card: QQGroupCard) {
+		return momentAlbumOf(card)?.thumb || ''
+	}
+
+	function openMomentAlbum(card: QQGroupCard, e?: Event) {
+		e?.stopPropagation()
+		if (multiMode.value) return
+		const info = momentAlbumOf(card)
+		if (!info) return
+		if (info.deleted) {
+			uni.showToast({ title: '原相册已删除', icon: 'none' })
+			return
+		}
+		goZoneAlbum(info.id, info.ownerId, info.photoId)
 	}
 
 	function chatInfo() {
@@ -910,6 +990,28 @@
 		multiMode.value = false
 		selectedIds.value = []
 		uni.showToast({ title: `已删除 ${count} 条消息`, icon: 'none' })
+	}
+
+	/* ---------------- 失效分享卡片清理 ---------------- */
+
+	function openCleanConfirm() {
+		if (!deletedCardCount.value) return
+		cleanConfirmOpen.value = true
+	}
+
+	function closeCleanConfirm() {
+		cleanConfirmOpen.value = false
+	}
+
+	function confirmCleanDeletedCards() {
+		if (!conv.value || !deletedCardCount.value) return
+		const count = clearDeletedChatCards(conv.value.id)
+		messages.value = getMessages(conv.value.id)
+		cleanConfirmOpen.value = false
+		if (count) {
+			uni.showToast({ title: `已清理 ${count} 张失效卡片`, icon: 'none' })
+			scrollToBottom()
+		}
 	}
 
 	function openForwardPicker() {
@@ -1176,31 +1278,91 @@
 						<view
 							v-else-if="msg.type === 'group-card' && msg.card"
 							class="chat-group-card"
-							:class="msg.senderId === 'me' ? 'chat-group-card--self' : 'chat-group-card--other'"
+							:class="[
+								msg.senderId === 'me' ? 'chat-group-card--self' : 'chat-group-card--other',
+								{ 'chat-group-card--deleted': msg.card.deleted },
+							]"
 							@tap="openGroupCard(msg.card)"
 						>
 							<view class="gc-head">
+								<image
+									v-if="(msg.card.kind === 'album' || msg.card.kind === 'moment') && msg.card.photoUrl"
+									class="gc-photo"
+									:src="msg.card.photoUrl"
+									mode="aspectFill"
+								/>
 								<view
+									v-else
 									class="gc-icon"
 									:class="`gc-icon--${msg.card.kind}`"
 								>
 									<tn-icon
-										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : 'check'"
+										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : 'check'"
 										size="18px"
 										color="#FFFFFF"
 									/>
 								</view>
 								<view class="gc-main">
-									<text class="gc-title">{{ msg.card.title }}</text>
-									<text class="gc-sub">{{ msg.card.sub }}</text>
+									<text
+										class="gc-title"
+										:class="{
+											'gc-title--album': msg.card.kind === 'album',
+											'gc-title--moment': msg.card.kind === 'moment',
+											'gc-title--deleted': msg.card.deleted,
+										}"
+									>{{ msg.card.title }}</text>
+									<text class="gc-sub">
+										{{ msg.card.deleted ? (msg.card.deletedSub || '原说说已被作者删除') : msg.card.sub }}
+									</text>
+									<text
+										v-if="msg.card.kind === 'album' && !msg.card.refId && msg.card.desc && !msg.card.deleted"
+										class="gc-desc"
+									>
+										{{ msg.card.desc }}
+									</text>
 								</view>
-								<tn-icon name="right" size="13px" color="#C9CDD4" />
+								<tn-icon
+									v-if="!msg.card.deleted"
+									name="right"
+									size="13px"
+									color="#C9CDD4"
+								/>
+								<tn-icon v-else name="warning" size="13px" color="#C9CDD4" />
+							</view>
+							<view
+								v-if="msg.card.kind === 'moment' && !msg.card.deleted && momentAlbumOf(msg.card)"
+								class="gc-source"
+								:class="{
+									'gc-source--deleted': momentAlbumMissing(msg.card),
+									'gc-source--recovered': momentAlbumRecovered(msg.card),
+								}"
+								@tap.stop="openMomentAlbum(msg.card, $event)"
+							>
+								<view class="gc-source__thumb">
+									<image
+										class="gc-source__img"
+										:src="momentAlbumThumb(msg.card)"
+										mode="aspectFill"
+									/>
+								</view>
+								<text class="gc-source__text">{{ momentAlbumText(msg.card) }}</text>
+								<tn-icon
+									v-if="!momentAlbumMissing(msg.card)"
+									name="right"
+									size="11px"
+									color="#12B7F5"
+								/>
 							</view>
 							<view class="gc-foot">
-								<text class="gc-foot__badge">
-									{{ groupCardLabel(msg.card) }}
+								<text
+									class="gc-foot__badge"
+									:class="{ 'gc-foot__badge--deleted': msg.card.deleted }"
+								>
+									{{ msg.card.deleted ? (msg.card.deletedBadge || '说说 · 已删除') : groupCardLabel(msg.card) }}
 								</text>
-								<text class="gc-foot__hint">点击查看详情</text>
+								<text class="gc-foot__hint">
+									{{ msg.card.deleted ? (msg.card.deletedHint || '原内容已删除') : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
+								</text>
 							</view>
 						</view>
 
@@ -1367,6 +1529,13 @@
 
 		<!-- 输入栏 -->
 		<view v-else class="chat-input" :class="{ 'chat-input--panel': emojiOpen || moreOpen }">
+			<view v-if="deletedCardCount" class="chat-clean" @tap="openCleanConfirm">
+				<view class="chat-clean__icon">
+					<tn-icon name="warning" size="13px" color="#FF9F1C" />
+				</view>
+				<text class="chat-clean__text">{{ deletedCardCount }} 张分享卡片已失效</text>
+				<text class="chat-clean__action">清理</text>
+			</view>
 			<view v-if="quote" class="chat-quote">
 				<view class="chat-quote__bar" />
 				<text class="chat-quote__text">回复 {{ quote.name }}：{{ quote.text }}</text>
@@ -1774,6 +1943,18 @@
 				<view class="confirm-box__actions">
 					<view class="confirm-box__btn" @tap="closeDeleteConfirm">取消</view>
 					<view class="confirm-box__btn confirm-box__btn--danger" @tap="confirmDeleteSelected">删除</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 失效分享卡片清理确认 -->
+		<view v-if="cleanConfirmOpen" class="confirm-mask" @tap="closeCleanConfirm">
+			<view class="confirm-box" @tap.stop>
+				<text class="confirm-box__title">清理 {{ deletedCardCount }} 张失效卡片？</text>
+				<text class="confirm-box__sub">这些分享卡片的原内容已被删除，仅移除聊天里的卡片，清理后不可恢复。</text>
+				<view class="confirm-box__actions">
+					<view class="confirm-box__btn" @tap="closeCleanConfirm">取消</view>
+					<view class="confirm-box__btn confirm-box__btn--danger" @tap="confirmCleanDeletedCards">清理</view>
 				</view>
 			</view>
 		</view>
@@ -2241,6 +2422,22 @@
 		border-color: var(--qq-blue-light);
 	}
 
+	.chat-group-card--deleted {
+		border-color: var(--qq-line);
+		border-style: dashed;
+		background-color: var(--qq-bg);
+		box-shadow: none;
+	}
+
+	.chat-group-card--deleted .gc-photo {
+		opacity: 0.68;
+		filter: grayscale(0.7);
+	}
+
+	.chat-group-card--deleted .gc-icon {
+		opacity: 0.48;
+	}
+
 	.gc-head {
 		display: flex;
 		align-items: flex-start;
@@ -2255,6 +2452,14 @@
 		width: 34px;
 		height: 34px;
 		border-radius: 10px;
+	}
+
+	.gc-photo {
+		width: 42px;
+		height: 42px;
+		border-radius: 10px;
+		flex-shrink: 0;
+		background-color: var(--qq-bg);
 	}
 
 	.gc-icon--todo {
@@ -2277,6 +2482,14 @@
 		background: linear-gradient(135deg, #ff9a44, #fc6076);
 	}
 
+	.gc-icon--album {
+		background: linear-gradient(135deg, #ff8aa0, #4776e6);
+	}
+
+	.gc-icon--moment {
+		background: linear-gradient(135deg, #12b7f5, #4776e6);
+	}
+
 	.gc-main {
 		flex: 1;
 		min-width: 0;
@@ -2293,6 +2506,18 @@
 		text-overflow: ellipsis;
 	}
 
+	.gc-title--album,
+	.gc-title--moment {
+		display: -webkit-box;
+		white-space: normal;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+	}
+
+	.gc-title--deleted {
+		color: var(--qq-text-3);
+	}
+
 	.gc-sub {
 		display: block;
 		margin-top: 3px;
@@ -2302,6 +2527,84 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+
+	.gc-desc {
+		display: -webkit-box;
+		margin-top: 4px;
+		font-size: 10px;
+		line-height: 1.45;
+		color: var(--qq-text-2);
+		overflow: hidden;
+		white-space: normal;
+		word-break: break-all;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+	}
+
+	.gc-source {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 8px;
+		padding: 5px 7px;
+		border-radius: 8px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.gc-source--deleted {
+		background-color: rgba(124, 130, 140, 0.08);
+	}
+
+	.gc-source--recovered {
+		align-items: flex-start;
+		padding-top: 6px;
+		padding-bottom: 6px;
+	}
+
+	.gc-source__thumb {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 18px;
+		height: 18px;
+		border-radius: 4px;
+		overflow: hidden;
+		background-color: var(--qq-card);
+	}
+
+	.gc-source__img {
+		width: 100%;
+		height: 100%;
+	}
+
+	.gc-source__text {
+		flex: 1;
+		min-width: 0;
+		font-size: 9.5px;
+		font-weight: 500;
+		color: #12b7f5;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.gc-source--deleted .gc-source__text {
+		color: var(--qq-text-3);
+		font-weight: 400;
+	}
+
+	.gc-source--recovered .gc-source__text {
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+		line-height: 1.35;
+	}
+
+	.gc-source--deleted .gc-source__thumb {
+		filter: grayscale(1);
+		opacity: 0.65;
 	}
 
 	.gc-foot {
@@ -2320,6 +2623,11 @@
 		font-size: 9.5px;
 		font-weight: 600;
 		color: #12b7f5;
+	}
+
+	.gc-foot__badge--deleted {
+		background-color: rgba(124, 130, 140, 0.1);
+		color: var(--qq-text-3);
 	}
 
 	.gc-foot__hint {
@@ -2390,6 +2698,50 @@
 		background-color: var(--qq-card-2);
 		border-top: 1px solid var(--qq-line);
 		padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+	}
+
+	.chat-clean {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		margin-bottom: 8px;
+		padding: 7px 9px;
+		border: 1px solid rgba(255, 159, 28, 0.18);
+		border-radius: 9px;
+		background-color: rgba(255, 159, 28, 0.07);
+	}
+
+	.chat-clean:active {
+		opacity: 0.82;
+	}
+
+	.chat-clean__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		border-radius: 50%;
+		background-color: rgba(255, 159, 28, 0.14);
+		flex-shrink: 0;
+	}
+
+	.chat-clean__text {
+		flex: 1;
+		min-width: 0;
+		font-size: 11.5px;
+		line-height: 1.35;
+		color: var(--qq-text-2);
+	}
+
+	.chat-clean__action {
+		padding: 3px 7px;
+		border-radius: 6px;
+		background-color: rgba(255, 159, 28, 0.13);
+		font-size: 11.5px;
+		font-weight: 600;
+		color: #e68a00;
+		flex-shrink: 0;
 	}
 
 	.chat-input__row {

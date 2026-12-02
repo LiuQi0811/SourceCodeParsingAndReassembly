@@ -558,6 +558,7 @@ function previewOf(msg: QQMessage) {
 		return `[名片] ${card?.remark || card?.name || msg.text || ''}`.trim()
 	}
 	if (msg.type === 'group-card' && msg.card) {
+		if (msg.card.deleted) return `[${groupCardLabel(msg.card)}] ${msg.card.deletedHint || '原内容已删除'}`
 		return `[${groupCardLabel(msg.card)}] ${msg.card.title}`
 	}
 	return msg.text || ''
@@ -569,6 +570,8 @@ export function groupCardLabel(card: QQGroupCard) {
 	if (card.kind === 'vote') return '群投票'
 	if (card.kind === 'channel') return '频道'
 	if (card.kind === 'article') return '公众号文章'
+	if (card.kind === 'album') return '空间相册'
+	if (card.kind === 'moment') return '说说'
 	return '群签到'
 }
 
@@ -644,6 +647,14 @@ export function removeMessages(convId: string, msgIds: string[]) {
 	const removed = before - list.length
 	if (removed > 0) syncConversationPreview(convId)
 	return removed
+}
+
+/** 清理当前会话里已经置灰的分享卡片（说说 / 相册 / 照片），返回实际清理数量 */
+export function clearDeletedChatCards(convId: string) {
+	const ids = getMessages(convId)
+		.filter((msg) => msg.type === 'group-card' && msg.card?.deleted)
+		.map((msg) => msg.id)
+	return removeMessages(convId, ids)
 }
 
 /**
@@ -1118,8 +1129,8 @@ export function toggleLike(momentId: string) {
 	moment.likes += moment.liked ? 1 : -1
 }
 
-/** 评论动态 */
-export function addComment(momentId: string, content: string) {
+/** 评论动态；replyToId 有值时作为一级回复挂在指定评论下 */
+export function addComment(momentId: string, content: string, replyToId = '') {
 	const moment = qqStore.moments.find((m) => m.id === momentId)
 	const text = content.trim()
 	if (!moment || !text) return
@@ -1128,11 +1139,39 @@ export function addComment(momentId: string, content: string) {
 		userId: 'me',
 		content: text,
 		time: '刚刚',
+		replyToId: replyToId || undefined,
 	})
 }
 
+/** 删除评论；删除父评论时一并移除它的一级回复 */
+export function removeComment(momentId: string, commentId: string) {
+	const moment = qqStore.moments.find((m) => m.id === momentId)
+	if (!moment) return
+	const target = moment.comments.find((comment) => comment.id === commentId)
+	if (!target) return
+	moment.comments = moment.comments.filter(
+		(comment) => comment.id !== commentId && comment.replyToId !== commentId
+	)
+}
+
+/** 给某条说说评论点赞 / 取消点赞 */
+export function toggleCommentLike(momentId: string, commentId: string) {
+	const comment = qqStore.moments
+		.find((moment) => moment.id === momentId)
+		?.comments.find((item) => item.id === commentId)
+	if (!comment) return
+	comment.liked = !comment.liked
+	comment.likes = Math.max(0, (comment.likes || 0) + (comment.liked ? 1 : -1))
+}
+
 /** 发布一条自己的动态 */
-export function addMoment(content: string, images: string[] = [], location?: string) {
+export function addMoment(
+	content: string,
+	images: string[] = [],
+	location?: string,
+	album?: { id: string; name: string },
+	visibility: QQDynamicScope = qqStore.setting.dynamicScope,
+) {
 	const text = content.trim()
 	if (!text && !images.length) return null
 	const moment: QQMoment = {
@@ -1141,6 +1180,9 @@ export function addMoment(content: string, images: string[] = [], location?: str
 		content: text,
 		images: [...images],
 		location,
+		albumId: album?.id,
+		albumName: album?.name,
+		visibility,
 		time: '刚刚',
 		likes: 0,
 		liked: false,
@@ -1148,6 +1190,26 @@ export function addMoment(content: string, images: string[] = [], location?: str
 	}
 	qqStore.moments.unshift(moment)
 	return moment
+}
+
+/** 删除一条说说，返回是否删除成功 */
+export function deleteMoment(momentId: string) {
+	const index = qqStore.moments.findIndex((moment) => moment.id === momentId)
+	if (index < 0) return false
+	qqStore.moments.splice(index, 1)
+	for (const messages of Object.values(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'moment' &&
+				message.card.momentId === momentId
+			) {
+				message.card.deleted = true
+				message.card.sub = '原说说已被作者删除'
+			}
+		}
+	}
+	return true
 }
 
 /** 频道加入 / 退出 */
@@ -1293,6 +1355,276 @@ export function shareOfficialArticleToChat(article: QQOfficialArticle, convId: s
 	})
 }
 
+/** 相册删除后，把聊天里这本相册的整本卡片与照片卡片一起置灰 */
+export function markZoneAlbumChatCardsDeleted(ownerId: string, album: QQZoneAlbum) {
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type !== 'group-card' ||
+				message.card?.kind !== 'album' ||
+				message.card.albumId !== album.id ||
+				message.card.albumOwnerId !== ownerId ||
+				message.card.deleted
+			) {
+				continue
+			}
+			message.card.deleted = true
+			message.card.sub = message.card.refId ? '所属相册已被作者删除' : '原相册已被作者删除'
+			message.card.deletedSub = message.card.sub
+			message.card.deletedBadge = '空间相册 · 已删除'
+			message.card.deletedHint = '原相册已删除'
+			message.text = `[空间相册] ${message.card.title}`
+			touched.add(convId)
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
+/** 删除一张或多张照片后，把对应的单张照片卡片置灰 */
+export function markZonePhotoChatCardsDeleted(
+	ownerId: string,
+	albumId: string,
+	photos: QQZonePhoto[]
+) {
+	const ids = new Set(photos.map((photo) => photo.id))
+	if (!ids.size) return
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type !== 'group-card' ||
+				message.card?.kind !== 'album' ||
+				message.card.albumId !== albumId ||
+				message.card.albumOwnerId !== ownerId ||
+				!message.card.refId ||
+				!ids.has(message.card.refId) ||
+				message.card.deleted
+			) {
+				continue
+			}
+			message.card.deleted = true
+			message.card.sub = '原照片已被作者删除'
+			message.card.deletedSub = '原照片已被作者删除'
+			message.card.deletedBadge = '空间相册 · 已删除'
+			message.card.deletedHint = '原照片已删除'
+			message.text = `[空间相册] ${message.card.title}`
+			touched.add(convId)
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
+/** 照片在相册之间移动后，把单张照片卡片改指到目标相册 */
+export function relocateZonePhotoChatCards(
+	ownerId: string,
+	fromAlbum: QQZoneAlbum,
+	toAlbum: QQZoneAlbum,
+	photos: QQZonePhoto[]
+) {
+	const moved = new Map(photos.map((photo) => [photo.id, photo]))
+	if (!moved.size) return
+	const owner = findUser(ownerId)
+	const ownerLabel = ownerId === 'me' ? '我' : owner.name
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type !== 'group-card' ||
+				message.card?.kind !== 'album' ||
+				message.card.albumId !== fromAlbum.id ||
+				message.card.albumOwnerId !== ownerId ||
+				!message.card.refId ||
+				message.card.deleted
+			) {
+				continue
+			}
+			const photo = moved.get(message.card.refId)
+			if (!photo) continue
+			message.card.albumId = toAlbum.id
+			message.card.title = photo.caption?.trim() || '相册照片'
+			message.card.sub = `${ownerLabel} · ${toAlbum.name}`
+			message.card.photoUrl = photo.url
+			message.text = `[空间相册] ${message.card.title}`
+			touched.add(convId)
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
+/** 相册改名、封面或照片数量变化后，同步聊天里的整本相册卡片与照片卡片 */
+export function syncZoneAlbumChatCards(ownerId: string, album: QQZoneAlbum) {
+	const owner = findUser(ownerId)
+	const ownerLabel = ownerId === 'me' ? '我' : owner.name
+	const cover = zoneAlbumCover(album)
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type !== 'group-card' ||
+				message.card?.kind !== 'album' ||
+				message.card.albumId !== album.id ||
+				message.card.albumOwnerId !== ownerId ||
+				message.card.deleted
+			) {
+				continue
+			}
+			if (message.card.refId) {
+				const photo = album.photos.find((item) => item.id === message.card?.refId)
+				if (!photo) continue
+				message.card.title = photo.caption?.trim() || '相册照片'
+				message.card.sub = `${ownerLabel} · ${album.name}`
+				message.card.photoUrl = photo.url
+			} else {
+				message.card.title = album.name
+				message.card.sub = `${ownerLabel} · 空间相册 · ${album.photos.length} 张`
+				message.card.photoUrl = cover
+				const desc = album.description?.trim()
+				if (desc) message.card.desc = desc
+				else delete message.card.desc
+			}
+			message.text = `[空间相册] ${message.card.title}`
+			touched.add(convId)
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
+/** 把一张空间相册照片分享成聊天卡片，点开回到对应相册照片 */
+export function shareZonePhotoToChat(
+	ownerId: string,
+	album: QQZoneAlbum,
+	photo: QQZonePhoto,
+	convId: string
+) {
+	const owner = findUser(ownerId)
+	const card: QQGroupCard = {
+		kind: 'album',
+		refId: photo.id,
+		title: photo.caption?.trim() || '相册照片',
+		sub: `${ownerId === 'me' ? '我' : owner.name} · ${album.name}`,
+		albumId: album.id,
+		albumOwnerId: ownerId,
+		photoUrl: photo.url,
+	}
+	return appendMessage(convId, {
+		id: uid('msg-album'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[空间相册] ${card.title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
+/** 把整本空间相册分享成聊天卡片，点开回到相册照片墙 */
+export function shareZoneAlbumToChat(ownerId: string, album: QQZoneAlbum, convId: string) {
+	if (!album.photos.length) return null
+	const owner = findUser(ownerId)
+	const cover = zoneAlbumCover(album)
+	const card: QQGroupCard = {
+		kind: 'album',
+		refId: '',
+		title: album.name,
+		sub: `${ownerId === 'me' ? '我' : owner.name} · 空间相册 · ${album.photos.length} 张`,
+		albumId: album.id,
+		albumOwnerId: ownerId,
+		photoUrl: cover,
+		desc: album.description?.trim() || undefined,
+	}
+	return appendMessage(convId, {
+		id: uid('msg-album'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[空间相册] ${card.title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
+/** 说说卡片标题：无正文时用配图兜底 */
+export function momentCardTitle(moment: QQMoment) {
+	return moment.content.trim() || '分享了一张照片'
+}
+
+/** 说说卡片副标题：作者、时间与编辑标记；相册来源改用卡片内的来源胶囊 */
+export function momentCardSub(moment: QQMoment) {
+	const author = findUser(moment.userId)
+	const parts = [moment.userId === 'me' ? '我' : author.name, moment.time]
+	if (moment.edited) parts.push('已编辑')
+	return parts.join(' · ')
+}
+
+/** 编辑说说后，把已转发到各会话的卡片同步为最新正文、首图与相册来源 */
+export function syncMomentChatCards(moment: QQMoment) {
+	const title = momentCardTitle(moment)
+	const sub = momentCardSub(moment)
+	const photoUrl = moment.images[0] || ''
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type !== 'group-card' ||
+				message.card?.kind !== 'moment' ||
+				message.card.momentId !== moment.id ||
+				message.card.deleted
+			) {
+				continue
+			}
+			message.card.title = title
+			message.card.sub = sub
+			message.card.photoUrl = photoUrl
+			if (moment.albumId && moment.albumName) {
+				message.card.albumId = moment.albumId
+				message.card.albumOwnerId = moment.userId
+				message.card.albumName = moment.albumName
+				if (moment.albumDeleted) message.card.albumDeleted = true
+				else delete message.card.albumDeleted
+			} else {
+				delete message.card.albumId
+				delete message.card.albumOwnerId
+				delete message.card.albumName
+				delete message.card.albumDeleted
+			}
+			message.text = `[说说] ${title}`
+			touched.add(convId)
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
+/** 把一条说说分享成聊天卡片，点开回到说说详情 */
+export function shareMomentToChat(moment: QQMoment, convId: string) {
+	if (moment.visibility === 'self') return null
+	const title = momentCardTitle(moment)
+	const card: QQGroupCard = {
+		kind: 'moment',
+		refId: moment.id,
+		title,
+		sub: momentCardSub(moment),
+		momentId: moment.id,
+		momentOwnerId: moment.userId,
+		photoUrl: moment.images[0] || '',
+	}
+	if (moment.albumId && moment.albumName) {
+		card.albumId = moment.albumId
+		card.albumOwnerId = moment.userId
+		card.albumName = moment.albumName
+		if (moment.albumDeleted) card.albumDeleted = true
+	}
+	return appendMessage(convId, {
+		id: uid('msg-moment'),
+		convId,
+		senderId: 'me',
+		type: 'group-card',
+		text: `[说说] ${title}`,
+		card,
+		time: nowTime(),
+	})
+}
+
 /** 创建一个演示频道，加入并置顶展示 */
 export function createChannel(name: string, desc: string) {	const channel: QQChannel = {
 		id: uid('ch'),
@@ -1309,8 +1641,53 @@ export function createChannel(name: string, desc: string) {	const channel: QQCha
 	return channel
 }
 
-export function momentsOfUser(userId: string): QQMoment[] {
-	return qqStore.moments.filter((m) => m.userId === userId)
+export function momentsOfUser(userId: string, viewerId = 'me'): QQMoment[] {
+	return qqStore.moments.filter(
+		(m) => m.userId === userId && (m.visibility !== 'self' || viewerId === userId)
+	)
+}
+
+export function momentVisibilityLabel(visibility?: QQDynamicScope) {
+	if (visibility === 'self') return '仅自己可见'
+	if (visibility === 'friend') return '好友可见'
+	return '公开'
+}
+
+/** 修改单条说说的可见范围，返回是否更新成功 */
+export function setMomentVisibility(momentId: string, visibility: QQDynamicScope) {
+	const moment = qqStore.moments.find((item) => item.id === momentId)
+	if (!moment) return false
+	moment.visibility = visibility
+	return true
+}
+
+/** 编辑本人说说的文字 / 配图 / 位置，互动数据保持不变 */
+export function editMoment(
+	momentId: string,
+	content: string,
+	images: string[],
+	location?: string,
+) {
+	const moment = qqStore.moments.find((item) => item.id === momentId)
+	if (!moment || moment.userId !== 'me') return false
+	const text = content.trim()
+	const nextImages = images.slice(0, 4)
+	if (!text && !nextImages.length) return false
+	const imagesChanged =
+		nextImages.length !== moment.images.length ||
+		nextImages.some((image, index) => image !== moment.images[index])
+	moment.content = text
+	moment.images = nextImages
+	if (imagesChanged) {
+		delete moment.albumId
+		delete moment.albumName
+		delete moment.albumDeleted
+	}
+	if (location?.trim()) moment.location = location.trim()
+	else delete moment.location
+	moment.edited = true
+	syncMomentChatCards(moment)
+	return true
 }
 
 /* ---------------- QQ 空间访客与留言板 ---------------- */
@@ -1338,6 +1715,26 @@ export function zoneAlbumsOf(userId: string): QQZoneAlbum[] {
 
 export function zoneAlbumById(userId: string, albumId: string) {
 	return zoneAlbumsOf(userId).find((album) => album.id === albumId)
+}
+
+/** 按照片地址在某个空间的全部相册里查找当前位置 */
+export function zoneAlbumPhotoByUrl(userId: string, url: string) {
+	if (!url) return undefined
+	for (const album of zoneAlbumsOf(userId)) {
+		const photo = album.photos.find((item) => item.url === url)
+		if (photo) return { album, photo }
+	}
+	return undefined
+}
+
+/** 按照片 ID 在某个空间的全部相册里查找当前位置 */
+export function zoneAlbumPhotoById(userId: string, photoId: string) {
+	if (!photoId) return undefined
+	for (const album of zoneAlbumsOf(userId)) {
+		const photo = album.photos.find((item) => item.id === photoId)
+		if (photo) return { album, photo }
+	}
+	return undefined
 }
 
 /** 某个空间全部相册里的照片总数 */
@@ -1368,6 +1765,20 @@ export function createZoneAlbum(userId: string, name: string, description = ''):
 	return album
 }
 
+/** 相册名称或存续状态变化后，回写说说来源并同步已转发的说说卡片 */
+function syncMomentAlbumSource(userId: string, album: QQZoneAlbum, deleted = false) {
+	let touched = false
+	for (const moment of qqStore.moments) {
+		if (moment.userId !== userId || moment.albumId !== album.id) continue
+		moment.albumName = album.name
+		if (deleted) moment.albumDeleted = true
+		else delete moment.albumDeleted
+		syncMomentChatCards(moment)
+		touched = true
+	}
+	return touched
+}
+
 /** 重命名相册，空名称或重名时返回 false */
 export function renameZoneAlbum(userId: string, albumId: string, name: string) {
 	const album = zoneAlbumById(userId, albumId)
@@ -1375,6 +1786,26 @@ export function renameZoneAlbum(userId: string, albumId: string, name: string) {
 	if (!album || !text) return false
 	if (zoneAlbumsOf(userId).some((item) => item.id !== albumId && item.name === text)) return false
 	album.name = text
+	syncZoneAlbumChatCards(userId, album)
+	syncMomentAlbumSource(userId, album)
+	return true
+}
+
+/** 同时更新相册名称和描述，空名称或重名时返回 false */
+export function updateZoneAlbumInfo(
+	userId: string,
+	albumId: string,
+	name: string,
+	description: string
+) {
+	const album = zoneAlbumById(userId, albumId)
+	const text = name.trim().slice(0, 12)
+	if (!album || !text) return false
+	if (zoneAlbumsOf(userId).some((item) => item.id !== albumId && item.name === text)) return false
+	album.name = text
+	album.description = description.trim().slice(0, 30)
+	syncZoneAlbumChatCards(userId, album)
+	syncMomentAlbumSource(userId, album)
 	return true
 }
 
@@ -1383,7 +1814,9 @@ export function deleteZoneAlbum(userId: string, albumId: string) {
 	if (!list) return false
 	const index = list.findIndex((album) => album.id === albumId)
 	if (index < 0) return false
-	list.splice(index, 1)
+	const [album] = list.splice(index, 1)
+	syncMomentAlbumSource(userId, album, true)
+	markZoneAlbumChatCardsDeleted(userId, album)
 	return true
 }
 
@@ -1401,6 +1834,7 @@ export function addZonePhotos(userId: string, albumId: string, urls: string[]) {
 	}))
 	album.photos.unshift(...photos)
 	if (!album.coverPhotoId) album.coverPhotoId = photos[0].id
+	syncZoneAlbumChatCards(userId, album)
 	return photos.length
 }
 
@@ -1409,8 +1843,10 @@ export function deleteZonePhoto(userId: string, albumId: string, photoId: string
 	if (!album) return false
 	const index = album.photos.findIndex((photo) => photo.id === photoId)
 	if (index < 0) return false
-	album.photos.splice(index, 1)
+	const [photo] = album.photos.splice(index, 1)
 	if (album.coverPhotoId === photoId) album.coverPhotoId = album.photos[0]?.id
+	markZonePhotoChatCardsDeleted(userId, albumId, [photo])
+	syncZoneAlbumChatCards(userId, album)
 	return true
 }
 
@@ -1420,12 +1856,15 @@ export function deleteZonePhotos(userId: string, albumId: string, photoIds: stri
 	if (!album || !photoIds.length) return 0
 	const ids = new Set(photoIds)
 	const before = album.photos.length
+	const removed = album.photos.filter((photo) => ids.has(photo.id))
 	album.photos = album.photos.filter((photo) => !ids.has(photo.id))
 	const after = album.photos.length
 	if (before === after) return 0
 	if (!album.photos.some((photo) => photo.id === album.coverPhotoId)) {
 		album.coverPhotoId = album.photos[0]?.id
 	}
+	markZonePhotoChatCardsDeleted(userId, albumId, removed)
+	syncZoneAlbumChatCards(userId, album)
 	return before - after
 }
 
@@ -1435,14 +1874,15 @@ export function moveZonePhotos(
 	fromAlbumId: string,
 	toAlbumId: string,
 	photoIds: string[]
-) {
-	if (fromAlbumId === toAlbumId || !photoIds.length) return 0
+): { moved: number; syncedMoments: number; keptMoments: number } {
+	const empty = { moved: 0, syncedMoments: 0, keptMoments: 0 }
+	if (fromAlbumId === toAlbumId || !photoIds.length) return empty
 	const from = zoneAlbumById(userId, fromAlbumId)
 	const to = zoneAlbumById(userId, toAlbumId)
-	if (!from || !to) return 0
+	if (!from || !to) return empty
 	const ids = new Set(photoIds)
 	const moving = from.photos.filter((photo) => ids.has(photo.id))
-	if (!moving.length) return 0
+	if (!moving.length) return empty
 	from.photos = from.photos.filter((photo) => !ids.has(photo.id))
 	if (!from.photos.some((photo) => photo.id === from.coverPhotoId)) {
 		from.coverPhotoId = from.photos[0]?.id
@@ -1451,7 +1891,31 @@ export function moveZonePhotos(
 	if (!to.photos.some((photo) => photo.id === to.coverPhotoId)) {
 		to.coverPhotoId = moving[0].id
 	}
-	return moving.length
+	syncZoneAlbumChatCards(userId, from)
+	syncZoneAlbumChatCards(userId, to)
+	relocateZonePhotoChatCards(userId, from, to, moving)
+
+	const movedUrls = new Set(moving.map((photo) => photo.url))
+	const sourceUrls = new Set(from.photos.map((photo) => photo.url))
+	const targetUrls = new Set(to.photos.map((photo) => photo.url))
+	let syncedMoments = 0
+	let keptMoments = 0
+	for (const moment of qqStore.moments) {
+		if (moment.userId !== userId || moment.albumId !== from.id) continue
+		if (!moment.images.some((url) => movedUrls.has(url))) continue
+		const allInTarget = moment.images.length > 0 && moment.images.every((url) => targetUrls.has(url))
+		const anyInSource = moment.images.some((url) => sourceUrls.has(url))
+		if (allInTarget && !anyInSource) {
+			moment.albumId = to.id
+			moment.albumName = to.name
+			delete moment.albumDeleted
+			syncMomentChatCards(moment)
+			syncedMoments += 1
+		} else {
+			keptMoments += 1
+		}
+	}
+	return { moved: moving.length, syncedMoments, keptMoments }
 }
 
 /** 按给定的完整照片 ID 顺序重排相册，返回是否成功；封面按 ID 绑定，不随顺序改变 */
@@ -1519,6 +1983,24 @@ export function setZoneAlbumCover(userId: string, albumId: string, photoId: stri
 	const album = zoneAlbumById(userId, albumId)
 	if (!album || !album.photos.some((photo) => photo.id === photoId)) return false
 	album.coverPhotoId = photoId
+	syncZoneAlbumChatCards(userId, album)
+	return true
+}
+
+/** 修改单张照片的文案，保存后同步聊天里的照片卡片 */
+export function updateZonePhotoCaption(
+	userId: string,
+	albumId: string,
+	photoId: string,
+	caption: string
+) {
+	const album = zoneAlbumById(userId, albumId)
+	const photo = album?.photos.find((item) => item.id === photoId)
+	if (!album || !photo) return false
+	const next = caption.trim().slice(0, 40)
+	if (next === (photo.caption || '').trim()) return false
+	photo.caption = next
+	syncZoneAlbumChatCards(userId, album)
 	return true
 }
 
