@@ -1465,7 +1465,7 @@
 											class="gc-relocation__readonly"
 											:class="{
 												'gc-relocation__readonly--deleted': albumCardRelocation(msg.card)?.fromDeleted,
-												'gc-relocation__readonly--multi': multiMode && !albumCardRelocation(msg.card)?.fromDeleted,
+												'gc-relocation__readonly--multi': multiMode && !albumCardRelocation(msg.card)?.fromDeleted && !isSelected(msg.id),
 												'gc-relocation__readonly--selected': multiMode && isSelected(msg.id) && !albumCardRelocation(msg.card)?.fromDeleted
 											}"
 										>{{ albumCardRelocation(msg.card)?.fromDeleted ? '已删除' : multiMode ? (isSelected(msg.id) ? '已选中' : '点选') : '可回看' }}</text>

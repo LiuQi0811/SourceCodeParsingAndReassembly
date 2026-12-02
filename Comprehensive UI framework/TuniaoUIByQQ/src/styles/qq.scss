@@ -70,6 +70,17 @@ html.qq-dark .chat-clean__action {
 	color: #ffb454 !important;
 }
 
+/* 聊天照片卡来源行的多选徽标，深色下保持可读的选中绿 */
+html.qq-dark .gc-relocation__readonly--multi {
+	background-color: rgba(255, 255, 255, 0.08);
+	color: var(--qq-text-3);
+}
+
+html.qq-dark .gc-relocation__readonly--selected {
+	background-color: rgba(50, 196, 141, 0.2);
+	color: #7fe0b4;
+}
+
 /* 导航栏 / 底栏使用组件内联背景，深色下强制覆盖；渐变头图上的透明导航保持透明 */
 html.qq-dark .qq-navbar:not([style*="transparent"]) {
 	background-color: var(--qq-card) !important;
