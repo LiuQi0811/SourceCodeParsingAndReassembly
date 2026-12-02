@@ -20,6 +20,9 @@ import {
   isCustomerDraftValid,
   CUSTOMER_EXPORT_LIMIT,
   CUSTOMER_PERMISSION_WRITE,
+  readCustomerUrlState,
+  toCustomerUrlQuery,
+  toCustomerUrlSearch,
   toCustomerDraft,
   toCustomerInput,
   validateCustomerDraft,
@@ -29,13 +32,15 @@ import {
   type CustomerDraft,
   type CustomerDraftErrors,
   type CustomerItem,
+  type CustomerSnapshot,
+  type CustomerUrlState,
   type CustomerLevel,
   type CustomerStatus,
   type CustomerLevelFilter,
   type CustomerStatusFilter,
 } from '@tdesignui/demo-domain';
 import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** 客户中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
@@ -52,12 +57,29 @@ export default function CustomersPage({
 }: CustomersPageProps) {
   const store = customerListStore;
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [snapshot, setSnapshot] = useState(() => store.get());
 
+  const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
+    ...state.filter,
+    page: state.page,
+  });
   useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // URL 是列表状态的落点：进页面/前进后退先按链接还原
   useEffect(() => {
-    void store.refresh();
-  }, [store]);
+    const next = readCustomerUrlState(Object.fromEntries(searchParams));
+    if (toCustomerUrlSearch(next) === toCustomerUrlSearch(urlStateOf(store.get()))) return;
+    store.restore(next);
+  }, [searchParams, store]);
+
+  // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
+  useEffect(() => {
+    const nextState = urlStateOf(snapshot);
+    const current = toCustomerUrlSearch(readCustomerUrlState(Object.fromEntries(searchParams)));
+    if (toCustomerUrlSearch(nextState) === current) return;
+    setSearchParams(toCustomerUrlQuery(nextState), { replace: true });
+  }, [snapshot, searchParams, setSearchParams]);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();

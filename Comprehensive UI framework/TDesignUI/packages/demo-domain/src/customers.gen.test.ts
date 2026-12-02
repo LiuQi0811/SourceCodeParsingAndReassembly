@@ -10,9 +10,12 @@ import {
   isCustomerDraftValid,
   matchCustomer,
   nextCustomerId,
+  readCustomerUrlState,
   summarizeCustomers,
   toCustomerDraft,
   toCustomerInput,
+  toCustomerUrlQuery,
+  toCustomerUrlSearch,
   validateCustomerDraft,
   type CustomerFilter,
   type CustomerPage,
@@ -425,5 +428,54 @@ describe('客户中心领域：远端分页状态机', () => {
     expect(store.get().status).toBe('error');
     expect(store.get().error).toBe('后端 502');
     expect(store.get().result.rows).toHaveLength(1); // 失败不清空
+  });
+});
+
+describe('客户中心领域：URL 状态', () => {
+  it('读 URL：非法枚举、非正整数页码一律回默认', () => {
+    const state = readCustomerUrlState({
+      keyword: '  导出 ',
+      level: 'nope',
+      status: ['active', 'x'],
+      page: '0',
+    });
+    expect(state.keyword).toBe('导出');
+    expect(state.level).toBe(CUSTOMER_ALL);
+    expect(state.status).toBe('active');
+    expect(state.page).toBe(1);
+  });
+
+  it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
+    expect(toCustomerUrlQuery({ ...DEFAULT_CUSTOMER_FILTER, page: 1 })).toEqual({});
+    const state = {
+      ...DEFAULT_CUSTOMER_FILTER,
+      keyword: '导出',
+      status: 'active',
+      page: 3,
+    };
+    expect(toCustomerUrlQuery(state)).toEqual({
+      keyword: '导出',
+      status: 'active',
+      page: '3',
+    });
+    const shuffled = {
+      page: '3',
+      status: 'active',
+      keyword: '导出',
+    };
+    expect(toCustomerUrlSearch(readCustomerUrlState(shuffled))).toBe(toCustomerUrlSearch(state));
+  });
+
+  it('restore 一次还原筛选与页码，结果页跟着走', () => {
+    const store = createCustomerListStore();
+    store.restore({
+      ...DEFAULT_CUSTOMER_FILTER,
+      keyword: '客户',
+      page: 1,
+    });
+    const snap = store.get();
+    expect(snap.filter.keyword).toBe('客户');
+    expect(snap.page).toBe(1);
+    expect(snap.result.page).toBe(1);
   });
 });

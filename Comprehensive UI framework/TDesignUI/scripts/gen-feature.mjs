@@ -314,6 +314,60 @@ function domainSource(n) {
   }
   lines.push('};');
 
+  lines.push('');
+  lines.push('/** URL 里的列表状态：筛选 + 页码，刷新/分享/前进后退都靠它还原 */');
+  lines.push(`export interface ${entity}UrlState extends ${entity}Filter {`);
+  lines.push('  page: number;');
+  lines.push('}');
+  lines.push('');
+  lines.push('function urlText(value: unknown): string {');
+  lines.push('  const raw = Array.isArray(value) ? value[0] : value;');
+  lines.push("  return typeof raw === 'string' ? raw : '';");
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */');
+  lines.push(
+    `export function read${entity}UrlState(query: Record<string, unknown>): ${entity}UrlState {`,
+  );
+  lines.push('  const page = Number(urlText(query.page));');
+  lines.push('  return {');
+  lines.push('    keyword: urlText(query.keyword).trim(),');
+  for (const field of enumFields) {
+    const filterOptions = enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS');
+    lines.push(
+      `    ${field.key}: (${filterOptions} as readonly string[]).includes(urlText(query.${field.key}))`,
+    );
+    lines.push(`      ? (urlText(query.${field.key}) as ${enumFilterTypeName(n, field)})`);
+    lines.push(`      : ${n.entity.toUpperCase()}_ALL,`);
+  }
+  lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
+  lines.push('  };');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 写回 URL：只带非默认值，链接短，默认视图不带脏参数 */');
+  lines.push(
+    `export function to${entity}UrlQuery(state: ${entity}UrlState): Record<string, string> {`,
+  );
+  lines.push('  const query: Record<string, string> = {};');
+  lines.push('  if (state.keyword) query.keyword = state.keyword;');
+  for (const field of enumFields) {
+    lines.push(
+      `  if (state.${field.key} !== ${n.entity.toUpperCase()}_ALL) query.${field.key} = state.${field.key};`,
+    );
+  }
+  lines.push('  if (state.page > 1) query.page = String(state.page);');
+  lines.push('  return query;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 规范化查询串（键排序）：两端都用它判断「URL 与 store 是否一致」 */');
+  lines.push(`export function to${entity}UrlSearch(state: ${entity}UrlState): string {`);
+  lines.push(`  const query = to${entity}UrlQuery(state);`);
+  lines.push('  return Object.keys(query)');
+  lines.push('    .sort()');
+  lines.push('    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(query[key])}`)');
+  lines.push("    .join('&');");
+  lines.push('}');
+
   for (const field of enumFields) {
     const constName = enumConstName(n, field);
     const metaName = `${field.key.toUpperCase()}_META`;
@@ -447,6 +501,8 @@ function domainSource(n) {
   }
   lines.push('  setPage: (page: number) => void;');
   lines.push('  reset: () => void;');
+  lines.push(`  /** 从 URL 状态还原：筛选 + 页码一次到位，只拉一次，不经过三次 setter */`);
+  lines.push(`  restore: (state: ${entity}UrlState) => void;`);
   lines.push(
     `  add${entity}: (input: ${entity}Input, today?: Date) => Promise<${entity}Item | null>;`,
   );
@@ -524,7 +580,12 @@ function domainSource(n) {
   lines.push('      // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了');
   lines.push('      const total = remoteTotal;');
   lines.push('      const totalPages = Math.max(1, Math.ceil(total / pageSize));');
-  lines.push('      page = Math.min(Math.max(page, 1), totalPages);');
+  lines.push(
+    '      // 加载中不夹页：restore 指定的页码要原样发给服务端，等回包再按真实 total 校正',
+  );
+  lines.push("      if (status !== 'loading') {");
+  lines.push('        page = Math.min(Math.max(page, 1), totalPages);');
+  lines.push('      }');
   lines.push('      return {');
   lines.push('        filter: { ...filter },');
   lines.push('        page,');
@@ -692,6 +753,23 @@ function domainSource(n) {
   lines.push('      resetPage();');
   lines.push('      emit();');
   lines.push('      reloadNow();');
+  lines.push('    },');
+  lines.push('    restore: (state) => {');
+  lines.push('      filter = {');
+  lines.push('        keyword: state.keyword,');
+  for (const field of enumFields) {
+    lines.push(`        ${field.key}: state.${field.key},`);
+  }
+  lines.push('      };');
+  lines.push('      page = Math.max(1, state.page);');
+  lines.push(
+    '      // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去',
+  );
+  lines.push('      if (source) {');
+  lines.push('        void load();');
+  lines.push('      } else {');
+  lines.push('        emit();');
+  lines.push('      }');
   lines.push('    },');
   lines.push(`    add${entity}: async (input, today = new Date()) => {`);
   lines.push(`      let remote: ${entity}Item | null = null;`);
@@ -1178,6 +1256,8 @@ function domainTestSource(n) {
   const firstStatus = statusFieldMeta.options[0].value;
   const secondStatus = statusFieldMeta.options[1]?.value ?? firstStatus;
   const firstEnum = enumFields[0];
+  const secondEnum = enumFields[1] ?? firstEnum;
+  const secondEnumPick = secondEnum.options[0].value;
   const secondEnumValue = firstEnum.options[1]?.value ?? firstEnum.options[0].value;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
 
@@ -1211,9 +1291,12 @@ import {
   is${entity}DraftValid,
   match${entity},
   next${entity}Id,
+  read${entity}UrlState,
   summarize${entity}s,
   to${entity}Draft,
   to${entity}Input,
+  to${entity}UrlQuery,
+  to${entity}UrlSearch,
   validate${entity}Draft,
   type ${entity}Filter,
   type ${entity}Page,
@@ -1610,6 +1693,55 @@ describe('${n.title}领域：远端分页状态机', () => {
     expect(store.get().result.rows).toHaveLength(1); // 失败不清空
   });
 });
+
+describe('${n.title}领域：URL 状态', () => {
+  it('读 URL：非法枚举、非正整数页码一律回默认', () => {
+    const state = read${entity}UrlState({
+      keyword: '  导出 ',
+      ${firstEnum.key}: 'nope',
+      ${secondEnum.key}: [${q(secondEnumPick)}, 'x'],
+      page: '0',
+    });
+    expect(state.keyword).toBe('导出');
+    expect(state.${firstEnum.key}).toBe(${n.entity.toUpperCase()}_ALL);
+    expect(state.${secondEnum.key}).toBe(${q(secondEnumPick)});
+    expect(state.page).toBe(1);
+  });
+
+  it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
+    expect(to${entity}UrlQuery({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER, page: 1 })).toEqual({});
+    const state = {
+      ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+      keyword: '导出',
+      ${secondEnum.key}: ${q(secondEnumPick)},
+      page: 3,
+    };
+    expect(to${entity}UrlQuery(state)).toEqual({
+      keyword: '导出',
+      ${secondEnum.key}: ${q(secondEnumPick)},
+      page: '3',
+    });
+    const shuffled = {
+      page: '3',
+      ${secondEnum.key}: ${q(secondEnumPick)},
+      keyword: '导出',
+    };
+    expect(to${entity}UrlSearch(read${entity}UrlState(shuffled))).toBe(to${entity}UrlSearch(state));
+  });
+
+  it('restore 一次还原筛选与页码，结果页跟着走', () => {
+    const store = create${entity}ListStore();
+    store.restore({
+      ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+      keyword: '${n.entityLabel}',
+      page: 1,
+    });
+    const snap = store.get();
+    expect(snap.filter.keyword).toBe('${n.entityLabel}');
+    expect(snap.page).toBe(1);
+    expect(snap.result.page).toBe(1);
+  });
+});
 `;
 }
 
@@ -1677,7 +1809,10 @@ import {
   is${entity}DraftValid,
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
+${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
+  to${entity}UrlQuery,
+  to${entity}UrlSearch,
+  to${entity}Draft,
   to${entity}Input,
   validate${entity}Draft,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
@@ -1685,19 +1820,44 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Item,
+  type ${entity}Snapshot,
+  type ${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
 import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 // 列表状态机来自领域包的共享单例：同一页面里的增删改查都订阅这一份状态
 const store = ${n.storeName};
 const snapshot = ref(store.get());
 const router = useRouter();
+const route = useRoute();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
-onMounted(() => void store.refresh());
+
+const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
+  ...state.filter,
+  page: state.page,
+});
+
+// URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
+store.restore(read${entity}UrlState(route.query));
+watch(snapshot, (next) => {
+  const nextState = urlStateOf(next);
+  if (to${entity}UrlSearch(nextState) === to${entity}UrlSearch(read${entity}UrlState(route.query)))
+    return;
+  void router.replace({ query: to${entity}UrlQuery(nextState) });
+});
+// 浏览器前进/后退改的是 URL：对得上就不动，对不上才让 store 跟上
+watch(
+  () => route.query,
+  (query) => {
+    const next = read${entity}UrlState(query);
+    if (to${entity}UrlSearch(next) === to${entity}UrlSearch(urlStateOf(snapshot.value))) return;
+    store.restore(next);
+  },
+);
 
 // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
 const auth = useAuth();
@@ -2130,7 +2290,10 @@ import {
   is${entity}DraftValid,
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
+${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
+  to${entity}UrlQuery,
+  to${entity}UrlSearch,
+  to${entity}Draft,
   to${entity}Input,
   validate${entity}Draft,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
@@ -2138,11 +2301,13 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  to${entity}Draft,
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Item,
+  type ${entity}Snapshot,
+  type ${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
 import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** ${title}：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
@@ -2159,12 +2324,29 @@ export default function ${n.pageComponent}({
 }: ${n.pageComponent}Props) {
   const store = ${n.storeName};
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [snapshot, setSnapshot] = useState(() => store.get());
 
+  const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
+    ...state.filter,
+    page: state.page,
+  });
   useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // URL 是列表状态的落点：进页面/前进后退先按链接还原
   useEffect(() => {
-    void store.refresh();
-  }, [store]);
+    const next = read${entity}UrlState(Object.fromEntries(searchParams));
+    if (to${entity}UrlSearch(next) === to${entity}UrlSearch(urlStateOf(store.get()))) return;
+    store.restore(next);
+  }, [searchParams, store]);
+
+  // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
+  useEffect(() => {
+    const nextState = urlStateOf(snapshot);
+    const current = to${entity}UrlSearch(read${entity}UrlState(Object.fromEntries(searchParams)));
+    if (to${entity}UrlSearch(nextState) === current) return;
+    setSearchParams(to${entity}UrlQuery(nextState), { replace: true });
+  }, [snapshot, searchParams, setSearchParams]);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();

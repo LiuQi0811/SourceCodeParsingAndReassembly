@@ -150,6 +150,52 @@ export const DEFAULT_TICKET_FILTER: TicketFilter = {
   status: TICKET_ALL,
 };
 
+/** URL 里的列表状态：筛选 + 页码，刷新/分享/前进后退都靠它还原 */
+export interface TicketUrlState extends TicketFilter {
+  page: number;
+}
+
+function urlText(value: unknown): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === 'string' ? raw : '';
+}
+
+/** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */
+export function readTicketUrlState(query: Record<string, unknown>): TicketUrlState {
+  const page = Number(urlText(query.page));
+  return {
+    keyword: urlText(query.keyword).trim(),
+    priority: (TICKET_PRIORITY_FILTER_OPTIONS as readonly string[]).includes(
+      urlText(query.priority),
+    )
+      ? (urlText(query.priority) as TicketPriorityFilter)
+      : TICKET_ALL,
+    status: (TICKET_STATUS_FILTER_OPTIONS as readonly string[]).includes(urlText(query.status))
+      ? (urlText(query.status) as TicketStatusFilter)
+      : TICKET_ALL,
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+  };
+}
+
+/** 写回 URL：只带非默认值，链接短，默认视图不带脏参数 */
+export function toTicketUrlQuery(state: TicketUrlState): Record<string, string> {
+  const query: Record<string, string> = {};
+  if (state.keyword) query.keyword = state.keyword;
+  if (state.priority !== TICKET_ALL) query.priority = state.priority;
+  if (state.status !== TICKET_ALL) query.status = state.status;
+  if (state.page > 1) query.page = String(state.page);
+  return query;
+}
+
+/** 规范化查询串（键排序）：两端都用它判断「URL 与 store 是否一致」 */
+export function toTicketUrlSearch(state: TicketUrlState): string {
+  const query = toTicketUrlQuery(state);
+  return Object.keys(query)
+    .sort()
+    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(query[key])}`)
+    .join('&');
+}
+
 const PRIORITY_META = new Map(
   TICKET_PRIORITY_OPTIONS.map((option) => [option.value, option] as const),
 );
@@ -251,6 +297,8 @@ export interface TicketListStore {
   setStatus: (value: TicketStatusFilter) => void;
   setPage: (page: number) => void;
   reset: () => void;
+  /** 从 URL 状态还原：筛选 + 页码一次到位，只拉一次，不经过三次 setter */
+  restore: (state: TicketUrlState) => void;
   addTicket: (input: TicketInput, today?: Date) => Promise<TicketItem | null>;
   /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */
   updateTicket: (id: string, input: TicketInput, today?: Date) => Promise<TicketItem | null>;
@@ -315,7 +363,10 @@ export function createTicketListStore(
       // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了
       const total = remoteTotal;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
-      page = Math.min(Math.max(page, 1), totalPages);
+      // 加载中不夹页：restore 指定的页码要原样发给服务端，等回包再按真实 total 校正
+      if (status !== 'loading') {
+        page = Math.min(Math.max(page, 1), totalPages);
+      }
       return {
         filter: { ...filter },
         page,
@@ -488,6 +539,20 @@ export function createTicketListStore(
       resetPage();
       emit();
       reloadNow();
+    },
+    restore: (state) => {
+      filter = {
+        keyword: state.keyword,
+        priority: state.priority,
+        status: state.status,
+      };
+      page = Math.max(1, state.page);
+      // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去
+      if (source) {
+        void load();
+      } else {
+        emit();
+      }
     },
     addTicket: async (input, today = new Date()) => {
       let remote: TicketItem | null = null;

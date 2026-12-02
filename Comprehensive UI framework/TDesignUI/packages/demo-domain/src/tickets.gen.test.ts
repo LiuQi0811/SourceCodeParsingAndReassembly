@@ -10,9 +10,12 @@ import {
   isTicketDraftValid,
   matchTicket,
   nextTicketId,
+  readTicketUrlState,
   summarizeTickets,
   toTicketDraft,
   toTicketInput,
+  toTicketUrlQuery,
+  toTicketUrlSearch,
   validateTicketDraft,
   type TicketFilter,
   type TicketPage,
@@ -428,5 +431,54 @@ describe('工单中心领域：远端分页状态机', () => {
     expect(store.get().status).toBe('error');
     expect(store.get().error).toBe('后端 502');
     expect(store.get().result.rows).toHaveLength(1); // 失败不清空
+  });
+});
+
+describe('工单中心领域：URL 状态', () => {
+  it('读 URL：非法枚举、非正整数页码一律回默认', () => {
+    const state = readTicketUrlState({
+      keyword: '  导出 ',
+      priority: 'nope',
+      status: ['open', 'x'],
+      page: '0',
+    });
+    expect(state.keyword).toBe('导出');
+    expect(state.priority).toBe(TICKET_ALL);
+    expect(state.status).toBe('open');
+    expect(state.page).toBe(1);
+  });
+
+  it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
+    expect(toTicketUrlQuery({ ...DEFAULT_TICKET_FILTER, page: 1 })).toEqual({});
+    const state = {
+      ...DEFAULT_TICKET_FILTER,
+      keyword: '导出',
+      status: 'open',
+      page: 3,
+    };
+    expect(toTicketUrlQuery(state)).toEqual({
+      keyword: '导出',
+      status: 'open',
+      page: '3',
+    });
+    const shuffled = {
+      page: '3',
+      status: 'open',
+      keyword: '导出',
+    };
+    expect(toTicketUrlSearch(readTicketUrlState(shuffled))).toBe(toTicketUrlSearch(state));
+  });
+
+  it('restore 一次还原筛选与页码，结果页跟着走', () => {
+    const store = createTicketListStore();
+    store.restore({
+      ...DEFAULT_TICKET_FILTER,
+      keyword: '工单',
+      page: 1,
+    });
+    const snap = store.get();
+    expect(snap.filter.keyword).toBe('工单');
+    expect(snap.page).toBe(1);
+    expect(snap.result.page).toBe(1);
   });
 });

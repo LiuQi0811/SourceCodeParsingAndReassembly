@@ -143,6 +143,50 @@ export const DEFAULT_CUSTOMER_FILTER: CustomerFilter = {
   status: CUSTOMER_ALL,
 };
 
+/** URL 里的列表状态：筛选 + 页码，刷新/分享/前进后退都靠它还原 */
+export interface CustomerUrlState extends CustomerFilter {
+  page: number;
+}
+
+function urlText(value: unknown): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return typeof raw === 'string' ? raw : '';
+}
+
+/** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */
+export function readCustomerUrlState(query: Record<string, unknown>): CustomerUrlState {
+  const page = Number(urlText(query.page));
+  return {
+    keyword: urlText(query.keyword).trim(),
+    level: (CUSTOMER_LEVEL_FILTER_OPTIONS as readonly string[]).includes(urlText(query.level))
+      ? (urlText(query.level) as CustomerLevelFilter)
+      : CUSTOMER_ALL,
+    status: (CUSTOMER_STATUS_FILTER_OPTIONS as readonly string[]).includes(urlText(query.status))
+      ? (urlText(query.status) as CustomerStatusFilter)
+      : CUSTOMER_ALL,
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+  };
+}
+
+/** 写回 URL：只带非默认值，链接短，默认视图不带脏参数 */
+export function toCustomerUrlQuery(state: CustomerUrlState): Record<string, string> {
+  const query: Record<string, string> = {};
+  if (state.keyword) query.keyword = state.keyword;
+  if (state.level !== CUSTOMER_ALL) query.level = state.level;
+  if (state.status !== CUSTOMER_ALL) query.status = state.status;
+  if (state.page > 1) query.page = String(state.page);
+  return query;
+}
+
+/** 规范化查询串（键排序）：两端都用它判断「URL 与 store 是否一致」 */
+export function toCustomerUrlSearch(state: CustomerUrlState): string {
+  const query = toCustomerUrlQuery(state);
+  return Object.keys(query)
+    .sort()
+    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(query[key])}`)
+    .join('&');
+}
+
 const LEVEL_META = new Map(CUSTOMER_LEVEL_OPTIONS.map((option) => [option.value, option] as const));
 
 export function customerLevelLabel(value: CustomerLevel): string {
@@ -247,6 +291,8 @@ export interface CustomerListStore {
   setStatus: (value: CustomerStatusFilter) => void;
   setPage: (page: number) => void;
   reset: () => void;
+  /** 从 URL 状态还原：筛选 + 页码一次到位，只拉一次，不经过三次 setter */
+  restore: (state: CustomerUrlState) => void;
   addCustomer: (input: CustomerInput, today?: Date) => Promise<CustomerItem | null>;
   /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */
   updateCustomer: (id: string, input: CustomerInput, today?: Date) => Promise<CustomerItem | null>;
@@ -311,7 +357,10 @@ export function createCustomerListStore(
       // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了
       const total = remoteTotal;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
-      page = Math.min(Math.max(page, 1), totalPages);
+      // 加载中不夹页：restore 指定的页码要原样发给服务端，等回包再按真实 total 校正
+      if (status !== 'loading') {
+        page = Math.min(Math.max(page, 1), totalPages);
+      }
       return {
         filter: { ...filter },
         page,
@@ -482,6 +531,20 @@ export function createCustomerListStore(
       resetPage();
       emit();
       reloadNow();
+    },
+    restore: (state) => {
+      filter = {
+        keyword: state.keyword,
+        level: state.level,
+        status: state.status,
+      };
+      page = Math.max(1, state.page);
+      // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去
+      if (source) {
+        void load();
+      } else {
+        emit();
+      }
     },
     addCustomer: async (input, today = new Date()) => {
       let remote: CustomerItem | null = null;

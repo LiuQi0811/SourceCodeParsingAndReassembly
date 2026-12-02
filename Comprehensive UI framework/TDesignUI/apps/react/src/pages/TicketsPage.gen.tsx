@@ -24,6 +24,9 @@ import {
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
+  readTicketUrlState,
+  toTicketUrlQuery,
+  toTicketUrlSearch,
   toTicketDraft,
   toTicketInput,
   validateTicketDraft,
@@ -33,13 +36,15 @@ import {
   type TicketDraft,
   type TicketDraftErrors,
   type TicketItem,
+  type TicketSnapshot,
+  type TicketUrlState,
   type TicketPriority,
   type TicketStatus,
   type TicketPriorityFilter,
   type TicketStatusFilter,
 } from '@tdesignui/demo-domain';
 import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** 工单中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
@@ -53,12 +58,29 @@ export interface TicketsPageProps {
 export default function TicketsPage({ extraColumns = [], extraActions = [] }: TicketsPageProps) {
   const store = ticketListStore;
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [snapshot, setSnapshot] = useState(() => store.get());
 
+  const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
+    ...state.filter,
+    page: state.page,
+  });
   useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // URL 是列表状态的落点：进页面/前进后退先按链接还原
   useEffect(() => {
-    void store.refresh();
-  }, [store]);
+    const next = readTicketUrlState(Object.fromEntries(searchParams));
+    if (toTicketUrlSearch(next) === toTicketUrlSearch(urlStateOf(store.get()))) return;
+    store.restore(next);
+  }, [searchParams, store]);
+
+  // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
+  useEffect(() => {
+    const nextState = urlStateOf(snapshot);
+    const current = toTicketUrlSearch(readTicketUrlState(Object.fromEntries(searchParams)));
+    if (toTicketUrlSearch(nextState) === current) return;
+    setSearchParams(toTicketUrlQuery(nextState), { replace: true });
+  }, [snapshot, searchParams, setSearchParams]);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();

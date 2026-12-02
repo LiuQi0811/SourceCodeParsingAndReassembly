@@ -23,6 +23,9 @@ import {
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
+  readTicketUrlState,
+  toTicketUrlQuery,
+  toTicketUrlSearch,
   toTicketDraft,
   toTicketInput,
   validateTicketDraft,
@@ -32,6 +35,8 @@ import {
   type TicketDraft,
   type TicketDraftErrors,
   type TicketItem,
+  type TicketSnapshot,
+  type TicketUrlState,
   type TicketPriority,
   type TicketStatus,
   type TicketPriorityFilter,
@@ -39,14 +44,36 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows, csvStamp, downloadCsv, toCsv } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 // 列表状态机来自领域包的共享单例：同一页面里的增删改查都订阅这一份状态
 const store = ticketListStore;
 const snapshot = ref(store.get());
 const router = useRouter();
+const route = useRoute();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
-onMounted(() => void store.refresh());
+
+const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
+  ...state.filter,
+  page: state.page,
+});
+
+// URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
+store.restore(readTicketUrlState(route.query));
+watch(snapshot, (next) => {
+  const nextState = urlStateOf(next);
+  if (toTicketUrlSearch(nextState) === toTicketUrlSearch(readTicketUrlState(route.query))) return;
+  void router.replace({ query: toTicketUrlQuery(nextState) });
+});
+// 浏览器前进/后退改的是 URL：对得上就不动，对不上才让 store 跟上
+watch(
+  () => route.query,
+  (query) => {
+    const next = readTicketUrlState(query);
+    if (toTicketUrlSearch(next) === toTicketUrlSearch(urlStateOf(snapshot.value))) return;
+    store.restore(next);
+  },
+);
 
 // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
 const auth = useAuth();
