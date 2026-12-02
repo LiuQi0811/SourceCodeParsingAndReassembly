@@ -295,6 +295,8 @@
 		conv.value = findConversation(convId.value)
 		if (!conv.value) {
 			uni.showToast({ title: '会话不存在', icon: 'none' })
+			// 会话已被删除时不再停留在空白聊天页，稍后回到消息列表
+			setTimeout(() => uni.reLaunch({ url: '/pages/qq/message/index' }), 700)
 			return
 		}
 		draft.value = conversationDraftOf(convId.value)
