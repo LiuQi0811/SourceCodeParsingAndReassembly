@@ -411,10 +411,15 @@
 		}
 		manageMode.value = !manageMode.value
 		if (manageMode.value) {
+			const hadNarrowed =
+				photoFilter.value !== 'all' || !!photoKeyword.value.trim() || searchOpen.value
 			photoFilter.value = 'all'
 			photoKeyword.value = ''
 			searchOpen.value = false
 			viewerIndex.value = 0
+			if (hadNarrowed) {
+				uni.showToast({ title: '已切回全部照片管理', icon: 'none' })
+			}
 		} else {
 			exitSelectMode()
 			closeSortPanel()
