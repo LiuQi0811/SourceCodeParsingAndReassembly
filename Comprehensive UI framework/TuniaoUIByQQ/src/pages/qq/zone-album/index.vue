@@ -64,9 +64,14 @@
 	const captionDraft = ref('')
 	const captionPhotoId = ref('')
 	const routePhotoId = ref('')
-	const moveUndoHint = ref<{ count: number; targetName: string; synced: number; kept: number } | null>(
-		null
-	)
+	const moveUndoHint = ref<{
+		count: number
+		targetName: string
+		synced: number
+		kept: number
+		done?: boolean
+		filterCleared?: boolean
+	} | null>(null)
 	const lastMoveUndo = ref<{
 		count: number
 		role: 'from' | 'to'
@@ -234,6 +239,9 @@
 	const moveUndoSub = computed(() => {
 		const hint = moveUndoHint.value
 		if (!hint) return ''
+		if (hint.done) {
+			return hint.filterCleared ? '已自动切回全部照片' : '恢复照片已标记 · 2.6 秒后收起'
+		}
 		const parts: string[] = []
 		if (hint.synced) parts.push(`${hint.synced} 条来源已同步`)
 		if (hint.kept) parts.push(`${hint.kept} 条来源保留在原相册`)
@@ -840,6 +848,15 @@
 		}, 8000)
 	}
 
+	function showMoveUndoDone(count: number, filterCleared: boolean) {
+		dismissMoveUndo()
+		moveUndoHint.value = { count, targetName: '', synced: 0, kept: 0, done: true, filterCleared }
+		moveUndoTimer = setTimeout(() => {
+			moveUndoHint.value = null
+			moveUndoTimer = null
+		}, 2600)
+	}
+
 	function clearRestoredHighlight() {
 		if (restoredTimer) clearTimeout(restoredTimer)
 		restoredTimer = null
@@ -908,6 +925,7 @@
 		if (albumId.value === result.fromAlbumId) {
 			filterCleared = revealRestoredPhotos(result.photoIds)
 			highlightRestored(result.photoIds)
+			showMoveUndoDone(result.restored, filterCleared)
 		}
 		if (albumId.value === result.toAlbumId) {
 			showRecentReturn(result.fromAlbumId, result.fromName, result.restored, result.photoIds)
@@ -2065,18 +2083,26 @@
 			/>
 		</view>
 
-		<view v-if="moveUndoHint" class="album-undo" @tap.stop>
+		<view
+			v-if="moveUndoHint"
+			class="album-undo"
+			:class="{ 'album-undo--done': moveUndoHint.done }"
+			@tap.stop
+		>
 			<view class="album-undo__icon">
 				<tn-icon name="check" size="14px" color="#FFFFFF" />
 			</view>
 			<view class="album-undo__body">
-				<text class="album-undo__title">
+				<text v-if="moveUndoHint.done" class="album-undo__title">
+					已撤销 · {{ moveUndoHint.count }} 张已恢复
+				</text>
+				<text v-else class="album-undo__title">
 					已移动 {{ moveUndoHint.count }} 张到「{{ moveUndoHint.targetName }}」
 				</text>
 				<text class="album-undo__sub">{{ moveUndoSub }}</text>
 			</view>
-			<text class="album-undo__action" @tap.stop="applyMoveUndo">撤销</text>
-			<text class="album-undo__close" @tap.stop="dismissMoveUndo">×</text>
+			<text v-if="!moveUndoHint.done" class="album-undo__action" @tap.stop="applyMoveUndo">撤销</text>
+			<text v-if="!moveUndoHint.done" class="album-undo__close" @tap.stop="dismissMoveUndo">×</text>
 		</view>
 	</view>
 </template>
@@ -2794,6 +2820,18 @@
 		margin-right: 9px;
 		border-radius: 50%;
 		background-color: #12b7f5;
+	}
+
+	.album-undo--done {
+		border-color: rgba(47, 174, 106, 0.28);
+	}
+
+	.album-undo--done .album-undo__icon {
+		background-color: #2fae6a;
+	}
+
+	.album-undo--done .album-undo__sub {
+		color: rgba(255, 255, 255, 0.74);
 	}
 
 	.album-undo__body {
