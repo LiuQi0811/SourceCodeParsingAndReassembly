@@ -2026,6 +2026,10 @@ export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
 	if (!live) return null
 	const { undo, from, to } = live
 	if (albumId !== undo.fromAlbumId && albumId !== undo.toAlbumId) return null
+	const photos = undo.photoIds
+		.map((id) => to.photos.find((photo) => photo.id === id))
+		.filter((photo): photo is QQZonePhoto => !!photo)
+		.map((photo) => ({ id: photo.id, url: photo.url }))
 	return {
 		count: undo.photoIds.length,
 		fromAlbumId: from.id,
@@ -2033,6 +2037,7 @@ export function zonePhotoMoveUndoSummary(userId: string, albumId: string) {
 		fromName: from.name,
 		toName: to.name,
 		role: albumId === from.id ? ('from' as const) : ('to' as const),
+		photos,
 	}
 }
 

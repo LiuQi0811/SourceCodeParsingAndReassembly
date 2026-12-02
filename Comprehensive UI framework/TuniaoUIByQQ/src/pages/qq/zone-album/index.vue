@@ -81,6 +81,7 @@
 		role: 'from' | 'to'
 		albumName: string
 		albumId: string
+		photos: { id: string; url: string }[]
 	} | null>(null)
 	const recentRestoredIds = ref<string[]>([])
 	const recentReturnTo = ref<{
@@ -904,6 +905,7 @@
 					role: summary.role,
 					albumName: summary.role === 'from' ? summary.toName : summary.fromName,
 					albumId: summary.role === 'from' ? summary.toAlbumId : summary.fromAlbumId,
+					photos: summary.photos,
 				}
 			: null
 	}
@@ -917,7 +919,8 @@
 	function showMoveUndo(count: number, targetName: string, targetId: string, synced: number, kept: number) {
 		dismissMoveUndo()
 		moveUndoHint.value = { count, targetName, synced, kept }
-		lastMoveUndo.value = { count, role: 'from', albumName: targetName, albumId: targetId }
+		lastMoveUndo.value = { count, role: 'from', albumName: targetName, albumId: targetId, photos: [] }
+		refreshLastMoveUndo()
 		moveUndoTimer = setTimeout(() => {
 			moveUndoHint.value = null
 			moveUndoTimer = null
@@ -992,6 +995,21 @@
 		if (!undo) return
 		// 从来源相册回跳目标时直接聚焦刚移入，其他方向仍按普通相册打开
 		goZoneAlbum(undo.albumId, ownerId.value, '', [], undo.role === 'from')
+	}
+
+	/** 常驻条里的移入照片缩略图：来源端跳到目标照片，目标端就地打开查看器 */
+	function openMovePhoto(photoId: string) {
+		const undo = lastMoveUndo.value
+		if (!undo) return
+		if (undo.role === 'from') {
+			goZoneAlbum(undo.albumId, ownerId.value, photoId, [], true)
+			return
+		}
+		photoFilter.value = 'all'
+		photoKeyword.value = ''
+		searchOpen.value = false
+		const index = visiblePhotos.value.findIndex((photo) => photo.id === photoId)
+		if (index >= 0) openViewer(index)
 	}
 
 	function revealRestoredPhotos(photoIds: string[]) {
@@ -1287,7 +1305,18 @@
 				class="album-return album-return--inline album-return--outbound"
 				@tap="openMoveAlbum"
 			>
-				<view class="album-return__icon">
+				<view v-if="lastMoveUndo.photos.length" class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in lastMoveUndo.photos.slice(0, 3)"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openMovePhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view v-else class="album-return__icon">
 					<text class="album-return__glyph">→</text>
 				</view>
 				<view class="album-return__body">
@@ -1307,7 +1336,18 @@
 				class="album-return album-return--inline album-return--outbound"
 				@tap="openMoveAlbum"
 			>
-				<view class="album-return__icon">
+				<view v-if="lastMoveUndo.photos.length" class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in lastMoveUndo.photos.slice(0, 3)"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openMovePhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view v-else class="album-return__icon">
 					<text class="album-return__glyph">↩</text>
 				</view>
 				<view class="album-return__body">
