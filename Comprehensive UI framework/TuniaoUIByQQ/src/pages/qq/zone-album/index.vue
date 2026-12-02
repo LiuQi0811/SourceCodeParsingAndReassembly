@@ -89,6 +89,18 @@
 		count: number
 		photoIds: string[]
 	} | null>(null)
+	/** 回跳卡左侧显示本次恢复照片，最多 3 张，来源相册里解析地址 */
+	const returnPhotos = computed(() => {
+		const target = recentReturnTo.value
+		if (!target) return []
+		const album = zoneAlbumById(ownerId.value, target.albumId)
+		if (!album) return []
+		return target.photoIds
+			.map((id) => album.photos.find((photo) => photo.id === id))
+			.filter((photo): photo is QQZonePhoto => Boolean(photo))
+			.slice(0, 3)
+			.map((photo) => ({ id: photo.id, url: photo.url }))
+	})
 	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
 	let returnTimer: ReturnType<typeof setTimeout> | null = null
@@ -965,6 +977,15 @@
 		goZoneAlbum(target.albumId, ownerId.value, '', restoredIds)
 	}
 
+	/** 回跳卡缩略图单独点击：直接打开来源相册里的这张照片，并继续高亮本批恢复范围 */
+	function openReturnedPhoto(photoId: string) {
+		const target = recentReturnTo.value
+		if (!target) return
+		const restoredIds = [...target.photoIds]
+		clearRecentReturn()
+		goZoneAlbum(target.albumId, ownerId.value, photoId, restoredIds)
+	}
+
 	/** 来源相册的移出去向条 / 目标相册的移入来源条：进入记录另一端的相册 */
 	function openMoveAlbum() {
 		const undo = lastMoveUndo.value
@@ -1240,7 +1261,18 @@
 				class="album-return album-return--inline"
 				@tap="openReturnedAlbum"
 			>
-				<view class="album-return__icon">
+				<view v-if="returnPhotos.length" class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in returnPhotos"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openReturnedPhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view v-else class="album-return__icon">
 					<text class="album-return__glyph">↩</text>
 				</view>
 				<view class="album-return__body">
@@ -1462,7 +1494,18 @@
 						<text>撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.albumName }}」</text>
 					</view>
 					<view v-if="recentReturnTo" class="album-return" @tap="openReturnedAlbum">
-						<view class="album-return__icon">
+						<view v-if="returnPhotos.length" class="album-return__thumbs">
+							<view
+								v-for="(photo, index) in returnPhotos"
+								:key="photo.id"
+								class="album-return__thumb"
+								:style="{ zIndex: 10 - index }"
+								@tap.stop="openReturnedPhoto(photo.id)"
+							>
+								<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+							</view>
+						</view>
+						<view v-else class="album-return__icon">
 							<text class="album-return__glyph">↩</text>
 						</view>
 						<view class="album-return__body">
@@ -2862,6 +2905,33 @@
 		font-weight: 600;
 		line-height: 1;
 		color: #ffffff;
+	}
+
+	.album-return__thumbs {
+		display: flex;
+		flex-shrink: 0;
+		padding-left: 8px;
+	}
+
+	.album-return__thumb {
+		position: relative;
+		width: 30px;
+		height: 30px;
+		margin-left: -8px;
+		border: 2px solid var(--qq-card);
+		border-radius: 8px;
+		overflow: hidden;
+		background-color: var(--qq-bg);
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+	}
+
+	.album-return__thumb:first-child {
+		margin-left: 0;
+	}
+
+	.album-return__thumb-img {
+		width: 100%;
+		height: 100%;
 	}
 
 	.album-return__body {
