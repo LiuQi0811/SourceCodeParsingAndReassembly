@@ -452,12 +452,32 @@ export function addGroupTodo(convId: string, title: string, due: string) {
 }
 
 /** 我完成 / 取消完成某条待办 */
+function syncTodoChatCards(todo: QQGroupTodo) {
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'todo' &&
+				message.card.refId === todo.id &&
+				!message.card.deleted
+			) {
+				message.card.sub = `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`
+				message.card.badge = '群待办'
+				touched.add(convId)
+			}
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
 export function toggleGroupTodo(todoId: string) {
 	const todo = qqStore.groupTodos.find((t) => t.id === todoId)
 	if (!todo) return false
 	todo.joined = !todo.joined
 	todo.done = todo.joined
 	todo.doneCount = Math.max(0, todo.doneCount + (todo.joined ? 1 : -1))
+	syncTodoChatCards(todo)
 	return todo.joined
 }
 
