@@ -31,6 +31,25 @@
 
 	const commonGroups = computed(() => sharedGroupsOf(conv.value?.targetId || ''))
 
+	const confirmOpen = ref(false)
+	const confirmTitle = ref('')
+	const confirmContent = ref('')
+	const confirmText = ref('')
+	const pendingConfirm = ref<'clear' | 'delete' | 'block' | ''>('')
+
+	function openConfirm(type: 'clear' | 'delete' | 'block', title: string, content: string, text: string) {
+		pendingConfirm.value = type
+		confirmTitle.value = title
+		confirmContent.value = content
+		confirmText.value = text
+		confirmOpen.value = true
+	}
+
+	function closeConfirm() {
+		confirmOpen.value = false
+		pendingConfirm.value = ''
+	}
+
 	onLoad((options: any) => {
 		convId.value = options?.id || ''
 		if (!isSingleConversation(convId.value)) {
@@ -70,36 +89,42 @@
 		}
 		const name = conv.value.name
 		const count = messageCount.value
-		uni.showModal({
-			title: '清空聊天记录',
-			content: `将删除与「${name}」的 ${count} 条聊天记录，且无法恢复。`,
-			confirmText: '清空',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm) return
-				clearConversationMessages(convId.value)
-				uni.showToast({ title: '聊天记录已清空', icon: 'none' })
-			},
-		})
+		openConfirm(
+			'clear',
+			'清空聊天记录',
+			`将删除与「${name}」的 ${count} 条聊天记录，且无法恢复。`,
+			'清空',
+		)
 	}
 
 	function onDeleteConversation() {
 		if (!conv.value) return
 		const name = conv.value.name
-		uni.showModal({
-			title: '删除会话',
-			content: `删除后「${name}」会从消息列表移除，聊天记录仍保留在本地演示数据中。`,
-			confirmText: '删除',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm) return
-				removeConversation(convId.value)
-				uni.showToast({ title: '会话已删除', icon: 'none' })
-				setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), 600)
-			},
-		})
+		openConfirm(
+			'delete',
+			'删除会话',
+			`删除后「${name}」会从消息列表移除，聊天记录仍保留在本地演示数据中。`,
+			'删除',
+		)
+	}
+
+	function doConfirm() {
+		const type = pendingConfirm.value
+		if (!type || !conv.value) return
+		closeConfirm()
+		if (type === 'clear') {
+			clearConversationMessages(convId.value)
+			uni.showToast({ title: '聊天记录已清空', icon: 'none' })
+			return
+		}
+		if (type === 'delete') {
+			removeConversation(convId.value)
+			uni.showToast({ title: '会话已删除', icon: 'none' })
+			setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), 600)
+			return
+		}
+		toggleBlockedUser(conv.value.targetId)
+		uni.showToast({ title: '已加入黑名单', icon: 'none' })
 	}
 
 	function onBlock() {
@@ -110,18 +135,12 @@
 			uni.showToast({ title: '已移出黑名单', icon: 'none' })
 			return
 		}
-		uni.showModal({
-			title: '加入黑名单',
-			content: `加入后你将不再收到「${name}」的消息，也不会看到对方的空间动态。`,
-			confirmText: '加入',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm || !conv.value) return
-				toggleBlockedUser(conv.value.targetId)
-				uni.showToast({ title: '已加入黑名单', icon: 'none' })
-			},
-		})
+		openConfirm(
+			'block',
+			'加入黑名单',
+			`加入后你将不再收到「${name}」的消息，也不会看到对方的空间动态。`,
+			'加入',
+		)
 	}
 
 	function onReport() {
@@ -297,6 +316,22 @@
 		<view class="ci-delete" @tap="onDeleteConversation">删除会话</view>
 
 		<view class="ci-footer">聊天信息只保存在当前浏览器的本地演示快照</view>
+
+		<!-- 清空 / 删除 / 拉黑确认：页面内面板，避免系统弹窗在跳转后残留 -->
+		<view v-if="confirmOpen" class="ci-confirm-mask" @tap="closeConfirm">
+			<view class="ci-confirm" @tap.stop>
+				<text class="ci-confirm__title">{{ confirmTitle }}</text>
+				<text class="ci-confirm__sub">{{ confirmContent }}</text>
+				<view class="ci-confirm__btns">
+					<view class="ci-confirm__btn" @tap="closeConfirm">
+						<text class="ci-confirm__btn-text">取消</text>
+					</view>
+					<view class="ci-confirm__btn ci-confirm__btn--danger" @tap="doConfirm">
+						<text class="ci-confirm__btn-text ci-confirm__btn-text--danger">{{ confirmText }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
 	</view>
 </template>
 
@@ -596,5 +631,74 @@
 		text-align: center;
 		font-size: 10px;
 		color: var(--qq-text-3);
+	}
+
+	.ci-confirm-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0 24px;
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.ci-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.ci-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.ci-confirm__sub {
+		margin-top: 10px;
+		font-size: 13px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.ci-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.ci-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.ci-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.ci-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.ci-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>
