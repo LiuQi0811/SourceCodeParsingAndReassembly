@@ -188,7 +188,9 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 跑起来的样子：列表点行 → `/tickets/:id` → 真后端拿一条 → 字段铺开；手改 URL 成 `T-NOPE` 是「没有这条记录」，把 mock 停掉则是 error 态加「返回列表」。两端都验证过：`GET /api/tickets/T-1` 回 200、`/api/tickets/NOPE` 回 404。
 
-代价很清楚：详情页只读，改还是回列表弹层；`get<Entity>(id)` 两端各一次往返，没有缓存也没有预取。
+详情页现在也能改：列表的「修改」和详情的「编辑」共用一个生成的 `<Entity>FormDialog`（`apps/{vue,react}/src/components/gen/`），字段、校验、错误文案只有一份，页面只负责「什么时候打开、保存成功之后干什么」。`DetailPage` 因此多了 `actionLabel` / `onAction`（Vue 是 `action` 事件），不声明就不显示按钮。
+
+代价：`get<Entity>(id)` 两端各一次往返，没有缓存也没有预取；编辑保存后重新拉这一条，不做乐观更新。
 
 ### 详情页「返回列表」带着筛选回去
 
@@ -299,6 +301,20 @@ const extraColumns: ListColumn<TicketItem>[] = [
 实测：`/tickets?pageSize=20` 打开是「20 条/页」、14 行一屏见底，URL 仍是 `pageSize=20`；换回 5 条时 `pageSize` 从链接里消失，页码提示变成「第 1 / 3 页，共 14 条」；在第 2 页换档会回到第 1 页（`?page=2` 被丢掉）；`/customers?pageSize=20` 只有 6 条，分页栏仍在、显示「第 1 / 1 页，共 6 条」；React 端登录后直达带参链接同样落到 20 条/页，切回 5 条 URL 清空。域名单测各 +2（档位常量与坏值回落、换档回第 1 页且快照/结果同步、`restore` 认档位），ui-kit 两端各 +1（Vue 断言 `Pagination` 拿到四档并 `$emit('page-size-change', 20)`；React 真点开下拉选「20 条/页」，回传 `[20]`）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（413 用例，22 个 test 文件），两端 dev 模块 `200`。
 
 边界：四档写死在生成器里，某个业务要 100 条/页得先改 spec 侧常量（后续可做成 spec 字段）；换档会回到第 1 页（第 3 页在 20 条/页下可能根本不存在），跨页已勾选的主键不受影响；导出不受每页条数约束，服务端导出仍是筛选后的全量。
+
+### 批量改状态：一次 `PATCH` 改一批，后端没实现就逐条退
+
+批量删除之后，第二高频的批量动作是「这些一起改成已完成」。批量改和批量删不同：**只开放枚举字段**——一次把负责人、工时也改掉，比改错状态严重得多。
+
+- 领域：新增 `<Entity>BatchPatch = Partial<Pick<<Entity>Input, 枚举键>>`，类型上就没有 `owner` / `hours`；store 加 `patch<Entity>s(ids, patch)`：空数组直接 `true`；有 `writer.patchMany` 就发**一次** `PATCH /<集合>` + `{ ids, patch }`，后端 404 时退成逐条 `writer.patchOne`（有些后端只实现了单条）；任何一条失败返回 `false` 且本地不动，成功才把「更新」日期刷成今天。纯本地演示没有后端，直接改内存里的行。
+- `-api` 多了 `patch<Entity>s` / `patch<Entity>(id, patch)`；`writer` 的两个新钩子都是可选的，不传就逐条走，语义与单条修改一致。
+- mock：集合级 `PATCH /<集合>` 把 `patch` 的键白名单到该集合的枚举字段，值也必须在枚举里，否则 `400`；返回 `{ updated, missing }`——不存在的编号只体现在 `missing` 计数上。
+- 页面：批量栏多一个「批量改状态」，弹层用 ui-kit 的 `TagPicker` 选值，确认才发请求；成功清空勾选并关弹层，失败把错误留在弹层里、勾选还在，改完能直接重试。
+- 顺手修掉一个真 bug：**React 首屏一直停在「正在加载数据…」**。远端模式下 store 起手就是 `loading`，而页面「URL → store」的 effect 在 URL 是默认值时直接 return，没人触发第一次请求；Vue 侧 Setup 里无条件 `restore` 才躲过。补一条挂载 effect：`status === 'loading'` 就 `refresh()`。
+
+实测：Vue 勾 T-1（处理中）+ T-2（待处理）→「批量改状态」→ 已完成，两行状态与「更新」日期同时变，概览从 6 / 5 / 3 变成 5 / 4 / 5，mock 只收到一次 `PATCH /tickets` 再跟一次列表 `GET`；React 勾 T-3 / T-4 改成待处理同样只发一次 `PATCH`，数字 5 / 4 / 5 → 7 / 3 / 4。域名单测每个实体 +3（一次接口带 ids 与 patch、404 退逐条、失败本地不动），四道门禁与 `build:all` 全绿（419 用例，22 个 test 文件）。
+
+边界：只覆盖枚举字段（人名、工时、日期要逐条改）；没有事务语义，`missing` 不回滚；后端若返回 200 但只改了一部分，前端按成功处理；集合级 `PATCH` 不是所有后端都有，404 退回逐条时请求数等于选中条数。
 
 ### 列设置进 URL：一条链接复现同一张表
 
@@ -771,19 +787,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView）                                  | 964  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2719 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2887 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2010 | props 契约单一来源，渲染各写一份 |
-| 单测（22 个 test 文件，413 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4615 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 724  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1980 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 2025 | 同上                             |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2033 | props 契约单一来源，渲染各写一份 |
+| 单测（22 个 test 文件，419 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4731 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                    | 731  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2346 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2386 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4410 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6652 行 + 4615 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5137 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6850 行 + 4731 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 98 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 78 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 98 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 84 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 

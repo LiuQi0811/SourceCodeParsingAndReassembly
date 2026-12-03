@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
+import { ListPage, TagPicker } from '@tdesignui/ui-kit/vue';
+import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
 import type {
-  FormField,
   FormSelectOption,
   ListAction,
   ListBatchAction,
@@ -11,13 +11,9 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   TICKET_ALL,
-  TICKET_PRIORITY_OPTIONS,
-  TICKET_STATUS_OPTIONS,
   TICKET_PRIORITY_FILTER_OPTIONS,
   TICKET_STATUS_FILTER_OPTIONS,
   ticketListStore,
-  createEmptyTicketDraft,
-  isTicketDraftValid,
   TICKET_EXPORT_LIMIT,
   TICKET_PAGE_SIZE_OPTIONS,
   TICKET_PERMISSION_WRITE,
@@ -27,14 +23,10 @@ import {
   readTicketUrlState,
   toTicketUrlQuery,
   toTicketUrlSearch,
-  toTicketDraft,
-  toTicketInput,
-  validateTicketDraft,
   ticketPriorityLabel,
   ticketStatusLabel,
   ticketStatusTheme,
-  type TicketDraft,
-  type TicketDraftErrors,
+  type TicketInput,
   type TicketItem,
   type TicketSortKey,
   type TicketSnapshot,
@@ -323,15 +315,51 @@ const batchActions = computed<ListBatchAction[]>(() =>
           variant: 'outline',
           confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
         },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: '批量改状态', variant: 'outline' },
       ]
     : [],
 );
 
 async function onBatchAction(key: string, rows: TicketItem[], keys: string[]) {
-  if (!canWrite.value || key !== 'delete') return;
-  // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
-  const ok = await store.removeTickets(keys.length > 0 ? [...keys] : rows.map((row) => row.id));
+  if (!canWrite.value) return;
+  if (key !== 'delete' && key !== 'batch-status') return;
+  // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+  const ids = keys.length > 0 ? [...keys] : rows.map((row) => row.id);
+  if (key === 'batch-status') {
+    batchTargets.value = ids;
+    batchError.value = '';
+    batchVisible.value = true;
+    return;
+  }
+  const ok = await store.removeTickets(ids);
   if (ok) selectedKeys.value = [];
+}
+
+/*
+ * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+ * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+ */
+const batchVisible = ref(false);
+const batchSaving = ref(false);
+const batchError = ref('');
+const batchTargets = ref<string[]>([]);
+const batchValue = ref<string>('doing');
+const batchChoices: string[] = ['open', 'doing', 'done'];
+
+async function applyBatchStatus() {
+  batchSaving.value = true;
+  batchError.value = '';
+  const ok = await store.patchTickets(batchTargets.value, {
+    status: batchValue.value as TicketStatus,
+  });
+  batchSaving.value = false;
+  if (!ok) {
+    batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
+    return;
+  }
+  batchVisible.value = false;
+  selectedKeys.value = [];
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -392,146 +420,46 @@ async function onAction(key: string, row: TicketItem) {
 }
 
 /*
- * 新建 / 编辑共用同一个弹层：editingId 为空就是新建。
- * 规则与文案来自领域包，页面只负责「什么时候显示错误」。
+ * 新建 / 编辑共用同一个弹层（生成的 components/gen/TicketFormDialog.vue）：
+ * 页面只管「打开哪一条」和「保存成功后关掉」，字段、草稿与校验都在弹层里。
  */
 const dialogVisible = ref(false);
-const editingId = ref('');
-const draft = ref<TicketDraft>(createEmptyTicketDraft());
-const draftErrors = ref<TicketDraftErrors>({});
-const attempted = ref(false);
-const shown = computed(() => (attempted.value ? draftErrors.value : {}));
+const editing = ref<TicketItem | null>(null);
+// 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+const relationOptions = computed<Record<string, FormSelectOption[]>>(() => ({
+  customerId: customerIdOptions.value,
+}));
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);
 const saveError = ref('');
 
 function openCreate() {
   if (!canWrite.value) return;
-  editingId.value = '';
-  draft.value = createEmptyTicketDraft();
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function openEdit(row: TicketItem) {
-  editingId.value = row.id;
-  draft.value = toTicketDraft(row);
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = row;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function closeDialog() {
   dialogVisible.value = false;
-  editingId.value = '';
+  editing.value = null;
   saveError.value = '';
 }
 
-function revalidate() {
-  draftErrors.value = validateTicketDraft(draft.value, store.names(editingId.value));
-}
-
-const formFields = computed<FormField[]>(() => [
-  {
-    key: 'title',
-    type: 'input',
-
-    label: '工单标题',
-    value: draft.value.title,
-    placeholder: '一句话说清问题，2-30 个字',
-    hint: '工单标题必填，2-30 个字，不能与已有工单重名',
-    error: shown.value.title,
-  },
-  {
-    key: 'owner',
-    type: 'input',
-
-    label: '负责人',
-    value: draft.value.owner,
-    placeholder: '最多 10 个字',
-    hint: '填写实际处理人',
-    error: shown.value.owner,
-  },
-  {
-    key: 'priority',
-    type: 'tags',
-    label: '优先级',
-    options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
-    value: draft.value.priority,
-    text: (value) => ticketPriorityLabel(value as TicketPriority),
-    error: shown.value.priority,
-  },
-  {
-    key: 'status',
-    type: 'tags',
-    label: '状态',
-    options: TICKET_STATUS_OPTIONS.map((option) => option.value),
-    value: draft.value.status,
-    text: (value) => ticketStatusLabel(value as TicketStatus),
-    error: shown.value.status,
-  },
-  {
-    key: 'hours',
-    type: 'input',
-    inputType: 'number',
-    label: '预计工时（小时）',
-    value: draft.value.hours,
-    placeholder: '0.5-999 之间',
-    hint: '按小时估，支持小数',
-    error: shown.value.hours,
-  },
-  {
-    key: 'dueAt',
-    type: 'input',
-    inputType: 'date',
-    label: '截止日期',
-    value: draft.value.dueAt,
-    placeholder: '',
-    hint: '日期选择器，存成 2026-12-01',
-    error: shown.value.dueAt,
-  },
-  {
-    key: 'customerId',
-    type: 'select',
-    label: '客户',
-    value: draft.value.customerId,
-    options: customerIdOptions.value,
-    placeholder: '选择客户档案',
-    hint: '下拉来自 customers 业务，可不填',
-    error: shown.value.customerId,
-  },
-  {
-    key: 'note',
-    type: 'input',
-    inputType: 'textarea',
-    label: '处理备注',
-    value: draft.value.note,
-    placeholder: '排查过程、影响范围，最多 200 个字',
-    hint: '多行文本，可不填',
-    error: shown.value.note,
-  },
-]);
-
-function onFieldChange(key: string, value: string) {
-  draft.value = { ...draft.value, [key]: value } as TicketDraft;
-  if (attempted.value) revalidate();
-}
-
-async function save() {
-  attempted.value = true;
-  revalidate();
-  if (!isTicketDraftValid(draftErrors.value) || saving.value) return;
-
+async function save(input: TicketInput) {
+  if (saving.value) return;
   saving.value = true;
   saveError.value = '';
-  const input = toTicketInput(draft.value);
-  const result =
-    editingId.value === ''
-      ? await store.addTicket(input)
-      : await store.updateTicket(editingId.value, input);
+  const result = editing.value
+    ? await store.updateTicket(editing.value.id, input)
+    : await store.addTicket(input);
   saving.value = false;
 
   if (!result) {
@@ -592,22 +520,33 @@ async function save() {
     </template>
   </ListPage>
 
+  <TicketFormDialog
+    :visible="dialogVisible"
+    :item="editing"
+    :names="dialogNames"
+    :relation-options="relationOptions"
+    :submitting="saving"
+    :error="saveError"
+    hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+    @submit="save"
+    @cancel="closeDialog"
+  />
+
   <t-dialog
-    v-if="dialogVisible"
-    visible
-    :header="editingId === '' ? '新建工单' : `编辑工单 · ${editingId}`"
-    :footer="false"
-    width="520px"
-    @close="closeDialog"
+    v-model:visible="batchVisible"
+    header="批量改状态"
+    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    @confirm="applyBatchStatus"
   >
-    <FormSection
-      :fields="formFields"
-      :error="saveError"
-      :submitting="saving"
-      hint="编号与列表顺序不变，保存后更新日期刷新为今天"
-      @change="onFieldChange"
-      @submit="save"
-      @cancel="closeDialog"
+    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <TagPicker
+      label="状态"
+      :options="batchChoices"
+      :selected="batchValue"
+      :text="ticketStatusLabel"
+      :error="batchError"
+      inline
+      @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
 </template>

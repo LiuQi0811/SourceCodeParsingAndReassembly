@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
+import { TicketFormDialog } from '../components/gen/TicketFormDialog';
 import type {
-  FormField,
   FormSelectOption,
   ListAction,
   ListBatchAction,
@@ -12,13 +12,9 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   TICKET_ALL,
-  TICKET_PRIORITY_OPTIONS,
-  TICKET_STATUS_OPTIONS,
   TICKET_PRIORITY_FILTER_OPTIONS,
   TICKET_STATUS_FILTER_OPTIONS,
   ticketListStore,
-  createEmptyTicketDraft,
-  isTicketDraftValid,
   TICKET_EXPORT_LIMIT,
   TICKET_PAGE_SIZE_OPTIONS,
   TICKET_PERMISSION_WRITE,
@@ -28,14 +24,10 @@ import {
   readTicketUrlState,
   toTicketUrlQuery,
   toTicketUrlSearch,
-  toTicketDraft,
-  toTicketInput,
-  validateTicketDraft,
   ticketPriorityLabel,
   ticketStatusLabel,
   ticketStatusTheme,
-  type TicketDraft,
-  type TicketDraftErrors,
+  type TicketInput,
   type TicketItem,
   type TicketSortKey,
   type TicketSnapshot,
@@ -85,6 +77,12 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // 首次进页面：远端模式下 store 起手就是 loading，URL 又是默认值时上面的还原不会触发请求，
+  // 没人推这一把就一直转圈（实测 React 首屏空白，Vue 靠无条件 restore 躲过了）
+  useEffect(() => {
+    if (store.get().status === 'loading') void store.refresh();
+  }, [store]);
 
   // URL 是列表状态的落点：进页面/前进后退先按链接还原
   useEffect(() => {
@@ -341,14 +339,50 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
           variant: 'outline',
           confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
         },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: '批量改状态', variant: 'outline' },
       ]
     : [];
 
   const onBatchAction = async (key: string, picked: TicketItem[], keys: string[]) => {
-    if (!canWrite || key !== 'delete') return;
-    // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
-    const ok = await store.removeTickets(keys.length > 0 ? [...keys] : picked.map((row) => row.id));
+    if (!canWrite) return;
+    if (key !== 'delete' && key !== 'batch-status') return;
+    // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+    const ids = keys.length > 0 ? [...keys] : picked.map((row) => row.id);
+    if (key === 'batch-status') {
+      setBatchTargets(ids);
+      setBatchError('');
+      setBatchVisible(true);
+      return;
+    }
+    const ok = await store.removeTickets(ids);
     if (ok) setSelectedKeys([]);
+  };
+
+  /*
+   * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+   * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+   */
+  const [batchVisible, setBatchVisible] = useState(false);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchError, setBatchError] = useState('');
+  const [batchTargets, setBatchTargets] = useState<string[]>([]);
+  const [batchValue, setBatchValue] = useState<string>('doing');
+  const batchChoices = ['open', 'doing', 'done'];
+
+  const applyBatchStatus = async () => {
+    setBatchSaving(true);
+    setBatchError('');
+    const ok = await store.patchTickets(batchTargets, {
+      status: batchValue as TicketStatus,
+    });
+    setBatchSaving(false);
+    if (!ok) {
+      setBatchError(store.get().error ?? '批量修改失败，请稍后重试');
+      return;
+    }
+    setBatchVisible(false);
+    setSelectedKeys([]);
   };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -384,37 +418,32 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   };
 
   const [dialogVisible, setDialogVisible] = useState(false);
-  const [editingId, setEditingId] = useState('');
-  const [draft, setDraft] = useState<TicketDraft>(() => createEmptyTicketDraft());
-  const [draftErrors, setDraftErrors] = useState<TicketDraftErrors>({});
-  const [attempted, setAttempted] = useState(false);
+  const [editing, setEditing] = useState<TicketItem | null>(null);
+  // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+  const dialogNames = store.names(editing?.id ?? '');
+  const relationOptions: Record<string, FormSelectOption[]> = {
+    customerId: customerIdOptions,
+  };
   // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const shown: TicketDraftErrors = attempted ? draftErrors : {};
 
   const openCreate = () => {
     if (!canWrite) return;
-    setEditingId('');
-    setDraft(createEmptyTicketDraft());
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(null);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const openEdit = (row: TicketItem) => {
-    setEditingId(row.id);
-    setDraft(toTicketDraft(row));
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(row);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const closeDialog = () => {
     setDialogVisible(false);
-    setEditingId('');
+    setEditing(null);
     setSaveError('');
   };
 
@@ -441,104 +470,14 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     }
   };
 
-  const formFields: FormField[] = [
-    {
-      key: 'title',
-      type: 'input',
-
-      label: '工单标题',
-      value: draft.title,
-      placeholder: '一句话说清问题，2-30 个字',
-      hint: '工单标题必填，2-30 个字，不能与已有工单重名',
-      error: shown.title,
-    },
-    {
-      key: 'owner',
-      type: 'input',
-
-      label: '负责人',
-      value: draft.owner,
-      placeholder: '最多 10 个字',
-      hint: '填写实际处理人',
-      error: shown.owner,
-    },
-    {
-      key: 'priority',
-      type: 'tags',
-      label: '优先级',
-      options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
-      value: draft.priority,
-      text: (value) => ticketPriorityLabel(value as TicketPriority),
-      error: shown.priority,
-    },
-    {
-      key: 'status',
-      type: 'tags',
-      label: '状态',
-      options: TICKET_STATUS_OPTIONS.map((option) => option.value),
-      value: draft.status,
-      text: (value) => ticketStatusLabel(value as TicketStatus),
-      error: shown.status,
-    },
-    {
-      key: 'hours',
-      type: 'input',
-      inputType: 'number',
-      label: '预计工时（小时）',
-      value: draft.hours,
-      placeholder: '0.5-999 之间',
-      hint: '按小时估，支持小数',
-      error: shown.hours,
-    },
-    {
-      key: 'dueAt',
-      type: 'input',
-      inputType: 'date',
-      label: '截止日期',
-      value: draft.dueAt,
-      placeholder: '',
-      hint: '日期选择器，存成 2026-12-01',
-      error: shown.dueAt,
-    },
-    {
-      key: 'customerId',
-      type: 'select',
-      label: '客户',
-      value: draft.customerId,
-      options: customerIdOptions,
-      placeholder: '选择客户档案',
-      hint: '下拉来自 customers 业务，可不填',
-      error: shown.customerId,
-    },
-    {
-      key: 'note',
-      type: 'input',
-      inputType: 'textarea',
-      label: '处理备注',
-      value: draft.note,
-      placeholder: '排查过程、影响范围，最多 200 个字',
-      hint: '多行文本，可不填',
-      error: shown.note,
-    },
-  ];
-
-  const onFieldChange = (key: string, value: string) => {
-    const merged = { ...draft, [key]: value } as TicketDraft;
-    setDraft(merged);
-    if (attempted) setDraftErrors(validateTicketDraft(merged, store.names(editingId)));
-  };
-
-  const save = async () => {
-    setAttempted(true);
-    const errors = validateTicketDraft(draft, store.names(editingId));
-    setDraftErrors(errors);
-    if (!isTicketDraftValid(errors) || saving) return;
+  const save = async (input: TicketInput) => {
+    if (saving) return;
 
     setSaving(true);
     setSaveError('');
-    const input = toTicketInput(draft);
-    const result =
-      editingId === '' ? await store.addTicket(input) : await store.updateTicket(editingId, input);
+    const result = editing
+      ? await store.updateTicket(editing.id, input)
+      : await store.addTicket(input);
     setSaving(false);
 
     if (!result) {
@@ -604,25 +543,36 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         }
       />
 
-      {dialogVisible ? (
-        <Dialog
-          visible
-          header={editingId === '' ? '新建工单' : `编辑工单 · ${editingId}`}
-          footer={false}
-          width="520px"
-          onClose={closeDialog}
-        >
-          <FormSection
-            fields={formFields}
-            hint="编号与列表顺序不变，保存后更新日期刷新为今天"
-            error={saveError}
-            submitting={saving}
-            onChange={onFieldChange}
-            onSubmit={save}
-            onCancel={closeDialog}
-          />
-        </Dialog>
-      ) : null}
+      <TicketFormDialog
+        visible={dialogVisible}
+        item={editing}
+        names={dialogNames}
+        relationOptions={relationOptions}
+        submitting={saving}
+        error={saveError}
+        hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+        onSubmit={save}
+        onCancel={closeDialog}
+      />
+
+      <Dialog
+        visible={batchVisible}
+        header="批量改状态"
+        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        onConfirm={applyBatchStatus}
+        onClose={() => setBatchVisible(false)}
+      >
+        <p className="tds-hint">选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。</p>
+        <TagPicker
+          label="状态"
+          options={batchChoices}
+          selected={batchValue}
+          text={(value) => ticketStatusLabel(value as TicketStatus)}
+          error={batchError}
+          inline
+          onPick={setBatchValue}
+        />
+      </Dialog>
     </>
   );
 }

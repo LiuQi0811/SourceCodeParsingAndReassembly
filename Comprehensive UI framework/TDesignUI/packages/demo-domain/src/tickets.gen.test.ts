@@ -175,6 +175,70 @@ describe('工单中心领域：列表状态机', () => {
     expect(store.get().status).toBe('ready');
   });
 
+  it('批量改状态：一次 PATCH 带上 ids 与 patch，本地行跟着变', async () => {
+    const calls: Array<{ ids: string[]; patch: Record<string, string> }> = [];
+    const store = createTicketListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (ids, patch) => {
+        calls.push({ ids, patch: { ...patch } });
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = TICKET_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patchTickets(ids, { status: 'doing' })).toBe(true);
+    expect(calls).toEqual([{ ids, patch: { status: 'doing' } }]);
+    const touched = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.status);
+    expect(touched).toEqual(['doing', 'doing']);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态 404 时逐条退回，单条 PATCH 照样落库', async () => {
+    const single: string[] = [];
+    const store = createTicketListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+      patchOne: (id) => {
+        single.push(id);
+        return Promise.resolve();
+      },
+    });
+    const ids = TICKET_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patchTickets(ids, { status: 'doing' })).toBe(true);
+    expect(single).toEqual(ids);
+  });
+
+  it('批量改状态失败时本地一行不动，错误交给页面', async () => {
+    const store = createTicketListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () => Promise.reject(new Error('后端 500')),
+    });
+    const ids = TICKET_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.status);
+
+    expect(await store.patchTickets(ids, { status: 'doing' })).toBe(false);
+    expect(store.get().status).toBe('error');
+    const after = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.status);
+    expect(after).toEqual(before);
+  });
+
   it('写远端失败时本地不动，错误交给页面', async () => {
     const store = createTicketListStore(undefined, undefined, undefined, {
       create: () => Promise.reject(new Error('后端 500')),

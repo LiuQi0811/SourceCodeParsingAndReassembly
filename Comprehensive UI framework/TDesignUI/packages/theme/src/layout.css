@@ -627,6 +627,14 @@
   margin-bottom: 24px;
 }
 
+/* 详情页头部按钮组：主操作（编辑）在左，返回在右 */
+.tds-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .tds-detail-loading {
   display: flex;
   align-items: center;

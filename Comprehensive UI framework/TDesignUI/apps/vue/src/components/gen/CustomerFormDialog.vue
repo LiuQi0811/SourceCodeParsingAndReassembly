@@ -1,0 +1,175 @@
+<script lang="ts" setup>
+import { Dialog } from 'tdesign-vue-next';
+import { FormSection } from '@tdesignui/ui-kit/vue';
+import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import {
+  CUSTOMER_LEVEL_OPTIONS,
+  CUSTOMER_STATUS_OPTIONS,
+  createEmptyCustomerDraft,
+  isCustomerDraftValid,
+  toCustomerDraft,
+  toCustomerInput,
+  validateCustomerDraft,
+  customerLevelLabel,
+  customerStatusLabel,
+  type CustomerDraft,
+  type CustomerDraftErrors,
+  type CustomerInput,
+  type CustomerItem,
+  type CustomerLevel,
+  type CustomerStatus,
+} from '@tdesignui/demo-domain';
+
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ */
+const props = withDefaults(
+  defineProps<{
+    visible: boolean;
+    /** 传了就按编辑回填，不传 / null 是新建 */
+    item?: CustomerItem | null;
+    /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+    names?: readonly string[];
+    /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+    relationOptions?: Record<string, readonly FormSelectOption[]>;
+    submitting?: boolean;
+    error?: string;
+    hint?: string;
+  }>(),
+  {
+    item: null,
+    names: () => [],
+    relationOptions: () => ({}),
+    submitting: false,
+    error: '',
+    hint: '',
+  },
+);
+
+const emit = defineEmits<{ submit: [input: CustomerInput]; cancel: [] }>();
+
+const draft = ref<CustomerDraft>(createEmptyCustomerDraft());
+const errors = ref<CustomerDraftErrors>({});
+// 没点过保存之前不标红：一打开就满屏错误很吓人
+const attempted = ref(false);
+const shown = computed(() => (attempted.value ? errors.value : {}));
+
+// 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+watch(
+  () => [props.visible, props.item] as const,
+  () => {
+    if (!props.visible) return;
+    draft.value = props.item ? toCustomerDraft(props.item) : createEmptyCustomerDraft();
+    errors.value = {};
+    attempted.value = false;
+  },
+  { immediate: true },
+);
+
+const headerText = computed(() => (props.item ? '编辑客户 · ' + props.item.id : '新建客户'));
+
+const formFields = computed<FormField[]>(() => [
+  {
+    key: 'name',
+    type: 'input',
+
+    label: '客户名称',
+    value: draft.value.name,
+    placeholder: '公司全称，2-30 个字',
+    hint: '客户名称必填，不能与已有客户重名',
+    error: shown.value.name,
+  },
+  {
+    key: 'owner',
+    type: 'input',
+
+    label: '负责人',
+    value: draft.value.owner,
+    placeholder: '最多 10 个字',
+    hint: '商务对接人，可不填',
+    error: shown.value.owner,
+  },
+  {
+    key: 'level',
+    type: 'tags',
+    label: '客户等级',
+    options: CUSTOMER_LEVEL_OPTIONS.map((option) => option.value),
+    value: draft.value.level,
+    text: (value) => customerLevelLabel(value as CustomerLevel),
+    error: shown.value.level,
+  },
+  {
+    key: 'status',
+    type: 'tags',
+    label: '合作状态',
+    options: CUSTOMER_STATUS_OPTIONS.map((option) => option.value),
+    value: draft.value.status,
+    text: (value) => customerStatusLabel(value as CustomerStatus),
+    error: shown.value.status,
+  },
+  {
+    key: 'creditLimit',
+    type: 'input',
+    inputType: 'number',
+    label: '授信额度（元）',
+    value: draft.value.creditLimit,
+    placeholder: '0-5000000 之间，按元填',
+    hint: '含税授信上限，超出需走审批',
+    error: shown.value.creditLimit,
+  },
+  {
+    key: 'signedAt',
+    type: 'input',
+    inputType: 'date',
+    label: '签约日期',
+    value: draft.value.signedAt,
+    placeholder: '',
+    hint: '合同首次签署日期',
+    error: shown.value.signedAt,
+  },
+  {
+    key: 'note',
+    type: 'input',
+    inputType: 'textarea',
+    label: '合作备注',
+    value: draft.value.note,
+    placeholder: '合作背景、付款习惯，最多 200 个字',
+    hint: '多行文本，可不填',
+    error: shown.value.note,
+  },
+]);
+
+function onFieldChange(key: string, value: string) {
+  draft.value = { ...draft.value, [key]: value } as CustomerDraft;
+  if (attempted.value) errors.value = validateCustomerDraft(draft.value, props.names);
+}
+
+function submit() {
+  attempted.value = true;
+  errors.value = validateCustomerDraft(draft.value, props.names);
+  if (!isCustomerDraftValid(errors.value)) return;
+  emit('submit', toCustomerInput(draft.value));
+}
+</script>
+
+<template>
+  <Dialog
+    v-if="props.visible"
+    visible
+    :header="headerText"
+    :footer="false"
+    width="520px"
+    @close="emit('cancel')"
+  >
+    <FormSection
+      :fields="formFields"
+      :error="props.error"
+      :submitting="props.submitting"
+      :hint="props.hint"
+      @change="onFieldChange"
+      @submit="submit"
+      @cancel="emit('cancel')"
+    />
+  </Dialog>
+</template>

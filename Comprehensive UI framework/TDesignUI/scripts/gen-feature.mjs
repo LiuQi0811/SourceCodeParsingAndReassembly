@@ -568,6 +568,10 @@ function domainSource(n) {
   lines.push(
     `export type ${entity}ExportSource = (query: ${entity}ExportQuery) => Promise<${entity}Item[]>;`,
   );
+  lines.push(`/** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */`);
+  lines.push(
+    `export type ${entity}BatchPatch = Partial<Pick<${entity}Input, ${enumFields.map((field) => q(field.key)).join(' | ')}>>;`,
+  );
   lines.push(
     `/** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */`,
   );
@@ -580,6 +584,9 @@ function domainSource(n) {
   lines.push(`  remove: (id: string) => Promise<unknown>;`);
   lines.push(`  /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */`);
   lines.push('  removeMany?: (ids: string[]) => Promise<unknown>;');
+  lines.push(`  /** 批量改字段：后端有 PATCH /<集合> 才给；不传就逐条 patchOne */`);
+  lines.push(`  patchMany?: (ids: string[], patch: ${entity}BatchPatch) => Promise<unknown>;`);
+  lines.push(`  patchOne?: (id: string, patch: ${entity}BatchPatch) => Promise<unknown>;`);
   lines.push('};');
   lines.push('');
   lines.push(`export interface ${entity}Snapshot {`);
@@ -634,6 +641,11 @@ function domainSource(n) {
   lines.push('   * 全部成功才返回 true，任何一条失败都整理成 false（错误文案在 snapshot.error）。');
   lines.push('   */');
   lines.push(`  remove${entity}s: (ids: string[]) => Promise<boolean>;`);
+  lines.push('  /**');
+  lines.push('   * 批量改枚举字段：有批量接口就一次 PATCH，后端 404 时逐条退回；');
+  lines.push('   * 本地模式直接改内存并刷新「更新」日期；任何一条失败返回 false，本地不动。');
+  lines.push('   */');
+  lines.push(`  patch${entity}s: (ids: string[], patch: ${entity}BatchPatch) => Promise<boolean>;`);
   lines.push(`  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */`);
   lines.push('  refresh: () => Promise<boolean>;');
   lines.push('  /**');
@@ -863,6 +875,47 @@ function domainSource(n) {
   lines.push('    return ok;');
   lines.push('  };');
   lines.push('');
+  lines.push('  // 批量改字段的本地落法：枚举值替换 + 刷新「更新」日期，编号与位置不动');
+  lines.push(
+    '  const applyPatchLocal = (ids: string[], patch: ' +
+      entity +
+      'BatchPatch, today = new Date()) => {',
+  );
+  lines.push('    const wanted = new Set(ids);');
+  lines.push('    const stamp = formatDate(today);');
+  lines.push(
+    '    list = list.map((item) => (wanted.has(item.id) ? { ...item, ...patch, updatedAt: stamp } : item));',
+  );
+  lines.push('  };');
+  lines.push('');
+  lines.push(
+    '  // 没有批量接口时的退路：一条一条 PATCH；纯本地演示（writer 各方法都空转）也走这里落地',
+  );
+  lines.push(
+    '  const runPatchEach = async (ids: string[], patch: ' +
+      entity +
+      'BatchPatch): Promise<boolean> => {',
+  );
+  lines.push('    if (writer?.patchOne) {');
+  lines.push('      for (const id of ids) {');
+  lines.push('        try {');
+  lines.push('          await writer.patchOne(id, patch);');
+  lines.push('        } catch (cause) {');
+  lines.push('          failWrite(cause);');
+  lines.push('          return false;');
+  lines.push('        }');
+  lines.push('      }');
+  lines.push('      okWrite();');
+  lines.push('    }');
+  lines.push('    if (source) {');
+  lines.push('      await load();');
+  lines.push('      return true;');
+  lines.push('    }');
+  lines.push('    applyPatchLocal(ids, patch);');
+  lines.push('    emit();');
+  lines.push('    return true;');
+  lines.push('  };');
+  lines.push('');
   lines.push('  return {');
   lines.push('    get: () => snapshot,');
   lines.push('    subscribe: (listener) => {');
@@ -1045,6 +1098,31 @@ function domainSource(n) {
   lines.push('        return true;');
   lines.push('      }');
   lines.push('      return runEach(ids);');
+  lines.push('    },');
+  lines.push(`    patch${entity}s: async (ids, patch) => {`);
+  lines.push('      if (ids.length === 0) return true;');
+  lines.push('      // 有批量接口就一次 PATCH；后端没实现（404）或没给 writer 就逐条退回去');
+  lines.push('      if (writer?.patchMany) {');
+  lines.push('        try {');
+  lines.push('          await writer.patchMany(ids, patch);');
+  lines.push('        } catch (cause) {');
+  lines.push('          const missing = cause instanceof HttpError && cause.status === 404;');
+  lines.push('          if (!missing) {');
+  lines.push('            failWrite(cause);');
+  lines.push('            return false;');
+  lines.push('          }');
+  lines.push('          return runPatchEach(ids, patch);');
+  lines.push('        }');
+  lines.push('        okWrite();');
+  lines.push('        if (source) {');
+  lines.push('          await load();');
+  lines.push('          return true;');
+  lines.push('        }');
+  lines.push('        applyPatchLocal(ids, patch);');
+  lines.push('        emit();');
+  lines.push('        return true;');
+  lines.push('      }');
+  lines.push('      return runPatchEach(ids, patch);');
   lines.push('    },');
   lines.push('    refresh: async () => {');
   lines.push('      if (!source) return true;');
@@ -1269,6 +1347,7 @@ function apiSource(n) {
     ...enumFields.map((field) => enumConstName(n, field)),
     `type ${entity}Input`,
     `type ${entity}Item`,
+    `type ${entity}BatchPatch`,
     `type ${entity}Page`,
     `type ${entity}Query`,
     `type ${entity}ExportQuery`,
@@ -1395,6 +1474,23 @@ export async function remove${entity}s(ids: string[]): Promise<number> {
 }
 
 /**
+ * 批量改字段：PATCH <path> + body { ids, patch }，只带要改的枚举字段。
+ * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
+ */
+export async function patch${entity}s(ids: string[], patch: ${entity}BatchPatch): Promise<number> {
+  const payload = await api.patch<{ updated?: number } | undefined>(\`\${${ENTITY}_API_PATH}\`, {
+    ids,
+    patch,
+  });
+  return payload?.updated ?? ids.length;
+}
+
+/** 逐条改一条：批量接口不存在时 store 用它退回（只发 patch 里的字段） */
+export async function patch${entity}(id: string, patch: ${entity}BatchPatch): Promise<unknown> {
+  return api.patch<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`, patch);
+}
+
+/**
  * 按编号取一条：详情页用。
  * 没配后端就从样例里找，配了就 GET /<path>/:id；404 当成「不存在」而不是错误。
  */
@@ -1425,6 +1521,8 @@ import {
   create${n.entity},
   export${n.entity}s,
   fetch${n.entity}s,
+  patch${n.entity},
+  patch${n.entity}s,
   remove${n.entity},
   remove${n.entity}s,
   update${n.entity},
@@ -1440,6 +1538,8 @@ const writer: ${n.entity}Writer = {
   update: (id, input) => (hasApiBackend() ? update${n.entity}(id, input) : Promise.resolve(null)),
   remove: (id) => (hasApiBackend() ? remove${n.entity}(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? remove${n.entity}s(ids) : Promise.resolve()),
+  patchMany: (ids, patch) => (hasApiBackend() ? patch${n.entity}s(ids, patch) : Promise.resolve()),
+  patchOne: (id, patch) => (hasApiBackend() ? patch${n.entity}(id, patch) : Promise.resolve()),
 };
 
 export const ${n.storeName} = create${n.entity}ListStore(
@@ -1640,6 +1740,70 @@ describe('${n.title}领域：列表状态机', () => {
     expect(await store.remove${entity}s(ids)).toBe(true);
     expect(removed).toEqual(ids);
     expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态：一次 PATCH 带上 ids 与 patch，本地行跟着变', async () => {
+    const calls: Array<{ ids: string[]; patch: Record<string, string> }> = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (ids, patch) => {
+        calls.push({ ids, patch: { ...patch } });
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patch${entity}s(ids, { ${statusField}: ${q(secondStatus)} })).toBe(true);
+    expect(calls).toEqual([{ ids, patch: { ${statusField}: ${q(secondStatus)} } }]);
+    const touched = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.${statusField});
+    expect(touched).toEqual([${q(secondStatus)}, ${q(secondStatus)}]);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态 404 时逐条退回，单条 PATCH 照样落库', async () => {
+    const single: string[] = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+      patchOne: (id) => {
+        single.push(id);
+        return Promise.resolve();
+      },
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patch${entity}s(ids, { ${statusField}: ${q(secondStatus)} })).toBe(true);
+    expect(single).toEqual(ids);
+  });
+
+  it('批量改状态失败时本地一行不动，错误交给页面', async () => {
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () => Promise.reject(new Error('后端 500')),
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.${statusField});
+
+    expect(await store.patch${entity}s(ids, { ${statusField}: ${q(secondStatus)} })).toBe(false);
+    expect(store.get().status).toBe('error');
+    const after = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.${statusField});
+    expect(after).toEqual(before);
   });
 
   it('写远端失败时本地不动，错误交给页面', async () => {
@@ -2200,9 +2364,9 @@ ${relationLoad}
       : '';
 
   return `<script lang="ts" setup>
-import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
+import { ListPage, TagPicker } from '@tdesignui/ui-kit/vue';
+import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
 import type {
-  FormField,
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
   ListBatchAction,
   ListColumn,
@@ -2211,24 +2375,17 @@ ${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
 } from '@tdesignui/ui-kit/contract';
 import {
   ${ALL},
-  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   ${enumFields.map((field) => enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')).join(',\n  ')},
   ${n.storeName},
-  createEmpty${entity}Draft,
-  is${entity}DraftValid,
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
 ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
-  to${entity}Draft,
-  to${entity}Input,
-  validate${entity}Draft,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
-  type ${entity}Draft,
-  type ${entity}DraftErrors,
+  type ${entity}Input,
   type ${entity}Item,
   type ${entity}SortKey,
   type ${entity}Snapshot,
@@ -2505,15 +2662,51 @@ const batchActions = computed<ListBatchAction[]>(() =>
           variant: 'outline',
           confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
         },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: ${q(`批量改${statusFieldMeta.label}`)}, variant: 'outline' },
       ]
     : [],
 );
 
 async function onBatchAction(key: string, rows: ${entity}Item[], keys: string[]) {
-  if (!canWrite.value || key !== 'delete') return;
-  // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
-  const ok = await store.remove${entity}s(keys.length > 0 ? [...keys] : rows.map((row) => row.id));
+  if (!canWrite.value) return;
+  if (key !== 'delete' && key !== 'batch-status') return;
+  // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+  const ids = keys.length > 0 ? [...keys] : rows.map((row) => row.id);
+  if (key === 'batch-status') {
+    batchTargets.value = ids;
+    batchError.value = '';
+    batchVisible.value = true;
+    return;
+  }
+  const ok = await store.remove${entity}s(ids);
   if (ok) selectedKeys.value = [];
+}
+
+/*
+ * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+ * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+ */
+const batchVisible = ref(false);
+const batchSaving = ref(false);
+const batchError = ref('');
+const batchTargets = ref<string[]>([]);
+const batchValue = ref<string>(${q(statusFieldMeta.options[1]?.value ?? statusFieldMeta.options[0].value)});
+const batchChoices: string[] = ${JSON.stringify(statusFieldMeta.options.map((option) => option.value))};
+
+async function applyBatchStatus() {
+  batchSaving.value = true;
+  batchError.value = '';
+  const ok = await store.patch${entity}s(batchTargets.value, {
+    ${statusField}: batchValue.value as ${enumTypeName(n, statusFieldMeta)},
+  });
+  batchSaving.value = false;
+  if (!ok) {
+    batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
+    return;
+  }
+  batchVisible.value = false;
+  selectedKeys.value = [];
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -2577,106 +2770,50 @@ async function onAction(key: string, row: ${entity}Item) {
 }
 
 /*
- * 新建 / 编辑共用同一个弹层：editingId 为空就是新建。
- * 规则与文案来自领域包，页面只负责「什么时候显示错误」。
+ * 新建 / 编辑共用同一个弹层（生成的 components/gen/${entity}FormDialog.vue）：
+ * 页面只管「打开哪一条」和「保存成功后关掉」，字段、草稿与校验都在弹层里。
  */
 const dialogVisible = ref(false);
-const editingId = ref('');
-const draft = ref<${entity}Draft>(createEmpty${entity}Draft());
-const draftErrors = ref<${entity}DraftErrors>({});
-const attempted = ref(false);
-const shown = computed(() => (attempted.value ? draftErrors.value : {}));
+const editing = ref<${entity}Item | null>(null);
+// 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+const relationOptions = ${
+    relations.length > 0
+      ? `computed<Record<string, FormSelectOption[]>>(() => ({
+${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\n')}
+}))`
+      : `computed(() => ({}))`
+  };
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);
 const saveError = ref('');
 
 function openCreate() {
   if (!canWrite.value) return;
-  editingId.value = '';
-  draft.value = createEmpty${entity}Draft();
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function openEdit(row: ${entity}Item) {
-  editingId.value = row.id;
-  draft.value = to${entity}Draft(row);
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = row;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function closeDialog() {
   dialogVisible.value = false;
-  editingId.value = '';
+  editing.value = null;
   saveError.value = '';
 }
 
-function revalidate() {
-  draftErrors.value = validate${entity}Draft(draft.value, store.names(editingId.value));
-}
-
-const formFields = computed<FormField[]>(() => [
-${fields
-  .map((field) => {
-    if (field.type === 'relation') {
-      return `  {
-    key: ${q(field.key)},
-    type: 'select',
-    label: ${q(field.label)},
-    value: draft.value.${field.key},
-    options: ${field.key}Options.value,
-    placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
-    hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},
-    error: shown.value.${field.key},
-  },`;
-    }
-    if (field.type !== 'enum') {
-      const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
-      return `  {
-    key: ${q(field.key)},
-    type: 'input',
-${inputType}
-    label: ${q(field.label)},
-    value: draft.value.${field.key},
-    placeholder: ${q(field.placeholder ?? '')},
-    hint: ${q(field.hint ?? '')},
-    error: shown.value.${field.key},
-  },`;
-    }
-    return `  {
-    key: ${q(field.key)},
-    type: 'tags',
-    label: ${q(field.label)},
-    options: ${enumConstName(n, field)}.map((option) => option.value),
-    value: draft.value.${field.key},
-    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
-    error: shown.value.${field.key},
-  },`;
-  })
-  .join('\n')}
-]);
-
-function onFieldChange(key: string, value: string) {
-  draft.value = { ...draft.value, [key]: value } as ${entity}Draft;
-  if (attempted.value) revalidate();
-}
-
-async function save() {
-  attempted.value = true;
-  revalidate();
-  if (!is${entity}DraftValid(draftErrors.value) || saving.value) return;
-
+async function save(input: ${entity}Input) {
+  if (saving.value) return;
   saving.value = true;
   saveError.value = '';
-  const input = to${entity}Input(draft.value);
-  const result =
-    editingId.value === ''
-      ? await store.add${entity}(input)
-      : await store.update${entity}(editingId.value, input);
+  const result = editing.value
+    ? await store.update${entity}(editing.value.id, input)
+    : await store.add${entity}(input);
   saving.value = false;
 
   if (!result) {
@@ -2735,22 +2872,33 @@ async function save() {
     </template>
   </ListPage>
 
+  <${entity}FormDialog
+    :visible="dialogVisible"
+    :item="editing"
+    :names="dialogNames"
+    :relation-options="relationOptions"
+    :submitting="saving"
+    :error="saveError"
+    hint=${JSON.stringify(hintText)}
+    @submit="save"
+    @cancel="closeDialog"
+  />
+
   <t-dialog
-    v-if="dialogVisible"
-    visible
-    :header="editingId === '' ? '新建${entityLabel}' : \`编辑${entityLabel} · \${editingId}\`"
-    :footer="false"
-    width="520px"
-    @close="closeDialog"
+    v-model:visible="batchVisible"
+    header=${JSON.stringify(`批量改${statusFieldMeta.label}`)}
+    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    @confirm="applyBatchStatus"
   >
-    <FormSection
-      :fields="formFields"
-      :error="saveError"
-      :submitting="saving"
-      hint=${JSON.stringify(hintText)}
-      @change="onFieldChange"
-      @submit="save"
-      @cancel="closeDialog"
+    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <TagPicker
+      label=${JSON.stringify(statusFieldMeta.label)}
+      :options="batchChoices"
+      :selected="batchValue"
+      :text="${enumLabelFn(n, statusFieldMeta)}"
+      :error="batchError"
+      inline
+      @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
 </template>
@@ -2813,9 +2961,9 @@ ${relationLoad}
 
   return `import { useEffect, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
+import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
 import type {
-  FormField,
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
   ListBatchAction,
   ListColumn,
@@ -2824,24 +2972,17 @@ ${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
 } from '@tdesignui/ui-kit/contract';
 import {
   ${ALL},
-  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   ${enumFields.map((field) => enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')).join(',\n  ')},
   ${n.storeName},
-  createEmpty${entity}Draft,
-  is${entity}DraftValid,
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
 ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
-  to${entity}Draft,
-  to${entity}Input,
-  validate${entity}Draft,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
-  type ${entity}Draft,
-  type ${entity}DraftErrors,
+  type ${entity}Input,
   type ${entity}Item,
   type ${entity}SortKey,
   type ${entity}Snapshot,
@@ -2892,6 +3033,12 @@ export default function ${n.pageComponent}({
     sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // 首次进页面：远端模式下 store 起手就是 loading，URL 又是默认值时上面的还原不会触发请求，
+  // 没人推这一把就一直转圈（实测 React 首屏空白，Vue 靠无条件 restore 躲过了）
+  useEffect(() => {
+    if (store.get().status === 'loading') void store.refresh();
+  }, [store]);
 
   // URL 是列表状态的落点：进页面/前进后退先按链接还原
   useEffect(() => {
@@ -3125,16 +3272,52 @@ ${fields
           variant: 'outline',
           confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
         },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: ${q(`批量改${statusFieldMeta.label}`)}, variant: 'outline' },
       ]
     : [];
 
   const onBatchAction = async (key: string, picked: ${entity}Item[], keys: string[]) => {
-    if (!canWrite || key !== 'delete') return;
-    // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
-    const ok = await store.remove${entity}s(
-      keys.length > 0 ? [...keys] : picked.map((row) => row.id),
-    );
+    if (!canWrite) return;
+    if (key !== 'delete' && key !== 'batch-status') return;
+    // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+    const ids = keys.length > 0 ? [...keys] : picked.map((row) => row.id);
+    if (key === 'batch-status') {
+      setBatchTargets(ids);
+      setBatchError('');
+      setBatchVisible(true);
+      return;
+    }
+    const ok = await store.remove${entity}s(ids);
     if (ok) setSelectedKeys([]);
+  };
+
+  /*
+   * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+   * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+   */
+  const [batchVisible, setBatchVisible] = useState(false);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchError, setBatchError] = useState('');
+  const [batchTargets, setBatchTargets] = useState<string[]>([]);
+  const [batchValue, setBatchValue] = useState<string>(
+    ${q(statusFieldMeta.options[1]?.value ?? statusFieldMeta.options[0].value)},
+  );
+  const batchChoices = ${JSON.stringify(statusFieldMeta.options.map((option) => option.value))};
+
+  const applyBatchStatus = async () => {
+    setBatchSaving(true);
+    setBatchError('');
+    const ok = await store.patch${entity}s(batchTargets, {
+      ${statusField}: batchValue as ${enumTypeName(n, statusFieldMeta)},
+    });
+    setBatchSaving(false);
+    if (!ok) {
+      setBatchError(store.get().error ?? '批量修改失败，请稍后重试');
+      return;
+    }
+    setBatchVisible(false);
+    setSelectedKeys([]);
   };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -3170,37 +3353,32 @@ ${fields
   };
 
   const [dialogVisible, setDialogVisible] = useState(false);
-  const [editingId, setEditingId] = useState('');
-  const [draft, setDraft] = useState<${entity}Draft>(() => createEmpty${entity}Draft());
-  const [draftErrors, setDraftErrors] = useState<${entity}DraftErrors>({});
-  const [attempted, setAttempted] = useState(false);
+  const [editing, setEditing] = useState<${entity}Item | null>(null);
+  // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+  const dialogNames = store.names(editing?.id ?? '');
+  const relationOptions${relations.length > 0 ? `: Record<string, FormSelectOption[]>` : ''} = {
+${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
+  };
   // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const shown: ${entity}DraftErrors = attempted ? draftErrors : {};
 
   const openCreate = () => {
     if (!canWrite) return;
-    setEditingId('');
-    setDraft(createEmpty${entity}Draft());
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(null);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const openEdit = (row: ${entity}Item) => {
-    setEditingId(row.id);
-    setDraft(to${entity}Draft(row));
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(row);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const closeDialog = () => {
     setDialogVisible(false);
-    setEditingId('');
+    setEditing(null);
     setSaveError('');
   };
 
@@ -3231,66 +3409,14 @@ ${enumFields
     }
   };
 
-  const formFields: FormField[] = [
-${fields
-  .map((field) => {
-    if (field.type === 'relation') {
-      return `    {
-      key: ${q(field.key)},
-      type: 'select',
-      label: ${q(field.label)},
-      value: draft.${field.key},
-      options: ${field.key}Options,
-      placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
-      hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},
-      error: shown.${field.key},
-    },`;
-    }
-    if (field.type !== 'enum') {
-      const inputType = field.type === 'text' ? '' : `      inputType: ${q(field.type)},`;
-      return `    {
-      key: ${q(field.key)},
-      type: 'input',
-${inputType}
-      label: ${q(field.label)},
-      value: draft.${field.key},
-      placeholder: ${q(field.placeholder ?? '')},
-      hint: ${q(field.hint ?? '')},
-      error: shown.${field.key},
-    },`;
-    }
-    return `    {
-      key: ${q(field.key)},
-      type: 'tags',
-      label: ${q(field.label)},
-      options: ${enumConstName(n, field)}.map((option) => option.value),
-      value: draft.${field.key},
-      text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
-      error: shown.${field.key},
-    },`;
-  })
-  .join('\n')}
-  ];
-
-  const onFieldChange = (key: string, value: string) => {
-    const merged = { ...draft, [key]: value } as ${entity}Draft;
-    setDraft(merged);
-    if (attempted) setDraftErrors(validate${entity}Draft(merged, store.names(editingId)));
-  };
-
-  const save = async () => {
-    setAttempted(true);
-    const errors = validate${entity}Draft(draft, store.names(editingId));
-    setDraftErrors(errors);
-    if (!is${entity}DraftValid(errors) || saving) return;
+  const save = async (input: ${entity}Input) => {
+    if (saving) return;
 
     setSaving(true);
     setSaveError('');
-    const input = to${entity}Input(draft);
-    const result =
-      editingId === ''
-        ? await store.add${entity}(input)
-        : await store.update${entity}(editingId, input);
+    const result = editing
+      ? await store.update${entity}(editing.id, input)
+      : await store.add${entity}(input);
     setSaving(false);
 
     if (!result) {
@@ -3356,25 +3482,38 @@ ${inputType}
         }
       />
 
-      {dialogVisible ? (
-        <Dialog
-          visible
-          header={editingId === '' ? '新建${entityLabel}' : \`编辑${entityLabel} · \${editingId}\`}
-          footer={false}
-          width="520px"
-          onClose={closeDialog}
-        >
-          <FormSection
-            fields={formFields}
-            hint=${JSON.stringify(hintText)}
-            error={saveError}
-            submitting={saving}
-            onChange={onFieldChange}
-            onSubmit={save}
-            onCancel={closeDialog}
-          />
-        </Dialog>
-      ) : null}
+      <${entity}FormDialog
+        visible={dialogVisible}
+        item={editing}
+        names={dialogNames}
+        relationOptions={relationOptions}
+        submitting={saving}
+        error={saveError}
+        hint=${JSON.stringify(hintText)}
+        onSubmit={save}
+        onCancel={closeDialog}
+      />
+
+      <Dialog
+        visible={batchVisible}
+        header=${JSON.stringify(`批量改${statusFieldMeta.label}`)}
+        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        onConfirm={applyBatchStatus}
+        onClose={() => setBatchVisible(false)}
+      >
+        <p className="tds-hint">
+          选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。
+        </p>
+        <TagPicker
+          label=${JSON.stringify(statusFieldMeta.label)}
+          options={batchChoices}
+          selected={batchValue}
+          text={(value) => ${enumLabelFn(n, statusFieldMeta)}(value as ${enumTypeName(n, statusFieldMeta)})}
+          error={batchError}
+          inline
+          onPick={setBatchValue}
+        />
+      </Dialog>
     </>
   );
 }
@@ -3453,11 +3592,16 @@ ${relationLoad}
 
   return `<script lang="ts" setup>
 import { DetailPage } from '@tdesignui/ui-kit/vue';
+import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
 import type {
   DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}
 } from '@tdesignui/ui-kit/contract';
 import {
+  DEFAULT_${entity.toUpperCase()}_FILTER,
+  fetch${entity}s,
   get${entity},
+  update${entity},
+  type ${entity}Input,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${statusTheme},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
@@ -3471,7 +3615,9 @@ const item = ref<${entity}Item | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
 
-onMounted(async () => {
+async function load() {
+  status.value = 'loading';
+  error.value = '';
   try {
     item.value = await get${entity}(String(route.params.id ?? ''));
     status.value = item.value ? 'ready' : 'missing';
@@ -3479,7 +3625,9 @@ onMounted(async () => {
     error.value = err instanceof Error ? err.message : '加载失败';
     status.value = 'error';
   }
-});
+}
+
+onMounted(load);
 ${relationBlock}
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
@@ -3501,19 +3649,364 @@ const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]
 function back() {
   void router.push(safeBackTarget(route.query.from, '/${n.fileBase}'));
 }
+
+/*
+ * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。
+ * 保存成功就重新拉这一条，页面上看到的是服务端回来的值，不是本地草稿。
+ */
+const dialogVisible = ref(false);
+const saving = ref(false);
+const saveError = ref('');
+// 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
+const dialogNames = ref<readonly string[]>([]);
+
+async function openEdit() {
+  saveError.value = '';
+  dialogVisible.value = true;
+  const current = item.value;
+  try {
+    const page = await fetch${entity}s({
+      ...DEFAULT_${entity.toUpperCase()}_FILTER,
+      page: 1,
+      pageSize: 200,
+    });
+    dialogNames.value = page.rows
+      .filter((row) => row.id !== current?.id)
+      .map((row) => row.${n.nameField});
+  } catch {
+    // 拉不到名单就不拦重名：宁可放过，也别让人连编辑都打不开
+    dialogNames.value = [];
+  }
+}
+
+function closeDialog() {
+  dialogVisible.value = false;
+  saveError.value = '';
+}
+
+async function save(input: ${entity}Input) {
+  const current = item.value;
+  if (!current || saving.value) return;
+  saving.value = true;
+  saveError.value = '';
+  try {
+    const updated = await update${entity}(current.id, input);
+    if (!updated) {
+      saveError.value = '保存失败，请稍后重试';
+      return;
+    }
+    closeDialog();
+    await load();
+  } catch (err) {
+    saveError.value = err instanceof Error ? err.message : '保存失败，请稍后重试';
+  } finally {
+    saving.value = false;
+  }
+}
 </script>
 
 <template>
   <DetailPage
     title=${JSON.stringify(`${entityLabel}详情`)}
-    subtitle=${JSON.stringify(`由 gen:feature 生成，只读查看；修改仍在列表页弹层里`)}
+    subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
     back-label="返回列表"
+    action-label="编辑${entityLabel}"
     :fields="allFields"
     :status="status"
     :error="error"
     @back="back"
+    @action="openEdit"
+  />
+
+  <${entity}FormDialog
+    :visible="dialogVisible"
+    :item="item"
+    :names="dialogNames"
+    :submitting="saving"
+    :error="saveError"
+    hint="保存后会重新读取这一条"
+    @submit="save"
+    @cancel="closeDialog"
   />
 </template>
+`;
+}
+
+/** 弹层里的字段声明：草稿、错误、关联候选项三项由调用方给表达式，两端共用同一份映射规则 */
+function dialogFieldLiterals(n, { draft, shown, relationOptions }) {
+  return n.fields
+    .map((field) => {
+      if (field.type === 'relation') {
+        return `  {
+    key: ${q(field.key)},
+    type: 'select',
+    label: ${q(field.label)},
+    value: ${draft}.${field.key},
+    options: ${relationOptions}.${field.key} ?? [],
+    placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
+    hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},
+    error: ${shown}.${field.key},
+  },`;
+      }
+      if (field.type !== 'enum') {
+        const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
+        return `  {
+    key: ${q(field.key)},
+    type: 'input',
+${inputType}
+    label: ${q(field.label)},
+    value: ${draft}.${field.key},
+    placeholder: ${q(field.placeholder ?? '')},
+    hint: ${q(field.hint ?? '')},
+    error: ${shown}.${field.key},
+  },`;
+      }
+      return `  {
+    key: ${q(field.key)},
+    type: 'tags',
+    label: ${q(field.label)},
+    options: ${enumConstName(n, field)}.map((option) => option.value),
+    value: ${draft}.${field.key},
+    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
+    error: ${shown}.${field.key},
+  },`;
+    })
+    .join('\n');
+}
+
+function vueFormDialogSource(n) {
+  const { entity, entityLabel } = n;
+  const enumFields = n.groups.enumFields;
+  // 没有关联字段也要给 relationOptions 留位：页面统一传，弹层不用分支
+  const relationProp = `    /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+    relationOptions?: Record<string, readonly FormSelectOption[]>;
+`;
+  return `<script lang="ts" setup>
+import { Dialog } from 'tdesign-vue-next';
+import { FormSection } from '@tdesignui/ui-kit/vue';
+import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import {
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  createEmpty${entity}Draft,
+  is${entity}DraftValid,
+  to${entity}Draft,
+  to${entity}Input,
+  validate${entity}Draft,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  type ${entity}Draft,
+  type ${entity}DraftErrors,
+  type ${entity}Input,
+  type ${entity}Item,
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+} from '@tdesignui/demo-domain';
+
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ */
+const props = withDefaults(
+  defineProps<{
+    visible: boolean;
+    /** 传了就按编辑回填，不传 / null 是新建 */
+    item?: ${entity}Item | null;
+    /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+    names?: readonly string[];
+${relationProp}    submitting?: boolean;
+    error?: string;
+    hint?: string;
+  }>(),
+  {
+    item: null,
+    names: () => [],
+    relationOptions: () => ({}),
+    submitting: false,
+    error: '',
+    hint: '',
+  },
+);
+
+const emit = defineEmits<{ submit: [input: ${entity}Input]; cancel: [] }>();
+
+const draft = ref<${entity}Draft>(createEmpty${entity}Draft());
+const errors = ref<${entity}DraftErrors>({});
+// 没点过保存之前不标红：一打开就满屏错误很吓人
+const attempted = ref(false);
+const shown = computed(() => (attempted.value ? errors.value : {}));
+
+// 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+watch(
+  () => [props.visible, props.item] as const,
+  () => {
+    if (!props.visible) return;
+    draft.value = props.item ? to${entity}Draft(props.item) : createEmpty${entity}Draft();
+    errors.value = {};
+    attempted.value = false;
+  },
+  { immediate: true },
+);
+
+const headerText = computed(() =>
+  props.item ? '编辑${entityLabel} · ' + props.item.id : '新建${entityLabel}',
+);
+
+const formFields = computed<FormField[]>(() => [
+${dialogFieldLiterals(n, {
+  draft: 'draft.value',
+  shown: 'shown.value',
+  relationOptions: 'props.relationOptions',
+})}
+]);
+
+function onFieldChange(key: string, value: string) {
+  draft.value = { ...draft.value, [key]: value } as ${entity}Draft;
+  if (attempted.value) errors.value = validate${entity}Draft(draft.value, props.names);
+}
+
+function submit() {
+  attempted.value = true;
+  errors.value = validate${entity}Draft(draft.value, props.names);
+  if (!is${entity}DraftValid(errors.value)) return;
+  emit('submit', to${entity}Input(draft.value));
+}
+</script>
+
+<template>
+  <Dialog
+    v-if="props.visible"
+    visible
+    :header="headerText"
+    :footer="false"
+    width="520px"
+    @close="emit('cancel')"
+  >
+    <FormSection
+      :fields="formFields"
+      :error="props.error"
+      :submitting="props.submitting"
+      :hint="props.hint"
+      @change="onFieldChange"
+      @submit="submit"
+      @cancel="emit('cancel')"
+    />
+  </Dialog>
+</template>
+`;
+}
+
+function reactFormDialogSource(n) {
+  const { entity, entityLabel } = n;
+  const relations = n.groups.relationFields;
+  const enumFields = n.groups.enumFields;
+  // 没有关联字段就别解构 relationOptions：用不到的变量 lint 会报
+  const relationDestructure = relations.length > 0 ? '  relationOptions = {},\n' : '';
+  return `import { useEffect, useState } from 'react';
+import { Dialog } from 'tdesign-react';
+import { FormSection } from '@tdesignui/ui-kit/react';
+import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import {
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  createEmpty${entity}Draft,
+  is${entity}DraftValid,
+  to${entity}Draft,
+  to${entity}Input,
+  validate${entity}Draft,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  type ${entity}Draft,
+  type ${entity}DraftErrors,
+  type ${entity}Input,
+  type ${entity}Item,
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+} from '@tdesignui/demo-domain';
+
+export interface ${entity}FormDialogProps {
+  visible: boolean;
+  /** 传了就按编辑回填，不传 / null 是新建 */
+  item?: ${entity}Item | null;
+  /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+  names?: readonly string[];
+  /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+  relationOptions?: Record<string, readonly FormSelectOption[]>;
+  submitting?: boolean;
+  error?: string;
+  hint?: string;
+  onSubmit: (input: ${entity}Input) => void;
+  onCancel: () => void;
+}
+
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ */
+export function ${entity}FormDialog({
+  visible,
+  item = null,
+  names = [],
+${relationDestructure}  submitting = false,
+  error = '',
+  hint = '',
+  onSubmit,
+  onCancel,
+}: ${entity}FormDialogProps) {
+  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${entity}Draft);
+  const [errors, setErrors] = useState<${entity}DraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 没点过保存之前不标红：一打开就满屏错误很吓人
+  const shown = attempted ? errors : {};
+
+  // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+  useEffect(() => {
+    if (!visible) return;
+    // 打开瞬间对齐到入参：这是「属性 → 表单草稿」的同步，不是渲染派生
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft(item ? to${entity}Draft(item) : createEmpty${entity}Draft());
+    setErrors({});
+    setAttempted(false);
+  }, [visible, item]);
+
+  const formFields: FormField[] = [
+${dialogFieldLiterals(n, {
+  draft: 'draft',
+  shown: 'shown',
+  relationOptions: 'relationOptions',
+})}
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const next = { ...draft, [key]: value } as ${entity}Draft;
+    setDraft(next);
+    if (attempted) setErrors(validate${entity}Draft(next, names));
+  };
+
+  const submit = () => {
+    setAttempted(true);
+    const nextErrors = validate${entity}Draft(draft, names);
+    setErrors(nextErrors);
+    if (!is${entity}DraftValid(nextErrors)) return;
+    onSubmit(to${entity}Input(draft));
+  };
+
+  if (!visible) return null;
+
+  return (
+    <Dialog
+      visible
+      header={item ? '编辑${entityLabel} · ' + item.id : '新建${entityLabel}'}
+      footer={false}
+      width="520px"
+      onClose={onCancel}
+    >
+      <FormSection
+        fields={formFields}
+        error={error}
+        submitting={submitting}
+        hint={hint}
+        onChange={onFieldChange}
+        onSubmit={submit}
+        onCancel={onCancel}
+      />
+    </Dialog>
+  );
+}
 `;
 }
 
@@ -3572,17 +4065,22 @@ ${relationLoad}
   return `import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
+import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
 import type {
   DetailField,${relations.length > 0 ? '\n  FormSelectOption,\n  DetailStatus,' : '\n  DetailStatus,'}
 } from '@tdesignui/ui-kit/contract';
 import {
+  DEFAULT_${entity.toUpperCase()}_FILTER,
+  fetch${entity}s,
   get${entity},
+  update${entity},
+  type ${entity}Input,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${statusTheme},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${relations.length > 0 ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : "import { safeBackTarget } from '@tdesignui/shared';\n"}
-/** ${entityLabel}详情：只读；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
+/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
 export interface ${n.entity}DetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
   extraFields?: DetailField[];
@@ -3597,8 +4095,9 @@ export default function ${n.entity}DetailPage({
   const [item, setItem] = useState<${entity}Item | null>(null);
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [error, setError] = useState('');
-${relationBlock}
-  useEffect(() => {
+  // 保存成功后加一，让下面的加载 effect 重新取这一条
+  const [reloadToken, setReloadToken] = useState(0);
+${relationBlock}  useEffect(() => {
     let alive = true;
     void get${entity}(id)
       .then((next) => {
@@ -3614,7 +4113,50 @@ ${relationBlock}
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, reloadToken]);
+
+  /*
+   * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。
+   * 保存成功就重新取这一条，页面上看到的是服务端回来的值，不是本地草稿。
+   */
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
+  const [dialogNames, setDialogNames] = useState<readonly string[]>([]);
+
+  const openEdit = () => {
+    setSaveError('');
+    setDialogVisible(true);
+    void fetch${entity}s({ ...DEFAULT_${entity.toUpperCase()}_FILTER, page: 1, pageSize: 200 })
+      .then((page) => {
+        setDialogNames(
+          page.rows.filter((row) => row.id !== item?.id).map((row) => row.${n.nameField}),
+        );
+      })
+      // 拉不到名单就不拦重名：宁可放过，也别让人连编辑都打不开
+      .catch(() => setDialogNames([]));
+  };
+
+  const save = async (input: ${entity}Input) => {
+    const current = item;
+    if (!current || saving) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const updated = await update${entity}(current.id, input);
+      if (!updated) {
+        setSaveError('保存失败，请稍后重试');
+        return;
+      }
+      setDialogVisible(false);
+      setReloadToken((token) => token + 1);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : '保存失败，请稍后重试');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const fields: DetailField[] = item
     ? [
@@ -3628,15 +4170,30 @@ ${detailFieldEntries(n, 'item')
   const allFields = [...fields, ...extraFields];
 
   return (
-    <DetailPage
-      title=${JSON.stringify(`${entityLabel}详情`)}
-      subtitle=${JSON.stringify(`由 gen:feature 生成，只读查看；修改仍在列表页弹层里`)}
-      backLabel="返回列表"
-      fields={allFields}
-      status={status}
-      error={error}
-      onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/${n.fileBase}'))}
-    />
+    <>
+      <DetailPage
+        title=${JSON.stringify(`${entityLabel}详情`)}
+        subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
+        backLabel="返回列表"
+        actionLabel="编辑${entityLabel}"
+        fields={allFields}
+        status={status}
+        error={error}
+        onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/${n.fileBase}'))}
+        onAction={openEdit}
+      />
+
+      <${entity}FormDialog
+        visible={dialogVisible}
+        item={item}
+        names={dialogNames}
+        submitting={saving}
+        error={saveError}
+        hint="保存后会重新读取这一条"
+        onSubmit={save}
+        onCancel={() => setDialogVisible(false)}
+      />
+    </>
   );
 }
 `;
@@ -3784,6 +4341,10 @@ async function main() {
       file: path.join(rootDir, 'apps/vue/src/pages', `${n.entity}DetailPage.gen.vue`),
       source: vueDetailSource(n),
     });
+    genTargets.push({
+      file: path.join(rootDir, 'apps/vue/src/components/gen', `${n.entity}FormDialog.vue`),
+      source: vueFormDialogSource(n),
+    });
   }
   if (stack !== 'vue') {
     genTargets.push({
@@ -3793,6 +4354,10 @@ async function main() {
     genTargets.push({
       file: path.join(rootDir, 'apps/react/src/pages', `${n.entity}DetailPage.gen.tsx`),
       source: reactDetailSource(n),
+    });
+    genTargets.push({
+      file: path.join(rootDir, 'apps/react/src/components/gen', `${n.entity}FormDialog.tsx`),
+      source: reactFormDialogSource(n),
     });
   }
 

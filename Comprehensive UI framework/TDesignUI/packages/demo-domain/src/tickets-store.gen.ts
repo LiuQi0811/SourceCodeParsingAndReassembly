@@ -10,6 +10,8 @@ import {
   createTicket,
   exportTickets,
   fetchTickets,
+  patchTicket,
+  patchTickets,
   removeTicket,
   removeTickets,
   updateTicket,
@@ -25,6 +27,8 @@ const writer: TicketWriter = {
   update: (id, input) => (hasApiBackend() ? updateTicket(id, input) : Promise.resolve(null)),
   remove: (id) => (hasApiBackend() ? removeTicket(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? removeTickets(ids) : Promise.resolve()),
+  patchMany: (ids, patch) => (hasApiBackend() ? patchTickets(ids, patch) : Promise.resolve()),
+  patchOne: (id, patch) => (hasApiBackend() ? patchTicket(id, patch) : Promise.resolve()),
 };
 
 export const ticketListStore = createTicketListStore(

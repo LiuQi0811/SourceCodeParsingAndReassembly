@@ -376,6 +376,36 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { deleted, missing: ids.length - deleted });
   }
 
+  // 批量改字段：PATCH /<集合> + body { ids, patch }，只收枚举字段（与前端 BatchPatch 同一口径）；
+  // 不存在的编号只体现在 missing 里，改成功的统一刷新 updatedAt
+  if (req.method === 'PATCH' && !id) {
+    const body = await readBody(req);
+    const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item)) : [];
+    if (ids.length === 0) return json(res, 400, { message: 'ids 不能为空' });
+    const patch = body.patch && typeof body.patch === 'object' ? body.patch : {};
+    const allowed = new Map(config.enums.map((enumField) => [enumField.key, enumField.values]));
+    const clean = {};
+    for (const [key, value] of Object.entries(patch)) {
+      if (!allowed.has(key)) {
+        return json(res, 400, { message: `批量修改只开放枚举字段：${key} 不在此列` });
+      }
+      if (!allowed.get(key).includes(value)) {
+        return json(res, 400, { message: `${key} 不是合法取值：${value}` });
+      }
+      clean[key] = value;
+    }
+    if (Object.keys(clean).length === 0) return json(res, 400, { message: 'patch 不能为空' });
+    const wanted = new Set(ids);
+    const stamp = new Date().toISOString().slice(0, 10);
+    let updated = 0;
+    store.rows = store.rows.map((row) => {
+      if (!wanted.has(row.id)) return row;
+      updated += 1;
+      return { ...row, ...clean, updatedAt: stamp };
+    });
+    return json(res, 200, { updated, missing: ids.length - updated });
+  }
+
   if (req.method === 'POST' && !id) {
     const body = await readBody(req);
     const item = {

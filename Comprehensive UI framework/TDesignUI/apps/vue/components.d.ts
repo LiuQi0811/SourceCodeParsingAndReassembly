@@ -12,6 +12,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    CustomerFormDialog: typeof import('./src/components/gen/CustomerFormDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     TAlert: typeof import('tdesign-vue-next')['Alert']
@@ -19,6 +20,7 @@ declare module 'vue' {
     TCard: typeof import('tdesign-vue-next')['Card']
     TDialog: typeof import('tdesign-vue-next')['Dialog']
     TDivider: typeof import('tdesign-vue-next')['Divider']
+    TicketFormDialog: typeof import('./src/components/gen/TicketFormDialog.vue')['default']
     TInput: typeof import('tdesign-vue-next')['Input']
     TSpace: typeof import('tdesign-vue-next')['Space']
     TTag: typeof import('tdesign-vue-next')['Tag']
@@ -27,6 +29,7 @@ declare module 'vue' {
 
 // For TSX support
 declare global {
+  const CustomerFormDialog: typeof import('./src/components/gen/CustomerFormDialog.vue')['default']
   const RouterLink: typeof import('vue-router')['RouterLink']
   const RouterView: typeof import('vue-router')['RouterView']
   const TAlert: typeof import('tdesign-vue-next')['Alert']
@@ -34,6 +37,7 @@ declare global {
   const TCard: typeof import('tdesign-vue-next')['Card']
   const TDialog: typeof import('tdesign-vue-next')['Dialog']
   const TDivider: typeof import('tdesign-vue-next')['Divider']
+  const TicketFormDialog: typeof import('./src/components/gen/TicketFormDialog.vue')['default']
   const TInput: typeof import('tdesign-vue-next')['Input']
   const TSpace: typeof import('tdesign-vue-next')['Space']
   const TTag: typeof import('tdesign-vue-next')['Tag']

@@ -14,6 +14,7 @@ import {
   TICKET_STATUS_OPTIONS,
   type TicketInput,
   type TicketItem,
+  type TicketBatchPatch,
   type TicketPage,
   type TicketQuery,
   type TicketExportQuery,
@@ -131,6 +132,23 @@ export async function removeTicket(id: string): Promise<void> {
 export async function removeTickets(ids: string[]): Promise<number> {
   const payload = await api.del<{ deleted?: number } | undefined>(`${TICKET_API_PATH}`, { ids });
   return payload?.deleted ?? ids.length;
+}
+
+/**
+ * 批量改字段：PATCH <path> + body { ids, patch }，只带要改的枚举字段。
+ * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
+ */
+export async function patchTickets(ids: string[], patch: TicketBatchPatch): Promise<number> {
+  const payload = await api.patch<{ updated?: number } | undefined>(`${TICKET_API_PATH}`, {
+    ids,
+    patch,
+  });
+  return payload?.updated ?? ids.length;
+}
+
+/** 逐条改一条：批量接口不存在时 store 用它退回（只发 patch 里的字段） */
+export async function patchTicket(id: string, patch: TicketBatchPatch): Promise<unknown> {
+  return api.patch<unknown>(`${TICKET_API_PATH}/${encodeURIComponent(id)}`, patch);
 }
 
 /**

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
+import { ListPage, TagPicker } from '@tdesignui/ui-kit/vue';
+import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
 import type {
-  FormField,
   ListAction,
   ListBatchAction,
   ListColumn,
@@ -10,27 +10,19 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   CUSTOMER_ALL,
-  CUSTOMER_LEVEL_OPTIONS,
-  CUSTOMER_STATUS_OPTIONS,
   CUSTOMER_LEVEL_FILTER_OPTIONS,
   CUSTOMER_STATUS_FILTER_OPTIONS,
   customerListStore,
-  createEmptyCustomerDraft,
-  isCustomerDraftValid,
   CUSTOMER_EXPORT_LIMIT,
   CUSTOMER_PAGE_SIZE_OPTIONS,
   CUSTOMER_PERMISSION_WRITE,
   readCustomerUrlState,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
-  toCustomerDraft,
-  toCustomerInput,
-  validateCustomerDraft,
   customerLevelLabel,
   customerStatusLabel,
   customerStatusTheme,
-  type CustomerDraft,
-  type CustomerDraftErrors,
+  type CustomerInput,
   type CustomerItem,
   type CustomerSortKey,
   type CustomerSnapshot,
@@ -325,15 +317,51 @@ const batchActions = computed<ListBatchAction[]>(() =>
           variant: 'outline',
           confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
         },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: '批量改合作状态', variant: 'outline' },
       ]
     : [],
 );
 
 async function onBatchAction(key: string, rows: CustomerItem[], keys: string[]) {
-  if (!canWrite.value || key !== 'delete') return;
-  // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
-  const ok = await store.removeCustomers(keys.length > 0 ? [...keys] : rows.map((row) => row.id));
+  if (!canWrite.value) return;
+  if (key !== 'delete' && key !== 'batch-status') return;
+  // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+  const ids = keys.length > 0 ? [...keys] : rows.map((row) => row.id);
+  if (key === 'batch-status') {
+    batchTargets.value = ids;
+    batchError.value = '';
+    batchVisible.value = true;
+    return;
+  }
+  const ok = await store.removeCustomers(ids);
   if (ok) selectedKeys.value = [];
+}
+
+/*
+ * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+ * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+ */
+const batchVisible = ref(false);
+const batchSaving = ref(false);
+const batchError = ref('');
+const batchTargets = ref<string[]>([]);
+const batchValue = ref<string>('pending');
+const batchChoices: string[] = ['active', 'pending', 'paused'];
+
+async function applyBatchStatus() {
+  batchSaving.value = true;
+  batchError.value = '';
+  const ok = await store.patchCustomers(batchTargets.value, {
+    status: batchValue.value as CustomerStatus,
+  });
+  batchSaving.value = false;
+  if (!ok) {
+    batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
+    return;
+  }
+  batchVisible.value = false;
+  selectedKeys.value = [];
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -394,136 +422,44 @@ async function onAction(key: string, row: CustomerItem) {
 }
 
 /*
- * 新建 / 编辑共用同一个弹层：editingId 为空就是新建。
- * 规则与文案来自领域包，页面只负责「什么时候显示错误」。
+ * 新建 / 编辑共用同一个弹层（生成的 components/gen/CustomerFormDialog.vue）：
+ * 页面只管「打开哪一条」和「保存成功后关掉」，字段、草稿与校验都在弹层里。
  */
 const dialogVisible = ref(false);
-const editingId = ref('');
-const draft = ref<CustomerDraft>(createEmptyCustomerDraft());
-const draftErrors = ref<CustomerDraftErrors>({});
-const attempted = ref(false);
-const shown = computed(() => (attempted.value ? draftErrors.value : {}));
+const editing = ref<CustomerItem | null>(null);
+// 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+const relationOptions = computed(() => ({}));
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);
 const saveError = ref('');
 
 function openCreate() {
   if (!canWrite.value) return;
-  editingId.value = '';
-  draft.value = createEmptyCustomerDraft();
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function openEdit(row: CustomerItem) {
-  editingId.value = row.id;
-  draft.value = toCustomerDraft(row);
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = row;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function closeDialog() {
   dialogVisible.value = false;
-  editingId.value = '';
+  editing.value = null;
   saveError.value = '';
 }
 
-function revalidate() {
-  draftErrors.value = validateCustomerDraft(draft.value, store.names(editingId.value));
-}
-
-const formFields = computed<FormField[]>(() => [
-  {
-    key: 'name',
-    type: 'input',
-
-    label: '客户名称',
-    value: draft.value.name,
-    placeholder: '公司全称，2-30 个字',
-    hint: '客户名称必填，不能与已有客户重名',
-    error: shown.value.name,
-  },
-  {
-    key: 'owner',
-    type: 'input',
-
-    label: '负责人',
-    value: draft.value.owner,
-    placeholder: '最多 10 个字',
-    hint: '商务对接人，可不填',
-    error: shown.value.owner,
-  },
-  {
-    key: 'level',
-    type: 'tags',
-    label: '客户等级',
-    options: CUSTOMER_LEVEL_OPTIONS.map((option) => option.value),
-    value: draft.value.level,
-    text: (value) => customerLevelLabel(value as CustomerLevel),
-    error: shown.value.level,
-  },
-  {
-    key: 'status',
-    type: 'tags',
-    label: '合作状态',
-    options: CUSTOMER_STATUS_OPTIONS.map((option) => option.value),
-    value: draft.value.status,
-    text: (value) => customerStatusLabel(value as CustomerStatus),
-    error: shown.value.status,
-  },
-  {
-    key: 'creditLimit',
-    type: 'input',
-    inputType: 'number',
-    label: '授信额度（元）',
-    value: draft.value.creditLimit,
-    placeholder: '0-5000000 之间，按元填',
-    hint: '含税授信上限，超出需走审批',
-    error: shown.value.creditLimit,
-  },
-  {
-    key: 'signedAt',
-    type: 'input',
-    inputType: 'date',
-    label: '签约日期',
-    value: draft.value.signedAt,
-    placeholder: '',
-    hint: '合同首次签署日期',
-    error: shown.value.signedAt,
-  },
-  {
-    key: 'note',
-    type: 'input',
-    inputType: 'textarea',
-    label: '合作备注',
-    value: draft.value.note,
-    placeholder: '合作背景、付款习惯，最多 200 个字',
-    hint: '多行文本，可不填',
-    error: shown.value.note,
-  },
-]);
-
-function onFieldChange(key: string, value: string) {
-  draft.value = { ...draft.value, [key]: value } as CustomerDraft;
-  if (attempted.value) revalidate();
-}
-
-async function save() {
-  attempted.value = true;
-  revalidate();
-  if (!isCustomerDraftValid(draftErrors.value) || saving.value) return;
-
+async function save(input: CustomerInput) {
+  if (saving.value) return;
   saving.value = true;
   saveError.value = '';
-  const input = toCustomerInput(draft.value);
-  const result =
-    editingId.value === ''
-      ? await store.addCustomer(input)
-      : await store.updateCustomer(editingId.value, input);
+  const result = editing.value
+    ? await store.updateCustomer(editing.value.id, input)
+    : await store.addCustomer(input);
   saving.value = false;
 
   if (!result) {
@@ -584,22 +520,33 @@ async function save() {
     </template>
   </ListPage>
 
+  <CustomerFormDialog
+    :visible="dialogVisible"
+    :item="editing"
+    :names="dialogNames"
+    :relation-options="relationOptions"
+    :submitting="saving"
+    :error="saveError"
+    hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+    @submit="save"
+    @cancel="closeDialog"
+  />
+
   <t-dialog
-    v-if="dialogVisible"
-    visible
-    :header="editingId === '' ? '新建客户' : `编辑客户 · ${editingId}`"
-    :footer="false"
-    width="520px"
-    @close="closeDialog"
+    v-model:visible="batchVisible"
+    header="批量改合作状态"
+    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    @confirm="applyBatchStatus"
   >
-    <FormSection
-      :fields="formFields"
-      :error="saveError"
-      :submitting="saving"
-      hint="编号与列表顺序不变，保存后更新日期刷新为今天"
-      @change="onFieldChange"
-      @submit="save"
-      @cancel="closeDialog"
+    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <TagPicker
+      label="合作状态"
+      :options="batchChoices"
+      :selected="batchValue"
+      :text="customerStatusLabel"
+      :error="batchError"
+      inline
+      @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
 </template>

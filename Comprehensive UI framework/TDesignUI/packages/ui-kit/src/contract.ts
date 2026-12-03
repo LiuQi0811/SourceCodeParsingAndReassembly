@@ -258,9 +258,11 @@ export interface FormSectionHandlers {
   onCancel?: () => void;
 }
 
-/** 详情页的交互回调：Vue 端 emit 名为 back */
+/** 详情页的交互回调：Vue 端 emit 名为 back / action */
 export interface DetailPageHandlers {
   onBack: () => void;
+  /** 标题右侧主操作（如「编辑」）；没配 actionLabel 就不渲染按钮 */
+  onAction?: () => void;
 }
 
 /** 详情里的一行：label + 展示值；tag 有值就渲染成 Tag，wide 占满两列 */
@@ -283,6 +285,8 @@ export interface DetailPageProps {
   subtitle?: string;
   /** 标题右侧的返回按钮文案 */
   backLabel: string;
+  /** 标题右侧的主操作文案（如「编辑工单」）；留空只显示返回 */
+  actionLabel?: string;
   fields: readonly DetailField[];
   status: DetailStatus;
   /** 仅 status === 'error' 时有值 */

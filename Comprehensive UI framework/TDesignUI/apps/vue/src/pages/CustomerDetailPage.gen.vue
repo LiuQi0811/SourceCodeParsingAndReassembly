@@ -1,8 +1,13 @@
 <script lang="ts" setup>
 import { DetailPage } from '@tdesignui/ui-kit/vue';
+import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
 import type { DetailField } from '@tdesignui/ui-kit/contract';
 import {
+  DEFAULT_CUSTOMER_FILTER,
+  fetchCustomers,
   getCustomer,
+  updateCustomer,
+  type CustomerInput,
   customerLevelLabel,
   customerStatusLabel,
   customerStatusTheme,
@@ -18,7 +23,9 @@ const item = ref<CustomerItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
 
-onMounted(async () => {
+async function load() {
+  status.value = 'loading';
+  error.value = '';
   try {
     item.value = await getCustomer(String(route.params.id ?? ''));
     status.value = item.value ? 'ready' : 'missing';
@@ -26,7 +33,9 @@ onMounted(async () => {
     error.value = err instanceof Error ? err.message : '加载失败';
     status.value = 'error';
   }
-});
+}
+
+onMounted(load);
 
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
@@ -63,16 +72,81 @@ const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]
 function back() {
   void router.push(safeBackTarget(route.query.from, '/customers'));
 }
+
+/*
+ * 编辑：与列表页共用同一个弹层（生成的 CustomerFormDialog），字段和校验都没有第二份。
+ * 保存成功就重新拉这一条，页面上看到的是服务端回来的值，不是本地草稿。
+ */
+const dialogVisible = ref(false);
+const saving = ref(false);
+const saveError = ref('');
+// 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
+const dialogNames = ref<readonly string[]>([]);
+
+async function openEdit() {
+  saveError.value = '';
+  dialogVisible.value = true;
+  const current = item.value;
+  try {
+    const page = await fetchCustomers({
+      ...DEFAULT_CUSTOMER_FILTER,
+      page: 1,
+      pageSize: 200,
+    });
+    dialogNames.value = page.rows.filter((row) => row.id !== current?.id).map((row) => row.name);
+  } catch {
+    // 拉不到名单就不拦重名：宁可放过，也别让人连编辑都打不开
+    dialogNames.value = [];
+  }
+}
+
+function closeDialog() {
+  dialogVisible.value = false;
+  saveError.value = '';
+}
+
+async function save(input: CustomerInput) {
+  const current = item.value;
+  if (!current || saving.value) return;
+  saving.value = true;
+  saveError.value = '';
+  try {
+    const updated = await updateCustomer(current.id, input);
+    if (!updated) {
+      saveError.value = '保存失败，请稍后重试';
+      return;
+    }
+    closeDialog();
+    await load();
+  } catch (err) {
+    saveError.value = err instanceof Error ? err.message : '保存失败，请稍后重试';
+  } finally {
+    saving.value = false;
+  }
+}
 </script>
 
 <template>
   <DetailPage
     title="客户详情"
-    subtitle="由 gen:feature 生成，只读查看；修改仍在列表页弹层里"
+    subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
     back-label="返回列表"
+    action-label="编辑客户"
     :fields="allFields"
     :status="status"
     :error="error"
     @back="back"
+    @action="openEdit"
+  />
+
+  <CustomerFormDialog
+    :visible="dialogVisible"
+    :item="item"
+    :names="dialogNames"
+    :submitting="saving"
+    :error="saveError"
+    hint="保存后会重新读取这一条"
+    @submit="save"
+    @cancel="closeDialog"
   />
 </template>

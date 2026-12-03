@@ -10,6 +10,8 @@ import {
   createCustomer,
   exportCustomers,
   fetchCustomers,
+  patchCustomer,
+  patchCustomers,
   removeCustomer,
   removeCustomers,
   updateCustomer,
@@ -25,6 +27,8 @@ const writer: CustomerWriter = {
   update: (id, input) => (hasApiBackend() ? updateCustomer(id, input) : Promise.resolve(null)),
   remove: (id) => (hasApiBackend() ? removeCustomer(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? removeCustomers(ids) : Promise.resolve()),
+  patchMany: (ids, patch) => (hasApiBackend() ? patchCustomers(ids, patch) : Promise.resolve()),
+  patchOne: (id, patch) => (hasApiBackend() ? patchCustomer(id, patch) : Promise.resolve()),
 };
 
 export const customerListStore = createCustomerListStore(

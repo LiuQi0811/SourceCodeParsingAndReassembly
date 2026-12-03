@@ -1,0 +1,185 @@
+<script lang="ts" setup>
+import { Dialog } from 'tdesign-vue-next';
+import { FormSection } from '@tdesignui/ui-kit/vue';
+import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import {
+  TICKET_PRIORITY_OPTIONS,
+  TICKET_STATUS_OPTIONS,
+  createEmptyTicketDraft,
+  isTicketDraftValid,
+  toTicketDraft,
+  toTicketInput,
+  validateTicketDraft,
+  ticketPriorityLabel,
+  ticketStatusLabel,
+  type TicketDraft,
+  type TicketDraftErrors,
+  type TicketInput,
+  type TicketItem,
+  type TicketPriority,
+  type TicketStatus,
+} from '@tdesignui/demo-domain';
+
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ */
+const props = withDefaults(
+  defineProps<{
+    visible: boolean;
+    /** 传了就按编辑回填，不传 / null 是新建 */
+    item?: TicketItem | null;
+    /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+    names?: readonly string[];
+    /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+    relationOptions?: Record<string, readonly FormSelectOption[]>;
+    submitting?: boolean;
+    error?: string;
+    hint?: string;
+  }>(),
+  {
+    item: null,
+    names: () => [],
+    relationOptions: () => ({}),
+    submitting: false,
+    error: '',
+    hint: '',
+  },
+);
+
+const emit = defineEmits<{ submit: [input: TicketInput]; cancel: [] }>();
+
+const draft = ref<TicketDraft>(createEmptyTicketDraft());
+const errors = ref<TicketDraftErrors>({});
+// 没点过保存之前不标红：一打开就满屏错误很吓人
+const attempted = ref(false);
+const shown = computed(() => (attempted.value ? errors.value : {}));
+
+// 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+watch(
+  () => [props.visible, props.item] as const,
+  () => {
+    if (!props.visible) return;
+    draft.value = props.item ? toTicketDraft(props.item) : createEmptyTicketDraft();
+    errors.value = {};
+    attempted.value = false;
+  },
+  { immediate: true },
+);
+
+const headerText = computed(() => (props.item ? '编辑工单 · ' + props.item.id : '新建工单'));
+
+const formFields = computed<FormField[]>(() => [
+  {
+    key: 'title',
+    type: 'input',
+
+    label: '工单标题',
+    value: draft.value.title,
+    placeholder: '一句话说清问题，2-30 个字',
+    hint: '工单标题必填，2-30 个字，不能与已有工单重名',
+    error: shown.value.title,
+  },
+  {
+    key: 'owner',
+    type: 'input',
+
+    label: '负责人',
+    value: draft.value.owner,
+    placeholder: '最多 10 个字',
+    hint: '填写实际处理人',
+    error: shown.value.owner,
+  },
+  {
+    key: 'priority',
+    type: 'tags',
+    label: '优先级',
+    options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
+    value: draft.value.priority,
+    text: (value) => ticketPriorityLabel(value as TicketPriority),
+    error: shown.value.priority,
+  },
+  {
+    key: 'status',
+    type: 'tags',
+    label: '状态',
+    options: TICKET_STATUS_OPTIONS.map((option) => option.value),
+    value: draft.value.status,
+    text: (value) => ticketStatusLabel(value as TicketStatus),
+    error: shown.value.status,
+  },
+  {
+    key: 'hours',
+    type: 'input',
+    inputType: 'number',
+    label: '预计工时（小时）',
+    value: draft.value.hours,
+    placeholder: '0.5-999 之间',
+    hint: '按小时估，支持小数',
+    error: shown.value.hours,
+  },
+  {
+    key: 'dueAt',
+    type: 'input',
+    inputType: 'date',
+    label: '截止日期',
+    value: draft.value.dueAt,
+    placeholder: '',
+    hint: '日期选择器，存成 2026-12-01',
+    error: shown.value.dueAt,
+  },
+  {
+    key: 'customerId',
+    type: 'select',
+    label: '客户',
+    value: draft.value.customerId,
+    options: props.relationOptions.customerId ?? [],
+    placeholder: '选择客户档案',
+    hint: '下拉来自 customers 业务，可不填',
+    error: shown.value.customerId,
+  },
+  {
+    key: 'note',
+    type: 'input',
+    inputType: 'textarea',
+    label: '处理备注',
+    value: draft.value.note,
+    placeholder: '排查过程、影响范围，最多 200 个字',
+    hint: '多行文本，可不填',
+    error: shown.value.note,
+  },
+]);
+
+function onFieldChange(key: string, value: string) {
+  draft.value = { ...draft.value, [key]: value } as TicketDraft;
+  if (attempted.value) errors.value = validateTicketDraft(draft.value, props.names);
+}
+
+function submit() {
+  attempted.value = true;
+  errors.value = validateTicketDraft(draft.value, props.names);
+  if (!isTicketDraftValid(errors.value)) return;
+  emit('submit', toTicketInput(draft.value));
+}
+</script>
+
+<template>
+  <Dialog
+    v-if="props.visible"
+    visible
+    :header="headerText"
+    :footer="false"
+    width="520px"
+    @close="emit('cancel')"
+  >
+    <FormSection
+      :fields="formFields"
+      :error="props.error"
+      :submitting="props.submitting"
+      :hint="props.hint"
+      @change="onFieldChange"
+      @submit="submit"
+      @cancel="emit('cancel')"
+    />
+  </Dialog>
+</template>

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
+import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
 import type {
-  FormField,
   ListAction,
   ListBatchAction,
   ListColumn,
@@ -11,27 +11,19 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   CUSTOMER_ALL,
-  CUSTOMER_LEVEL_OPTIONS,
-  CUSTOMER_STATUS_OPTIONS,
   CUSTOMER_LEVEL_FILTER_OPTIONS,
   CUSTOMER_STATUS_FILTER_OPTIONS,
   customerListStore,
-  createEmptyCustomerDraft,
-  isCustomerDraftValid,
   CUSTOMER_EXPORT_LIMIT,
   CUSTOMER_PAGE_SIZE_OPTIONS,
   CUSTOMER_PERMISSION_WRITE,
   readCustomerUrlState,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
-  toCustomerDraft,
-  toCustomerInput,
-  validateCustomerDraft,
   customerLevelLabel,
   customerStatusLabel,
   customerStatusTheme,
-  type CustomerDraft,
-  type CustomerDraftErrors,
+  type CustomerInput,
   type CustomerItem,
   type CustomerSortKey,
   type CustomerSnapshot,
@@ -84,6 +76,12 @@ export default function CustomersPage({
     sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // 首次进页面：远端模式下 store 起手就是 loading，URL 又是默认值时上面的还原不会触发请求，
+  // 没人推这一把就一直转圈（实测 React 首屏空白，Vue 靠无条件 restore 躲过了）
+  useEffect(() => {
+    if (store.get().status === 'loading') void store.refresh();
+  }, [store]);
 
   // URL 是列表状态的落点：进页面/前进后退先按链接还原
   useEffect(() => {
@@ -331,16 +329,50 @@ export default function CustomersPage({
           variant: 'outline',
           confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
         },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: '批量改合作状态', variant: 'outline' },
       ]
     : [];
 
   const onBatchAction = async (key: string, picked: CustomerItem[], keys: string[]) => {
-    if (!canWrite || key !== 'delete') return;
-    // 勾选跨页也能攒，所以按主键删；一次批量请求，后端没有批量接口时 store 自己退回逐条
-    const ok = await store.removeCustomers(
-      keys.length > 0 ? [...keys] : picked.map((row) => row.id),
-    );
+    if (!canWrite) return;
+    if (key !== 'delete' && key !== 'batch-status') return;
+    // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+    const ids = keys.length > 0 ? [...keys] : picked.map((row) => row.id);
+    if (key === 'batch-status') {
+      setBatchTargets(ids);
+      setBatchError('');
+      setBatchVisible(true);
+      return;
+    }
+    const ok = await store.removeCustomers(ids);
     if (ok) setSelectedKeys([]);
+  };
+
+  /*
+   * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+   * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+   */
+  const [batchVisible, setBatchVisible] = useState(false);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchError, setBatchError] = useState('');
+  const [batchTargets, setBatchTargets] = useState<string[]>([]);
+  const [batchValue, setBatchValue] = useState<string>('pending');
+  const batchChoices = ['active', 'pending', 'paused'];
+
+  const applyBatchStatus = async () => {
+    setBatchSaving(true);
+    setBatchError('');
+    const ok = await store.patchCustomers(batchTargets, {
+      status: batchValue as CustomerStatus,
+    });
+    setBatchSaving(false);
+    if (!ok) {
+      setBatchError(store.get().error ?? '批量修改失败，请稍后重试');
+      return;
+    }
+    setBatchVisible(false);
+    setSelectedKeys([]);
   };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -376,37 +408,30 @@ export default function CustomersPage({
   };
 
   const [dialogVisible, setDialogVisible] = useState(false);
-  const [editingId, setEditingId] = useState('');
-  const [draft, setDraft] = useState<CustomerDraft>(() => createEmptyCustomerDraft());
-  const [draftErrors, setDraftErrors] = useState<CustomerDraftErrors>({});
-  const [attempted, setAttempted] = useState(false);
+  const [editing, setEditing] = useState<CustomerItem | null>(null);
+  // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+  const dialogNames = store.names(editing?.id ?? '');
+  const relationOptions = {};
   // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const shown: CustomerDraftErrors = attempted ? draftErrors : {};
 
   const openCreate = () => {
     if (!canWrite) return;
-    setEditingId('');
-    setDraft(createEmptyCustomerDraft());
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(null);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const openEdit = (row: CustomerItem) => {
-    setEditingId(row.id);
-    setDraft(toCustomerDraft(row));
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(row);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const closeDialog = () => {
     setDialogVisible(false);
-    setEditingId('');
+    setEditing(null);
     setSaveError('');
   };
 
@@ -433,96 +458,14 @@ export default function CustomersPage({
     }
   };
 
-  const formFields: FormField[] = [
-    {
-      key: 'name',
-      type: 'input',
-
-      label: '客户名称',
-      value: draft.name,
-      placeholder: '公司全称，2-30 个字',
-      hint: '客户名称必填，不能与已有客户重名',
-      error: shown.name,
-    },
-    {
-      key: 'owner',
-      type: 'input',
-
-      label: '负责人',
-      value: draft.owner,
-      placeholder: '最多 10 个字',
-      hint: '商务对接人，可不填',
-      error: shown.owner,
-    },
-    {
-      key: 'level',
-      type: 'tags',
-      label: '客户等级',
-      options: CUSTOMER_LEVEL_OPTIONS.map((option) => option.value),
-      value: draft.level,
-      text: (value) => customerLevelLabel(value as CustomerLevel),
-      error: shown.level,
-    },
-    {
-      key: 'status',
-      type: 'tags',
-      label: '合作状态',
-      options: CUSTOMER_STATUS_OPTIONS.map((option) => option.value),
-      value: draft.status,
-      text: (value) => customerStatusLabel(value as CustomerStatus),
-      error: shown.status,
-    },
-    {
-      key: 'creditLimit',
-      type: 'input',
-      inputType: 'number',
-      label: '授信额度（元）',
-      value: draft.creditLimit,
-      placeholder: '0-5000000 之间，按元填',
-      hint: '含税授信上限，超出需走审批',
-      error: shown.creditLimit,
-    },
-    {
-      key: 'signedAt',
-      type: 'input',
-      inputType: 'date',
-      label: '签约日期',
-      value: draft.signedAt,
-      placeholder: '',
-      hint: '合同首次签署日期',
-      error: shown.signedAt,
-    },
-    {
-      key: 'note',
-      type: 'input',
-      inputType: 'textarea',
-      label: '合作备注',
-      value: draft.note,
-      placeholder: '合作背景、付款习惯，最多 200 个字',
-      hint: '多行文本，可不填',
-      error: shown.note,
-    },
-  ];
-
-  const onFieldChange = (key: string, value: string) => {
-    const merged = { ...draft, [key]: value } as CustomerDraft;
-    setDraft(merged);
-    if (attempted) setDraftErrors(validateCustomerDraft(merged, store.names(editingId)));
-  };
-
-  const save = async () => {
-    setAttempted(true);
-    const errors = validateCustomerDraft(draft, store.names(editingId));
-    setDraftErrors(errors);
-    if (!isCustomerDraftValid(errors) || saving) return;
+  const save = async (input: CustomerInput) => {
+    if (saving) return;
 
     setSaving(true);
     setSaveError('');
-    const input = toCustomerInput(draft);
-    const result =
-      editingId === ''
-        ? await store.addCustomer(input)
-        : await store.updateCustomer(editingId, input);
+    const result = editing
+      ? await store.updateCustomer(editing.id, input)
+      : await store.addCustomer(input);
     setSaving(false);
 
     if (!result) {
@@ -588,25 +531,36 @@ export default function CustomersPage({
         }
       />
 
-      {dialogVisible ? (
-        <Dialog
-          visible
-          header={editingId === '' ? '新建客户' : `编辑客户 · ${editingId}`}
-          footer={false}
-          width="520px"
-          onClose={closeDialog}
-        >
-          <FormSection
-            fields={formFields}
-            hint="编号与列表顺序不变，保存后更新日期刷新为今天"
-            error={saveError}
-            submitting={saving}
-            onChange={onFieldChange}
-            onSubmit={save}
-            onCancel={closeDialog}
-          />
-        </Dialog>
-      ) : null}
+      <CustomerFormDialog
+        visible={dialogVisible}
+        item={editing}
+        names={dialogNames}
+        relationOptions={relationOptions}
+        submitting={saving}
+        error={saveError}
+        hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+        onSubmit={save}
+        onCancel={closeDialog}
+      />
+
+      <Dialog
+        visible={batchVisible}
+        header="批量改合作状态"
+        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        onConfirm={applyBatchStatus}
+        onClose={() => setBatchVisible(false)}
+      >
+        <p className="tds-hint">选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。</p>
+        <TagPicker
+          label="合作状态"
+          options={batchChoices}
+          selected={batchValue}
+          text={(value) => customerStatusLabel(value as CustomerStatus)}
+          error={batchError}
+          inline
+          onPick={setBatchValue}
+        />
+      </Dialog>
     </>
   );
 }

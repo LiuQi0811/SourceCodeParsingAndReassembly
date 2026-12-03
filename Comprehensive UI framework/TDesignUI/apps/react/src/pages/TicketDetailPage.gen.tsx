@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
+import { TicketFormDialog } from '../components/gen/TicketFormDialog';
 import type { DetailField, FormSelectOption, DetailStatus } from '@tdesignui/ui-kit/contract';
 import {
+  DEFAULT_TICKET_FILTER,
+  fetchTickets,
   getTicket,
+  updateTicket,
+  type TicketInput,
   ticketPriorityLabel,
   ticketStatusLabel,
   ticketStatusTheme,
@@ -15,7 +20,7 @@ import {
 import { allows, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 
-/** 工单详情：只读；数据来自 getTicket（后端或样例），404 落到「不存在」 */
+/** 工单详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getTicket（后端或样例），404 落到「不存在」 */
 export interface TicketDetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
   extraFields?: DetailField[];
@@ -28,6 +33,8 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   const [item, setItem] = useState<TicketItem | null>(null);
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [error, setError] = useState('');
+  // 保存成功后加一，让下面的加载 effect 重新取这一条
+  const [reloadToken, setReloadToken] = useState(0);
 
   // 关联字段的名称：与列表页同一套降级策略，没有读权限就显示编号
   const auth = useAuth();
@@ -45,7 +52,6 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       alive = false;
     };
   }, [canReadCustomerId]);
-
   useEffect(() => {
     let alive = true;
     void getTicket(id)
@@ -62,7 +68,48 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, reloadToken]);
+
+  /*
+   * 编辑：与列表页共用同一个弹层（生成的 TicketFormDialog），字段和校验都没有第二份。
+   * 保存成功就重新取这一条，页面上看到的是服务端回来的值，不是本地草稿。
+   */
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
+  const [dialogNames, setDialogNames] = useState<readonly string[]>([]);
+
+  const openEdit = () => {
+    setSaveError('');
+    setDialogVisible(true);
+    void fetchTickets({ ...DEFAULT_TICKET_FILTER, page: 1, pageSize: 200 })
+      .then((page) => {
+        setDialogNames(page.rows.filter((row) => row.id !== item?.id).map((row) => row.title));
+      })
+      // 拉不到名单就不拦重名：宁可放过，也别让人连编辑都打不开
+      .catch(() => setDialogNames([]));
+  };
+
+  const save = async (input: TicketInput) => {
+    const current = item;
+    if (!current || saving) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const updated = await updateTicket(current.id, input);
+      if (!updated) {
+        setSaveError('保存失败，请稍后重试');
+        return;
+      }
+      setDialogVisible(false);
+      setReloadToken((token) => token + 1);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : '保存失败，请稍后重试');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const fields: DetailField[] = item
     ? [
@@ -88,14 +135,29 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   const allFields = [...fields, ...extraFields];
 
   return (
-    <DetailPage
-      title="工单详情"
-      subtitle="由 gen:feature 生成，只读查看；修改仍在列表页弹层里"
-      backLabel="返回列表"
-      fields={allFields}
-      status={status}
-      error={error}
-      onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/tickets'))}
-    />
+    <>
+      <DetailPage
+        title="工单详情"
+        subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
+        backLabel="返回列表"
+        actionLabel="编辑工单"
+        fields={allFields}
+        status={status}
+        error={error}
+        onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/tickets'))}
+        onAction={openEdit}
+      />
+
+      <TicketFormDialog
+        visible={dialogVisible}
+        item={item}
+        names={dialogNames}
+        submitting={saving}
+        error={saveError}
+        hint="保存后会重新读取这一条"
+        onSubmit={save}
+        onCancel={() => setDialogVisible(false)}
+      />
+    </>
   );
 }

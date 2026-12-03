@@ -11,18 +11,26 @@ import ErrorState from './ErrorState.vue';
  */
 const props = withDefaults(defineProps<DetailPageProps>(), {
   subtitle: '',
+  actionLabel: '',
   error: '',
   missingText: '这条记录不存在，可能已经被删除',
 });
 
-const emit = defineEmits<{ back: [] }>();
+const emit = defineEmits<{ back: []; action: [] }>();
 </script>
 
 <template>
   <section class="tds-detail">
     <div class="tds-detail-head">
       <PageHero :title="props.title" :subtitle="props.subtitle" align="left" />
-      <Button theme="default" variant="outline" @click="emit('back')">{{ props.backLabel }}</Button>
+      <div class="tds-detail-actions">
+        <Button v-if="props.actionLabel" theme="primary" @click="emit('action')">
+          {{ props.actionLabel }}
+        </Button>
+        <Button theme="default" variant="outline" @click="emit('back')">{{
+          props.backLabel
+        }}</Button>
+      </div>
     </div>
 
     <div v-if="props.status === 'loading'" class="tds-detail-loading">

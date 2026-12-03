@@ -7,6 +7,8 @@ import { ErrorState } from './ErrorState';
 
 export interface DetailPageReactProps extends DetailPageProps {
   onBack: () => void;
+  /** 标题右侧主操作（如「编辑」）；不传只有返回 */
+  onAction?: () => void;
 }
 
 /*
@@ -17,19 +19,28 @@ export function DetailPage({
   title,
   subtitle,
   backLabel,
+  actionLabel,
   fields,
   status,
   error,
   missingText = '这条记录不存在，可能已经被删除',
   onBack,
+  onAction,
 }: DetailPageReactProps): ReactNode {
   return (
     <section className="tds-detail">
       <div className="tds-detail-head">
         <PageHero title={title} subtitle={subtitle} align="left" />
-        <Button theme="default" variant="outline" onClick={onBack}>
-          {backLabel}
-        </Button>
+        <div className="tds-detail-actions">
+          {actionLabel ? (
+            <Button theme="primary" onClick={onAction}>
+              {actionLabel}
+            </Button>
+          ) : null}
+          <Button theme="default" variant="outline" onClick={onBack}>
+            {backLabel}
+          </Button>
+        </div>
       </div>
 
       {status === 'loading' ? (

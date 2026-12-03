@@ -365,6 +365,8 @@ export type TicketSource = (query: TicketQuery) => Promise<TicketPage>;
 /** 导出查询：和列表同一套筛选与排序，但不带分页 */
 export type TicketExportQuery = Omit<TicketQuery, 'page' | 'pageSize'>;
 export type TicketExportSource = (query: TicketExportQuery) => Promise<TicketItem[]>;
+/** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */
+export type TicketBatchPatch = Partial<Pick<TicketInput, 'priority' | 'status'>>;
 /** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */
 export type TicketWriter = {
   /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */
@@ -373,6 +375,9 @@ export type TicketWriter = {
   remove: (id: string) => Promise<unknown>;
   /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */
   removeMany?: (ids: string[]) => Promise<unknown>;
+  /** 批量改字段：后端有 PATCH /<集合> 才给；不传就逐条 patchOne */
+  patchMany?: (ids: string[], patch: TicketBatchPatch) => Promise<unknown>;
+  patchOne?: (id: string, patch: TicketBatchPatch) => Promise<unknown>;
 };
 
 export interface TicketSnapshot {
@@ -417,6 +422,11 @@ export interface TicketListStore {
    * 全部成功才返回 true，任何一条失败都整理成 false（错误文案在 snapshot.error）。
    */
   removeTickets: (ids: string[]) => Promise<boolean>;
+  /**
+   * 批量改枚举字段：有批量接口就一次 PATCH，后端 404 时逐条退回；
+   * 本地模式直接改内存并刷新「更新」日期；任何一条失败返回 false，本地不动。
+   */
+  patchTickets: (ids: string[], patch: TicketBatchPatch) => Promise<boolean>;
   /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */
   refresh: () => Promise<boolean>;
   /**
@@ -629,6 +639,37 @@ export function createTicketListStore(
     return ok;
   };
 
+  // 批量改字段的本地落法：枚举值替换 + 刷新「更新」日期，编号与位置不动
+  const applyPatchLocal = (ids: string[], patch: TicketBatchPatch, today = new Date()) => {
+    const wanted = new Set(ids);
+    const stamp = formatDate(today);
+    list = list.map((item) =>
+      wanted.has(item.id) ? { ...item, ...patch, updatedAt: stamp } : item,
+    );
+  };
+
+  // 没有批量接口时的退路：一条一条 PATCH；纯本地演示（writer 各方法都空转）也走这里落地
+  const runPatchEach = async (ids: string[], patch: TicketBatchPatch): Promise<boolean> => {
+    if (writer?.patchOne) {
+      for (const id of ids) {
+        try {
+          await writer.patchOne(id, patch);
+        } catch (cause) {
+          failWrite(cause);
+          return false;
+        }
+      }
+      okWrite();
+    }
+    if (source) {
+      await load();
+      return true;
+    }
+    applyPatchLocal(ids, patch);
+    emit();
+    return true;
+  };
+
   return {
     get: () => snapshot,
     subscribe: (listener) => {
@@ -814,6 +855,31 @@ export function createTicketListStore(
         return true;
       }
       return runEach(ids);
+    },
+    patchTickets: async (ids, patch) => {
+      if (ids.length === 0) return true;
+      // 有批量接口就一次 PATCH；后端没实现（404）或没给 writer 就逐条退回去
+      if (writer?.patchMany) {
+        try {
+          await writer.patchMany(ids, patch);
+        } catch (cause) {
+          const missing = cause instanceof HttpError && cause.status === 404;
+          if (!missing) {
+            failWrite(cause);
+            return false;
+          }
+          return runPatchEach(ids, patch);
+        }
+        okWrite();
+        if (source) {
+          await load();
+          return true;
+        }
+        applyPatchLocal(ids, patch);
+        emit();
+        return true;
+      }
+      return runPatchEach(ids, patch);
     },
     refresh: async () => {
       if (!source) return true;

@@ -14,6 +14,7 @@ import {
   CUSTOMER_STATUS_OPTIONS,
   type CustomerInput,
   type CustomerItem,
+  type CustomerBatchPatch,
   type CustomerPage,
   type CustomerQuery,
   type CustomerExportQuery,
@@ -133,6 +134,23 @@ export async function removeCustomer(id: string): Promise<void> {
 export async function removeCustomers(ids: string[]): Promise<number> {
   const payload = await api.del<{ deleted?: number } | undefined>(`${CUSTOMER_API_PATH}`, { ids });
   return payload?.deleted ?? ids.length;
+}
+
+/**
+ * 批量改字段：PATCH <path> + body { ids, patch }，只带要改的枚举字段。
+ * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
+ */
+export async function patchCustomers(ids: string[], patch: CustomerBatchPatch): Promise<number> {
+  const payload = await api.patch<{ updated?: number } | undefined>(`${CUSTOMER_API_PATH}`, {
+    ids,
+    patch,
+  });
+  return payload?.updated ?? ids.length;
+}
+
+/** 逐条改一条：批量接口不存在时 store 用它退回（只发 patch 里的字段） */
+export async function patchCustomer(id: string, patch: CustomerBatchPatch): Promise<unknown> {
+  return api.patch<unknown>(`${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`, patch);
 }
 
 /**

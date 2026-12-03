@@ -1,0 +1,174 @@
+import { useEffect, useState } from 'react';
+import { Dialog } from 'tdesign-react';
+import { FormSection } from '@tdesignui/ui-kit/react';
+import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import {
+  CUSTOMER_LEVEL_OPTIONS,
+  CUSTOMER_STATUS_OPTIONS,
+  createEmptyCustomerDraft,
+  isCustomerDraftValid,
+  toCustomerDraft,
+  toCustomerInput,
+  validateCustomerDraft,
+  customerLevelLabel,
+  customerStatusLabel,
+  type CustomerDraft,
+  type CustomerDraftErrors,
+  type CustomerInput,
+  type CustomerItem,
+  type CustomerLevel,
+  type CustomerStatus,
+} from '@tdesignui/demo-domain';
+
+export interface CustomerFormDialogProps {
+  visible: boolean;
+  /** 传了就按编辑回填，不传 / null 是新建 */
+  item?: CustomerItem | null;
+  /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+  names?: readonly string[];
+  /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+  relationOptions?: Record<string, readonly FormSelectOption[]>;
+  submitting?: boolean;
+  error?: string;
+  hint?: string;
+  onSubmit: (input: CustomerInput) => void;
+  onCancel: () => void;
+}
+
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ */
+export function CustomerFormDialog({
+  visible,
+  item = null,
+  names = [],
+  submitting = false,
+  error = '',
+  hint = '',
+  onSubmit,
+  onCancel,
+}: CustomerFormDialogProps) {
+  const [draft, setDraft] = useState<CustomerDraft>(createEmptyCustomerDraft);
+  const [errors, setErrors] = useState<CustomerDraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 没点过保存之前不标红：一打开就满屏错误很吓人
+  const shown = attempted ? errors : {};
+
+  // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+  useEffect(() => {
+    if (!visible) return;
+    // 打开瞬间对齐到入参：这是「属性 → 表单草稿」的同步，不是渲染派生
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft(item ? toCustomerDraft(item) : createEmptyCustomerDraft());
+    setErrors({});
+    setAttempted(false);
+  }, [visible, item]);
+
+  const formFields: FormField[] = [
+    {
+      key: 'name',
+      type: 'input',
+
+      label: '客户名称',
+      value: draft.name,
+      placeholder: '公司全称，2-30 个字',
+      hint: '客户名称必填，不能与已有客户重名',
+      error: shown.name,
+    },
+    {
+      key: 'owner',
+      type: 'input',
+
+      label: '负责人',
+      value: draft.owner,
+      placeholder: '最多 10 个字',
+      hint: '商务对接人，可不填',
+      error: shown.owner,
+    },
+    {
+      key: 'level',
+      type: 'tags',
+      label: '客户等级',
+      options: CUSTOMER_LEVEL_OPTIONS.map((option) => option.value),
+      value: draft.level,
+      text: (value) => customerLevelLabel(value as CustomerLevel),
+      error: shown.level,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '合作状态',
+      options: CUSTOMER_STATUS_OPTIONS.map((option) => option.value),
+      value: draft.status,
+      text: (value) => customerStatusLabel(value as CustomerStatus),
+      error: shown.status,
+    },
+    {
+      key: 'creditLimit',
+      type: 'input',
+      inputType: 'number',
+      label: '授信额度（元）',
+      value: draft.creditLimit,
+      placeholder: '0-5000000 之间，按元填',
+      hint: '含税授信上限，超出需走审批',
+      error: shown.creditLimit,
+    },
+    {
+      key: 'signedAt',
+      type: 'input',
+      inputType: 'date',
+      label: '签约日期',
+      value: draft.signedAt,
+      placeholder: '',
+      hint: '合同首次签署日期',
+      error: shown.signedAt,
+    },
+    {
+      key: 'note',
+      type: 'input',
+      inputType: 'textarea',
+      label: '合作备注',
+      value: draft.note,
+      placeholder: '合作背景、付款习惯，最多 200 个字',
+      hint: '多行文本，可不填',
+      error: shown.note,
+    },
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const next = { ...draft, [key]: value } as CustomerDraft;
+    setDraft(next);
+    if (attempted) setErrors(validateCustomerDraft(next, names));
+  };
+
+  const submit = () => {
+    setAttempted(true);
+    const nextErrors = validateCustomerDraft(draft, names);
+    setErrors(nextErrors);
+    if (!isCustomerDraftValid(nextErrors)) return;
+    onSubmit(toCustomerInput(draft));
+  };
+
+  if (!visible) return null;
+
+  return (
+    <Dialog
+      visible
+      header={item ? '编辑客户 · ' + item.id : '新建客户'}
+      footer={false}
+      width="520px"
+      onClose={onCancel}
+    >
+      <FormSection
+        fields={formFields}
+        error={error}
+        submitting={submitting}
+        hint={hint}
+        onChange={onFieldChange}
+        onSubmit={submit}
+        onCancel={onCancel}
+      />
+    </Dialog>
+  );
+}
