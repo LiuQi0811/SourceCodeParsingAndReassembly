@@ -3,6 +3,7 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		addGuestbookEntry,
+		canViewUserSpace,
 		deleteGuestbookEntry,
 		findUser,
 		findUserOrNull,
@@ -22,6 +23,10 @@
 		const owner = findUserOrNull(userId.value)
 		if (!owner) {
 			goMissingUser()
+			return
+		}
+		if (!canViewUserSpace(owner.id)) {
+			goMissingUser('该好友空间不可见')
 			return
 		}
 		user.value = owner

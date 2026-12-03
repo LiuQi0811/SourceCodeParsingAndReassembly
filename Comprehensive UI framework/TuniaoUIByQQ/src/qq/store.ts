@@ -303,6 +303,11 @@ export function isContact(id: string) {
 	return id !== 'me' && qqStore.contacts.some((u) => u.id === id)
 }
 
+/** 空间内容只对本人和好友开放；删除好友后旧空间链接不再展示内容 */
+export function canViewUserSpace(userId: string) {
+	return userId === 'me' || isContact(userId)
+}
+
 /** 某个人待处理的好友申请（用于资料页“同意申请”） */
 export function pendingRequestOf(userId: string) {
 	return qqStore.friendRequests.find((r) => r.user.id === userId && r.status === 'pending')

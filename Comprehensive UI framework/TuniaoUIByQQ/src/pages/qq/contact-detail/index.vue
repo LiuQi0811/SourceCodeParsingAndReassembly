@@ -468,7 +468,7 @@
 					<text class="detail-group__name">{{ group.name }}</text>
 				</view>
 			</view>
-			<view class="detail-zone" @tap="openZone">
+			<view v-if="isSelf || isFriend" class="detail-zone" @tap="openZone">
 				<tn-icon name="moments" size="16px" color="#12B7F5" />
 				<text class="detail-zone__text">{{ isSelf ? '进入我的 QQ 空间' : `进入 ${user.name} 的空间` }}</text>
 				<tn-icon name="right" size="13px" color="#C9CDD4" />

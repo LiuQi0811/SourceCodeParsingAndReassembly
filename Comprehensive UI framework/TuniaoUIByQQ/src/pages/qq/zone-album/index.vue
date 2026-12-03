@@ -7,6 +7,7 @@
 		deleteZonePhoto,
 		deleteZonePhotoComment,
 		deleteZonePhotos,
+		canViewUserSpace,
 		findUser,
 		findUserOrNull,
 		moveZonePhotos,
@@ -135,6 +136,10 @@
 		ownerId.value = options?.owner || 'me'
 		if (!findUserOrNull(ownerId.value)) {
 			goMissingUser()
+			return
+		}
+		if (!canViewUserSpace(ownerId.value)) {
+			goMissingUser('该好友空间不可见')
 			return
 		}
 		albumId.value = options?.id || ''
