@@ -38,7 +38,10 @@
 	const conv = computed(() => findConversation(convId.value))
 	const meta = computed(() => groupMetaOf(convId.value))
 
-	const members = computed(() => qqStore.contacts.slice(0, 8))
+	const members = computed(() =>
+		// 群资料页的成员预览与群成员页保持一致，已移出的成员不再出现在九宫格
+		qqStore.contacts.filter((user) => !meta.value.removed.includes(user.id)).slice(0, 8)
+	)
 
 	const memberTotal = computed(() => conv.value?.members || members.value.length + 1)
 
