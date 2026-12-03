@@ -106,6 +106,10 @@ export interface QQConversation {
 	noticeVersion?: number
 	/** 当前版本公告下已确认已读的成员 id（含 'me'），演示数据 */
 	noticeReadIds?: string[]
+	/** 上次在群里提醒查看公告的时间文案 */
+	noticeRemindAt?: string
+	/** 上次提醒对应的公告版本，用于判断这版公告是否已经提醒过 */
+	noticeRemindVersion?: number
 	/** 群号 */
 	groupNo?: string
 }

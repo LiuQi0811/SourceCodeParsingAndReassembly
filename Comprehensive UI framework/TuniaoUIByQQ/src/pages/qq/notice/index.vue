@@ -118,14 +118,33 @@
 		uni.showToast({ title: `已提醒 ${user.id === 'me' ? '我' : user.name}`, icon: 'none' })
 	}
 
+	/** 这版公告是否已经提醒过全体成员 */
+	const reminded = computed(() =>
+		conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
+	)
+	const remindLabel = computed(() => (reminded.value ? '再次提醒' : '提醒全体'))
+	const remindPanelLabel = computed(() =>
+		reminded.value ? '再次提醒全体成员' : '在群里提醒全体成员'
+	)
+
+	/** 3 秒内连点视为误触，避免刷屏 */
+	let lastRemindAt = 0
+
 	/** 在群里发 @全体成员 提醒查看公告，落到聊天页与消息列表预览 */
 	function remindAllInGroup() {
+		const now = Date.now()
+		if (now - lastRemindAt < 3000) {
+			uni.showToast({ title: '刚提醒过，请稍后再试', icon: 'none' })
+			return
+		}
+		const again = reminded.value
 		if (!remindAllNotice(convId.value)) {
 			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 			return
 		}
+		lastRemindAt = now
 		readOpen.value = false
-		uni.showToast({ title: '已在群里提醒全体成员', icon: 'none' })
+		uni.showToast({ title: again ? '已再次提醒全体成员' : '已在群里提醒全体成员', icon: 'none' })
 	}
 
 
@@ -239,10 +258,15 @@
 				</view>
 			</view>
 
+			<view v-if="reminded" class="notice-remind" @tap="remindAllInGroup">
+				<tn-icon name="time" size="12px" color="#8A9099" />
+				<text class="notice-remind__text">已于 {{ conv?.noticeRemindAt }} 在群里提醒全体成员</text>
+			</view>
+
 			<view class="notice-tip">
 				<tn-icon name="safe" size="13px" color="#8A9099" />
 				<text class="notice-tip__text">群公告仅本群成员可见，重要通知建议同时 @全体成员</text>
-				<text class="notice-tip__act" @tap="remindAllInGroup">提醒全体</text>
+				<text class="notice-tip__act" @tap="remindAllInGroup">{{ remindLabel }}</text>
 			</view>
 		</view>
 
@@ -337,7 +361,7 @@
 
 				<view class="notice-reader__foot">
 					<view class="notice-reader__btn" @tap="remindAllInGroup">
-						<text class="notice-reader__btn-text">在群里提醒全体成员</text>
+						<text class="notice-reader__btn-text">{{ remindPanelLabel }}</text>
 					</view>
 				</view>
 			</view>
@@ -737,6 +761,21 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.notice-remind {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		margin-top: 10px;
+		padding: 7px 10px;
+		border-radius: 8px;
+		background-color: var(--qq-card-2);
+	}
+
+	.notice-remind__text {
+		font-size: 10px;
+		color: var(--qq-text-3);
 	}
 
 	.notice-tip__act {

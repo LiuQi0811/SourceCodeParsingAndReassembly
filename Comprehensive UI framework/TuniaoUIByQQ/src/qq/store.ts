@@ -453,6 +453,8 @@ export function remindAllNotice(convId: string) {
 	})
 	conv.lastMessage = '你@了全体成员'
 	conv.time = nowTime()
+	conv.noticeRemindAt = nowTime()
+	conv.noticeRemindVersion = conv.noticeVersion || 0
 	return true
 }
 
