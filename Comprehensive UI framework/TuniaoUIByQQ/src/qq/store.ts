@@ -1953,7 +1953,11 @@ export function editMoment(
 
 /* ---------------- QQ 空间访客与留言板 ---------------- */
 
-export const zoneVisitorTotal = computed(() => zoneVisitorBaseTotal + qqStore.zoneVisitors.length)
+const visibleZoneVisitors = computed(() =>
+	qqStore.zoneVisitors.filter((visitor) => visitor.userId === 'me' || isContact(visitor.userId))
+)
+
+export const zoneVisitorTotal = computed(() => zoneVisitorBaseTotal + visibleZoneVisitors.value.length)
 
 /** 某个空间展示的总访客数：本人用真实演示数据，好友空间用 QQ 号生成稳定的演示数值 */
 export function zoneVisitorTotalOf(userId: string) {
@@ -1964,7 +1968,7 @@ export function zoneVisitorTotalOf(userId: string) {
 }
 
 export const todayVisitorCount = computed(
-	() => qqStore.zoneVisitors.filter((visitor) => visitor.day === '今天').length
+	() => visibleZoneVisitors.value.filter((visitor) => visitor.day === '今天').length
 )
 
 /* ---------------- QQ 空间相册 ---------------- */
@@ -2450,14 +2454,16 @@ export const zoneVisitorGroups = computed(() => {
 	return order
 		.map((day) => ({
 			day,
-			list: qqStore.zoneVisitors.filter((visitor) => visitor.day === day),
+			list: visibleZoneVisitors.value.filter((visitor) => visitor.day === day),
 		}))
 		.filter((group) => group.list.length)
 })
 
 /** 某个用户空间的留言，按存储顺序展示 */
 export function guestbookOf(userId: string): QQGuestbookEntry[] {
-	return qqStore.zoneBoards[userId] || []
+	return (qqStore.zoneBoards[userId] || []).filter(
+		(entry) => entry.userId === 'me' || isContact(entry.userId)
+	)
 }
 
 /** 留言板上“今天”的留言数 */
