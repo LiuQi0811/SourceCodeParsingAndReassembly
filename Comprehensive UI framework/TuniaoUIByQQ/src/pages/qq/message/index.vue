@@ -16,6 +16,7 @@
 	const statusBarHeight = ref(0)
 	const showActions = ref(false)
 	const swipeOpenId = ref('')
+	const deleteTarget = ref<QQConversation | null>(null)
 
 	function showMissingNotice() {
 		const notice = takeMissingNotice()
@@ -72,8 +73,7 @@
 	function onSwipe(option: any, conv: QQConversation) {
 		const text = option?.text || ''
 		if (text === '删除') {
-			removeConversation(conv.id)
-			uni.showToast({ title: '已删除该会话', icon: 'none' })
+			askDeleteConversation(conv)
 			return
 		}
 		if (text.includes('置顶')) {
@@ -82,6 +82,23 @@
 			return
 		}
 		if (text.includes('免打扰')) toggleMute(conv.id)
+	}
+
+	function askDeleteConversation(conv: QQConversation) {
+		deleteTarget.value = conv
+	}
+
+	function closeDeleteConversation() {
+		deleteTarget.value = null
+	}
+
+	function doDeleteConversation() {
+		const conv = deleteTarget.value
+		if (!conv) return
+		closeDeleteConversation()
+		swipeOpenId.value = ''
+		removeConversation(conv.id)
+		uni.showToast({ title: '已删除该会话', icon: 'none' })
 	}
 
 	function onAction(key: string) {
@@ -214,6 +231,23 @@
 					</view>
 				</view>
 				<view class="action-sheet__cancel" @tap="showActions = false">取消</view>
+			</view>
+		</view>
+
+		<view v-if="deleteTarget" class="msg-delete-mask" @tap="closeDeleteConversation">
+			<view class="msg-delete-confirm" @tap.stop>
+				<text class="msg-delete-confirm__title">删除会话</text>
+				<text class="msg-delete-confirm__sub">
+					确定删除「{{ deleteTarget.name }}」的会话吗？演示快照中的会话记录也会一并移除。
+				</text>
+				<view class="msg-delete-confirm__btns">
+					<view class="msg-delete-confirm__btn" @tap="closeDeleteConversation">
+						<text class="msg-delete-confirm__btn-text">取消</text>
+					</view>
+					<view class="msg-delete-confirm__btn msg-delete-confirm__btn--danger" @tap="doDeleteConversation">
+						<text class="msg-delete-confirm__btn-text msg-delete-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
 			</view>
 		</view>
 
@@ -384,6 +418,78 @@
 
 	.msg-empty {
 		padding: 60px 0;
+	}
+
+	.msg-delete-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.msg-delete-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.msg-delete-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.msg-delete-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.msg-delete-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.msg-delete-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.msg-delete-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.msg-delete-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.msg-delete-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 	/* 加号菜单 */
