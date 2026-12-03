@@ -3,6 +3,7 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		findConversation,
+		findUserOrNull,
 		groupAlbumsOf,
 		groupCheckinOf,
 		groupMetaOf,
@@ -39,7 +40,13 @@
 	const conv = computed(() => findConversation(convId.value))
 	const meta = computed(() => groupMetaOf(convId.value))
 
-	const adminRows = computed(() => meta.value.admins.flatMap((id) => qqStore.contacts.filter((u) => u.id === id)))
+	// 管理员可能已不再是好友，但仍属于群；优先从全量已知用户取，避免管理员区整块消失
+	const adminRows = computed(() =>
+		meta.value.admins.flatMap((id) => {
+			const user = findUserOrNull(id)
+			return user ? [user] : []
+		})
+	)
 
 	const todoPending = computed(() => groupTodosOf(convId.value).filter((t) => !t.joined).length)
 	const voteActive = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed).length)
