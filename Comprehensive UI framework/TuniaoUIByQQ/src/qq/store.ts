@@ -366,6 +366,8 @@ export function removeGroupMember(convId: string, userId: string) {
 	meta.admins = meta.admins.filter((id) => id !== userId)
 	const conv = findConversation(convId)
 	if (conv && conv.members && conv.members > 1) conv.members -= 1
+	// 被移出成员如果原本完成过群待办、投过群投票，从参与者名单里去掉并同步累计数
+	detachMemberFromGroupActivity(convId, userId)
 	if (!conv) return
 	const user = findUserOrNull(userId)
 	const text = `你已将「${user?.name || '该成员'}」移出群聊`
@@ -444,6 +446,27 @@ export function sendGroupFileMessage(convId: string, file: QQGroupFile) {
 
 /* ---------------- 群互动 ---------------- */
 
+/** 成员离开群后，把它从群待办完成名单、群投票选项名单里摘掉，并同步累计人数与票数 */
+function detachMemberFromGroupActivity(convId: string, userId: string) {
+	for (const todo of qqStore.groupTodos) {
+		if (todo.convId !== convId || !todo.doneIds || !todo.doneIds.includes(userId)) continue
+		todo.doneIds = todo.doneIds.filter((id) => id !== userId)
+		todo.doneCount = Math.max(0, todo.doneCount - 1)
+		syncTodoChatCards(todo)
+	}
+	for (const vote of qqStore.groupVotes) {
+		if (vote.convId !== convId) continue
+		let changed = false
+		for (const option of vote.options) {
+			if (!option.voters || !option.voters.includes(userId)) continue
+			option.voters = option.voters.filter((id) => id !== userId)
+			option.votes = Math.max(0, option.votes - 1)
+			changed = true
+		}
+		if (changed) syncVoteChatCards(vote)
+	}
+}
+
 export function groupTodosOf(convId: string): QQGroupTodo[] {
 	return qqStore.groupTodos.filter((t) => t.convId === convId)
 }
@@ -460,6 +483,7 @@ export function addGroupTodo(convId: string, title: string, due: string) {
 		done: false,
 		joined: false,
 		doneCount: 0,
+		doneIds: [],
 		memberBase: findConversation(convId)?.members || 1,
 		createdAt: '刚刚',
 	}
@@ -493,6 +517,10 @@ export function toggleGroupTodo(todoId: string) {
 	todo.joined = !todo.joined
 	todo.done = todo.joined
 	todo.doneCount = Math.max(0, todo.doneCount + (todo.joined ? 1 : -1))
+	const doneIds = todo.doneIds || (todo.doneIds = [])
+	const index = doneIds.indexOf('me')
+	if (todo.joined && index < 0) doneIds.push('me')
+	if (!todo.joined && index >= 0) doneIds.splice(index, 1)
 	syncTodoChatCards(todo)
 	return todo.joined
 }
@@ -544,7 +572,7 @@ export function createGroupVote(
 		id: uid('vote'),
 		convId,
 		title: text,
-		options: options.map((o, i) => ({ id: `${uid('vo')}-${i}`, text: o, votes: 0 })),
+		options: options.map((o, i) => ({ id: `${uid('vo')}-${i}`, text: o, votes: 0, voters: [] })),
 		creatorId: 'me',
 		createdAt: '刚刚',
 		deadline,
@@ -582,6 +610,8 @@ export function voteGroupPoll(voteId: string, optionId: string) {
 	const option = vote.options.find((o) => o.id === optionId)
 	if (!option) return false
 	option.votes += 1
+	const voters = option.voters || (option.voters = [])
+	if (!voters.includes('me')) voters.push('me')
 	vote.myVote = optionId
 	syncVoteChatCards(vote)
 	return true

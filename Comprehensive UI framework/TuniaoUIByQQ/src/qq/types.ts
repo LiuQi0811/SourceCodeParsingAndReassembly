@@ -384,6 +384,8 @@ export interface QQGroupTodo {
 	joined: boolean
 	/** 群内完成人数 */
 	doneCount: number
+	/** 已完成成员 id（演示名单，只覆盖页面上出现过的成员），移出成员时用于精确扣减 */
+	doneIds?: string[]
 	/** 创建时的群人数，作为历史进度分母；缺省时回退到当前成员 + 已移出成员 */
 	memberBase?: number
 	createdAt: string
@@ -394,6 +396,8 @@ export interface QQGroupVoteOption {
 	id: string
 	text: string
 	votes: number
+	/** 投过该选项的成员 id（演示名单），移出成员时用于精确扣减 */
+	voters?: string[]
 }
 
 /** 群投票 */
