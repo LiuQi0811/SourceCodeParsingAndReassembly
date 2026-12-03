@@ -99,6 +99,16 @@
 		count: number
 		photoIds: string[]
 	} | null>(null)
+	/** 删除照片 / 评论共用的页面内确认状态 */
+	const confirmState = ref<{
+		kind: 'batch' | 'photo' | 'comment'
+		title: string
+		content: string
+		confirmText: string
+		ids?: string[]
+		photo?: QQZonePhoto
+		comment?: QQComment
+	} | null>(null)
 	/** 来源端「已恢复」条的照片缩略图，直接在当前相册解析 */
 	const restoredConfirmPhotos = computed(() => {
 		const target = restoredConfirm.value
@@ -1181,20 +1191,13 @@
 		const content = relatedPhotoCount
 			? `选中的 ${count} 张照片里有 ${relatedPhotoCount} 张被说说引用。删除后照片墙上的相关说说入口会消失，说说里的图片仍会保留。确定删除吗？`
 			: `确定删除选中的 ${count} 张照片吗？封面会自动落到剩余第一张。`
-		uni.showModal({
+		confirmState.value = {
+			kind: 'batch',
 			title: '删除照片',
 			content,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm || !album.value) return
-				const deleted = deleteZonePhotos(ownerId.value, album.value.id, selectedIds.value)
-				if (!deleted) return
-				refreshLastMoveUndo()
-				uni.showToast({ title: `已删除 ${deleted} 张照片`, icon: 'none' })
-				exitSelectMode()
-				if (!album.value?.photos.length) manageMode.value = false
-			},
-		})
+			confirmText: '删除',
+			ids: [...selectedIds.value]
+		}
 	}
 
 	function confirmDelete(photo: QQZonePhoto) {
@@ -1203,22 +1206,52 @@
 		const content = relatedCount
 			? `这张照片正被 ${relatedCount} 条说说引用。删除后照片墙上的相关说说入口会消失，说说里的图片仍会保留。确定删除吗？`
 			: '确定从相册里删除这张照片吗？'
-		uni.showModal({
+		confirmState.value = {
+			kind: 'photo',
 			title: '删除照片',
 			content,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm || !album.value) return
-				if (deleteZonePhoto(ownerId.value, album.value.id, photo.id)) {
-					refreshLastMoveUndo()
-					uni.showToast({ title: '照片已删除', icon: 'none' })
-					if (!album.value?.photos.length) {
-						manageMode.value = false
-						exitSelectMode()
-					}
+			confirmText: '删除',
+			photo
+		}
+	}
+
+	function closeDeleteConfirm() {
+		confirmState.value = null
+	}
+
+	function doConfirmDelete() {
+		const target = confirmState.value
+		const current = album.value
+		if (!target || !current) return
+		confirmState.value = null
+		if (target.kind === 'batch') {
+			const deleted = deleteZonePhotos(ownerId.value, current.id, target.ids || [])
+			if (!deleted) return
+			refreshLastMoveUndo()
+			uni.showToast({ title: `已删除 ${deleted} 张照片`, icon: 'none' })
+			exitSelectMode()
+			if (!album.value?.photos.length) manageMode.value = false
+			return
+		}
+		if (target.kind === 'photo') {
+			if (!target.photo) return
+			if (deleteZonePhoto(ownerId.value, current.id, target.photo.id)) {
+				refreshLastMoveUndo()
+				uni.showToast({ title: '照片已删除', icon: 'none' })
+				if (!album.value?.photos.length) {
+					manageMode.value = false
+					exitSelectMode()
 				}
-			},
-		})
+			}
+			return
+		}
+		if (target.kind === 'comment' && target.comment) {
+			const photo = commentPhoto.value
+			if (!photo) return
+			if (deleteZonePhotoComment(ownerId.value, current.id, photo.id, target.comment.id)) {
+				uni.showToast({ title: '评论已删除', icon: 'none' })
+			}
+		}
 	}
 
 	function openPicker() {
@@ -1299,24 +1332,13 @@
 
 	function removeComment(comment: QQComment) {
 		if (!album.value || !commentPhoto.value) return
-		uni.showModal({
+		confirmState.value = {
+			kind: 'comment',
 			title: '删除评论',
 			content: '确定删除这条评论吗？',
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm || !album.value || !commentPhoto.value) return
-				if (
-					deleteZonePhotoComment(
-						ownerId.value,
-						album.value.id,
-						commentPhoto.value.id,
-						comment.id
-					)
-				) {
-					uni.showToast({ title: '评论已删除', icon: 'none' })
-				}
-			},
-		})
+			confirmText: '删除',
+			comment
+		}
 	}
 </script>
 
@@ -2454,6 +2476,24 @@
 				action-text="返回"
 				@action="goBack()"
 			/>
+		</view>
+
+		<!-- 删除照片 / 评论确认：页面内面板，避免系统弹窗遮住相册与评论 -->
+		<view v-if="confirmState" class="album-confirm-mask" @tap="closeDeleteConfirm">
+			<view class="album-confirm" @tap.stop>
+				<text class="album-confirm__title">{{ confirmState.title }}</text>
+				<text class="album-confirm__sub">{{ confirmState.content }}</text>
+				<view class="album-confirm__btns">
+					<view class="album-confirm__btn" @tap="closeDeleteConfirm">
+						<text class="album-confirm__btn-text">取消</text>
+					</view>
+					<view class="album-confirm__btn album-confirm__btn--danger" @tap="doConfirmDelete">
+						<text class="album-confirm__btn-text album-confirm__btn-text--danger">
+							{{ confirmState.confirmText }}
+						</text>
+					</view>
+				</view>
+			</view>
 		</view>
 
 		<view
@@ -4335,6 +4375,78 @@
 			opacity: 1;
 			transform: translateY(0);
 		}
+	}
+
+	.album-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12600;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.album-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.album-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.album-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.album-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.album-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.album-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 	.album-comment-mask {
