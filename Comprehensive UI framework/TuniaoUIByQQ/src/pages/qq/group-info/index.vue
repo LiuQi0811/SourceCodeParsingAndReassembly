@@ -58,6 +58,29 @@
 
 	const notice = computed(() => conv.value?.notice || '暂无群公告')
 
+	/** 公告作者与时间，编辑过就显示本人 */
+	const noticeMeta = computed(() => {
+		if (conv.value?.noticeOwner === 'me') return '江屿 · ' + (conv.value?.noticeUpdatedAt || '刚刚')
+		const author = convId.value === 'c5' ? '许嘉树 · 管理员' : '林嘉禾 · 群主'
+		return `${author} · 今天 09:30`
+	})
+
+	/** 公告已读进度：初始演示公告按 75% 模拟，编辑后只统计真实确认名单 */
+	const noticeVersion = computed(() => conv.value?.noticeVersion || 0)
+	const noticeReadCount = computed(() => {
+		const total = conv.value?.members || 0
+		if (noticeVersion.value === 0) return Math.max(0, total - Math.ceil(total * 0.25))
+		return Math.min(total, (conv.value?.noticeReadIds || []).length)
+	})
+	const noticeReadPercent = computed(() => {
+		const total = conv.value?.members || 0
+		if (!total) return 0
+		return Math.round((noticeReadCount.value / total) * 100)
+	})
+	const noticeReminded = computed(
+		() => conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
+	)
+
 	const files = computed(() => groupFilesOf(convId.value).slice(0, 3))
 
 	const todoPending = computed(() => groupTodosOf(convId.value).filter((t) => !t.joined).length)
@@ -160,10 +183,20 @@
 			<view class="group-card__head">
 				<tn-icon name="notice-fill" size="15px" color="#12B7F5" />
 				<text class="group-card__title">群公告</text>
-				<text class="group-card__extra">林嘉禾 · 今天 09:30</text>
+				<text class="group-card__extra">{{ noticeMeta }}</text>
 				<tn-icon name="right" size="11px" color="#C2C6CC" />
 			</view>
 			<text class="group-notice">{{ notice }}</text>
+			<view class="group-notice__status">
+				<view class="group-notice__bar">
+					<view class="group-notice__fill" :style="{ width: `${noticeReadPercent}%` }" />
+				</view>
+				<view class="group-notice__row">
+					<text class="group-notice__read">已读 {{ noticeReadCount }} / {{ conv?.members || 0 }}</text>
+					<text v-if="noticeReminded" class="group-notice__remind">已于 {{ conv?.noticeRemindAt }} 提醒全体</text>
+					<text v-else class="group-notice__hint">尚未提醒全体</text>
+				</view>
+			</view>
 		</view>
 
 		<!-- 群成员 -->
@@ -421,6 +454,48 @@
 		margin-left: auto;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.group-notice__status {
+		margin-top: 9px;
+		padding-top: 9px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.group-notice__bar {
+		height: 3px;
+		border-radius: 2px;
+		background-color: var(--qq-line);
+		overflow: hidden;
+	}
+
+	.group-notice__fill {
+		height: 100%;
+		border-radius: 2px;
+		background: linear-gradient(90deg, #12b7f5, #4fc3ff);
+		transition: width 0.25s ease;
+	}
+
+	.group-notice__row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 7px;
+	}
+
+	.group-notice__read {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.group-notice__remind {
+		font-size: 10px;
+		color: #12b7f5;
+	}
+
+	.group-notice__hint {
+		font-size: 10px;
+		color: var(--qq-text-4);
 	}
 
 	.group-notice {
