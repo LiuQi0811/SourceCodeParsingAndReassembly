@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，401 个用例）
+npm test                          # 跑全部单测（三个 project，426 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -255,7 +255,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 实测：ui-kit 两端各 6 条用例（藏一列后表头只剩两列且标题 `2/3`；勾选回传列 key、只剩一列时该列 `disabled`；`columnOrder` 决定表头顺序、没进顺序表的列保持原序；上移/下移回传 `key` 与方向、两端按钮置灰；`columnWidths` 同时落到 `colgroup` 与表头；拖动中即时预览、松手才回传一次宽度）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（393 用例），两端 dev 模块 `200`。
 
-边界：列顺序与列宽按业务整体记，不分用户；链接里带 `hide` / `cols` / `widths` 时以链接为准（见下一节「列设置进 URL」），没带才用本机记录；列宽夹在 64–640px，拖不出两位数以下的缝；设置存在各自浏览器里，换设备/换浏览器不同步；「导出只导可见列（并按可见顺序）」是本轮口径，若业务上要求「导出全字段」需要再改。
+边界：列顺序与列宽按业务整体记（后来升级成「跟账号同步」，见「列设置跟着账号走」）；链接里带 `hide` / `cols` / `widths` 时以链接为准（见下一节「列设置进 URL」），没带才用本机（或账号上的）记录；列宽夹在 64–640px，拖不出两位数以下的缝；「导出只导可见列（并按可见顺序）」是本轮口径，若业务上要求「导出全字段」需要再改。
 
 ### 服务端导出：筛选与排序交给后端，一次拿全量
 
@@ -329,7 +329,23 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 实测：shared 侧 6 条用例（无参数回 `null`；未知列/重复列丢弃且 `amount:12`→64、`status:9999`→640、`title:200.4`→200；默认视图不写参数；`read`/`to` 往返一致；`normalizeColumnOrder` 补末尾；`toQueryString` 与参数顺序无关且中文正确编码）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（407 用例，22 个 test 文件），两端 dev 模块 `200`。
 
-边界：列参数按「当前 spec 的列」校验，换一个业务或改 spec 后老链接里的旧列会被丢掉（这是有意的，不比不存在的列）；三个参数走逗号分隔，列名里若含逗号/冒号会错位——列 key 由生成器从字段名派生，不含这两个字符；本机存储仍按业务整体记、不分用户，「链接优先」只解决分享，不解决多账号同机。
+边界：列参数按「当前 spec 的列」校验，换一个业务或改 spec 后老链接里的旧列会被丢掉（这是有意的，不比不存在的列）；三个参数走逗号分隔，列名里若含逗号/冒号会错位——列 key 由生成器从字段名派生，不含这两个字符；本机存储仍按业务整体记，多账号同机、换设备的问题留给下一节。
+
+### 列设置跟着账号走：换台机器、清了缓存还是这张表
+
+上一节的落点是「本机」：同一个浏览器里刷新能复现，但换台电脑、清一次缓存、或者同一台机器换个人登录，看到的又是默认十几列。列设置是「我的视角」，该跟账号走：
+
+- **优先级四层**：链接 > 账号偏好（远端）> 本机存储 > 默认。链接是别人明确给你的意图（分享一条带 `hide=` 的链接就该看到那一组）；账号是「我」的视角；本机是没登录 / 没后端时的兜底。三层都不在时才用默认。
+- `packages/shared/src/preferences.ts` 收口远端读写：`readRemotePreference(key, version)` / `writeRemotePreference(key, version, value)`，打 `GET` / `PUT /me/preferences/<key>`，壳是 `{ version, value }`。**没配后端就一次请求都不发**（直接 `null` / `false`）；`404`（没存过）、`401`、版本不符、网络失败一律当「没存过」，写失败只返回 `false` 不抛——同步是锦上添花，不能把页面拦住。
+- `columnView.ts` 补 `toColumnView(value, keys)`：从任意 JSON 还原列设置并归一到和 URL 同一套规则（未知列丢、重复列去重、顺序补齐、宽度夹 64–640），结构不对返 `null`。远端返回的是不可信 JSON，这道守卫是最后一道防线。
+- **一个复合键，不是三个键**：`columnViewPreferenceKey(fileBase)` → `column-view:tickets`，一次 GET/PUT 装下显隐 + 顺序 + 宽度。按三个键同步要 3 次请求，拖动一次列宽就得发三次，chatty 且容易一半成功。
+- 页面接线两端一致：挂载时拉一次（**链接带了视图参数就跳过**）；用户已经手动改过列设置（`viewTouched`）就别让晚到的远端值盖掉；三个 setter 里本机照旧写，再异步同步远端。
+- 假后端：`GET /me/preferences/<key>` 有则 `200 { version, value }`、无则 `404`；`PUT` 同一路径存进按 `userId` 分开的 `Map`，`DELETE` 清掉。**只要求登录，不看集合写权限**——视图是「我的读偏好」，不是改业务数据，`viewer` 也该能存自己的列。
+- 远端偏好只在挂载时拉一次，不订阅、不轮询：它是「上次的视角」，不是实时数据。
+
+实测：Vue（admin）取消勾选「处理备注」→ URL 变 `?hide=note`、mock 落一条 `PUT /me/preferences/column-view%3Atickets`；把 `localStorage` 的 `tds-*` 全清掉、连 `tds-auth` 一起清、重新登录 admin → 列设置仍是 `10/11`，而本地已经**没有任何** `tds-columns` 记录，来源只剩服务端。`viewer` 登录看到默认 `11/11`（自己没存过），勾掉「负责人」也能保存（`PUT` 200，不带 `tickets:write` 权限），刷新后保持 `10/11`。React（admin）：清空本地存储后打开 `/tickets`，直接是 `9/11`（`note` + `owner`）——正是 Vue 那边存下的同一份账号偏好，跨框架、跨端一致；带 `?hide=...` 的链接依然链接优先。单测新增 7 条（偏好读写 4 条：有后端取值 / 版本不符·结构不对·404 都当没存过 / 写失败不抛 / 没后端零请求；列视图还原 3 条：未知列坏宽度、结构不对返 null、偏好键按业务分开）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（426 用例，23 个 test 文件），两端 dev 模块 `200`。
+
+边界：偏好只跟账号，不跟角色也不跟设备——同一账号在两台机器上是同一份；改结构靠 `version` 丢弃旧值（不是迁移）；不做实时同步，另一台机器改了要刷新才拿到；界面没有「恢复默认」入口（现在只能调接口 `DELETE` 或换账号）；后端不支持 `/me/preferences/:key` 时静默失败、退回本机，不会提示「同步未开启」；偏好体不做大小限制，真存大对象得在网关层限。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -786,18 +802,18 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView）                                  | 964  | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1051 | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2887 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2033 | props 契约单一来源，渲染各写一份 |
-| 单测（22 个 test 文件，419 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4731 | 只测 packages，两端共用          |
+| 单测（23 个 test 文件，426 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4810 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 731  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2346 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2386 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2408 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2454 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5137 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6850 行 + 4731 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5267 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6937 行 + 4810 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 98 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 84 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -827,7 +843,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是乐观更新与冲突处理、refresh token、字段级权限、i18n、e2e；列表侧多列排序已补上；再往下是列宽/显隐/顺序进 URL 与多用户偏好。
+- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是乐观更新与冲突处理、refresh token、字段级权限、i18n、e2e；列表侧多列排序、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
 - **服务端导出**已接上（`GET /<集合>/export` + `exportSource`），但产物仍是前端拼的 CSV：后端要直接出带中文表头的文件，得先定字段标签协议并把列设置传过去；几十万行还要改成异步任务 + 下载链接。关联字段（`type: 'relation'`）只做单选 + 一次拉 100 条候选，没有远程搜索、多选与级联；详情页只读，改仍在列表弹层。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。

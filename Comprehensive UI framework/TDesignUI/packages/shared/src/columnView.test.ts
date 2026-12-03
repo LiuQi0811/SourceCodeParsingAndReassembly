@@ -3,8 +3,10 @@ import {
   COLUMN_WIDTH_MAX,
   COLUMN_WIDTH_MIN,
   clampColumnWidth,
+  columnViewPreferenceKey,
   normalizeColumnOrder,
   readColumnView,
+  toColumnView,
   toColumnViewQuery,
   toQueryString,
 } from './columnView';
@@ -74,5 +76,31 @@ describe('列视图状态：URL 读写', () => {
       toQueryString({ cols: 'amount,title,status', hide: 'status' }),
     );
     expect(toQueryString({ keyword: '中文 空格' })).toContain('keyword=%E4%B8%AD%E6%96%87%20');
+  });
+});
+
+describe('列视图状态：从账号偏好还原', () => {
+  it('未知列、坏列宽一律丢掉，顺序按当前列补齐', () => {
+    const view = toColumnView(
+      { hidden: ['amount', 'nope', 'amount'], order: ['status', 'gone'], widths: { title: 99.6 } },
+      KEYS,
+    );
+    expect(view).not.toBeNull();
+    expect(view!.hidden).toEqual(['amount']);
+    expect(view!.order).toEqual(['status', 'title', 'amount']);
+    expect(view!.widths).toEqual({ title: 100 });
+  });
+
+  it('结构不对就当没存过：返回 null 让调用方回落本机存储', () => {
+    expect(toColumnView(null, KEYS)).toBeNull();
+    expect(toColumnView('hide=amount', KEYS)).toBeNull();
+    expect(toColumnView(['amount'], KEYS)).toBeNull();
+    expect(toColumnView({}, KEYS)).toBeNull();
+    expect(toColumnView({ pages: 2 }, KEYS)).toBeNull();
+  });
+
+  it('偏好键按业务分开，两张表互不覆盖', () => {
+    expect(columnViewPreferenceKey('tickets')).toBe('column-view:tickets');
+    expect(columnViewPreferenceKey('customers')).not.toBe(columnViewPreferenceKey('tickets'));
   });
 });

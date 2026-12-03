@@ -85,8 +85,56 @@ export function readColumnView(
   };
 }
 
-/** 写回 URL：只写非默认值，默认视图的链接保持干净 */
-export function toColumnViewQuery(
+/**
+ * 从任意 JSON 还原列设置（账号偏好、手写层存的视图都走这里）。
+ * 结构与 URL 参数同一套规则：未知列丢掉、顺序补齐、列宽夹到区间；
+ * 三段一个都没给就当「没存过」，返回 null 让调用方回落到本机存储。
+ */
+export function toColumnView(value: unknown, keys: readonly string[]): ColumnView | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const rawHidden = record.hidden;
+  const rawOrder = record.order;
+  const rawWidths = record.widths;
+  if (!Array.isArray(rawHidden) && !Array.isArray(rawOrder) && typeof rawWidths !== 'object') {
+    return null;
+  }
+
+  const known = new Set(keys);
+  const hidden = Array.isArray(rawHidden)
+    ? [
+        ...new Set(
+          rawHidden.filter((key): key is string => typeof key === 'string' && known.has(key)),
+        ),
+      ]
+    : [];
+
+  const widths: Record<string, number> = {};
+  if (typeof rawWidths === 'object' && rawWidths !== null && !Array.isArray(rawWidths)) {
+    for (const [key, width] of Object.entries(rawWidths as Record<string, unknown>)) {
+      if (!known.has(key) || !isColumnWidth(width)) continue;
+      widths[key] = clampColumnWidth(width);
+    }
+  }
+
+  return {
+    hidden,
+    order: normalizeColumnOrder(
+      Array.isArray(rawOrder)
+        ? rawOrder.filter((key): key is string => typeof key === 'string')
+        : [],
+      keys,
+    ),
+    widths,
+  };
+}
+
+/** 账号偏好的键：按业务（fileBase）分开存，两张表互不覆盖 */
+export function columnViewPreferenceKey(fileBase: string): string {
+  return `column-view:${fileBase}`;
+}
+
+/** 写回 URL：只写非默认值，默认视图的链接保持干净 */ export function toColumnViewQuery(
   view: ColumnView,
   keys: readonly string[],
 ): Record<string, string> {

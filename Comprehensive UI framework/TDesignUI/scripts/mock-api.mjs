@@ -186,6 +186,12 @@ const state = Object.fromEntries(
   }),
 );
 
+/**
+ * 账号偏好：按 userId 存一份 JSON（列设置这类「我的视角」）。
+ * 重启即清空——演示环境不需要持久化，真后端换成一张 preferences 表即可。
+ */
+const preferences = new Map();
+
 const json = (res, status, body) => {
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
@@ -322,6 +328,36 @@ const server = createServer(async (req, res) => {
       return user ? json(res, 200, publicUser(user)) : json(res, 401, { message: '登录态无效' });
     }
     if (req.method === 'POST' && id === 'logout') return json(res, 204, undefined);
+    return json(res, 404, { message: `没有这个接口：${path}` });
+  }
+
+  // ---------------------------- 账号偏好（列设置等） ----------------------------
+  // GET /me/preferences/<key> → 200 { version, value } / 404「没存过」
+  // PUT 同一路径 + { version, value } → 200；只要求登录，不要求集合写权限（viewer 也能存自己的视角）
+  if (resource === 'me' && id === 'preferences') {
+    const user = currentUser(req);
+    if (!user) return json(res, 401, { message: '请先登录' });
+    const key = decodeURIComponent(path.split('/')[3] ?? '');
+    if (!key) return json(res, 400, { message: '偏好键不能为空' });
+    const saved = preferences.get(user.id) ?? {};
+    if (req.method === 'GET') {
+      return saved[key] === undefined
+        ? json(res, 404, { message: '没有存过' })
+        : json(res, 200, saved[key]);
+    }
+    if (req.method === 'PUT' || req.method === 'POST') {
+      const body = await readBody(req);
+      if (!body || typeof body !== 'object' || typeof body.version !== 'number') {
+        return json(res, 400, { message: '偏好体要 { version, value }' });
+      }
+      preferences.set(user.id, { ...saved, [key]: { version: body.version, value: body.value } });
+      return json(res, 200, { saved: true });
+    }
+    if (req.method === 'DELETE') {
+      delete saved[key];
+      preferences.set(user.id, saved);
+      return json(res, 204, undefined);
+    }
     return json(res, 404, { message: `没有这个接口：${path}` });
   }
 

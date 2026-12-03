@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
@@ -39,6 +39,7 @@ import {
 } from '@tdesignui/demo-domain';
 import {
   allows,
+  columnViewPreferenceKey,
   csvStamp,
   defaultStorage,
   downloadCsv,
@@ -47,10 +48,13 @@ import {
   normalizeColumnOrder,
   readColumnView,
   readPersisted,
+  readRemotePreference,
+  toColumnView,
   toColumnViewQuery,
   toCsv,
   toQueryString,
   writePersisted,
+  writeRemotePreference,
   type ColumnView,
 } from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -277,6 +281,36 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     setColumnWidths(view.widths);
   };
 
+  /*
+   * 列设置跟着账号走：链接 > 远端（按登录用户）> 本机存储 > 默认。
+   * 本机存储还在（没登录/没后端时它就是唯一的落点），远端只负责跨设备一致。
+   */
+  const COLUMN_VIEW_KEY = columnViewPreferenceKey('tickets');
+  // 用户手动改过就别让晚到的远端值盖掉（网络慢时也以手上这次为准）
+  const viewTouched = useRef(false);
+
+  // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      // 链接带了视图参数就是链接为准，别拿账号上的旧值盖掉别人分享的那张表
+      if (readColumnView(Object.fromEntries(searchParams), columnKeys)) return;
+      const view = toColumnView(await readRemotePreference(COLUMN_VIEW_KEY, 1), columnKeys);
+      if (alive && view && !viewTouched.current) applyColumnView(view);
+    })();
+    return () => {
+      alive = false;
+    };
+    // 远端偏好只在挂载时拉一次：它是「我上次的视角」，不是实时数据
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
+  const rememberView = (view: ColumnView) => {
+    viewTouched.current = true;
+    void writeRemotePreference(COLUMN_VIEW_KEY, 1, view);
+  };
+
   // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
   useEffect(() => {
     const view = readColumnView(Object.fromEntries(searchParams), columnKeys);
@@ -303,6 +337,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     const next = hiding ? [...hiddenColumns, key] : hiddenColumns.filter((item) => item !== key);
     setHiddenColumns(next);
     writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, next);
+    rememberView({ hidden: next, order: columnOrder, widths: columnWidths });
   };
 
   const moveColumn = (key: string, offset: -1 | 1) => {
@@ -316,12 +351,14 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     next[next.indexOf(target)] = key;
     setColumnOrder(next);
     writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
+    rememberView({ hidden: hiddenColumns, order: next, widths: columnWidths });
   };
 
   const resizeColumn = (key: string, width: number) => {
     const next = { ...columnWidths, [key]: width };
     setColumnWidths(next);
     writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, next);
+    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: next });
   };
 
   /*
