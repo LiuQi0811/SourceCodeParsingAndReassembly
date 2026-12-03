@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { checkInGroup, findConversation, findUser, groupCheckinOf, sendGroupCard } from '@/qq/store'
+	import { checkInGroup, findConversation, findUser, groupCheckinOf, groupMetaOf, sendGroupCard } from '@/qq/store'
 	import { goChatByConversation, goMissingConversation, isGroupConversation } from '@/qq/router'
 
 	const convId = ref('c3')
@@ -30,12 +30,16 @@
 	})
 
 	const rankRows = computed(() =>
-		state.value.board.slice(0, 10).map((entry, index) => ({
-			...entry,
-			rank: index + 1,
-			user: findUser(entry.userId),
-			isMe: entry.userId === 'me',
-		}))
+		state.value.board
+			// 已移出群聊的成员不再出现在今日签到榜，避免旧成员留在当前名次里
+			.filter((entry) => !groupMetaOf(convId.value).removed.includes(entry.userId))
+			.slice(0, 10)
+			.map((entry, index) => ({
+				...entry,
+				rank: index + 1,
+				user: findUser(entry.userId),
+				isMe: entry.userId === 'me',
+			}))
 	)
 
 	function doCheckin() {
