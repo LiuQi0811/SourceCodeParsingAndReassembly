@@ -5,6 +5,7 @@
 		addGroupTodo,
 		findConversation,
 		findUser,
+		groupMetaOf,
 		groupTodosOf,
 		removeGroupTodo,
 		sendGroupCard,
@@ -51,8 +52,9 @@
 	})
 
 	const progressOf = (todo: QQGroupTodo) => {
-		const total = conv.value?.members || 128
-		return Math.min(100, Math.round((todo.doneCount / total) * 100))
+		// doneCount 是历史累计，分母也要用移出前的群人数，否则移出成员后进度会被放大
+		const base = (conv.value?.members || 128) + groupMetaOf(convId.value).removed.length
+		return Math.min(100, Math.round((todo.doneCount / base) * 100))
 	}
 
 	const creatorName = (id: string) => (id === 'me' ? '我' : findUser(id).name)
@@ -71,7 +73,7 @@
 			kind: 'todo',
 			refId: todo.id,
 			title: todo.title,
-			sub: `截止 ${todo.due} · ${todo.doneCount} 人已完成`,
+			sub: `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`,
 			badge: '群待办',
 		})
 		uni.showModal({
@@ -203,7 +205,7 @@
 						<view class="todo-card__track">
 							<view class="todo-card__bar" :style="{ width: `${progressOf(todo)}%` }" />
 						</view>
-						<text class="todo-card__count">{{ todo.doneCount }} 人已完成</text>
+						<text class="todo-card__count">累计 {{ todo.doneCount }} 人完成</text>
 					</view>
 
 					<view class="todo-card__share" @tap.stop="shareToChat(todo)">

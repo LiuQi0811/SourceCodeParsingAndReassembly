@@ -385,7 +385,7 @@ export const messages: Record<string, QQMessage[]> = {
 				kind: 'todo',
 				refId: 'gt1',
 				title: '确认 Q4 需求评审最终排期',
-				sub: '截止 今天 18:00 · 86 人已完成',
+				sub: '截止 今天 18:00 · 累计 86 人完成',
 				badge: '群待办',
 			},
 			time: '12:43',
