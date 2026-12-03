@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { logout, qqStore, totalContacts, zoneVisitorTotal } from '@/qq/store'
+	import { logout, qqStore, totalContacts, zoneAlbumsOf, zoneVisitorTotal } from '@/qq/store'
 	import { goDrafts, goFavorites, goMyFiles, goScan, goSettings, goUserDetail, goWallet, goZone, TAB_PATHS } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
@@ -14,6 +14,7 @@
 	})
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))
 	const groupCount = computed(() => qqStore.conversations.filter((conv) => conv.type === 'group').length)
+	const albumCount = computed(() => zoneAlbumsOf('me').length)
 
 	const gridItems = [
 		{ key: 'wallet', label: '我的钱包', icon: 'money', color: '#FF9F1C' },
@@ -122,7 +123,7 @@
 				<text class="mine-stats__label">群聊</text>
 			</view>
 			<view class="mine-stats__item">
-				<text class="mine-stats__value">36</text>
+				<text class="mine-stats__value">{{ albumCount }}</text>
 				<text class="mine-stats__label">相册</text>
 			</view>
 			<view class="mine-stats__item mine-stats__item--last">
