@@ -38,6 +38,12 @@
 	const commentInput = ref<any>(null)
 	const replyTarget = ref<{ commentId: string; userId: string; name: string } | null>(null)
 	const reportReasons = ['垃圾广告', '不实信息', '侵权内容']
+	const confirmState = ref<{
+		kind: 'comment' | 'moment'
+		title: string
+		content: string
+		comment?: QQComment
+	} | null>(null)
 	const scopeOpen = ref(false)
 	const scopeDraft = ref<QQDynamicScope>('all')
 	const MOMENT_SCOPES: Array<{
@@ -277,18 +283,38 @@
 
 	function deleteComment(comment: QQComment) {
 		if (!moment.value || !canDeleteComment(comment)) return
-		uni.showModal({
+		confirmState.value = {
+			kind: 'comment',
 			title: '删除评论',
 			content: `确定删除「${commentUser(comment.userId).name}」的这条评论？`,
-			confirmText: '删除',
-			confirmColor: '#FA5151',
-			success: (result) => {
-				if (!result.confirm || !moment.value) return
-				removeComment(moment.value.id, comment.id)
-				if (replyTarget.value?.commentId === comment.id) replyTarget.value = null
-				uni.showToast({ title: '评论已删除', icon: 'none' })
-			},
-		})
+			comment
+		}
+	}
+
+	function closeConfirm() {
+		confirmState.value = null
+	}
+
+	function doConfirmDelete() {
+		const target = confirmState.value
+		const current = moment.value
+		if (!target || !current) return
+		confirmState.value = null
+		if (target.kind === 'comment' && target.comment) {
+			removeComment(current.id, target.comment.id)
+			if (replyTarget.value?.commentId === target.comment.id) replyTarget.value = null
+			uni.showToast({ title: '评论已删除', icon: 'none' })
+			return
+		}
+		if (target.kind === 'moment') {
+			removeMomentAfterConfirm(current.id)
+		}
+	}
+
+	function removeMomentAfterConfirm(id: string) {
+		if (!deleteMoment(id)) return
+		uni.showToast({ title: '说说已删除', icon: 'none' })
+		setTimeout(() => uni.reLaunch({ url: '/pages/qq/dynamic/index' }), 700)
 	}
 
 	function submitComment() {
@@ -454,17 +480,11 @@
 		const id = moment.value?.id
 		if (!id || !isOwnMoment.value) return
 		moreOpen.value = false
-		uni.showModal({
+		confirmState.value = {
+			kind: 'moment',
 			title: '删除说说',
-			content: '删除后这条说说、配图和评论都会从本地演示快照中移除，且不可恢复。',
-			confirmText: '删除',
-			confirmColor: '#FA5151',
-			success: (result) => {
-				if (!result.confirm || !deleteMoment(id)) return
-				uni.showToast({ title: '说说已删除', icon: 'none' })
-				setTimeout(() => uni.reLaunch({ url: '/pages/qq/dynamic/index' }), 700)
-			},
-		})
+			content: '删除后这条说说、配图和评论都会从本地演示快照中移除，且不可恢复。'
+		}
 	}
 
 	function backFromMissing() {
@@ -1127,6 +1147,22 @@
 				action-text="返回"
 				@action="backFromMissing"
 			/>
+		</view>
+
+		<!-- 删除评论 / 说说确认：页面内面板，避免系统弹窗遮住详情 -->
+		<view v-if="confirmState" class="md-confirm-mask" @tap="closeConfirm">
+			<view class="md-confirm" @tap.stop>
+				<text class="md-confirm__title">{{ confirmState.title }}</text>
+				<text class="md-confirm__sub">{{ confirmState.content }}</text>
+				<view class="md-confirm__btns">
+					<view class="md-confirm__btn" @tap="closeConfirm">
+						<text class="md-confirm__btn-text">取消</text>
+					</view>
+					<view class="md-confirm__btn md-confirm__btn--danger" @tap="doConfirmDelete">
+						<text class="md-confirm__btn-text md-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
+			</view>
 		</view>
 	</view>
 </template>
@@ -2458,6 +2494,78 @@
 	.moment-edit-save--disabled {
 		opacity: 0.42;
 		box-shadow: none;
+	}
+
+	.md-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.md-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.md-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.md-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.md-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.md-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.md-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.md-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.md-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 </style>
