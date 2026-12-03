@@ -17,8 +17,13 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c1'
-		if (!findConversation(convId.value)) {
+		const conversation = findConversation(convId.value)
+		if (!conversation) {
 			goMissingConversation()
+			return
+		}
+		if (conversation.type === 'group') {
+			goMissingConversation('群聊暂不支持语音 / 视频通话')
 			return
 		}
 		mode.value = options?.mode === 'video' ? 'video' : 'voice'
