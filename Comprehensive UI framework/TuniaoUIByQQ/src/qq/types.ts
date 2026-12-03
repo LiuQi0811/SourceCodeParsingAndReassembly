@@ -98,6 +98,10 @@ export interface QQConversation {
 	hidden?: boolean
 	/** 群公告 */
 	notice?: string
+	/** 群公告最后编辑人（'me' 表示本人编辑过） */
+	noticeOwner?: string
+	/** 群公告最后编辑时间文案 */
+	noticeUpdatedAt?: string
 	/** 群号 */
 	groupNo?: string
 }

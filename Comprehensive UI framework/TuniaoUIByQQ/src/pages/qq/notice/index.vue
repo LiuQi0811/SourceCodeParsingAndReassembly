@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation, findUser, groupMetaOf } from '@/qq/store'
+	import { findConversation, findUser, groupMetaOf, updateGroupNotice } from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
@@ -17,11 +17,16 @@
 
 	const conv = computed(() => findConversation(convId.value))
 
-	const publisher = computed(() =>
-		convId.value === 'c5'
+	const publisher = computed(() => {
+		if (conv.value?.noticeOwner === 'me') {
+			return { name: '江屿', role: '群主', from: '#12B7F5', to: '#0A83C4' }
+		}
+		return convId.value === 'c5'
 			? { name: '许嘉树', role: '管理员', from: '#12B7F5', to: '#0A83C4' }
 			: { name: '林嘉禾', role: '群主', from: '#FF6B6B', to: '#F5576C' }
-	)
+	})
+
+	const publishedAt = computed(() => conv.value?.noticeUpdatedAt || '今天 09:30')
 
 	const total = computed(() => conv.value?.members || 128)
 
@@ -43,8 +48,37 @@
 
 	const noticeText = computed(() => conv.value?.notice || '暂无群公告')
 
+	const editOpen = ref(false)
+	const editText = ref('')
+	const EDIT_MAX = 200
+
 	function onEdit() {
-		uni.showToast({ title: '演示：仅群主 / 管理员可编辑公告', icon: 'none' })
+		editText.value = conv.value?.notice || ''
+		editOpen.value = true
+	}
+
+	function closeEdit() {
+		editOpen.value = false
+	}
+
+	function submitEdit() {
+		const content = editText.value.trim()
+		if (!content) {
+			uni.showToast({ title: '公告内容不能为空', icon: 'none' })
+			return
+		}
+		if (content === (conv.value?.notice || '')) {
+			uni.showToast({ title: '公告内容没有变化', icon: 'none' })
+			return
+		}
+		if (!updateGroupNotice(convId.value, content)) {
+			uni.showToast({ title: '发布失败，请重试', icon: 'none' })
+			return
+		}
+		editOpen.value = false
+		// 换了一版公告，已读状态归零，需要成员重新确认
+		acknowledged.value = false
+		uni.showToast({ title: '群公告已更新', icon: 'none' })
 	}
 
 	function toggleAck() {
@@ -84,7 +118,7 @@
 							<text class="notice-author__name">{{ publisher.name }}</text>
 							<text class="notice-author__role">{{ publisher.role }}</text>
 						</view>
-						<text class="notice-author__meta">{{ conv ? conv.name : '群聊' }} · 今天 09:30</text>
+						<text class="notice-author__meta">{{ conv ? conv.name : '群聊' }} · {{ publishedAt }}</text>
 					</view>
 					<view class="notice-author__tag">
 						<tn-icon name="notice-fill" size="12px" color="#12B7F5" />
@@ -123,6 +157,35 @@
 			<view class="notice-tip">
 				<tn-icon name="safe" size="13px" color="#8A9099" />
 				<text class="notice-tip__text">群公告仅本群成员可见，重要通知建议同时 @全体成员</text>
+			</view>
+		</view>
+
+		<!-- 编辑公告面板 -->
+		<view v-if="editOpen" class="notice-edit-mask" @tap="closeEdit">
+			<view class="notice-edit" @tap.stop>
+				<view class="notice-edit__head">
+					<text class="notice-edit__title">编辑群公告</text>
+					<text class="notice-edit__sub">发布后本群成员会看到新公告，需重新确认已读</text>
+				</view>
+				<textarea
+					v-model="editText"
+					class="notice-edit__input"
+					:maxlength="EDIT_MAX"
+					placeholder="填写群公告，例如会议时间、地点或注意事项"
+					placeholder-class="notice-edit__placeholder"
+				/>
+				<view class="notice-edit__meta">
+					<text class="notice-edit__hint">仅群主与管理员可编辑</text>
+					<text class="notice-edit__count">{{ editText.length }} / {{ EDIT_MAX }}</text>
+				</view>
+				<view class="notice-edit__btns">
+					<view class="notice-edit__btn" @tap="closeEdit">
+						<text class="notice-edit__btn-text">取消</text>
+					</view>
+					<view class="notice-edit__btn notice-edit__btn--primary" @tap="submitEdit">
+						<text class="notice-edit__btn-text notice-edit__btn-text--primary">发布</text>
+					</view>
+				</view>
 			</view>
 		</view>
 
@@ -331,6 +394,111 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.notice-edit-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.notice-edit {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.notice-edit__head {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.notice-edit__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.notice-edit__sub {
+		font-size: 11px;
+		line-height: 16px;
+		color: var(--qq-text-3);
+	}
+
+	.notice-edit__input {
+		width: 100%;
+		height: 132px;
+		margin-top: 12px;
+		padding: 11px 12px;
+		box-sizing: border-box;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+		font-size: 13px;
+		line-height: 20px;
+		color: var(--qq-text);
+	}
+
+	.notice-edit__placeholder {
+		color: var(--qq-text-4);
+	}
+
+	.notice-edit__meta {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 7px;
+	}
+
+	.notice-edit__hint {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.notice-edit__count {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.notice-edit__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 14px;
+	}
+
+	.notice-edit__btn {
+		flex: 1;
+		height: 42px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.notice-edit__btn--primary {
+		background-color: #12b7f5;
+	}
+
+	.notice-edit__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.notice-edit__btn-text--primary {
+		color: #ffffff;
 	}
 
 	.notice-footer {

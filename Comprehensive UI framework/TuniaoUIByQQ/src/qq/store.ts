@@ -410,6 +410,28 @@ export function setGroupApproval(convId: string, approval: boolean) {
 	ensureGroupMeta(convId).approval = approval
 }
 
+/** 编辑群公告：更新公告正文与编辑信息，并写一条系统消息同步会话预览 */
+export function updateGroupNotice(convId: string, text: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group') return false
+	const content = text.trim()
+	if (!content) return false
+	conv.notice = content
+	conv.noticeOwner = 'me'
+	conv.noticeUpdatedAt = '刚刚'
+	ensureMessages(convId).push({
+		id: `m_notice_${Date.now()}`,
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你更新了群公告',
+		time: nowTime(),
+	})
+	conv.lastMessage = '你更新了群公告'
+	conv.time = nowTime()
+	return true
+}
+
 /** 群会话「移除会话」：只从消息列表隐藏，群数据与聊天记录保留 */
 export function hideConversation(convId: string) {
 	const conv = findConversation(convId)
