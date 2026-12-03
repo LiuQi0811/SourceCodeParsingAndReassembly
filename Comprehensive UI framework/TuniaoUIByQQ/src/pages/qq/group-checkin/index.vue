@@ -9,6 +9,8 @@
 	const conv = computed(() => findConversation(convId.value))
 	const state = computed(() => groupCheckinOf(convId.value))
 	const pop = ref(false)
+	const shareTipOpen = ref(false)
+	const shareTipContent = '现在去群聊看看这张签到卡片吗？'
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
@@ -68,15 +70,12 @@
 			sub: `连续 ${state.value.streak} 天 · 今日 ${todayCount.value} 人已签到`,
 			badge: '群签到',
 		})
-		uni.showModal({
-			title: '已发送到群聊',
-			content: '现在去群聊看看这张签到卡片吗？',
-			confirmText: '去看看',
-			cancelText: '留在本页',
-			success: (res) => {
-				if (res.confirm) setTimeout(() => goChatByConversation(convId.value), 220)
-			},
-		})
+		shareTipOpen.value = true
+	}
+
+	function goShareChat() {
+		shareTipOpen.value = false
+		setTimeout(() => goChatByConversation(convId.value), 180)
 	}
 </script>
 
@@ -194,6 +193,7 @@
 		</view>
 
 		<text class="checkin-footer">群签到为本地演示数据 · 每天可签到一次</text>
+		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>
 

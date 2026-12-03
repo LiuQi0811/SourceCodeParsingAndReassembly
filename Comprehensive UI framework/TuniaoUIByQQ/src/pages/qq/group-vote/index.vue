@@ -25,6 +25,8 @@
 	] as const
 
 	const createShow = ref(false)
+	const shareTipOpen = ref(false)
+	const shareTipContent = '现在去群聊看看这张投票卡片吗？'
 	const loading = ref(true)
 	const title = ref('')
 	const optionTexts = ref<string[]>(['', ''])
@@ -140,15 +142,12 @@
 			sub: `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · 累计 ${totalOf(vote)} 票`,
 			badge: '群投票',
 		})
-		uni.showModal({
-			title: '已发送到群聊',
-			content: '现在去群聊看看这张投票卡片吗？',
-			confirmText: '去看看',
-			cancelText: '留在本页',
-			success: (res) => {
-				if (res.confirm) setTimeout(() => goChatByConversation(convId.value), 220)
-			},
-		})
+		shareTipOpen.value = true
+	}
+
+	function goShareChat() {
+		shareTipOpen.value = false
+		setTimeout(() => goChatByConversation(convId.value), 180)
 	}
 </script>
 
@@ -337,6 +336,7 @@
 				<text class="vote-sheet__tip">演示为单选投票，发布后可实时看到票数变化</text>
 			</view>
 		</view>
+		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>
 

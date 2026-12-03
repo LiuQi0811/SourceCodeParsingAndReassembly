@@ -27,6 +27,8 @@
 		{ key: 'mine', label: '我发起的' },
 	] as const
 	const createShow = ref(false)
+	const shareTipOpen = ref(false)
+	const shareTipContent = '现在去群聊看看这张待办卡片吗？'
 	const loading = ref(true)
 	const title = ref('')
 	const dueOptions = ['今天 18:00', '明天 12:00', '周五 17:00']
@@ -76,15 +78,12 @@
 			sub: `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`,
 			badge: '群待办',
 		})
-		uni.showModal({
-			title: '已发送到群聊',
-			content: '现在去群聊看看这张待办卡片吗？',
-			confirmText: '去看看',
-			cancelText: '留在本页',
-			success: (res) => {
-				if (res.confirm) setTimeout(() => goChatByConversation(convId.value), 220)
-			},
-		})
+		shareTipOpen.value = true
+	}
+
+	function goShareChat() {
+		shareTipOpen.value = false
+		setTimeout(() => goChatByConversation(convId.value), 180)
 	}
 
 	function openCreate() {
@@ -264,6 +263,7 @@
 				<text class="todo-sheet__tip">发布后会提醒群成员，可在列表中标记完成</text>
 			</view>
 		</view>
+		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>
 
