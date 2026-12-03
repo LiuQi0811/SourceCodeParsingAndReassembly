@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad, onShow } from '@dcloudio/uni-app'
+	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		clearConversationMessages,
 		findConversation,
@@ -11,18 +11,11 @@
 		sharedGroupsOf,
 		toggleBlockedUser,
 	} from '@/qq/store'
-	import {
-		TAB_PATHS,
-		goChatHistory,
-		goGroupInfo,
-		goMissingConversation,
-		goUserDetail,
-		isSingleConversation,
-	} from '@/qq/router'
+	import { TAB_PATHS, goChatHistory, goGroupInfo, goUserDetail, isSingleConversation } from '@/qq/router'
+	import { useConversationGuard } from '@/qq/conversation-guard'
 	import type { QQConversation, QQUser } from '@/qq/types'
 
 	const convId = ref('')
-	let missingRedirected = false
 	const conv = computed<QQConversation | undefined>(() => findConversation(convId.value))
 	const contact = computed<QQUser>(() => findUser(conv.value?.targetId || ''))
 
@@ -51,21 +44,16 @@
 		pendingConfirm.value = ''
 	}
 
-	onLoad((options: any) => {
-		convId.value = options?.id || ''
-		if (!isSingleConversation(convId.value)) {
-			missingRedirected = true
-			goMissingConversation('聊天信息不存在')
-			return
-		}
+	const ensureConversation = useConversationGuard(() => convId.value, {
+		// 聊天信息页只接受单聊，群聊链接一律按不存在处理
+		isValid: (id) => isSingleConversation(id),
+		loadTitle: '聊天信息不存在',
+		showTitle: '会话已删除',
 	})
 
-	onShow(() => {
-		// 从本页进入资料页删除好友后返回，会话已删除，不能停留在空白聊天信息页
-		if (findConversation(convId.value)) return
-		if (missingRedirected) return
-		missingRedirected = true
-		goMissingConversation('会话已删除')
+	onLoad((options: any) => {
+		convId.value = options?.id || ''
+		ensureConversation()
 	})
 
 	function onProfile() {

@@ -45,13 +45,13 @@
 		goGroupInfo,
 		goGroupTodo,
 		goGroupVote,
-		goMissingConversation,
 		goMomentDetail,
 		goNotice,
 		goOfficialArticle,
 		goUserDetail,
 		goZoneAlbum,
 	} from '@/qq/router'
+	import { useConversationGuard } from '@/qq/conversation-guard'
 	import type { QQConversation, QQGroupCard, QQMergeItem, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
 	const convId = ref('')
@@ -71,7 +71,6 @@
 	const scrollTarget = ref('')
 	const messages = ref<QQMessage[]>([])
 	const headerInset = ref(0)
-	let missingRedirected = false
 
 	// 长按菜单 & 引用回复
 	const menuOpen = ref(false)
@@ -292,18 +291,27 @@
 		if (conv.value) setConversationDraft(conv.value.id, value)
 	})
 
+	const ensureConversation = useConversationGuard(() => convId.value, {
+		loadTitle: '会话不存在',
+		showTitle: '会话已删除',
+		// 删除好友后返回：先清掉旧聊天内容，避免回跳动画里闪出已删除的会话
+		onGone: () => {
+			conv.value = undefined
+			messages.value = []
+			draft.value = ''
+		},
+	})
+
 	onLoad((options: any) => {
 		convId.value = options?.id || ''
 		conv.value = findConversation(convId.value)
-		if (!conv.value) {
-			missingRedirected = true
-			goMissingConversation()
-			return
-		}
+		if (!ensureConversation()) return
+		const target = conv.value
+		if (!target) return
 		draft.value = conversationDraftOf(convId.value)
 		messages.value = getMessages(convId.value)
 		// 在清空未读之前记下新消息起点，用于聊天页的「以下为新消息」分隔
-		const unread = Math.max(0, conv.value.unread || 0)
+		const unread = Math.max(0, target.unread || 0)
 		newCount.value = Math.min(unread, messages.value.length)
 		newFromIndex.value = newCount.value ? messages.value.length - newCount.value : -1
 		markConversationRead(convId.value)
@@ -321,17 +329,8 @@
 	})
 
 	onShow(() => {
-		// 从资料页删除好友后返回，当前会话已不存在，不能继续展示旧聊天
-		if (!findConversation(convId.value)) {
-			if (!missingRedirected) {
-				missingRedirected = true
-				conv.value = undefined
-				messages.value = []
-				draft.value = ''
-				goMissingConversation('会话已删除')
-			}
-			return
-		}
+		// 会话被删除时 useConversationGuard 已清空内容并回跳消息页，这里不再处理
+		if (!conv.value) return
 		const focusId = takeChatFocus(convId.value)
 		if (!focusId) return
 		nextTick(() => jumpToMessage(focusId, '已定位到聊天记录'))

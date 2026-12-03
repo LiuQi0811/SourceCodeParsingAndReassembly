@@ -831,6 +831,8 @@ src/
 292. 新单聊初始化欢迎语：`openConversationWith` 新建会话时写入系统消息「你们已经是好友了，开始聊天吧」并同步会话预览；已有会话直接复用，`startFriendConversation` 的重复检查保证不会重复插入。删除单聊后从联系人资料页重新发消息会得到独立新会话。
 293. 聊天记录页增加 `onShow` 会话守卫：`chat-history` 原先只在 `onLoad` 校验会话存在，现在每次页面显示都会重新检查；会话被删除时立即回消息列表，`missingRedirected` 防止 `onLoad / onShow` 重复触发 `reLaunch`。有效会话仍正常展示历史记录。
 294. 聊天记录类型筛选改为单行横向滚动：`.history-types` 增加 `flex-wrap: nowrap` 与 `overflow-x: auto`，`.history-type` 增加 `flex-shrink: 0` 和 `white-space: nowrap`，并隐藏滚动条。375 宽下 7 个类型胶囊不再被挤成两行压扁文字，改为可横向滑动；430 宽下仍一屏排列完整。
+295. 会话页面守卫统一为 `useConversationGuard`：`chat`、`chat-info`、`chat-history` 三处各自手写的 `onLoad + onShow` 校验合并成一个组合式函数，`onLoad` 首次进入校验、`onShow` 回到页面再校验，内部 `redirected` 保证只回跳一次；聊天页通过 `onGone` 在回跳前清空 `conv / messages / draft`，聊天信息页通过 `isValid` 保留「只接受单聊、群聊链接一律按不存在」的规则。
+296. 群页面守卫复用同一实现：`useGroupPageGuard` 改为 `useConversationGuard` + `isGroupConversation` 的薄封装，群资料 / 群管理 / 群待办 / 群文件 / 群相册 / 群签到 / 群投票 7 个页面的校验时机与提示文案保持不变，后续新增群页面只需调用一次组合式函数即自带 `onShow` 守卫。
 
 ### 多聊合并转发边界验收（AE91）
 
@@ -1167,6 +1169,15 @@ src/
 3. 确认移出后成员页变为 8 人，苏晚行消失，无系统弹窗空壳；进入群签到页，「今日已签」4 → 3，榜单只剩许嘉树、陈屿，苏晚不再出现；「我的累计」9、连续天数 3 保持不变。
 4. c3 回归：移出苏晚后 128 → 127，「今日已签」37 → 36，「我的累计」23 保持不变；群待办完成人数与群投票票数仍按历史聚合保留，不随当前成员重算。
 5. 覆盖 430 浅色与 375 深色；验收后恢复基线：8 个会话、14 位联系人、c5 9 人、「今日已签」4。
+
+### 会话守卫统一与 375 深色巡检验收（AE188）
+
+1. `chat?id=c1` 正常显示「林嘉禾」聊天，首屏为今日消息；`chat?id=c1_ae188_ghost` 直接加载会回到消息页，仍是 8 个会话，不出现空白聊天页。
+2. `chat-info?id=c1` 正常显示「聊天信息 / 林嘉禾」；`chat-info?id=c3` 因聊天信息页只接受单聊，回消息页并只弹一次「聊天信息不存在」。
+3. `chat-history?id=c1` 正常显示 8 条记录；`chat-history?id=c1_ae188_ghost` 回消息页并弹一次「会话不存在」，`onLoad / onShow` 没有重复 `reLaunch`。
+4. `group-info?id=c3` 正常显示「产品设计组」；`group-info?id=c9_ae188_ghost` 回消息页，群页面守卫复用后行为不变。
+5. 375 深色（CSS 固定 375 宽）逐页巡检 message / contact / channel / dynamic / mine / chat / chat-info / chat-history / contact-detail / settings / search / new-friends / 7 个群页面 / 群成员 / 群公告 / wallet / official / 空间三页 / 收藏 / 我的文件 / 草稿 / 分组两页 / 建群 / 扫一扫 / 通话 / 说说详情 / 频道详情 / 相册详情，共 32 个页面：均无横向溢出（按祖先 `overflow` 裁剪判定）、无 `.uni-modal` 空壳，页面都有内容或明确空态。
+6. 删除林嘉禾会话后消息数量 8 → 7，Tab 未读总数 15 → 13，与剩余会话的未读之和一致；验收后清空演示快照恢复基线。
 
 ### 聊天记录页会话显示守卫验收（AE187）
 

@@ -1,30 +1,21 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad, onShow } from '@dcloudio/uni-app'
+	import { onLoad } from '@dcloudio/uni-app'
 	import { findConversation, getMessages, groupCardLabel, setChatFocus } from '@/qq/store'
-	import { goMissingConversation } from '@/qq/router'
+	import { useConversationGuard } from '@/qq/conversation-guard'
 	import type { QQMessage } from '@/qq/types'
 
 	const convId = ref('c3')
 	const keyword = ref('')
 	const type = ref<'all' | 'text' | 'image' | 'file' | 'voice' | 'location' | 'contact' | 'system'>('all')
-	let missingRedirected = false
+	const ensureConversation = useConversationGuard(() => convId.value, {
+		loadTitle: '会话不存在',
+		showTitle: '会话已删除',
+	})
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!findConversation(convId.value)) {
-			missingRedirected = true
-			goMissingConversation()
-			return
-		}
-	})
-
-	onShow(() => {
-		// 页面切到后台期间会话被删除，返回时不能再展示旧记录
-		if (findConversation(convId.value)) return
-		if (missingRedirected) return
-		missingRedirected = true
-		goMissingConversation('会话已删除')
+		ensureConversation()
 	})
 
 	const conv = computed(() => findConversation(convId.value))
