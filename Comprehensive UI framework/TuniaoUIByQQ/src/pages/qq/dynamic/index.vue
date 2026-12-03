@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
-	import { addMoment, isContact, momentForViewer, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumPhotoById, zoneAlbumsOf } from '@/qq/store'
+	import { addMoment, isContact, momentForViewer, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumPhotoById, zoneAlbumsOf, zoneVisitorTotal } from '@/qq/store'
 	import type { QQDynamicScope, QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 	import { goZone, goZoneAlbum } from '@/qq/router'
 
@@ -151,6 +151,7 @@
 	})
 
 	const myMomentCount = computed(() => qqStore.moments.filter((m) => m.userId === 'me').length)
+	const zoneAlbumCount = computed(() => zoneAlbumsOf('me').length)
 
 	const filter = ref<'all' | 'friend' | 'photo'>('all')
 	const filters = [
@@ -437,7 +438,7 @@
 				</view>
 				<view class="zone-hero__stats">
 					<view class="zone-hero__stat">
-						<text class="zone-hero__stat-value">128</text>
+						<text class="zone-hero__stat-value">{{ zoneVisitorTotal }}</text>
 						<text class="zone-hero__stat-label">访客</text>
 					</view>
 					<view class="zone-hero__stat">
@@ -445,7 +446,7 @@
 						<text class="zone-hero__stat-label">说说</text>
 					</view>
 					<view class="zone-hero__stat">
-						<text class="zone-hero__stat-value">36</text>
+						<text class="zone-hero__stat-value">{{ zoneAlbumCount }}</text>
 						<text class="zone-hero__stat-label">相册</text>
 					</view>
 					<view class="zone-hero__enter">
