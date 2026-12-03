@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad, onReady, onShow } from '@dcloudio/uni-app'
-	import { addMoment, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumPhotoById, zoneAlbumsOf } from '@/qq/store'
+	import { addMoment, isContact, qqStore, zoneAlbumById, zoneAlbumCover, zoneAlbumPhotoById, zoneAlbumsOf } from '@/qq/store'
 	import type { QQDynamicScope, QQZoneAlbum, QQZonePhoto } from '@/qq/types'
 	import { goZone, goZoneAlbum } from '@/qq/router'
 
@@ -160,7 +160,9 @@
 	] as const
 
 	const visibleMoments = computed(() =>
-		qqStore.moments.filter((m) => m.userId === 'me' || m.visibility !== 'self')
+		qqStore.moments.filter(
+			(m) => m.userId === 'me' || (m.visibility !== 'self' && isContact(m.userId))
+		)
 	)
 
 	const feed = computed(() => {
