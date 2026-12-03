@@ -1,7 +1,16 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation, findUser, groupMetaOf, toggleNoticeAck, updateGroupNotice } from '@/qq/store'
+	import {
+		FRONTEND_GROUP_MEMBER_IDS,
+		findConversation,
+		findUser,
+		findUserOrNull,
+		groupMetaOf,
+		knownUsersOf,
+		toggleNoticeAck,
+		updateGroupNotice,
+	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
@@ -62,6 +71,59 @@
 	)
 
 	const noticeText = computed(() => conv.value?.notice || '暂无群公告')
+
+	/** 已读成员面板 */
+	const readOpen = ref(false)
+	const readTab = ref<'read' | 'unread'>('read')
+
+	/** 有资料的同群成员（列表只展示这部分，其余人数按模拟值计入） */
+	const memberRoster = computed(() => {
+		const meta = groupMetaOf(convId.value)
+		const ids = convId.value === 'c5' ? FRONTEND_GROUP_MEMBER_IDS : knownUsersOf().map((user) => user.id)
+		return ids
+			.filter((id) => !meta.removed.includes(id))
+			.flatMap((id) => {
+				const user = findUserOrNull(id)
+				return user ? [user] : []
+			})
+	})
+
+	const readMemberIds = computed(() => {
+		// 版本 0 的示例已读成员 + 名单里真实确认过的人（例如本人）
+		const base = noticeVersion.value === 0 ? READER_IDS.filter((id) => !removedMembers.value.includes(id)) : []
+		const extra = readIds.value.filter((id) => !base.includes(id))
+		return [...extra, ...base]
+	})
+	const readMembers = computed(() =>
+		readMemberIds.value.flatMap((id) => {
+			const user = findUserOrNull(id)
+			return user ? [user] : []
+		})
+	)
+	const unreadMembers = computed(() => memberRoster.value.filter((user) => !readMemberIds.value.includes(user.id)))
+	const unreadCount = computed(() => Math.max(0, total.value - readCount.value))
+
+	function openReader(tab: 'read' | 'unread' = 'read') {
+		readTab.value = tab
+		readOpen.value = true
+	}
+
+	function revealAck() {
+		if (!toggleNoticeAck(convId.value, false)) return
+		uni.showToast({ title: '已撤回已读状态', icon: 'none' })
+	}
+
+	function remind(user: { id: string; name: string }) {
+		uni.showToast({ title: `已提醒 ${user.id === 'me' ? '我' : user.name}`, icon: 'none' })
+	}
+
+	function remindAll() {
+		if (!unreadCount.value) {
+			uni.showToast({ title: '所有成员都已确认', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `已提醒 ${unreadCount.value} 位未读成员`, icon: 'none' })
+	}
 
 	const editOpen = ref(false)
 	const editText = ref('')
@@ -153,9 +215,12 @@
 			</view>
 
 			<view class="notice-read">
-				<view class="notice-read__top">
+				<view class="notice-read__top" @tap="openReader('read')">
 					<text class="notice-read__label">已读</text>
-					<text class="notice-read__num">{{ readCount }} / {{ total }}</text>
+					<view class="notice-read__enter">
+						<text class="notice-read__num">{{ readCount }} / {{ total }}</text>
+						<text class="notice-read__chev">›</text>
+					</view>
 				</view>
 				<view class="notice-read__bar">
 					<view class="notice-read__fill" :style="{ width: `${readPercent}%` }" />
@@ -165,6 +230,8 @@
 						<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="24" />
 					</view>
 					<text class="notice-read__more">{{ readMoreText }}</text>
+					<view class="notice-read__spacer" />
+					<text class="notice-read__detail" @tap.stop="openReader(readTab)">查看成员</text>
 				</view>
 			</view>
 
@@ -198,6 +265,74 @@
 					</view>
 					<view class="notice-edit__btn notice-edit__btn--primary" @tap="submitEdit">
 						<text class="notice-edit__btn-text notice-edit__btn-text--primary">发布</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 已读成员面板 -->
+		<view v-if="readOpen" class="notice-reader-mask" @tap="readOpen = false">
+			<view class="notice-reader" @tap.stop>
+				<view class="notice-reader__head">
+					<view class="notice-reader__title-row">
+						<text class="notice-reader__title">群公告已读</text>
+						<text class="notice-reader__close" @tap="readOpen = false">关闭</text>
+					</view>
+					<text class="notice-reader__sub">已读 {{ readCount }} 人 · 未读 {{ unreadCount }} 人</text>
+					<view class="notice-reader__tabs">
+						<view
+							class="notice-reader__tab"
+							:class="{ 'notice-reader__tab--on': readTab === 'read' }"
+							@tap="readTab = 'read'"
+						>
+							<text class="notice-reader__tab-text">已读 {{ readMembers.length }}</text>
+						</view>
+						<view
+							class="notice-reader__tab"
+							:class="{ 'notice-reader__tab--on': readTab === 'unread' }"
+							@tap="readTab = 'unread'"
+						>
+							<text class="notice-reader__tab-text">未读 {{ unreadMembers.length }}</text>
+						</view>
+					</view>
+				</view>
+
+				<scroll-view scroll-y class="notice-reader__list">
+					<template v-if="readTab === 'read'">
+						<view v-for="user in readMembers" :key="user.id" class="notice-reader__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="34" />
+							<view class="notice-reader__info">
+								<text class="notice-reader__name">{{ user.name }}</text>
+								<text class="notice-reader__meta">{{ user.id === 'me' ? '我 · 已确认已读' : '已确认已读' }}</text>
+							</view>
+							<text v-if="user.id === 'me'" class="notice-reader__act" @tap="revealAck">撤回</text>
+							<text v-else class="notice-reader__state">已读</text>
+						</view>
+						<view v-if="!readMembers.length" class="notice-reader__empty">
+							<text class="notice-reader__empty-text">暂无成员确认已读</text>
+						</view>
+						<view v-if="readCount > readMembers.length" class="notice-reader__note">
+							<text class="notice-reader__note-text">列表仅展示有资料的成员，其余 {{ readCount - readMembers.length }} 人按模拟计数</text>
+						</view>
+					</template>
+					<template v-else>
+						<view v-for="user in unreadMembers" :key="user.id" class="notice-reader__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="34" />
+							<view class="notice-reader__info">
+								<text class="notice-reader__name">{{ user.name }}</text>
+								<text class="notice-reader__meta">{{ user.id === 'me' ? '我 · 还没确认' : '还没确认' }}</text>
+							</view>
+							<text class="notice-reader__act" @tap="remind(user)">提醒</text>
+						</view>
+						<view v-if="!unreadMembers.length" class="notice-reader__empty">
+							<text class="notice-reader__empty-text">所有成员都已确认</text>
+						</view>
+					</template>
+				</scroll-view>
+
+				<view class="notice-reader__foot">
+					<view class="notice-reader__btn" @tap="remindAll">
+						<text class="notice-reader__btn-text">提醒未读成员</text>
 					</view>
 				</view>
 			</view>
@@ -394,6 +529,195 @@
 		margin-left: 12px;
 		font-size: 10px;
 		color: var(--qq-text-4);
+	}
+
+	.notice-read__enter {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+
+	.notice-read__chev {
+		font-size: 14px;
+		line-height: 1;
+		color: var(--qq-text-4);
+	}
+
+	.notice-read__spacer {
+		flex: 1;
+	}
+
+	.notice-read__detail {
+		margin-left: 8px;
+		font-size: 10px;
+		color: #12b7f5;
+	}
+
+	.notice-reader-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12110;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.notice-reader {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-height: 74vh;
+		overflow: hidden;
+		box-sizing: border-box;
+		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.notice-reader__title-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.notice-reader__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.notice-reader__close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.notice-reader__sub {
+		margin-top: 4px;
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.notice-reader__tabs {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+
+	.notice-reader__tab {
+		padding: 5px 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card-2);
+	}
+
+	.notice-reader__tab--on {
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.notice-reader__tab-text {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.notice-reader__tab--on .notice-reader__tab-text {
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.notice-reader__list {
+		flex: 1;
+		height: 0;
+		min-height: 80px;
+		margin-top: 8px;
+		overflow: hidden;
+	}
+
+	.notice-reader__row {
+		display: flex;
+		align-items: center;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.notice-reader__row:last-child {
+		border-bottom: none;
+	}
+
+	.notice-reader__info {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		margin-left: 10px;
+		min-width: 0;
+	}
+
+	.notice-reader__name {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.notice-reader__meta {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.notice-reader__state {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.notice-reader__act {
+		padding: 4px 10px;
+		border-radius: 11px;
+		font-size: 11px;
+		color: #12b7f5;
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.notice-reader__empty {
+		padding: 26px 0;
+		text-align: center;
+	}
+
+	.notice-reader__empty-text {
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.notice-reader__note {
+		padding: 10px 0 4px;
+	}
+
+	.notice-reader__note-text {
+		font-size: 10px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	.notice-reader__foot {
+		flex: none;
+		margin-top: 10px;
+	}
+
+	.notice-reader__btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 20px;
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.notice-reader__btn-text {
+		font-size: 13px;
+		font-weight: 600;
+		color: #12b7f5;
 	}
 
 	.notice-tip {
