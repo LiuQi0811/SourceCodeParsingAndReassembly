@@ -1383,6 +1383,8 @@ export function openConversationWith(userId: string) {
 	const exist = qqStore.conversations.find((c) => c.type === 'single' && c.targetId === userId)
 	if (exist) return exist.id
 	const user = findUser(userId)
+	const time = nowTime()
+	const welcome = '你们已经是好友了，开始聊天吧'
 	const conv: QQConversation = {
 		id: uid('c'),
 		type: 'single',
@@ -1391,13 +1393,22 @@ export function openConversationWith(userId: string) {
 		avatarFrom: user.avatarFrom,
 		avatarTo: user.avatarTo,
 		avatarText: user.avatarText,
-		lastMessage: '开始聊天吧',
-		time: nowTime(),
+		lastMessage: welcome,
+		time,
 		unread: 0,
 		online: user.online,
 	}
 	qqStore.conversations.unshift(conv)
-	qqStore.messages[conv.id] = []
+	qqStore.messages[conv.id] = [
+		{
+			id: uid('msg'),
+			convId: conv.id,
+			senderId: 'system',
+			type: 'system',
+			text: welcome,
+			time,
+		},
+	]
 	return conv.id
 }
 
