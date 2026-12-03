@@ -43,6 +43,14 @@
 	let restoredTimer: ReturnType<typeof setTimeout> | null = null
 	let listUndoTimer: ReturnType<typeof setTimeout> | null = null
 
+	const deleteTarget = ref<QQZoneAlbum | null>(null)
+	const deleteContent = ref('')
+
+	function closeDeleteConfirm() {
+		deleteTarget.value = null
+		deleteContent.value = ''
+	}
+
 	function refreshLastMoveUndo() {
 		lastMoveUndo.value = zonePhotoMoveUndoOverview(ownerId)
 	}
@@ -322,18 +330,18 @@
 		} else if (otherReferencedCount) {
 			content = `${base} 有 ${otherReferencedCount} 条说说引用了其中的照片。删除后照片墙的相关入口会失效，说说正文与图片仍会保留。`
 		}
-		uni.showModal({
-			title: '删除相册',
-			content,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm) return
-				if (deleteZoneAlbum(ownerId, album.id)) {
-					refreshLastMoveUndo()
-					uni.showToast({ title: '相册已删除', icon: 'none' })
-				}
-			}
-		})
+		deleteTarget.value = album
+		deleteContent.value = content
+	}
+
+	function doDeleteAlbum() {
+		const album = deleteTarget.value
+		if (!album) return
+		closeDeleteConfirm()
+		if (deleteZoneAlbum(ownerId, album.id)) {
+			refreshLastMoveUndo()
+			uni.showToast({ title: '相册已删除', icon: 'none' })
+		}
 	}
 
 	/** 供模板判断空封面 */
@@ -545,6 +553,21 @@
 					{{ sheetMode === 'create' ? '创建相册' : '保存修改' }}
 				</view>
 				<text class="album-sheet__tip">{{ sheetTip }}</text>
+			</view>
+		</view>
+		<!-- 删除相册确认：页面内面板，避免系统弹窗残留在列表页 -->
+		<view v-if="deleteTarget" class="album-confirm-mask" @tap="closeDeleteConfirm">
+			<view class="album-confirm" @tap.stop>
+				<text class="album-confirm__title">删除相册</text>
+				<text class="album-confirm__sub">{{ deleteContent }}</text>
+				<view class="album-confirm__btns">
+					<view class="album-confirm__btn" @tap="closeDeleteConfirm">
+						<text class="album-confirm__btn-text">取消</text>
+					</view>
+					<view class="album-confirm__btn album-confirm__btn--danger" @tap="doDeleteAlbum">
+						<text class="album-confirm__btn-text album-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
 			</view>
 		</view>
 	</view>
@@ -1010,6 +1033,78 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.album-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.album-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.album-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.album-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.album-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.album-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.album-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 	.album-mask {
