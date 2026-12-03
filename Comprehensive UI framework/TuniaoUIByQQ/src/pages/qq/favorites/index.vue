@@ -100,6 +100,7 @@
 		{ key: 'image', label: '图片' },
 		{ key: 'file', label: '文件' },
 		{ key: 'link', label: '链接' },
+		{ key: 'text', label: '文字' },
 		{ key: 'voice', label: '语音' },
 	] as const
 
@@ -339,18 +340,29 @@
 
 	.fav-filters {
 		display: flex;
+		flex-wrap: nowrap;
 		gap: 6px;
 		padding: 12px 12px 4px;
+		overflow-x: auto;
+		overflow-y: hidden;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+	}
+
+	.fav-filters::-webkit-scrollbar {
+		display: none;
 	}
 
 	.fav-filter {
 		display: flex;
+		flex-shrink: 0;
 		align-items: center;
 		gap: 3px;
 		padding: 5px 10px;
 		border-radius: 12px;
 		background-color: var(--qq-card);
 		border: 1px solid transparent;
+		white-space: nowrap;
 	}
 
 	.fav-filter--on {
