@@ -19,6 +19,7 @@
 	const channel = ref<QQChannel | null>(null)
 	const channelId = ref('')
 	const focusPostId = ref('')
+	const exitOpen = ref(false)
 
 	const posts = computed(() => (channel.value ? channelPostsOf(channel.value.id) : []))
 	const joined = computed(() => Boolean(channel.value?.joined))
@@ -54,19 +55,18 @@
 	function onJoin() {
 		if (!channel.value) return
 		if (channel.value.joined) {
-			uni.showModal({
-				title: '退出频道',
-				content: `退出「${channel.value.name}」后仍可浏览公开内容。`,
-				success: (res) => {
-					if (!res.confirm || !channel.value) return
-					toggleChannel(channel.value)
-					uni.showToast({ title: '已退出频道', icon: 'none' })
-				},
-			})
+			exitOpen.value = true
 			return
 		}
 		toggleChannel(channel.value)
 		uni.showToast({ title: '已加入频道', icon: 'none' })
+	}
+
+	function doExitChannel() {
+		if (!channel.value) return
+		toggleChannel(channel.value)
+		exitOpen.value = false
+		uni.showToast({ title: '已退出频道', icon: 'none' })
 	}
 
 	function onLike(post: QQChannelPost) {
@@ -438,6 +438,22 @@
 					</view>
 					<view class="cd-confirm__btn cd-confirm__btn--danger" @tap="doDeletePost">
 						<text class="cd-confirm__btn-text cd-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 退出频道确认：页面内面板，避免系统弹窗在退出后残留 -->
+		<view v-if="exitOpen" class="cd-confirm-mask" @tap="exitOpen = false">
+			<view class="cd-confirm" @tap.stop>
+				<text class="cd-confirm__title">退出频道</text>
+				<text class="cd-confirm__sub">退出「{{ channel?.name }}」后仍可浏览公开内容。</text>
+				<view class="cd-confirm__btns">
+					<view class="cd-confirm__btn" @tap="exitOpen = false">
+						<text class="cd-confirm__btn-text">取消</text>
+					</view>
+					<view class="cd-confirm__btn cd-confirm__btn--primary" @tap="doExitChannel">
+						<text class="cd-confirm__btn-text cd-confirm__btn-text--primary">退出</text>
 					</view>
 				</view>
 			</view>
@@ -1016,6 +1032,10 @@
 		background-color: #fa5151;
 	}
 
+	.cd-confirm__btn--primary {
+		background-color: #12b7f5;
+	}
+
 	.cd-confirm__btn-text {
 		font-size: 14px;
 		font-weight: 500;
@@ -1023,6 +1043,10 @@
 	}
 
 	.cd-confirm__btn-text--danger {
+		color: #ffffff;
+	}
+
+	.cd-confirm__btn-text--primary {
 		color: #ffffff;
 	}
 
