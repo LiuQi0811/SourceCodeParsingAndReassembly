@@ -261,6 +261,13 @@ export function removeOtherDevices() {
 	}
 }
 
+/** 所有出现过的用户，含已删除好友；用于群成员预览等需要保留历史资料的场景 */
+export function knownUsersOf(): QQUser[] {
+	qqStore.contacts.forEach((user) => knownUsers.set(user.id, user))
+	qqStore.friendRequests.forEach((request) => knownUsers.set(request.user.id, request.user))
+	return Array.from(knownUsers.values())
+}
+
 export function findUserOrNull(id: string): QQUser | null {
 	if (id === 'me') return qqStore.user
 	// 恢复本地快照后联系人可能变化，查询前同步一次，删除好友后仍能找到资料
