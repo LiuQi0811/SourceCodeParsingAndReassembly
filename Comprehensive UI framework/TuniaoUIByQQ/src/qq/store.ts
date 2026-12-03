@@ -316,7 +316,10 @@ export function setGroupAdmin(convId: string, userId: string, isAdmin: boolean) 
 
 export function removeGroupMember(convId: string, userId: string) {
 	const meta = groupMetaOf(convId)
-	if (!meta.removed.includes(userId)) meta.removed.push(userId)
+	// 重复调用不重复计数；移出管理员时同步从管理员列表移除，群管理页不再残留
+	if (meta.removed.includes(userId)) return
+	meta.removed.push(userId)
+	meta.admins = meta.admins.filter((id) => id !== userId)
 	const conv = findConversation(convId)
 	if (conv && conv.members && conv.members > 1) conv.members -= 1
 }
