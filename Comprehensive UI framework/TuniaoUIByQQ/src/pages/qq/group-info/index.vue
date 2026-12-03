@@ -82,7 +82,8 @@
 	}
 
 	function onInvite() {
-		uni.showToast({ title: '演示：邀请好友加入群聊', icon: 'none' })
+		// 复用成员页的邀请面板：那里能直接看到最近退出的人并重新拉回
+		goMembers(convId.value, false, true)
 	}
 
 	function onAllMembers() {

@@ -27,6 +27,7 @@ import type {
 	QQGroupCheckin,
 	QQGroupFile,
 	QQGroupMeta,
+	QQGroupRemovedDetail,
 	QQGroupTodo,
 	QQGroupVote,
 	QQMoment,
@@ -447,12 +448,14 @@ export function sendGroupFileMessage(convId: string, file: QQGroupFile) {
 
 /* ---------------- 群互动 ---------------- */
 
-/** 成员离开群后，把它从群待办完成名单、群投票选项名单里摘掉，并同步累计人数与票数 */
+/** 成员离开群后，把它从群待办完成名单、群投票选项名单里摘掉，并同步累计人数与票数；摘之前先记下参与记录，便于重新邀请时复原 */
 function detachMemberFromGroupActivity(convId: string, userId: string) {
+	const detail: QQGroupRemovedDetail = { todoIds: [], votes: [] }
 	for (const todo of qqStore.groupTodos) {
 		if (todo.convId !== convId || !todo.doneIds || !todo.doneIds.includes(userId)) continue
 		todo.doneIds = todo.doneIds.filter((id) => id !== userId)
 		todo.doneCount = Math.max(0, todo.doneCount - 1)
+		detail.todoIds.push(todo.id)
 		syncTodoChatCards(todo)
 	}
 	for (const vote of qqStore.groupVotes) {
@@ -462,10 +465,64 @@ function detachMemberFromGroupActivity(convId: string, userId: string) {
 			if (!option.voters || !option.voters.includes(userId)) continue
 			option.voters = option.voters.filter((id) => id !== userId)
 			option.votes = Math.max(0, option.votes - 1)
+			detail.votes.push({ voteId: vote.id, optionId: option.id })
 			changed = true
 		}
 		if (changed) syncVoteChatCards(vote)
 	}
+	if (detail.todoIds.length || detail.votes.length) {
+		const meta = ensureGroupMeta(convId)
+		meta.removedDetail = { ...(meta.removedDetail || {}), [userId]: detail }
+	}
+}
+
+/** 重新邀请一位曾被移出的成员：人数回涨，待办完成数与投票票数按移出时记下的记录复原 */
+export function restoreGroupMember(convId: string, userId: string) {
+	const meta = ensureGroupMeta(convId)
+	const index = meta.removed.indexOf(userId)
+	if (index < 0) return false
+	meta.removed.splice(index, 1)
+	const conv = findConversation(convId)
+	if (conv) conv.members = (conv.members || 0) + 1
+	const detail = meta.removedDetail?.[userId]
+	if (detail) {
+		for (const todoId of detail.todoIds) {
+			const todo = qqStore.groupTodos.find((t) => t.id === todoId)
+			if (!todo) continue
+			const doneIds = todo.doneIds || (todo.doneIds = [])
+			if (!doneIds.includes(userId)) doneIds.push(userId)
+			todo.doneCount += 1
+			syncTodoChatCards(todo)
+		}
+		for (const record of detail.votes) {
+			const vote = qqStore.groupVotes.find((v) => v.id === record.voteId)
+			const option = vote?.options.find((o) => o.id === record.optionId)
+			if (!vote || !option) continue
+			const voters = option.voters || (option.voters = [])
+			if (!voters.includes(userId)) voters.push(userId)
+			option.votes += 1
+			syncVoteChatCards(vote)
+		}
+		if (meta.removedDetail) delete meta.removedDetail[userId]
+	}
+	if (conv) {
+		const user = findUserOrNull(userId)
+		const text = `你邀请「${user?.name || '该成员'}」加入了群聊`
+		const time = nowTime()
+		ensureMessages(convId).push({
+			id: uid('msg'),
+			convId,
+			senderId: 'system',
+			type: 'system',
+			text,
+			time,
+		})
+		conv.lastMessage = text
+		conv.time = time
+	}
+	// 签到榜只做过滤不删数据，人数与名次会随 removed 恢复自动回来
+	syncCheckinChatCards(convId)
+	return true
 }
 
 export function groupTodosOf(convId: string): QQGroupTodo[] {

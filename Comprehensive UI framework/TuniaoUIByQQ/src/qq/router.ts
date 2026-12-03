@@ -84,8 +84,9 @@ export function goWallet() {
 	uni.navigateTo({ url: '/pages/qq/wallet/index' })
 }
 
-export function goMembers(convId: string, manage = false) {
-	uni.navigateTo({ url: `/pages/qq/members/index?id=${convId}${manage ? '&manage=1' : ''}` })
+export function goMembers(convId: string, manage = false, invite = false) {
+	const query = `${manage ? '&manage=1' : ''}${invite ? '&invite=1' : ''}`
+	uni.navigateTo({ url: `/pages/qq/members/index?id=${convId}${query}` })
 }
 
 export function goGroupManage(convId: string) {

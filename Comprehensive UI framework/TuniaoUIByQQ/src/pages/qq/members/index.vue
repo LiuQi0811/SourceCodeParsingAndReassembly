@@ -7,6 +7,7 @@
 		groupMetaOf,
 		qqStore,
 		removeGroupMember,
+		restoreGroupMember,
 		setGroupAdmin,
 	} from '@/qq/store'
 	import { goMissingConversation, goUserDetail, isGroupConversation } from '@/qq/router'
@@ -17,6 +18,7 @@
 	const manageMode = ref(false)
 	const sheetRow = ref<MemberRow | null>(null)
 	const removeRow = ref<MemberRow | null>(null)
+	const inviteOpen = ref(false)
 	let missingRedirected = false
 
 	const ensureGroup = () => {
@@ -31,6 +33,7 @@
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
 		manageMode.value = options?.manage === '1'
+		if (options?.invite === '1') inviteOpen.value = true
 	})
 
 	onShow(() => {
@@ -170,8 +173,21 @@
 		uni.showToast({ title: '已移出群聊', icon: 'none' })
 	}
 
+	/** 可邀请的人：最近被移出本群的成员，重新邀请后人数与参与记录一起回来 */
+	const removedRows = computed(() =>
+		meta.value.removed
+			.map((id) => contactUser(id) || (id === 'me' ? qqStore.user : undefined))
+			.filter((user): user is QQUser => !!user)
+	)
+
 	function onInvite() {
-		uni.showToast({ title: '演示：邀请好友加入群聊', icon: 'none' })
+		inviteOpen.value = true
+	}
+
+	function doInvite(user: QQUser) {
+		if (!restoreGroupMember(convId.value, user.id)) return
+		uni.showToast({ title: `已邀请「${user.name}」加入群聊`, icon: 'none' })
+		if (!removedRows.value.length) inviteOpen.value = false
 	}
 </script>
 
@@ -285,6 +301,41 @@
 		<qq-empty v-if="!filtered.length" icon="search" :title="`没有找到「${keyword}」`" sub="换个昵称或备注试试" compact />
 
 		<text class="members-footer">群成员数据为本地演示</text>
+
+		<!-- 邀请进群：只列出可邀请的成员，避免与好友列表混淆 -->
+		<view v-if="inviteOpen" class="mbs-mask" @tap="inviteOpen = false">
+			<view class="mbs" @tap.stop>
+				<view class="mbs-head mbs-head--invite">
+					<view class="mbs-head__main">
+						<text class="mbs-head__name">邀请进群</text>
+						<text class="mbs-head__sub">从最近退出的成员里重新邀请，群人数会同步增加</text>
+					</view>
+				</view>
+
+				<view v-if="removedRows.length" class="mbs-actions">
+					<view
+						v-for="user in removedRows"
+						:key="user.id"
+						class="mbs-action mbs-action--invite"
+						@tap="doInvite(user)"
+					>
+						<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="34" />
+						<view class="mbs-action__main">
+							<text class="mbs-action__name">{{ user.name }}</text>
+							<text class="mbs-action__hint">已退出本群</text>
+						</view>
+						<text class="mbs-action__invite">邀请</text>
+					</view>
+				</view>
+				<view v-else class="mbs-invite-empty">
+					<text class="mbs-invite-empty__text">当前没有已退出的成员</text>
+				</view>
+
+				<view class="mbs-cancel" @tap="inviteOpen = false">
+					<text class="mbs-cancel__text">取消</text>
+				</view>
+			</view>
+		</view>
 
 		<!-- 成员管理操作面板 -->
 		<view v-if="sheetRow" class="mbs-mask" @tap="closeSheet">
@@ -586,6 +637,48 @@
 
 	.mbs-action__text--danger {
 		color: #fa5151;
+	}
+
+	.mbs-head--invite {
+		padding-bottom: 10px;
+	}
+
+	.mbs-action--invite {
+		gap: 10px;
+	}
+
+	.mbs-action__main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.mbs-action__name {
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.mbs-action__hint {
+		margin-top: 2px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.mbs-action__invite {
+		font-size: 12.5px;
+		color: #12b7f5;
+	}
+
+	.mbs-invite-empty {
+		padding: 26px 0;
+		text-align: center;
+	}
+
+	.mbs-invite-empty__text {
+		font-size: 12.5px;
+		color: var(--qq-text-3);
 	}
 
 	.mbs-cancel {

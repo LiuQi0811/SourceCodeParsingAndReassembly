@@ -363,11 +363,21 @@ export interface QQFriendRequest {
 }
 
 /** 群管理状态（本地演示） */
+/** 成员被移出时暂存的参与记录，重新邀请进群后按原样恢复 */
+export interface QQGroupRemovedDetail {
+	/** 已完成过的群待办 id */
+	todoIds: string[]
+	/** 投过的群投票：投票 id + 选项 id */
+	votes: { voteId: string; optionId: string }[]
+}
+
 export interface QQGroupMeta {
 	/** 管理员用户 id（不含群主） */
 	admins: string[]
 	/** 已移出群聊的用户 id */
 	removed: string[]
+	/** 移出时的参与记录，键为用户 id；重新邀请后清掉 */
+	removedDetail?: Record<string, QQGroupRemovedDetail>
 	/** 全员禁言 */
 	allMuted: boolean
 	/** 入群审批 */
