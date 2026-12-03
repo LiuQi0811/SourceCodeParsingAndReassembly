@@ -12,6 +12,7 @@
 
 	const groupId = ref('')
 	const keyword = ref('')
+	const clearOpen = ref(false)
 
 	onLoad((options: any) => {
 		groupId.value = options?.id || ''
@@ -43,16 +44,18 @@
 
 	function onClear() {
 		if (!group.value || !selectedCount.value) return
-		uni.showModal({
-			title: '清空分组',
-			content: `确定把「${group.value.name}」的 ${selectedCount.value} 位好友全部移出吗？好友不会被删除。`,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm || !group.value) return
-				group.value.memberIds.splice(0, group.value.memberIds.length)
-				uni.showToast({ title: '已清空分组', icon: 'none' })
-			},
-		})
+		clearOpen.value = true
+	}
+
+	function closeClear() {
+		clearOpen.value = false
+	}
+
+	function doClear() {
+		if (!group.value) return
+		group.value.memberIds.splice(0, group.value.memberIds.length)
+		clearOpen.value = false
+		uni.showToast({ title: '已清空分组', icon: 'none' })
 	}
 </script>
 
@@ -176,6 +179,24 @@
 				action-text="返回"
 				@action="goBack()"
 			/>
+		</view>
+
+		<!-- 清空分组确认：页面内面板，避免系统弹窗遮住好友列表 -->
+		<view v-if="clearOpen && group" class="cg-confirm-mask" @tap="closeClear">
+			<view class="cg-confirm" @tap.stop>
+				<text class="cg-confirm__title">清空分组</text>
+				<text class="cg-confirm__sub">
+					确定把「{{ group.name }}」的 {{ selectedCount }} 位好友全部移出吗？好友不会被删除。
+				</text>
+				<view class="cg-confirm__btns">
+					<view class="cg-confirm__btn" @tap="closeClear">
+						<text class="cg-confirm__btn-text">取消</text>
+					</view>
+					<view class="cg-confirm__btn cg-confirm__btn--danger" @tap="doClear">
+						<text class="cg-confirm__btn-text cg-confirm__btn-text--danger">清空</text>
+					</view>
+				</view>
+			</view>
 		</view>
 	</view>
 </template>
@@ -403,5 +424,77 @@
 
 	.group-detail-missing {
 		padding-top: 70px;
+	}
+
+	.cg-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.cg-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.cg-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.cg-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.cg-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.cg-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.cg-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.cg-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.cg-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>
