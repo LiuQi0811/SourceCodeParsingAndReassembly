@@ -1286,11 +1286,12 @@ export function clearConversationMessages(convId: string) {
 	return removed
 }
 
-/** 删除会话（消息缓存保留，方便演示时重新进入） */
+/** 删除会话，同时清掉该会话的消息桶，避免快照长期保留无法再进入的历史 */
 export function removeConversation(convId: string) {
 	const index = qqStore.conversations.findIndex((c) => c.id === convId)
 	const removed = index > -1 ? qqStore.conversations[index] : undefined
 	if (index > -1) qqStore.conversations.splice(index, 1)
+	delete qqStore.messages[convId]
 	// 群会话删除 / 退出后清掉该群的配置、文件、签到、待办、投票和相册缓存
 	if (removed?.type === 'group') clearGroupCaches(convId)
 	// 会话被删除后同步清掉待定位焦点，避免旧链接回跳或重建会话时仍高亮旧消息
@@ -1300,7 +1301,7 @@ export function removeConversation(convId: string) {
 	}
 }
 
-/** 退出或删除群聊后清理按 convId 保存的群维度缓存，历史消息仍保留在内存 */
+/** 退出或删除群聊后清理按 convId 保存的群维度缓存 */
 function clearGroupCaches(convId: string) {
 	delete qqStore.groupMeta[convId]
 	delete qqStore.groupFiles[convId]
