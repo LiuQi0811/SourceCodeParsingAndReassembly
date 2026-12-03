@@ -144,6 +144,8 @@ export interface QQGroupFile {
 	bytes: number
 	time: string
 	owner: string
+	/** 上传者 id；名字可能已不在群里（已退群 / 被移出），页面据此显示离开标记 */
+	ownerId?: string
 	icon: string
 	color: string
 	kind: string

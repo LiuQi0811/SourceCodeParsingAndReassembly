@@ -5,6 +5,7 @@
 		addGroupFile,
 		findConversation,
 		groupFilesOf,
+		groupMetaOf,
 		sendGroupFileMessage,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
@@ -27,11 +28,22 @@
 
 	const files = computed(() => groupFilesOf(convId.value))
 
+	/** 已离开本群的成员 id：文件仍保留，但上传者标记为「已退群」 */
+	const removedIds = computed(() => groupMetaOf(convId.value).removed)
+
+	function ownerLeft(file: QQGroupFile) {
+		return !!file.ownerId && removedIds.value.includes(file.ownerId)
+	}
+
 	const filtered = computed(() => {
 		const kw = keyword.value.trim()
 		if (!kw) return files.value
+		const lower = kw.toLowerCase()
 		return files.value.filter(
-			(f) => f.name.includes(kw) || f.kind.toLowerCase().includes(kw.toLowerCase())
+			(f) =>
+				f.name.toLowerCase().includes(lower) ||
+				f.kind.toLowerCase().includes(lower) ||
+				f.owner.includes(kw)
 		)
 	})
 
@@ -160,7 +172,7 @@
 			<input
 				v-model="keyword"
 				class="files-search__input"
-				placeholder="搜索文件名 / 类型"
+				placeholder="搜索文件名 / 类型 / 发送人"
 				confirm-type="search"
 			/>
 		</view>
@@ -177,7 +189,11 @@
 				</view>
 				<view class="file-row__main">
 					<text class="file-row__name">{{ file.name }}</text>
-					<text class="file-row__meta">{{ file.size }} · {{ file.time }} · {{ file.owner }}</text>
+					<text class="file-row__meta">
+						{{ file.size }} · {{ file.time }} ·
+						<text :class="{ 'file-row__owner--left': ownerLeft(file) }">{{ file.owner }}</text>
+						<text v-if="ownerLeft(file)" class="file-row__left">已退群</text>
+					</text>
 				</view>
 				<tn-icon name="more-horizontal" size="16px" color="#C9CDD4" />
 			</view>
@@ -405,6 +421,23 @@
 		margin-top: 4px;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	/* 上传者已不在群里：名字降权 + 「已退群」小标签，文件本身保留 */
+	.file-row__owner--left {
+		color: var(--qq-text-3);
+		text-decoration: line-through;
+	}
+
+	.file-row__left {
+		display: inline-block;
+		margin-left: 4px;
+		padding: 0 5px;
+		border-radius: 4px;
+		font-size: 9.5px;
+		line-height: 14px;
+		color: var(--qq-text-3);
+		background-color: var(--qq-card-2);
 	}
 
 	.files-empty {

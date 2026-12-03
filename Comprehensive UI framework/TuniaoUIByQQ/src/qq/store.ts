@@ -426,6 +426,7 @@ export function addGroupFile(
 		id: uid('gf'),
 		time: `今天 ${nowTime()}`,
 		owner: '我',
+		ownerId: 'me',
 	}
 	ensureGroupFiles(convId).unshift(file)
 	return file
