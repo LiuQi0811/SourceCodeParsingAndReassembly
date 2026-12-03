@@ -1619,6 +1619,36 @@ export function publishChannelPost(channelId: string, content: string, images: s
 	return post
 }
 
+/** 频道动态卡片跟随正文 / 标签变化，删除后统一置灰 */
+function syncChannelPostChatCards(post: QQChannelPost, removed = false) {
+	const channel = qqStore.channels.find((item) => item.id === post.channelId)
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'channel' &&
+				message.card.refId === post.id
+			) {
+				if (removed) {
+					message.card.deleted = true
+					message.card.sub = '原频道动态已删除'
+					message.card.deletedSub = '原频道动态已删除'
+					message.card.deletedBadge = '频道 · 已删除'
+					message.card.deletedHint = '原频道动态已删除'
+				} else if (!message.card.deleted) {
+					message.card.title = channel?.name || '频道动态'
+					message.card.sub = post.content.length > 42 ? `${post.content.slice(0, 42)}…` : post.content
+					message.card.badge = post.tag
+				}
+				message.text = `[频道] ${message.card.title}`
+				touched.add(convId)
+			}
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
 /** 编辑自己发布的频道动态，只改正文与配图 */
 export function updateChannelPost(postId: string, content: string, images: string[]) {
 	const post = channelPostOf(postId)
@@ -1627,6 +1657,7 @@ export function updateChannelPost(postId: string, content: string, images: strin
 	post.content = text || '分享了一张图片'
 	post.images = [...images]
 	post.edited = true
+	syncChannelPostChatCards(post)
 	return post
 }
 
@@ -1634,7 +1665,9 @@ export function updateChannelPost(postId: string, content: string, images: strin
 export function removeChannelPost(postId: string) {
 	const index = qqStore.channelPosts.findIndex((post) => post.id === postId)
 	if (index === -1) return false
+	const post = qqStore.channelPosts[index]
 	qqStore.channelPosts.splice(index, 1)
+	syncChannelPostChatCards(post, true)
 	return true
 }
 
