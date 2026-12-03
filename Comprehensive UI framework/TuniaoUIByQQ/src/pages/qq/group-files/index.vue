@@ -270,7 +270,13 @@
 		<qq-action-menu
 			:visible="!!fileAction"
 			:title="fileAction ? fileAction.name : ''"
-			:description="fileAction ? `${fileAction.size} · ${fileAction.kind}` : ''"
+			:description="
+				fileAction
+					? `${fileAction.size} · ${fileAction.kind} · 上传者 ${fileAction.owner}${
+							ownerLeft(fileAction) ? '（已退群）' : ''
+					  }`
+					: ''
+			"
 			:items="[
 				{ key: 'preview', label: '预览', sub: '演示环境不加载真实文件内容' },
 				{ key: 'send', label: '发送到聊天', sub: '以群文件卡片发送到当前群聊' },
