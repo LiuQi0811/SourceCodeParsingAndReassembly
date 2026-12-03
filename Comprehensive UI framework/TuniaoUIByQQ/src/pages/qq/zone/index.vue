@@ -6,6 +6,7 @@
 		findUser,
 		findUserOrNull,
 		guestbookOf,
+		momentForViewer,
 		momentsOfUser,
 		qqStore,
 		todayGuestbookCount,
@@ -37,7 +38,7 @@
 
 	const isSelf = computed(() => userId.value === 'me')
 
-	const feed = computed<QQMoment[]>(() => momentsOfUser(userId.value))
+	const feed = computed<QQMoment[]>(() => momentsOfUser(userId.value).map(momentForViewer))
 
 	const albums = computed(() => {
 		if (isSelf.value) return zoneAlbumsOf(userId.value)

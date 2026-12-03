@@ -37,6 +37,7 @@ import type {
 	QQOfficialArticle,
 	QQUser,
 	QQChatBackground,
+	QQComment,
 	QQDevice,
 	QQDynamicScope,
 	QQFontScale,
@@ -301,6 +302,18 @@ export function findUser(id: string): QQUser {
 /** 是否已经是好友 */
 export function isContact(id: string) {
 	return id !== 'me' && qqStore.contacts.some((u) => u.id === id)
+}
+
+/** 评论只展示本人和仍在好友关系中的作者；删除好友后不再出现对方评论 */
+export function commentsVisibleToViewer(comments: QQComment[]) {
+	return comments.filter((comment) => comment.userId === 'me' || isContact(comment.userId))
+}
+
+/** 说说列表展示副本：过滤已删除好友的评论并同步评论数，不修改原始快照 */
+export function momentForViewer(moment: QQMoment): QQMoment {
+	const comments = commentsVisibleToViewer(moment.comments)
+	if (comments.length === moment.comments.length) return moment
+	return { ...moment, comments }
 }
 
 /** 空间内容只对本人和好友开放；删除好友后旧空间链接不再展示内容 */

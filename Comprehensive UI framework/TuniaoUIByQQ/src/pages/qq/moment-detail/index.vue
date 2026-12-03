@@ -3,6 +3,7 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		addComment,
+		commentsVisibleToViewer,
 		deleteMoment,
 		editMoment,
 		findUser,
@@ -109,9 +110,11 @@
 	const composerPlaceholder = computed(() => (replyTarget.value ? `回复 ${replyTarget.value.name}…` : '说点什么…'))
 	const canDeleteAllComments = computed(() => moment.value?.userId === 'me')
 	const isOwnMoment = computed(() => moment.value?.userId === 'me')
+	const visibleComments = computed(() =>
+		moment.value ? commentsVisibleToViewer(moment.value.comments) : []
+	)
 	const commentThreads = computed(() => {
-		if (!moment.value) return []
-		const comments = moment.value.comments
+		const comments = visibleComments.value
 		return comments
 			.filter((comment) => !comment.replyToId)
 			.map((comment) => ({
@@ -578,7 +581,7 @@
 						</view>
 						<view class="moment-detail-action" @tap="focusComment">
 							<tn-icon name="comment" size="19px" color="#7C828C" />
-							<text>{{ moment.comments.length || '评论' }}</text>
+							<text>{{ visibleComments.length || '评论' }}</text>
 						</view>
 						<view class="moment-detail-action moment-detail-action--muted" @tap="openSharePanel">
 							<tn-icon name="share-triangle" size="19px" color="#9AA0A8" />
@@ -618,7 +621,7 @@
 				<view class="moment-detail-comments">
 					<view class="moment-detail-comments__head">
 						<text class="moment-detail-comments__title">评论</text>
-						<text class="moment-detail-comments__count">{{ moment.comments.length }}</text>
+						<text class="moment-detail-comments__count">{{ visibleComments.length }}</text>
 					</view>
 
 					<view v-if="commentThreads.length" class="moment-detail-comment-list">
