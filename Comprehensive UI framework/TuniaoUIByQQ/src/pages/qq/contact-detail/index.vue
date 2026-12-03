@@ -14,7 +14,7 @@
 		updateContactTags,
 		updateProfile,
 	} from '@/qq/store'
-	import { goChatWithUser, goMissingUser, goZone, TAB_PATHS } from '@/qq/router'
+	import { goChatWithUser, goMissingConversation, goMissingUser, goZone, TAB_PATHS } from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const userId = ref('me')
@@ -30,6 +30,7 @@
 	const customTag = ref('')
 	const editOpen = ref(false)
 	const cardOpen = ref(false)
+	const deleteOpen = ref(false)
 	const profileDraft = ref({
 		name: '',
 		signature: '',
@@ -268,23 +269,27 @@
 	}
 
 	function confirmDelete() {
+		deleteOpen.value = true
+	}
+
+	function doDelete() {
 		const name = user.value.remark || user.value.name
-		uni.showModal({
-			title: '删除好友',
-			content: `确定删除「${name}」吗？删除后会同时移除联系人关系和聊天会话，历史消息不再展示。`,
-			confirmText: '删除',
-			confirmColor: '#E5484D',
-			success: (res) => {
-				if (!res.confirm) return
-				deleteFriend(userId.value)
-				uni.showToast({ title: '已删除好友', icon: 'none' })
-				setTimeout(() => {
-					const pages = getCurrentPages()
-					if (pages.length > 1) uni.navigateBack()
-					else uni.reLaunch({ url: TAB_PATHS.contact })
-				}, 400)
-			},
-		})
+		const stack = getCurrentPages()
+		const previousRoute = stack.length > 1 ? String((stack[stack.length - 2] as any)?.route || '').replace(/^\/+/, '') : ''
+		const fromChatPage = /^pages\/qq\/chat(-info)?\/index$/.test(previousRoute)
+		deleteOpen.value = false
+		deleteFriend(userId.value)
+		uni.showToast({ title: `已删除「${name}」`, icon: 'none' })
+		setTimeout(() => {
+			// 从聊天页 / 聊天信息页删除时直接关闭聊天栈，回到消息列表
+			if (fromChatPage) {
+				goMissingConversation('会话已删除')
+				return
+			}
+			const pages = getCurrentPages()
+			if (pages.length > 1) uni.navigateBack()
+			else uni.reLaunch({ url: TAB_PATHS.contact })
+		}, 360)
 	}
 
 	function onAddFriend() {
@@ -533,6 +538,22 @@
 				<view class="detail-sheet__actions">
 					<view class="detail-sheet__btn" @tap="tagOpen = false">取消</view>
 					<view class="detail-sheet__btn detail-sheet__btn--primary" @tap="saveTags">保存</view>
+				</view>
+			</view>
+		</view>
+		<!-- 删除好友确认 -->
+		<view v-if="deleteOpen" class="detail-mask" @tap="deleteOpen = false">
+			<view class="detail-sheet" @tap.stop>
+				<view class="detail-sheet__head">
+					<text class="detail-sheet__title">删除好友</text>
+					<text class="detail-sheet__sub">同时移除联系人和聊天记录</text>
+				</view>
+				<view class="delete-note">
+					确定删除「{{ user.remark || user.name }}」吗？历史消息不会继续展示。
+				</view>
+				<view class="detail-sheet__actions">
+					<view class="detail-sheet__btn" @tap="deleteOpen = false">取消</view>
+					<view class="detail-sheet__btn detail-sheet__btn--danger" @tap="doDelete">删除</view>
 				</view>
 			</view>
 		</view>
@@ -1107,6 +1128,22 @@
 		background-color: #12b7f5;
 		color: #ffffff;
 		font-weight: 600;
+	}
+
+	.detail-sheet__btn--danger {
+		background-color: rgba(229, 72, 77, 0.1);
+		color: #e5484d;
+		font-weight: 600;
+	}
+
+	.delete-note {
+		margin-top: 12px;
+		padding: 11px 12px;
+		border-radius: 10px;
+		background-color: rgba(229, 72, 77, 0.07);
+		font-size: 12.5px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
 	}
 
 	/* 本人资料编辑 */

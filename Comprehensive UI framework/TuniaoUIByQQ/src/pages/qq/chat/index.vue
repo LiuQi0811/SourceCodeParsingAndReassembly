@@ -71,6 +71,7 @@
 	const scrollTarget = ref('')
 	const messages = ref<QQMessage[]>([])
 	const headerInset = ref(0)
+	let missingRedirected = false
 
 	// 长按菜单 & 引用回复
 	const menuOpen = ref(false)
@@ -295,6 +296,7 @@
 		convId.value = options?.id || ''
 		conv.value = findConversation(convId.value)
 		if (!conv.value) {
+			missingRedirected = true
 			goMissingConversation()
 			return
 		}
@@ -319,6 +321,17 @@
 	})
 
 	onShow(() => {
+		// 从资料页删除好友后返回，当前会话已不存在，不能继续展示旧聊天
+		if (!findConversation(convId.value)) {
+			if (!missingRedirected) {
+				missingRedirected = true
+				conv.value = undefined
+				messages.value = []
+				draft.value = ''
+				goMissingConversation('会话已删除')
+			}
+			return
+		}
 		const focusId = takeChatFocus(convId.value)
 		if (!focusId) return
 		nextTick(() => jumpToMessage(focusId, '已定位到聊天记录'))

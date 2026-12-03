@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import {
 		clearConversationMessages,
 		findConversation,
@@ -22,6 +22,7 @@
 	import type { QQConversation, QQUser } from '@/qq/types'
 
 	const convId = ref('')
+	let missingRedirected = false
 	const conv = computed<QQConversation | undefined>(() => findConversation(convId.value))
 	const contact = computed<QQUser>(() => findUser(conv.value?.targetId || ''))
 
@@ -33,9 +34,18 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || ''
 		if (!isSingleConversation(convId.value)) {
+			missingRedirected = true
 			goMissingConversation('聊天信息不存在')
 			return
 		}
+	})
+
+	onShow(() => {
+		// 从本页进入资料页删除好友后返回，会话已删除，不能停留在空白聊天信息页
+		if (findConversation(convId.value)) return
+		if (missingRedirected) return
+		missingRedirected = true
+		goMissingConversation('会话已删除')
 	})
 
 	function onProfile() {
