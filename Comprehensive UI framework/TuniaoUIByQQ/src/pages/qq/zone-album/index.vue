@@ -8,6 +8,7 @@
 		deleteZonePhotoComment,
 		deleteZonePhotos,
 		canViewUserSpace,
+		commentsVisibleToViewer,
 		findUser,
 		findUserOrNull,
 		moveZonePhotos,
@@ -322,7 +323,12 @@
 		return captionDraft.value.trim() !== (photo.caption || '').trim()
 	})
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
-	const comments = computed(() => commentPhoto.value?.comments || [])
+	const comments = computed(() =>
+		commentPhoto.value ? commentsVisibleToViewer(commentPhoto.value.comments || []) : []
+	)
+	function photoCommentCount(photo?: QQZonePhoto) {
+		return photo ? commentsVisibleToViewer(photo.comments || []).length : 0
+	}
 	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 78 + 8))}px`)
 	const selectedPhotos = computed(() =>
 		photos.value.filter((photo) => selectedIds.value.includes(photo.id))
@@ -1607,7 +1613,7 @@
 							</view>
 							<view class="album-photo__pill" @tap.stop="openComments(photo)">
 								<tn-icon name="comment" size="11px" color="rgba(255,255,255,0.82)" />
-								<text>{{ photo.comments?.length || 0 }}</text>
+								<text>{{ photoCommentCount(photo) }}</text>
 							</view>
 						</view>
 						<view v-if="manageMode && !selectMode" class="album-photo__manage">
@@ -1807,7 +1813,7 @@
 						</view>
 						<view class="album-viewer__action" @tap="openViewerComments">
 							<tn-icon name="comment" size="16px" color="rgba(255,255,255,0.9)" />
-							<text>评论 {{ viewerPhoto.comments?.length || 0 }}</text>
+							<text>评论 {{ photoCommentCount(viewerPhoto) }}</text>
 						</view>
 					</view>
 				</view>
@@ -2110,7 +2116,7 @@
 							<text class="album-photo-info__label">互动</text>
 							<text class="album-photo-info__value">
 								{{ viewerPhoto.likes || 0 }} 赞 ·
-								{{ viewerPhoto.comments?.length || 0 }} 评论
+								{{ photoCommentCount(viewerPhoto) }} 评论
 							</text>
 						</view>
 						<view class="album-photo-info__cell">
