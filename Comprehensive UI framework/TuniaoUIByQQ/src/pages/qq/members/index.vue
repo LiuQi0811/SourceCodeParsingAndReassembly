@@ -16,6 +16,7 @@
 	const keyword = ref('')
 	const manageMode = ref(false)
 	const sheetRow = ref<MemberRow | null>(null)
+	const removeRow = ref<MemberRow | null>(null)
 	let missingRedirected = false
 
 	const ensureGroup = () => {
@@ -118,7 +119,10 @@
 
 	function toggleManage() {
 		manageMode.value = !manageMode.value
-		if (!manageMode.value) sheetRow.value = null
+		if (!manageMode.value) {
+			sheetRow.value = null
+			removeRow.value = null
+		}
 	}
 
 	function closeSheet() {
@@ -148,20 +152,22 @@
 	function sheetRemove() {
 		const row = sheetRow.value
 		if (!row) return
-		uni.showModal({
-			title: '移出群聊',
-			content: `确定将「${row.user.name}」移出本群吗？`,
-			confirmText: '移出',
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm) return
-				removeGroupMember(convId.value, row.user.id)
-				closeSheet()
-				// 搜索只剩被移出的成员时清空关键词，避免 127 人的群停在空结果页
-				if (keyword.value.trim() && !filtered.value.length) keyword.value = ''
-				uni.showToast({ title: '已移出群聊', icon: 'none' })
-			},
-		})
+		removeRow.value = row
+		closeSheet()
+	}
+
+	function closeRemove() {
+		removeRow.value = null
+	}
+
+	function doRemove() {
+		const row = removeRow.value
+		if (!row) return
+		removeGroupMember(convId.value, row.user.id)
+		removeRow.value = null
+		// 搜索只剩被移出的成员时清空关键词，避免 127 人的群停在空结果页
+		if (keyword.value.trim() && !filtered.value.length) keyword.value = ''
+		uni.showToast({ title: '已移出群聊', icon: 'none' })
 	}
 
 	function onInvite() {
@@ -320,6 +326,24 @@
 
 				<view class="mbs-cancel" @tap="closeSheet">
 					<text class="mbs-cancel__text">取消</text>
+				</view>
+			</view>
+		</view>
+
+		<!-- 移出成员确认：使用页面内面板，避免系统弹窗在后续页面留下空壳 -->
+		<view v-if="removeRow" class="mbs-mask" @tap="closeRemove">
+			<view class="mbs mbs-confirm" @tap.stop>
+				<text class="mbs-confirm__title">移出群聊</text>
+				<text class="mbs-confirm__sub">
+					确定将「{{ removeRow.user.name }}」移出本群吗？移出后 TA 不再出现在群成员、签到榜和共同群聊里。
+				</text>
+				<view class="mbs-confirm__btns">
+					<view class="mbs-confirm__btn" @tap="closeRemove">
+						<text class="mbs-confirm__btn-text">取消</text>
+					</view>
+					<view class="mbs-confirm__btn mbs-confirm__btn--danger" @tap="doRemove">
+						<text class="mbs-confirm__btn-text mbs-confirm__btn-text--danger">移出</text>
+					</view>
 				</view>
 			</view>
 		</view>
@@ -575,5 +599,56 @@
 	.mbs-cancel__text {
 		font-size: 13.5px;
 		color: var(--qq-text-2);
+	}
+
+	.mbs-confirm {
+		padding: 22px 18px calc(16px + env(safe-area-inset-bottom));
+	}
+
+	.mbs-confirm__title {
+		display: block;
+		text-align: center;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.mbs-confirm__sub {
+		display: block;
+		margin-top: 10px;
+		text-align: center;
+		font-size: 12.5px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.mbs-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 18px;
+	}
+
+	.mbs-confirm__btn {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 42px;
+		border-radius: 10px;
+		background-color: var(--qq-card);
+	}
+
+	.mbs-confirm__btn--danger {
+		background-color: rgba(250, 81, 81, 0.1);
+	}
+
+	.mbs-confirm__btn-text {
+		font-size: 14px;
+		color: var(--qq-text);
+	}
+
+	.mbs-confirm__btn-text--danger {
+		color: #fa5151;
+		font-weight: 600;
 	}
 </style>

@@ -44,6 +44,13 @@
 			}))
 	)
 
+	/** 今日已签人数同步扣除已移出且原本在签到榜里的成员 */
+	const todayCount = computed(() => {
+		const removed = groupMetaOf(convId.value).removed
+		const removedChecked = state.value.board.filter((entry) => removed.includes(entry.userId)).length
+		return Math.max(0, state.value.todayCount - removedChecked)
+	})
+
 	function doCheckin() {
 		if (state.value.checked) {
 			uni.showToast({ title: '今天已经签到过了', icon: 'none' })
@@ -62,7 +69,7 @@
 			kind: 'checkin',
 			refId: convId.value,
 			title: `${conv.value?.name || '群聊'} · 今日打卡`,
-			sub: `连续 ${state.value.streak} 天 · 今日 ${state.value.todayCount} 人已签到`,
+			sub: `连续 ${state.value.streak} 天 · 今日 ${todayCount.value} 人已签到`,
 			badge: '群签到',
 		})
 		uni.showModal({
@@ -114,7 +121,7 @@
 
 			<view class="checkin-stats">
 				<view class="checkin-stat">
-					<text class="checkin-stat__num">{{ state.todayCount }}</text>
+					<text class="checkin-stat__num">{{ todayCount }}</text>
 					<text class="checkin-stat__label">今日已签</text>
 				</view>
 				<view class="checkin-stat__line" />
