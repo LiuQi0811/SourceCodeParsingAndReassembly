@@ -330,21 +330,27 @@ export function findConversation(id: string): QQConversation | undefined {
 	return qqStore.conversations.find((c) => c.id === id)
 }
 
-/** 取某个群的群管理状态，首次访问时初始化演示管理员 */
-export function groupMetaOf(convId: string): QQGroupMeta {
-	if (!qqStore.groupMeta[convId]) {
-		qqStore.groupMeta[convId] = {
-			admins: ['u_suwan', 'u_chenyu'],
-			removed: [],
-			allMuted: false,
-			approval: false,
-		}
+function defaultGroupMeta(): QQGroupMeta {
+	return {
+		admins: ['u_suwan', 'u_chenyu'],
+		removed: [],
+		allMuted: false,
+		approval: false,
 	}
+}
+
+function ensureGroupMeta(convId: string): QQGroupMeta {
+	if (!qqStore.groupMeta[convId]) qqStore.groupMeta[convId] = defaultGroupMeta()
 	return qqStore.groupMeta[convId]
 }
 
+/** 取某个群的群管理状态；只读访问不创建缓存，避免旧群页面挂载时把已删缓存写回 */
+export function groupMetaOf(convId: string): QQGroupMeta {
+	return qqStore.groupMeta[convId] || defaultGroupMeta()
+}
+
 export function setGroupAdmin(convId: string, userId: string, isAdmin: boolean) {
-	const meta = groupMetaOf(convId)
+	const meta = ensureGroupMeta(convId)
 	if (isAdmin) {
 		if (!meta.admins.includes(userId)) meta.admins.push(userId)
 	} else {
@@ -353,7 +359,7 @@ export function setGroupAdmin(convId: string, userId: string, isAdmin: boolean) 
 }
 
 export function removeGroupMember(convId: string, userId: string) {
-	const meta = groupMetaOf(convId)
+	const meta = ensureGroupMeta(convId)
 	// 重复调用不重复计数；移出管理员时同步从管理员列表移除，群管理页不再残留
 	if (meta.removed.includes(userId)) return
 	meta.removed.push(userId)
@@ -389,19 +395,23 @@ export function renameGroup(convId: string, name: string) {
 }
 
 export function setGroupAllMuted(convId: string, allMuted: boolean) {
-	groupMetaOf(convId).allMuted = allMuted
+	ensureGroupMeta(convId).allMuted = allMuted
 }
 
 export function setGroupApproval(convId: string, approval: boolean) {
-	groupMetaOf(convId).approval = approval
+	ensureGroupMeta(convId).approval = approval
 }
 
 /* ---------------- 群文件 ---------------- */
 
-/** 取某个群的群文件列表；没有数据的群自动初始化空列表 */
-export function groupFilesOf(convId: string): QQGroupFile[] {
+function ensureGroupFiles(convId: string): QQGroupFile[] {
 	if (!qqStore.groupFiles[convId]) qqStore.groupFiles[convId] = []
 	return qqStore.groupFiles[convId]
+}
+
+/** 取某个群的群文件列表；只读访问不创建缓存，避免旧群文件页挂载时把已删缓存写回 */
+export function groupFilesOf(convId: string): QQGroupFile[] {
+	return qqStore.groupFiles[convId] || []
 }
 
 /** 上传一个群文件：插入列表顶部，归属“我”，时间取当前时刻 */
@@ -415,7 +425,7 @@ export function addGroupFile(
 		time: `今天 ${nowTime()}`,
 		owner: '我',
 	}
-	groupFilesOf(convId).unshift(file)
+	ensureGroupFiles(convId).unshift(file)
 	return file
 }
 
@@ -605,12 +615,20 @@ export function addPhotoToAlbum(albumId: string, photo: string) {
 	if (album && photo) album.photos.push(photo)
 }
 
-export function groupCheckinOf(convId: string): QQGroupCheckin {
+function ensureGroupCheckin(convId: string): QQGroupCheckin {
 	if (!qqStore.groupCheckins[convId]) {
 		const seed = initialCheckin(convId)
 		qqStore.groupCheckins[convId] = { ...seed, board: [...seed.board] }
 	}
 	return qqStore.groupCheckins[convId]
+}
+
+/** 取群签到状态；只读访问不创建缓存，避免旧群签到页挂载时把已删缓存写回 */
+export function groupCheckinOf(convId: string): QQGroupCheckin {
+	const state = qqStore.groupCheckins[convId]
+	if (state) return state
+	const seed = initialCheckin(convId)
+	return { ...seed, board: [...seed.board] }
 }
 
 /** 群签到今日人数：从累计值里扣掉已移出且在签到榜里的成员 */
@@ -646,7 +664,7 @@ function syncCheckinChatCards(convId: string) {
 
 /** 群签到：同一会话一天只能签一次（演示用内存状态） */
 export function checkInGroup(convId: string) {
-	const state = groupCheckinOf(convId)
+	const state = ensureGroupCheckin(convId)
 	if (state.checked) return false
 	state.checked = true
 	state.time = nowTime()
