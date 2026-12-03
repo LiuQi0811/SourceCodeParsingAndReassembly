@@ -268,9 +268,9 @@ export function knownUsersOf(): QQUser[] {
 	return Array.from(knownUsers.values())
 }
 
-/** 演示共同群聊：产品设计组包含全部联系人，前端小分队只包含 6 位核心成员；已移出群组的成员不再返回该群 */
+/** 演示共同群聊：产品设计组包含全部联系人，前端小分队包含群成员页展示的 9 位成员；已移出群组的成员不再返回该群 */
 export function sharedGroupsOf(userId: string): QQConversation[] {
-	const frontendMembers = ['u_linjiahe', 'u_suwan', 'u_chenyu', 'u_xujiashu', 'u_zhengyinuo', 'u_yansiyuan']
+	const frontendMembers = ['u_linjiahe', 'u_suwan', 'u_chenyu', 'u_gunanzhou', 'me', 'u_xujiashu', 'u_zhengyinuo', 'u_yansiyuan', 'u_lizhixia']
 	return qqStore.conversations.filter((item) => {
 		if (item.type !== 'group') return false
 		if (groupMetaOf(item.id).removed.includes(userId)) return false
