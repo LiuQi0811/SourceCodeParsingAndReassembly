@@ -340,6 +340,20 @@ export function removeGroupMember(convId: string, userId: string) {
 	meta.admins = meta.admins.filter((id) => id !== userId)
 	const conv = findConversation(convId)
 	if (conv && conv.members && conv.members > 1) conv.members -= 1
+	if (!conv) return
+	const user = findUserOrNull(userId)
+	const text = `你已将「${user?.name || '该成员'}」移出群聊`
+	const time = nowTime()
+	getMessages(convId).push({
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text,
+		time,
+	})
+	conv.lastMessage = text
+	conv.time = time
 }
 
 export function renameGroup(convId: string, name: string) {
