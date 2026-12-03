@@ -268,13 +268,15 @@ export function knownUsersOf(): QQUser[] {
 	return Array.from(knownUsers.values())
 }
 
+/** 前端小分队演示成员：与群成员页、共同群聊使用同一份名单 */
+export const FRONTEND_GROUP_MEMBER_IDS = ['u_linjiahe', 'u_suwan', 'u_chenyu', 'u_gunanzhou', 'me', 'u_xujiashu', 'u_zhengyinuo', 'u_yansiyuan', 'u_lizhixia']
+
 /** 演示共同群聊：产品设计组包含全部联系人，前端小分队包含群成员页展示的 9 位成员；已移出群组的成员不再返回该群 */
 export function sharedGroupsOf(userId: string): QQConversation[] {
-	const frontendMembers = ['u_linjiahe', 'u_suwan', 'u_chenyu', 'u_gunanzhou', 'me', 'u_xujiashu', 'u_zhengyinuo', 'u_yansiyuan', 'u_lizhixia']
 	return qqStore.conversations.filter((item) => {
 		if (item.type !== 'group') return false
 		if (groupMetaOf(item.id).removed.includes(userId)) return false
-		if (item.id === 'c5') return frontendMembers.includes(userId)
+		if (item.id === 'c5') return FRONTEND_GROUP_MEMBER_IDS.includes(userId)
 		return item.id === 'c3'
 	})
 }

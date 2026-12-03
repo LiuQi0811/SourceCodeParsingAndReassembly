@@ -2,7 +2,9 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
+		FRONTEND_GROUP_MEMBER_IDS,
 		findConversation,
+		findUserOrNull,
 		groupAlbumsOf,
 		groupCheckinOf,
 		groupFilesOf,
@@ -39,12 +41,17 @@
 	const conv = computed(() => findConversation(convId.value))
 	const meta = computed(() => groupMetaOf(convId.value))
 
-	const members = computed(() =>
-		// 从全量已知用户取，删好友但仍在群里的成员不会从九宫格消失；再过滤已移出成员
-		knownUsersOf()
-			.filter((user) => user.id !== 'me' && !meta.value.removed.includes(user.id))
+	const members = computed(() => {
+		// c5 只展示真实群成员；c3 从全量已知用户取，删好友但仍在群里的成员不会消失；统一过滤已移出成员
+		const ids = convId.value === 'c5' ? FRONTEND_GROUP_MEMBER_IDS : knownUsersOf().map((user) => user.id)
+		return ids
+			.filter((id) => id !== 'me' && !meta.value.removed.includes(id))
+			.flatMap((id) => {
+				const user = findUserOrNull(id)
+				return user ? [user] : []
+			})
 			.slice(0, 8)
-	)
+	})
 
 	const memberTotal = computed(() => conv.value?.members || members.value.length + 1)
 
