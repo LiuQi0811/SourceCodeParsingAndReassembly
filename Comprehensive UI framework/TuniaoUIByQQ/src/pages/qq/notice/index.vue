@@ -9,6 +9,7 @@
 		groupMetaOf,
 		knownUsersOf,
 		remindAllNotice,
+		remindNoticeMembers,
 		toggleNoticeAck,
 		updateGroupNotice,
 	} from '@/qq/store'
@@ -115,7 +116,16 @@
 	}
 
 	function remind(user: { id: string; name: string }) {
-		uni.showToast({ title: `已提醒 ${user.id === 'me' ? '我' : user.name}`, icon: 'none' })
+		if (user.id === 'me') {
+			uni.showToast({ title: '自己确认一下就好', icon: 'none' })
+			return
+		}
+		if (!remindNoticeMembers(convId.value, [user.id])) {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		readOpen.value = false
+		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
 	}
 
 	/** 这版公告是否已经提醒过全体成员 */

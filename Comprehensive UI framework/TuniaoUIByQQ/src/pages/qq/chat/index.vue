@@ -760,12 +760,27 @@
 		uni.previewImage({ urls: [url] })
 	}
 
-	/** 把 @全体成员 从正文里拆出来单独着色 */
+	/** 把 @全体成员 与 @成员昵称 从正文里拆出来单独着色 */
 	function textSegments(text: string) {
+		const special = '@全体成员'
+		if (text.includes(special)) {
+			return text
+				.split(new RegExp(`(${special})`, 'g'))
+				.filter((seg) => seg.length > 0)
+				.map((seg) => ({ text: seg, at: seg === special }))
+		}
+		return [{ text, at: false }]
+	}
+
+	function messageSegments(msg: QQMessage) {
+		const text = msg.text || ''
+		if (!msg.mentionNames?.length) return textSegments(text)
+		const names = [...msg.mentionNames].sort((a, b) => b.length - a.length)
+		const pattern = new RegExp(`(@(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}))`, 'g')
 		return text
-			.split(/(@全体成员)/g)
+			.split(pattern)
 			.filter((seg) => seg.length > 0)
-			.map((seg) => ({ text: seg, at: seg === '@全体成员' }))
+			.map((seg) => ({ text: seg, at: names.some((n) => seg === `@${n}`) }))
 	}
 
 	function previewMessageImages(msg: QQMessage) {
@@ -1373,7 +1388,7 @@
 							</view>
 							<view class="chat-text">
 								<text
-									v-for="(seg, si) in textSegments(msg.text || '')"
+									v-for="(seg, si) in messageSegments(msg)"
 									:key="si"
 									:class="{ 'chat-text__at': seg.at }"
 								>{{ seg.text }}</text>

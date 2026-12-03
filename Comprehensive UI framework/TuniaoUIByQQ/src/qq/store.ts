@@ -458,6 +458,35 @@ export function remindAllNotice(convId: string) {
 	return true
 }
 
+/** 在群里 @ 指定成员，催他们看群公告 */
+export function remindNoticeMembers(convId: string, userIds: string[]) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group') return false
+	const names = userIds
+		.filter((id) => id !== 'me')
+		.flatMap((id) => {
+			const user = findUserOrNull(id)
+			return user ? [user.name] : []
+		})
+		.slice(0, 5)
+	if (!names.length) return false
+	const text = `${names.map((name) => `@${name}`).join(' ')} 请查看群公告并确认已读。`
+	ensureMessages(convId).push({
+		id: `m_at_member_${Date.now()}`,
+		convId,
+		senderId: 'me',
+		senderName: '我',
+		type: 'text',
+		text,
+		mentionNames: names,
+		time: nowTime(),
+		status: 'sent',
+	})
+	conv.lastMessage = `你@了 ${names.length} 位成员`
+	conv.time = nowTime()
+	return true
+}
+
 /** 标记或取消本人已读当前版本群公告 */
 export function toggleNoticeAck(convId: string, ack: boolean) {
 	const conv = findConversation(convId)
