@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import { findConversation, getMessages, groupCardLabel, setChatFocus } from '@/qq/store'
 	import { goMissingConversation } from '@/qq/router'
 	import type { QQMessage } from '@/qq/types'
@@ -8,13 +8,23 @@
 	const convId = ref('c3')
 	const keyword = ref('')
 	const type = ref<'all' | 'text' | 'image' | 'file' | 'voice' | 'location' | 'contact' | 'system'>('all')
+	let missingRedirected = false
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!findConversation(convId.value)) {
+			missingRedirected = true
 			goMissingConversation()
 			return
 		}
+	})
+
+	onShow(() => {
+		// 页面切到后台期间会话被删除，返回时不能再展示旧记录
+		if (findConversation(convId.value)) return
+		if (missingRedirected) return
+		missingRedirected = true
+		goMissingConversation('会话已删除')
 	})
 
 	const conv = computed(() => findConversation(convId.value))
@@ -311,13 +321,21 @@
 	.history-types {
 		display: flex;
 		align-items: center;
+		flex-wrap: nowrap;
+		overflow-x: auto;
 		gap: 6px;
 		padding: 0 12px 10px;
+	}
+
+	.history-types::-webkit-scrollbar {
+		display: none;
 	}
 
 	.history-type {
 		display: flex;
 		align-items: center;
+		flex-shrink: 0;
+		white-space: nowrap;
 		gap: 3px;
 		padding: 4px 9px;
 		border-radius: 11px;
