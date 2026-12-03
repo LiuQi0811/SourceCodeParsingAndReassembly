@@ -6,6 +6,7 @@
 		deleteMoment,
 		editMoment,
 		findUser,
+		isContact,
 		momentVisibilityLabel,
 		qqStore,
 		removeComment,
@@ -183,12 +184,25 @@
 	})
 	const visibilityLabel = computed(() => momentVisibilityLabel(moment.value?.visibility))
 	const scopeDraftLabel = computed(() => momentVisibilityLabel(scopeDraft.value))
+	const isDeletedFriendMoment = computed(
+		() => !!moment.value && moment.value.userId !== 'me' && !isContact(moment.value.userId)
+	)
 	const canViewMoment = computed(
 		() =>
 			!moment.value ||
 			moment.value.userId === 'me' ||
-			moment.value.visibility !== 'self'
+			(moment.value.visibility !== 'self' && !isDeletedFriendMoment.value)
 	)
+	const missingTitle = computed(() => {
+		if (!moment.value) return '这条说说不存在'
+		if (isDeletedFriendMoment.value) return '该好友动态不可见'
+		return '这条说说仅作者可见'
+	})
+	const missingSub = computed(() => {
+		if (!moment.value) return '可能已经被删除，请返回动态'
+		if (isDeletedFriendMoment.value) return '删除好友后不再展示对方动态'
+		return '仅自己可见的内容不会向好友展示'
+	})
 
 	function openAuthor() {
 		if (!moment.value || moment.value.userId === 'me') return
@@ -1105,8 +1119,8 @@
 		<view v-else class="moment-detail-missing">
 			<qq-empty
 				icon="warning"
-				:title="moment ? '这条说说仅作者可见' : '这条说说不存在'"
-				:sub="moment ? '仅自己可见的内容不会向好友展示' : '可能已经被删除，请返回动态'"
+				:title="missingTitle"
+				:sub="missingSub"
 				action-text="返回"
 				@action="backFromMissing"
 			/>
