@@ -24,18 +24,19 @@
 		goGroupManage,
 		goGroupTodo,
 		goGroupVote,
-		goMissingConversation,
-		isGroupConversation,
 		goMembers,
 		goNotice,
 		goUserDetail,
 	} from '@/qq/router'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('')
+	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const quitOpen = ref(false)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) goMissingConversation('群聊不存在')
+		if (!ensureGroup()) return
 	})
 
 	const conv = computed(() => findConversation(convId.value))
@@ -110,21 +111,17 @@
 
 	function onQuit() {
 		if (!conv.value) return
-		uni.showModal({
-			title: '退出群聊',
-			content: `确定退出「${conv.value.name}」吗？退出后将不再接收该群消息。`,
-			confirmText: '退出',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm) return
-				removeConversation(convId.value)
-				uni.showToast({ title: '已退出群聊', icon: 'none' })
-				setTimeout(() => {
-					uni.reLaunch({ url: TAB_PATHS.message })
-				}, 600)
-			},
-		})
+		quitOpen.value = true
+	}
+
+	function doQuit() {
+		if (!conv.value) return
+		quitOpen.value = false
+		removeConversation(convId.value)
+		uni.showToast({ title: '已退出群聊', icon: 'none' })
+		setTimeout(() => {
+			uni.reLaunch({ url: TAB_PATHS.message })
+		}, 600)
 	}
 </script>
 
@@ -304,6 +301,21 @@
 		<view class="group-quit" @tap="onQuit">退出群聊</view>
 
 		<view class="group-tip">群资料为演示数据 · 退出后该群会话会从消息列表移除</view>
+
+		<!-- 退出群聊确认 -->
+		<view v-if="quitOpen" class="group-mask" @tap="quitOpen = false">
+			<view class="group-sheet" @tap.stop>
+				<text class="group-sheet__title">退出群聊</text>
+				<text class="group-sheet__sub">同时移除群会话和群缓存</text>
+				<view class="group-sheet__note">
+					确定退出「{{ conv.name }}」吗？退出后将不再接收该群消息。
+				</view>
+				<view class="group-sheet__actions">
+					<view class="group-sheet__btn" @tap="quitOpen = false">取消</view>
+					<view class="group-sheet__btn group-sheet__btn--danger" @tap="doQuit">退出</view>
+				</view>
+			</view>
+		</view>
 	</view>
 </template>
 
@@ -618,5 +630,77 @@
 		text-align: center;
 		font-size: 10.5px;
 		color: var(--qq-text-4);
+	}
+
+	.group-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 90;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.group-sheet {
+		width: 100%;
+		max-width: 430px;
+		box-sizing: border-box;
+		padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.group-sheet__title {
+		display: block;
+		font-size: 16px;
+		font-weight: 600;
+		text-align: center;
+		color: var(--qq-text);
+	}
+
+	.group-sheet__sub {
+		display: block;
+		margin-top: 5px;
+		text-align: center;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.group-sheet__note {
+		margin-top: 14px;
+		padding: 11px 12px;
+		border-radius: 10px;
+		background-color: rgba(250, 81, 81, 0.07);
+		font-size: 12.5px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.group-sheet__actions {
+		display: flex;
+		gap: 10px;
+		margin-top: 14px;
+	}
+
+	.group-sheet__btn {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+		font-size: 13px;
+		color: var(--qq-text-2);
+	}
+
+	.group-sheet__btn--danger {
+		background-color: rgba(250, 81, 81, 0.1);
+		color: #fa5151;
+		font-weight: 600;
 	}
 </style>

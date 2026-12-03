@@ -10,12 +10,14 @@
 		sendGroupCard,
 		toggleGroupTodo,
 	} from '@/qq/store'
-	import { goChatByConversation, goMissingConversation, isGroupConversation } from '@/qq/router'
+	import { goChatByConversation } from '@/qq/router'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import type { QQGroupTodo } from '@/qq/types'
 
 	const convId = ref('c3')
 	const conv = computed(() => findConversation(convId.value))
 	const todos = computed(() => groupTodosOf(convId.value))
+	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const filter = ref<'all' | 'todo' | 'done' | 'mine'>('all')
 	const tabs = [
 		{ key: 'all', label: '全部' },
@@ -31,10 +33,7 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
-			return
-		}
+		if (!ensureGroup()) return
 		setTimeout(() => {
 			loading.value = false
 		}, 420)

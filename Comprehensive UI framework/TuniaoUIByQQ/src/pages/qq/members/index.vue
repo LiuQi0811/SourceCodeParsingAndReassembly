@@ -16,10 +16,19 @@
 	const keyword = ref('')
 	const manageMode = ref(false)
 	const sheetRow = ref<MemberRow | null>(null)
+	let missingRedirected = false
+
+	const ensureGroup = () => {
+		if (missingRedirected) return false
+		if (isGroupConversation(convId.value)) return true
+		missingRedirected = true
+		goMissingConversation('群聊不存在')
+		return false
+	}
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) goMissingConversation('群聊不存在')
+		if (!ensureGroup()) return
 		manageMode.value = options?.manage === '1'
 	})
 
@@ -28,6 +37,7 @@
 		const current = pages[pages.length - 1] as any
 		const id = current?.options?.id
 		if (id) convId.value = id
+		ensureGroup()
 	})
 
 	const conv = computed(() => findConversation(convId.value))

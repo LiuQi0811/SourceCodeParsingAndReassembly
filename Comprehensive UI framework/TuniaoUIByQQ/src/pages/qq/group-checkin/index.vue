@@ -2,16 +2,18 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { checkInGroup, findConversation, findUser, groupCheckinOf, groupMetaOf, sendGroupCard } from '@/qq/store'
-	import { goChatByConversation, goMissingConversation, isGroupConversation } from '@/qq/router'
+	import { goChatByConversation } from '@/qq/router'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
 	const conv = computed(() => findConversation(convId.value))
 	const state = computed(() => groupCheckinOf(convId.value))
 	const pop = ref(false)
+	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) goMissingConversation('群聊不存在')
+		if (!ensureGroup()) return
 	})
 
 	const dateText = computed(() => {

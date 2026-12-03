@@ -7,7 +7,7 @@
 		groupFilesOf,
 		sendGroupFileMessage,
 	} from '@/qq/store'
-	import { goMissingConversation, isGroupConversation } from '@/qq/router'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import type { QQGroupFile } from '@/qq/types'
 
 	const convId = ref('')
@@ -15,13 +15,11 @@
 	const uploadOpen = ref(false)
 	const uploadingName = ref('')
 	let uploadTimer: ReturnType<typeof setTimeout> | null = null
+	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
-			return
-		}
+		if (!ensureGroup()) return
 	})
 
 	const conv = computed(() => findConversation(convId.value))

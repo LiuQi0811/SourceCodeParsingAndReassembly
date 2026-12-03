@@ -21,20 +21,20 @@
 		goGroupTodo,
 		goGroupVote,
 		goMembers,
-		goMissingConversation,
-		isGroupConversation,
 		goNotice,
 	} from '@/qq/router'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
 	const renameShow = ref(false)
 	const renameDraft = ref('')
+	const quitOpen = ref(false)
+	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		const conv = isGroupConversation(convId.value) ? findConversation(convId.value) : undefined
-		if (!conv) goMissingConversation('群聊不存在')
-		renameDraft.value = conv?.name || ''
+		if (!ensureGroup()) return
+		renameDraft.value = conv.value?.name || ''
 	})
 
 	const conv = computed(() => findConversation(convId.value))
@@ -122,18 +122,15 @@
 
 	function onQuit() {
 		if (!conv.value) return
-		uni.showModal({
-			title: '退出群聊',
-			content: `确定退出「${conv.value.name}」吗？退出后将不再接收该群消息。`,
-			confirmText: '退出',
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm) return
-				removeConversation(convId.value)
-				uni.showToast({ title: '已退出群聊', icon: 'none' })
-				setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), 700)
-			},
-		})
+		quitOpen.value = true
+	}
+
+	function doQuit() {
+		if (!conv.value) return
+		quitOpen.value = false
+		removeConversation(convId.value)
+		uni.showToast({ title: '已退出群聊', icon: 'none' })
+		setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), 700)
 	}
 </script>
 
@@ -273,6 +270,25 @@
 		</view>
 
 		<text class="gm-footer">群管理操作为本地演示，不会影响真实群</text>
+
+		<!-- 退出群聊确认 -->
+		<view v-if="quitOpen" class="gm-mask" @tap="quitOpen = false">
+			<view class="gm-dialog" @tap.stop>
+				<text class="gm-dialog__title">退出群聊</text>
+				<text class="gm-dialog__sub">同时移除群会话和群缓存</text>
+				<view class="gm-dialog__note">
+					确定退出「{{ conv ? conv.name : '当前群聊' }}」吗？退出后将不再接收该群消息。
+				</view>
+				<view class="gm-dialog__actions">
+					<view class="gm-dialog__btn" @tap="quitOpen = false">
+						<text class="gm-dialog__btn-text">取消</text>
+					</view>
+					<view class="gm-dialog__btn gm-dialog__btn--danger" @tap="doQuit">
+						<text class="gm-dialog__btn-text gm-dialog__btn-text--danger">退出</text>
+					</view>
+				</view>
+			</view>
+		</view>
 
 		<!-- 修改群名称弹窗 -->
 		<view v-if="renameShow" class="gm-mask" @tap="closeRename">
@@ -644,6 +660,24 @@
 		text-align: center;
 	}
 
+	.gm-dialog__sub {
+		display: block;
+		margin-top: 5px;
+		text-align: center;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.gm-dialog__note {
+		margin-top: 14px;
+		padding: 11px 12px;
+		border-radius: 10px;
+		background-color: rgba(250, 81, 81, 0.07);
+		font-size: 12.5px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
 	.gm-dialog__input {
 		height: 38px;
 		margin-top: 14px;
@@ -681,6 +715,10 @@
 		background-color: #12b7f5;
 	}
 
+	.gm-dialog__btn--danger {
+		background-color: rgba(250, 81, 81, 0.1);
+	}
+
 	.gm-dialog__btn-text {
 		font-size: 12.5px;
 		color: var(--qq-text-2);
@@ -689,5 +727,10 @@
 	.gm-dialog__btn-text--primary {
 		color: #ffffff;
 		font-weight: 500;
+	}
+
+	.gm-dialog__btn-text--danger {
+		color: #fa5151;
+		font-weight: 600;
 	}
 </style>

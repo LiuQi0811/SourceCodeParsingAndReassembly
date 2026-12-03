@@ -7,13 +7,14 @@
 	findConversation,
 	groupAlbumsOf,
 } from '@/qq/store'
-	import { goMissingConversation, isGroupConversation } from '@/qq/router'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import type { QQGroupAlbum } from '@/qq/types'
 
 	const convId = ref('c3')
 	const conv = computed(() => findConversation(convId.value))
 	const albums = computed(() => groupAlbumsOf(convId.value))
 	const activeId = ref('')
+	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	const createShow = ref(false)
 	const albumName = ref('')
@@ -22,13 +23,9 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
-			return
-		}
+		if (!ensureGroup()) return
 		if (albums.value.length) activeId.value = albums.value[0].id
 	})
-
 	const active = computed(() => albums.value.find((a) => a.id === activeId.value) || albums.value[0])
 
 	const totalPhotos = computed(() => albums.value.reduce((sum, a) => sum + a.photos.length, 0))

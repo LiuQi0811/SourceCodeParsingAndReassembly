@@ -2,19 +2,17 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { findConversation } from '@/qq/store'
-	import { goMissingConversation, isGroupConversation } from '@/qq/router'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
 	const acknowledged = ref(false)
 	const likes = ref(12)
 	const liked = ref(false)
+	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (!isGroupConversation(convId.value)) {
-			goMissingConversation('群聊不存在')
-			return
-		}
+		if (!ensureGroup()) return
 	})
 
 	const conv = computed(() => findConversation(convId.value))
