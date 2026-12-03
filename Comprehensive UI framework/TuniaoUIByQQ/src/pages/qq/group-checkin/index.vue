@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { checkInGroup, findConversation, findUser, groupCheckinOf, groupMetaOf, sendGroupCard } from '@/qq/store'
+	import { checkInGroup, findConversation, findUser, groupCheckinOf, groupCheckinTodayCount, groupMetaOf, sendGroupCard } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
@@ -45,11 +45,7 @@
 	)
 
 	/** 今日已签人数同步扣除已移出且原本在签到榜里的成员 */
-	const todayCount = computed(() => {
-		const removed = groupMetaOf(convId.value).removed
-		const removedChecked = state.value.board.filter((entry) => removed.includes(entry.userId)).length
-		return Math.max(0, state.value.todayCount - removedChecked)
-	})
+	const todayCount = computed(() => groupCheckinTodayCount(convId.value))
 
 	function doCheckin() {
 		if (state.value.checked) {

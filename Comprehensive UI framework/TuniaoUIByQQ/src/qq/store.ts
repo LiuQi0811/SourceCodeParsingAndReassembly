@@ -374,12 +374,18 @@ export function removeGroupMember(convId: string, userId: string) {
 	})
 	conv.lastMessage = text
 	conv.time = time
+	// 被移出的成员可能原本在今日签到榜里，签到卡片人数要同步扣减
+	syncCheckinChatCards(convId)
 }
 
 export function renameGroup(convId: string, name: string) {
 	const conv = findConversation(convId)
 	const next = name.trim()
-	if (conv && next) conv.name = next
+	if (conv && next && conv.name !== next) {
+		conv.name = next
+		// 签到卡片标题带群名，改名后一并刷新
+		syncCheckinChatCards(convId)
+	}
 }
 
 export function setGroupAllMuted(convId: string, allMuted: boolean) {
@@ -607,6 +613,37 @@ export function groupCheckinOf(convId: string): QQGroupCheckin {
 	return qqStore.groupCheckins[convId]
 }
 
+/** 群签到今日人数：从累计值里扣掉已移出且在签到榜里的成员 */
+export function groupCheckinTodayCount(convId: string): number {
+	const state = groupCheckinOf(convId)
+	const removed = groupMetaOf(convId).removed
+	const removedChecked = state.board.filter((entry) => removed.includes(entry.userId)).length
+	return Math.max(0, state.todayCount - removedChecked)
+}
+
+/** 群签到卡片的人数 / 连续天数回写，成员变化和本人签到后都复用 */
+function syncCheckinChatCards(convId: string) {
+	const conv = findConversation(convId)
+	const state = groupCheckinOf(convId)
+	const touched = new Set<string>()
+	for (const [targetConvId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'checkin' &&
+				message.card.refId === convId &&
+				!message.card.deleted
+			) {
+				message.card.title = `${conv?.name || '群聊'} · 今日打卡`
+				message.card.sub = `连续 ${state.streak} 天 · 今日 ${groupCheckinTodayCount(convId)} 人已签到`
+				message.card.badge = '群签到'
+				touched.add(targetConvId)
+			}
+		}
+	}
+	for (const targetConvId of touched) syncConversationPreview(targetConvId)
+}
+
 /** 群签到：同一会话一天只能签一次（演示用内存状态） */
 export function checkInGroup(convId: string) {
 	const state = groupCheckinOf(convId)
@@ -617,6 +654,7 @@ export function checkInGroup(convId: string) {
 	state.total += 1
 	state.todayCount += 1
 	state.board.unshift({ userId: 'me', time: state.time, streak: state.streak })
+	syncCheckinChatCards(convId)
 	return true
 }
 
