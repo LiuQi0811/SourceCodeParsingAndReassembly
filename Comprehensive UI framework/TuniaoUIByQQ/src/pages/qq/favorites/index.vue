@@ -19,6 +19,7 @@
 	const filter = ref<'all' | FavType>('all')
 	const playingId = ref('')
 	const actionFav = ref<Favorite | null>(null)
+	const removeTarget = ref<Favorite | null>(null)
 
 	const list = ref<Favorite[]>([
 		{
@@ -155,11 +156,26 @@
 			uni.showToast({ title: '演示：转发到聊天', icon: 'none' })
 			return
 		}
-		if (key === 'remove') remove(fav.id)
+		if (key === 'remove') askRemove(fav)
+	}
+
+	function askRemove(fav: Favorite) {
+		removeTarget.value = fav
+	}
+
+	function closeRemove() {
+		removeTarget.value = null
+	}
+
+	function doRemove() {
+		const fav = removeTarget.value
+		if (!fav) return
+		closeRemove()
+		remove(fav.id)
 	}
 
 	function onSwipe(option: any, fav: Favorite) {
-		if (option?.text === '删除') remove(fav.id)
+		if (option?.text === '删除') askRemove(fav)
 	}
 
 	function onManage() {
@@ -253,6 +269,21 @@
 			@close="actionFav = null"
 			@select="onFavAction"
 		/>
+
+		<view v-if="removeTarget" class="fav-confirm-mask" @tap="closeRemove">
+			<view class="fav-confirm" @tap.stop>
+				<text class="fav-confirm__title">取消收藏</text>
+				<text class="fav-confirm__sub">《{{ removeTarget.title }}》将从收藏夹移除，原聊天中的内容不受影响。</text>
+				<view class="fav-confirm__btns">
+					<view class="fav-confirm__btn" @tap="closeRemove">
+						<text class="fav-confirm__btn-text">取消</text>
+					</view>
+					<view class="fav-confirm__btn fav-confirm__btn--danger" @tap="doRemove">
+						<text class="fav-confirm__btn-text fav-confirm__btn-text--danger">移除</text>
+					</view>
+				</view>
+			</view>
+		</view>
 
 		<text class="fav-tip">左滑可取消收藏 · 收藏内容仅自己可见</text>
 	</view>
@@ -492,5 +523,77 @@
 		text-align: center;
 		font-size: 9px;
 		color: var(--qq-text-4);
+	}
+
+	.fav-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.fav-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.fav-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.fav-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.fav-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.fav-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.fav-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.fav-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.fav-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>

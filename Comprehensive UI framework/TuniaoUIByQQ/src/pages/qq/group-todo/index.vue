@@ -28,6 +28,7 @@
 	] as const
 	const createShow = ref(false)
 	const todoAction = ref<QQGroupTodo | null>(null)
+	const deleteTodoTarget = ref<QQGroupTodo | null>(null)
 	const shareTipOpen = ref(false)
 	const shareTipContent = '现在去群聊看看这张待办卡片吗？'
 	const loading = ref(true)
@@ -116,6 +117,17 @@
 		const todo = todoAction.value
 		todoAction.value = null
 		if (!todo || key !== 'delete') return
+		deleteTodoTarget.value = todo
+	}
+
+	function closeTodoDelete() {
+		deleteTodoTarget.value = null
+	}
+
+	function doDeleteTodo() {
+		const todo = deleteTodoTarget.value
+		if (!todo) return
+		closeTodoDelete()
 		removeGroupTodo(todo.id)
 		uni.showToast({ title: '已删除待办', icon: 'none' })
 	}
@@ -275,6 +287,22 @@
 			@close="todoAction = null"
 			@select="onTodoAction"
 		/>
+		<view v-if="deleteTodoTarget" class="todo-confirm-mask" @tap="closeTodoDelete">
+			<view class="todo-confirm" @tap.stop>
+				<text class="todo-confirm__title">删除待办</text>
+				<text class="todo-confirm__sub">
+					《{{ deleteTodoTarget.title }}》删除后，群聊中的待办卡片会同步标记为已失效。
+				</text>
+				<view class="todo-confirm__btns">
+					<view class="todo-confirm__btn" @tap="closeTodoDelete">
+						<text class="todo-confirm__btn-text">取消</text>
+					</view>
+					<view class="todo-confirm__btn todo-confirm__btn--danger" @tap="doDeleteTodo">
+						<text class="todo-confirm__btn-text todo-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
+			</view>
+		</view>
 		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>
@@ -714,6 +742,78 @@
 		text-align: center;
 		font-size: 10px;
 		color: var(--qq-text-4);
+	}
+
+	.todo-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.todo-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.todo-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.todo-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.todo-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.todo-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.todo-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.todo-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.todo-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 	@media (max-width: 380px) {
