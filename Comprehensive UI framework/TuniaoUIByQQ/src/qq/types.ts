@@ -235,6 +235,8 @@ export interface QQMessage {
 	file?: QQFileInfo
 	/** 群聊中这条消息是否 @ 了我 */
 	mentionsMe?: boolean
+	/** 群聊中这条消息是否 @ 了全体成员 */
+	mentionsAll?: boolean
 	time: string
 	/** 消息所属日期分组，缺省为今天（历史记录用“昨天 / 周一”等） */
 	day?: string

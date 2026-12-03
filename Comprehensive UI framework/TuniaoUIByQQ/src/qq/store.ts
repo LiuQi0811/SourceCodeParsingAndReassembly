@@ -435,6 +435,27 @@ export function updateGroupNotice(convId: string, text: string) {
 	return true
 }
 
+/** 在群里发一条 @全体成员 提醒查看群公告 */
+export function remindAllNotice(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group') return false
+	const text = '@全体成员 请查看最新群公告，并在公告页确认已读。'
+	ensureMessages(convId).push({
+		id: `m_at_all_${Date.now()}`,
+		convId,
+		senderId: 'me',
+		senderName: '我',
+		type: 'text',
+		text,
+		mentionsAll: true,
+		time: nowTime(),
+		status: 'sent',
+	})
+	conv.lastMessage = '你@了全体成员'
+	conv.time = nowTime()
+	return true
+}
+
 /** 标记或取消本人已读当前版本群公告 */
 export function toggleNoticeAck(convId: string, ack: boolean) {
 	const conv = findConversation(convId)

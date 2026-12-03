@@ -760,6 +760,14 @@
 		uni.previewImage({ urls: [url] })
 	}
 
+	/** 把 @全体成员 从正文里拆出来单独着色 */
+	function textSegments(text: string) {
+		return text
+			.split(/(@全体成员)/g)
+			.filter((seg) => seg.length > 0)
+			.map((seg) => ({ text: seg, at: seg === '@全体成员' }))
+	}
+
 	function previewMessageImages(msg: QQMessage) {
 		if (multiMode.value) return
 		if (msg.image) uni.previewImage({ urls: [msg.image] })
@@ -1363,7 +1371,13 @@
 								</text>
 								<text class="chat-quote-block__hint">点击定位</text>
 							</view>
-							<text class="chat-text">{{ msg.text }}</text>
+							<view class="chat-text">
+								<text
+									v-for="(seg, si) in textSegments(msg.text || '')"
+									:key="si"
+									:class="{ 'chat-text__at': seg.at }"
+								>{{ seg.text }}</text>
+							</view>
 						</view>
 
 						<view
@@ -2346,6 +2360,16 @@
 	.chat-text {
 		font-size: 14px;
 		line-height: 1.5;
+		word-break: break-word;
+	}
+
+	.chat-text__at {
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.chat-bubble--self .chat-text__at {
+		color: #ffe08a;
 	}
 
 	/* 设置里的聊天字号：只影响消息正文与文件 / 名片标题，不改布局 */

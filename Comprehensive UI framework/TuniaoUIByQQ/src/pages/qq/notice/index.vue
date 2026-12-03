@@ -8,6 +8,7 @@
 		findUserOrNull,
 		groupMetaOf,
 		knownUsersOf,
+		remindAllNotice,
 		toggleNoticeAck,
 		updateGroupNotice,
 	} from '@/qq/store'
@@ -117,13 +118,16 @@
 		uni.showToast({ title: `已提醒 ${user.id === 'me' ? '我' : user.name}`, icon: 'none' })
 	}
 
-	function remindAll() {
-		if (!unreadCount.value) {
-			uni.showToast({ title: '所有成员都已确认', icon: 'none' })
+	/** 在群里发 @全体成员 提醒查看公告，落到聊天页与消息列表预览 */
+	function remindAllInGroup() {
+		if (!remindAllNotice(convId.value)) {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 			return
 		}
-		uni.showToast({ title: `已提醒 ${unreadCount.value} 位未读成员`, icon: 'none' })
+		readOpen.value = false
+		uni.showToast({ title: '已在群里提醒全体成员', icon: 'none' })
 	}
+
 
 	const editOpen = ref(false)
 	const editText = ref('')
@@ -238,6 +242,7 @@
 			<view class="notice-tip">
 				<tn-icon name="safe" size="13px" color="#8A9099" />
 				<text class="notice-tip__text">群公告仅本群成员可见，重要通知建议同时 @全体成员</text>
+				<text class="notice-tip__act" @tap="remindAllInGroup">提醒全体</text>
 			</view>
 		</view>
 
@@ -331,8 +336,8 @@
 				</scroll-view>
 
 				<view class="notice-reader__foot">
-					<view class="notice-reader__btn" @tap="remindAll">
-						<text class="notice-reader__btn-text">提醒未读成员</text>
+					<view class="notice-reader__btn" @tap="remindAllInGroup">
+						<text class="notice-reader__btn-text">在群里提醒全体成员</text>
 					</view>
 				</view>
 			</view>
@@ -732,6 +737,13 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.notice-tip__act {
+		flex: none;
+		padding: 2px 0 0 4px;
+		font-size: 10px;
+		color: #12b7f5;
 	}
 
 	.notice-edit-mask {
