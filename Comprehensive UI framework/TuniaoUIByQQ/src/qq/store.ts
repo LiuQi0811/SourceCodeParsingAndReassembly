@@ -519,6 +519,27 @@ export function createGroupVote(
 }
 
 /** 投一票：每人只能投一次，已结束不可投 */
+function syncVoteChatCards(vote: QQGroupVote) {
+	const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
+	const sub = `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · 累计 ${total} 票`
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'vote' &&
+				message.card.refId === vote.id &&
+				!message.card.deleted
+			) {
+				message.card.sub = sub
+				message.card.badge = vote.closed ? '群投票 · 已结束' : '群投票'
+				touched.add(convId)
+			}
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+}
+
 export function voteGroupPoll(voteId: string, optionId: string) {
 	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
 	if (!vote || vote.closed || vote.myVote) return false
@@ -526,6 +547,7 @@ export function voteGroupPoll(voteId: string, optionId: string) {
 	if (!option) return false
 	option.votes += 1
 	vote.myVote = optionId
+	syncVoteChatCards(vote)
 	return true
 }
 
@@ -533,23 +555,7 @@ export function closeGroupVote(voteId: string) {
 	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
 	if (!vote) return false
 	vote.closed = true
-	const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
-	const touched = new Set<string>()
-	for (const [convId, messages] of Object.entries(qqStore.messages)) {
-		for (const message of messages) {
-			if (
-				message.type === 'group-card' &&
-				message.card?.kind === 'vote' &&
-				message.card.refId === voteId &&
-				!message.card.deleted
-			) {
-				message.card.sub = `已结束 · 累计 ${total} 票`
-				message.card.badge = '群投票 · 已结束'
-				touched.add(convId)
-			}
-		}
-	}
-	for (const convId of touched) syncConversationPreview(convId)
+	syncVoteChatCards(vote)
 	return true
 }
 
