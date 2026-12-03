@@ -12,6 +12,7 @@
 	import {
 		goContactGroups,
 		goNewFriends,
+		goMyGroups,
 		goNewGroup,
 		goOfficial,
 		goSearch,
@@ -118,7 +119,7 @@
 
 	function onQuick(key: string) {
 		if (key === 'new') return goNewFriends()
-		if (key === 'group') return goNewGroup()
+		if (key === 'group') return goMyGroups()
 		if (key === 'channel') return goTab('channel')
 		if (key === 'official') return goOfficial()
 		uni.showToast({ title: '演示：公众号列表', icon: 'none' })

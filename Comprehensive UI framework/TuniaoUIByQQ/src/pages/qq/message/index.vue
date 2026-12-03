@@ -5,6 +5,7 @@
 		hasUnreadMention,
 		markConversationRead,
 		qqStore,
+		hideConversation,
 		removeConversation,
 		sortedConversations,
 		toggleMute,
@@ -97,6 +98,12 @@
 		if (!conv) return
 		closeDeleteConversation()
 		swipeOpenId.value = ''
+		// 群会话只做「移除会话」：群数据与聊天记录都保留，仍可从联系人 · 群聊找回
+		if (conv.type === 'group') {
+			hideConversation(conv.id)
+			uni.showToast({ title: '已从会话列表移除', icon: 'none' })
+			return
+		}
 		removeConversation(conv.id)
 		uni.showToast({ title: '已删除该会话', icon: 'none' })
 	}
@@ -236,9 +243,15 @@
 
 		<view v-if="deleteTarget" class="msg-delete-mask" @tap="closeDeleteConversation">
 			<view class="msg-delete-confirm" @tap.stop>
-				<text class="msg-delete-confirm__title">删除会话</text>
+				<text class="msg-delete-confirm__title">
+					{{ deleteTarget.type === 'group' ? '移除会话' : '删除会话' }}
+				</text>
 				<text class="msg-delete-confirm__sub">
-					确定删除「{{ deleteTarget.name }}」的会话吗？演示快照中的会话记录也会一并移除。
+					{{
+						deleteTarget.type === 'group'
+							? `确定把「${deleteTarget.name}」从消息列表移除吗？群聊记录会保留，可在联系人 · 群聊中找回。`
+							: `确定删除「${deleteTarget.name}」的会话吗？演示快照中的会话记录也会一并移除。`
+					}}
 				</text>
 				<view class="msg-delete-confirm__btns">
 					<view class="msg-delete-confirm__btn" @tap="closeDeleteConversation">

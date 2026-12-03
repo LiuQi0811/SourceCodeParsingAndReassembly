@@ -128,12 +128,17 @@ export const nowTime = () => {
 
 /** 未读消息总数（Tabbar 角标） */
 export const unreadTotal = computed(() =>
-	qqStore.conversations.reduce((sum, conv) => sum + Math.max(0, conv.unread), 0)
+	qqStore.conversations
+		.filter((conv) => !conv.hidden)
+		.reduce((sum, conv) => sum + Math.max(0, conv.unread), 0)
 )
 
 /** 置顶会话在前，其余保持原顺序 */
+/** 消息列表可见的会话：群聊「移除会话」后只隐藏，不再出现在列表与未读合计里 */
 export const sortedConversations = computed(() =>
-	[...qqStore.conversations].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+	qqStore.conversations
+		.filter((conv) => !conv.hidden)
+		.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
 )
 
 export const totalContacts = computed(() => qqStore.contacts.length)
@@ -404,6 +409,28 @@ export function setGroupAllMuted(convId: string, allMuted: boolean) {
 export function setGroupApproval(convId: string, approval: boolean) {
 	ensureGroupMeta(convId).approval = approval
 }
+
+/** 群会话「移除会话」：只从消息列表隐藏，群数据与聊天记录保留 */
+export function hideConversation(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv) return false
+	conv.hidden = true
+	conv.unread = 0
+	return true
+}
+
+/** 重新进入会话时恢复显示 */
+export function unhideConversation(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv || !conv.hidden) return false
+	delete conv.hidden
+	return true
+}
+
+/** 我的群聊列表：包含被移除出消息列表但仍在群里的会话 */
+export const groupConversations = computed(() =>
+	qqStore.conversations.filter((conv) => conv.type === 'group')
+)
 
 /* ---------------- 群文件 ---------------- */
 

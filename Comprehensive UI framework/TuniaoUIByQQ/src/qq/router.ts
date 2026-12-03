@@ -46,6 +46,10 @@ export function goScan() {
 	uni.navigateTo({ url: '/pages/qq/scan/index' })
 }
 
+export function goMyGroups() {
+	uni.navigateTo({ url: '/pages/qq/my-groups/index' })
+}
+
 export function goNewGroup() {
 	uni.navigateTo({ url: '/pages/qq/new-group/index' })
 }

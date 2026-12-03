@@ -94,6 +94,8 @@ export interface QQConversation {
 	draft?: string
 	/** 草稿最近编辑时间，用于草稿箱展示 */
 	draftTime?: string
+	/** 已从消息列表移除（群会话专用）：群数据与记录仍在，可从「联系人 · 群聊」找回 */
+	hidden?: boolean
 	/** 群公告 */
 	notice?: string
 	/** 群号 */

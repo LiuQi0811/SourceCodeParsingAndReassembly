@@ -31,6 +31,7 @@
 		setConversationDraft,
 		sortedConversations,
 		takeChatFocus,
+		unhideConversation,
 		zoneAlbumById,
 		zoneAlbumCover,
 		zoneAlbumPhotoByUrl,
@@ -314,6 +315,8 @@
 		const unread = Math.max(0, target.unread || 0)
 		newCount.value = Math.min(unread, messages.value.length)
 		newFromIndex.value = newCount.value ? messages.value.length - newCount.value : -1
+		// 从「我的群聊」重新进入被移除会话的群时，会话自动回到消息列表
+		unhideConversation(convId.value)
 		markConversationRead(convId.value)
 		// 有未读时先停在「以下是新消息」分隔线，否则滑到最新消息
 		nextTick(() => {
