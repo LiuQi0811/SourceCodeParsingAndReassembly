@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation } from '@/qq/store'
+	import { findConversation, findUser, groupMetaOf } from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
@@ -24,8 +24,21 @@
 	)
 
 	const total = computed(() => conv.value?.members || 128)
-	const baseRead = computed(() => Math.max(0, total.value - Math.ceil(total.value * 0.25)))
-	const readCount = computed(() => baseRead.value + (acknowledged.value ? 1 : 0))
+
+	/** 已读头像演示名单，移出成员后不再显示在已读列表里 */
+	const READER_IDS = ['u_suwan', 'u_chenyu', 'u_zhengyinuo', 'u_xujiashu']
+	const removedMembers = computed(() => groupMetaOf(convId.value).removed)
+	const removedReaders = computed(() =>
+		READER_IDS.filter((id) => removedMembers.value.includes(id)).length
+	)
+	const readAvatars = computed(() =>
+		READER_IDS.filter((id) => !removedMembers.value.includes(id)).map((id) => findUser(id))
+	)
+	const initialTotal = computed(() => total.value + removedMembers.value.length)
+	const baseRead = computed(() =>
+		Math.max(0, initialTotal.value - Math.ceil(initialTotal.value * 0.25) - removedReaders.value)
+	)
+	const readCount = computed(() => Math.min(total.value, baseRead.value + (acknowledged.value ? 1 : 0)))
 	const readPercent = computed(() => Math.round((readCount.value / total.value) * 100))
 
 	const noticeText = computed(() => conv.value?.notice || '暂无群公告')
@@ -100,10 +113,9 @@
 					<view class="notice-read__fill" :style="{ width: `${readPercent}%` }" />
 				</view>
 				<view class="notice-read__avatars">
-					<view class="notice-read__avatar"><qq-avatar name="苏晚" from="#FF9A8B" to="#FF6A88" :size="24" /></view>
-					<view class="notice-read__avatar"><qq-avatar name="陈屿" from="#5B8DEF" to="#3560D4" :size="24" /></view>
-					<view class="notice-read__avatar"><qq-avatar name="郑一诺" from="#F2709C" to="#FF9472" :size="24" /></view>
-					<view class="notice-read__avatar"><qq-avatar name="许嘉树" from="#32C48D" to="#0E9A6B" :size="24" /></view>
+					<view v-for="user in readAvatars" :key="user.id" class="notice-read__avatar">
+						<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="24" />
+					</view>
 					<text class="notice-read__more">等 {{ readCount }} 人已读</text>
 				</view>
 			</view>
