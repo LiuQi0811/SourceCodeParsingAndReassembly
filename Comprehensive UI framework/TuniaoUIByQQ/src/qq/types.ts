@@ -102,6 +102,10 @@ export interface QQConversation {
 	noticeOwner?: string
 	/** 群公告最后编辑时间文案 */
 	noticeUpdatedAt?: string
+	/** 群公告版本号，每次编辑 +1，用于重置已读记录 */
+	noticeVersion?: number
+	/** 当前版本公告下已确认已读的成员 id（含 'me'），演示数据 */
+	noticeReadIds?: string[]
 	/** 群号 */
 	groupNo?: string
 }

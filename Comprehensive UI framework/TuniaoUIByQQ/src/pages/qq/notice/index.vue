@@ -1,11 +1,11 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation, findUser, groupMetaOf, updateGroupNotice } from '@/qq/store'
+	import { findConversation, findUser, groupMetaOf, toggleNoticeAck, updateGroupNotice } from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
-	const acknowledged = ref(false)
+	const acknowledged = computed(() => (conv.value?.noticeReadIds || []).includes('me'))
 	const likes = ref(12)
 	const liked = ref(false)
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -36,15 +36,30 @@
 	const removedReaders = computed(() =>
 		READER_IDS.filter((id) => removedMembers.value.includes(id)).length
 	)
-	const readAvatars = computed(() =>
-		READER_IDS.filter((id) => !removedMembers.value.includes(id)).map((id) => findUser(id))
+	const readAvatars = computed(() => {
+		if (noticeVersion.value === 0) {
+			return READER_IDS.filter((id) => !removedMembers.value.includes(id)).map((id) => findUser(id))
+		}
+		return readIds.value.slice(0, 4).map((id) => findUser(id))
+	})
+	const readMoreText = computed(() =>
+		noticeVersion.value > 0 && readCount.value === 0 ? '新版公告，暂无成员已读' : `等 ${readCount.value} 人已读`
 	)
 	const initialTotal = computed(() => total.value + removedMembers.value.length)
 	const baseRead = computed(() =>
 		Math.max(0, initialTotal.value - Math.ceil(initialTotal.value * 0.25) - removedReaders.value)
 	)
-	const readCount = computed(() => Math.min(total.value, baseRead.value + (acknowledged.value ? 1 : 0)))
-	const readPercent = computed(() => Math.round((readCount.value / total.value) * 100))
+	/** 公告版本：0 为初始演示公告（沿用 75% 已读的模拟数据），每编辑一次 +1 */
+	const noticeVersion = computed(() => conv.value?.noticeVersion || 0)
+	const readIds = computed(() => conv.value?.noticeReadIds || [])
+	const readCount = computed(() =>
+		noticeVersion.value === 0
+			? Math.min(total.value, baseRead.value)
+			: Math.min(total.value, readIds.value.length)
+	)
+	const readPercent = computed(() =>
+		total.value ? Math.round((readCount.value / total.value) * 100) : 0
+	)
 
 	const noticeText = computed(() => conv.value?.notice || '暂无群公告')
 
@@ -76,14 +91,13 @@
 			return
 		}
 		editOpen.value = false
-		// 换了一版公告，已读状态归零，需要成员重新确认
-		acknowledged.value = false
 		uni.showToast({ title: '群公告已更新', icon: 'none' })
 	}
 
 	function toggleAck() {
-		acknowledged.value = !acknowledged.value
-		uni.showToast({ title: acknowledged.value ? '已标记为已知晓' : '已取消知晓', icon: 'none' })
+		const next = !acknowledged.value
+		if (!toggleNoticeAck(convId.value, next)) return
+		uni.showToast({ title: next ? '已标记为已知晓' : '已取消知晓', icon: 'none' })
 	}
 
 	function onLike() {
@@ -150,7 +164,7 @@
 					<view v-for="user in readAvatars" :key="user.id" class="notice-read__avatar">
 						<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="24" />
 					</view>
-					<text class="notice-read__more">等 {{ readCount }} 人已读</text>
+					<text class="notice-read__more">{{ readMoreText }}</text>
 				</view>
 			</view>
 

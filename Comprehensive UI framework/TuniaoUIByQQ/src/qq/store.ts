@@ -419,6 +419,9 @@ export function updateGroupNotice(convId: string, text: string) {
 	conv.notice = content
 	conv.noticeOwner = 'me'
 	conv.noticeUpdatedAt = '刚刚'
+	// 换了新版公告，旧版本已读记录作废
+	conv.noticeVersion = (conv.noticeVersion || 0) + 1
+	conv.noticeReadIds = []
 	ensureMessages(convId).push({
 		id: `m_notice_${Date.now()}`,
 		convId,
@@ -429,6 +432,19 @@ export function updateGroupNotice(convId: string, text: string) {
 	})
 	conv.lastMessage = '你更新了群公告'
 	conv.time = nowTime()
+	return true
+}
+
+/** 标记或取消本人已读当前版本群公告 */
+export function toggleNoticeAck(convId: string, ack: boolean) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group') return false
+	const ids = conv.noticeReadIds ? [...conv.noticeReadIds] : []
+	const has = ids.includes('me')
+	if (ack && !has) ids.push('me')
+	else if (!ack && has) ids.splice(ids.indexOf('me'), 1)
+	else return true
+	conv.noticeReadIds = ids
 	return true
 }
 
