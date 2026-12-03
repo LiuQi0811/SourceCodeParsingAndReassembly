@@ -20,6 +20,7 @@ import {
   createEmptyTicketDraft,
   isTicketDraftValid,
   TICKET_EXPORT_LIMIT,
+  TICKET_PAGE_SIZE_OPTIONS,
   TICKET_PERMISSION_WRITE,
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
@@ -80,6 +81,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
     ...state.filter,
     page: state.page,
+    pageSize: state.pageSize,
     sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
@@ -93,7 +95,9 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
 
   // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
   useEffect(() => {
-    const nextState = urlStateOf(snapshot);
+    // 取 store 的当前值，不用本次渲染的 snapshot：restore 刚改完页码/条数，
+    // 渲染里的那份还是上一帧，照着写回会把链接里的 pageSize 冲掉（实测复现过）
+    const nextState = urlStateOf(store.get());
     const current = toTicketUrlSearch(readTicketUrlState(Object.fromEntries(searchParams)));
     if (toTicketUrlSearch(nextState) === current) return;
     // 列设置参数不在领域状态里，写回筛选时原样带上，别被冲掉
@@ -103,7 +107,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       if (value !== null) query[key] = value;
     }
     setSearchParams(query, { replace: true });
-  }, [snapshot, searchParams, setSearchParams]);
+  }, [snapshot, searchParams, setSearchParams, store]);
 
   // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
   const backTo = (path: string) => {
@@ -287,12 +291,13 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
 
   // 列设置一改就写回链接（replace：不往历史里堆每一步拖拽）
   useEffect(() => {
-    const query = { ...toTicketUrlQuery(urlStateOf(snapshot)), ...viewQuery() };
+    // 同样取 store 当前值，避免用上一帧的 snapshot 覆盖刚写进链接的 pageSize
+    const query = { ...toTicketUrlQuery(urlStateOf(store.get())), ...viewQuery() };
     if (toQueryString(Object.fromEntries(searchParams)) === toQueryString(query)) return;
     setSearchParams(query, { replace: true });
     // 列设置之外的依赖都是稳定的 store/路由句柄
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams]);
+  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
 
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
@@ -558,6 +563,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         actions={allActions}
         page={snapshot.page}
         pageSize={snapshot.pageSize}
+        pageSizeOptions={TICKET_PAGE_SIZE_OPTIONS}
         total={snapshot.result.total}
         status={snapshot.status}
         error={snapshot.error}
@@ -580,6 +586,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         onFilterChange={onFilter}
         onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}
+        onPageSizeChange={(size) => store.setPageSize(size)}
         onRetry={() => void store.refresh()}
         onAction={onAction}
         toolbar={

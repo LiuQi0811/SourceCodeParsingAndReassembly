@@ -360,13 +360,48 @@ describe('ListPage', () => {
     expect(container.querySelector('.tds-empty')).toBeNull();
   });
 
-  it('超过一页才渲染分页，页码信息来自 props', () => {
+  it('一页也留分页栏，每页条数的下拉才调得回去', () => {
     const single = render(<ListPage {...baseProps} total={2} pageSize={10} />);
-    expect(single.container.querySelector('.tds-list-pager')).toBeNull();
+    expect(single.container.querySelector('.tds-list-pager')).not.toBeNull();
+    expect(single.container.querySelector('.tds-hint')?.textContent).toContain(
+      '第 1 / 1 页，共 2 条',
+    );
     single.unmount();
 
     const { container } = render(<ListPage {...baseProps} total={12} pageSize={10} page={2} />);
     expect(container.querySelector('.tds-hint')?.textContent).toContain('第 2 / 2 页，共 12 条');
+  });
+
+  it('每页条数下拉给出四档，换档时把新条数回传', async () => {
+    const sizes: number[] = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        total={100}
+        pageSize={5}
+        onPageSizeChange={(size) => sizes.push(size)}
+      />,
+    );
+    const select = container.querySelector('.t-pagination__select') as HTMLElement;
+    expect(select.textContent).toContain('5 条/页');
+    // TDesign 的下拉要点内层 input 才展开，点外层容器没反应
+    const input = container.querySelector('.t-pagination__select .t-input__inner') as Element;
+    fireEvent.mouseDown(input);
+    fireEvent.click(input);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // 档位来自 props.pageSizeOptions，默认四档
+    const labels = Array.from(document.querySelectorAll('.t-select-option')).map(
+      (node) => node.textContent ?? '',
+    );
+    expect(labels).toEqual(['5 条/页', '10 条/页', '20 条/页', '50 条/页']);
+
+    const option = Array.from(document.querySelectorAll('.t-select-option')).find((node) =>
+      node.textContent?.includes('20'),
+    );
+    expect(option).toBeTruthy();
+    fireEvent.click(option as Element);
+    expect(sizes).toEqual([20]);
   });
 
   it('selectable 时首列是勾选框，勾一行回传主键与整行', () => {

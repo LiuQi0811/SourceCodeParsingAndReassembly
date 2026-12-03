@@ -19,6 +19,7 @@ import {
   createEmptyTicketDraft,
   isTicketDraftValid,
   TICKET_EXPORT_LIMIT,
+  TICKET_PAGE_SIZE_OPTIONS,
   TICKET_PERMISSION_WRITE,
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
@@ -72,6 +73,7 @@ onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
   ...state.filter,
   page: state.page,
+  pageSize: state.pageSize,
   sorts: state.sort,
 });
 
@@ -554,6 +556,7 @@ async function save() {
     :actions="allActions"
     :page="snapshot.page"
     :page-size="snapshot.pageSize"
+    :page-size-options="TICKET_PAGE_SIZE_OPTIONS"
     :total="snapshot.result.total"
     :status="snapshot.status"
     :error="snapshot.error"
@@ -578,6 +581,7 @@ async function save() {
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
     @page-change="store.setPage"
+    @page-size-change="store.setPageSize"
     @retry="store.refresh()"
     @action="onAction"
   >

@@ -124,6 +124,8 @@ export interface ListPageProps<T> {
   actions?: readonly ListAction<T>[];
   page?: number;
   pageSize?: number;
+  /** 每页条数的可选档位；不传就用 5 / 10 / 20 / 50。数组本身来自业务包，组件不写死 */
+  pageSizeOptions?: readonly number[];
   total?: number;
   status?: ListStatus;
   /** 仅 status === 'error' 时有值 */
@@ -154,6 +156,7 @@ export interface ListPageHandlers<T> {
   onFilterChange?: (key: string, value: string) => void;
   onFilterReset?: () => void;
   onPageChange?: (page: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
   onRetry?: () => void;
   onAction?: (key: string, row: T) => void;
   onNoteAction?: () => void;

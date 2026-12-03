@@ -5,6 +5,8 @@ import {
   DEFAULT_TICKET_FILTER,
   TICKET_ALL,
   TICKET_CATALOG,
+  TICKET_PAGE_SIZE,
+  TICKET_PAGE_SIZE_OPTIONS,
   createTicketListStore,
   createEmptyTicketDraft,
   isTicketDraftValid,
@@ -505,6 +507,60 @@ describe('工单中心领域：URL 状态', () => {
     expect(readTicketUrlState({ sort: 'nope:asc,hours:asc' }).sorts).toEqual([
       { key: 'hours', order: 'asc' },
     ]);
+  });
+
+  it('每页条数进 URL：只认 5 / 10 / 20 / 50，坏值回默认档', () => {
+    // 下拉档位与默认档都出自同一份常量，页面与 URL 不会各说各话
+    expect([...TICKET_PAGE_SIZE_OPTIONS]).toEqual([5, 10, 20, 50]);
+    expect(readTicketUrlState({ pageSize: '20' }).pageSize).toBe(20);
+    expect(readTicketUrlState({ pageSize: '7' }).pageSize).toBe(TICKET_PAGE_SIZE);
+    expect(readTicketUrlState({}).pageSize).toBe(TICKET_PAGE_SIZE);
+
+    expect(
+      toTicketUrlQuery({
+        ...DEFAULT_TICKET_FILTER,
+        page: 1,
+        pageSize: 50,
+        sorts: [],
+      }).pageSize,
+    ).toBe('50');
+    // 默认档位不写进链接：老链接没有这个参数，行为不变
+    expect(
+      toTicketUrlQuery({
+        ...DEFAULT_TICKET_FILTER,
+        page: 1,
+        pageSize: TICKET_PAGE_SIZE,
+        sorts: [],
+      }).pageSize,
+    ).toBeUndefined();
+  });
+
+  it('换每页条数回到第 1 页，快照与结果同步；restore 也认链接里的档位', () => {
+    const store = createTicketListStore();
+    store.setPage(2);
+    store.setPageSize(20);
+    let snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(20);
+    expect(snap.result.pageSize).toBe(20);
+
+    // 档位外的值当没点：页面不会被一个怪参数从 20 打回默认
+    store.setPageSize(7);
+    expect(store.get().pageSize).toBe(20);
+
+    // restore 认链接里的档位；样例只有 6 条，10 条/页时页码回夹到 1
+    store.restore({ ...DEFAULT_TICKET_FILTER, page: 2, pageSize: 10, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(10);
+    expect(snap.result.pageSize).toBe(10);
+
+    // 5 条/页时第 2 页是实的，页码原样还原
+    store.restore({ ...DEFAULT_TICKET_FILTER, page: 2, pageSize: 5, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(2);
+    expect(snap.pageSize).toBe(5);
+    expect(snap.result.pageSize).toBe(5);
   });
 
   it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { Switch, Checkbox, Popconfirm } from 'tdesign-vue-next';
+import { Switch, Checkbox, Popconfirm, Pagination } from 'tdesign-vue-next';
 import { themeStore } from '@tdesignui/shared';
 import PageHero from './PageHero.vue';
 import StatBar from './StatBar.vue';
@@ -340,14 +340,26 @@ describe('ListPage', () => {
     expect(wrapper.find('.tds-empty').exists()).toBe(false);
   });
 
-  it('超过一页才渲染分页，页码信息来自 props', () => {
+  it('一页也留分页栏，每页条数的下拉才调得回去', () => {
     const single = mount(ListPage, { props: { ...baseProps, total: 2, pageSize: 10 } });
-    expect(single.find('.tds-list-pager').exists()).toBe(false);
+    expect(single.find('.tds-list-pager').exists()).toBe(true);
+    expect(single.find('.tds-hint').text()).toContain('第 1 / 1 页，共 2 条');
 
     const wrapper = mount(ListPage, {
       props: { ...baseProps, total: 12, pageSize: 10, page: 2 },
     });
     expect(wrapper.find('.tds-hint').text()).toContain('第 2 / 2 页，共 12 条');
+  });
+
+  it('每页条数给 5/10/20/50 四档，切换时把新档位回传', async () => {
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, total: 100, pageSize: 5 },
+    });
+    const pager = wrapper.findComponent(Pagination);
+    expect(pager.props('pageSizeOptions')).toEqual([5, 10, 20, 50]);
+    pager.vm.$emit('page-size-change', 20);
+    await nextTick();
+    expect(wrapper.emitted('pageSizeChange')?.[0]).toEqual([20]);
   });
 
   it('selectable 时首列是勾选框，勾一行回传主键与整行', async () => {

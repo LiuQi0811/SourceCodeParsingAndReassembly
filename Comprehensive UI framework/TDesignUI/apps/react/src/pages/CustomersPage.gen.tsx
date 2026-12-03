@@ -19,6 +19,7 @@ import {
   createEmptyCustomerDraft,
   isCustomerDraftValid,
   CUSTOMER_EXPORT_LIMIT,
+  CUSTOMER_PAGE_SIZE_OPTIONS,
   CUSTOMER_PERMISSION_WRITE,
   readCustomerUrlState,
   toCustomerUrlQuery,
@@ -79,6 +80,7 @@ export default function CustomersPage({
   const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
     ...state.filter,
     page: state.page,
+    pageSize: state.pageSize,
     sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
@@ -92,7 +94,9 @@ export default function CustomersPage({
 
   // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
   useEffect(() => {
-    const nextState = urlStateOf(snapshot);
+    // 取 store 的当前值，不用本次渲染的 snapshot：restore 刚改完页码/条数，
+    // 渲染里的那份还是上一帧，照着写回会把链接里的 pageSize 冲掉（实测复现过）
+    const nextState = urlStateOf(store.get());
     const current = toCustomerUrlSearch(readCustomerUrlState(Object.fromEntries(searchParams)));
     if (toCustomerUrlSearch(nextState) === current) return;
     // 列设置参数不在领域状态里，写回筛选时原样带上，别被冲掉
@@ -102,7 +106,7 @@ export default function CustomersPage({
       if (value !== null) query[key] = value;
     }
     setSearchParams(query, { replace: true });
-  }, [snapshot, searchParams, setSearchParams]);
+  }, [snapshot, searchParams, setSearchParams, store]);
 
   // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
   const backTo = (path: string) => {
@@ -277,12 +281,13 @@ export default function CustomersPage({
 
   // 列设置一改就写回链接（replace：不往历史里堆每一步拖拽）
   useEffect(() => {
-    const query = { ...toCustomerUrlQuery(urlStateOf(snapshot)), ...viewQuery() };
+    // 同样取 store 当前值，避免用上一帧的 snapshot 覆盖刚写进链接的 pageSize
+    const query = { ...toCustomerUrlQuery(urlStateOf(store.get())), ...viewQuery() };
     if (toQueryString(Object.fromEntries(searchParams)) === toQueryString(query)) return;
     setSearchParams(query, { replace: true });
     // 列设置之外的依赖都是稳定的 store/路由句柄
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams]);
+  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
 
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
@@ -542,6 +547,7 @@ export default function CustomersPage({
         actions={allActions}
         page={snapshot.page}
         pageSize={snapshot.pageSize}
+        pageSizeOptions={CUSTOMER_PAGE_SIZE_OPTIONS}
         total={snapshot.result.total}
         status={snapshot.status}
         error={snapshot.error}
@@ -564,6 +570,7 @@ export default function CustomersPage({
         onFilterChange={onFilter}
         onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}
+        onPageSizeChange={(size) => store.setPageSize(size)}
         onRetry={() => void store.refresh()}
         onAction={onAction}
         toolbar={

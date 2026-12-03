@@ -211,6 +211,8 @@ export function sortCustomers(
 /** URL 里的列表状态：筛选 + 页码 + 排序，刷新/分享/前进后退都靠它还原 */
 export interface CustomerUrlState extends CustomerFilter {
   page: number;
+  /** 每页条数；老链接没有这个参数，缺省就是默认档 */
+  pageSize?: number;
   sorts: CustomerSort[];
 }
 
@@ -253,6 +255,7 @@ export function readCustomerUrlState(query: Record<string, unknown>): CustomerUr
       ? (urlText(query.status) as CustomerStatusFilter)
       : CUSTOMER_ALL,
     page: Number.isInteger(page) && page > 0 ? page : 1,
+    pageSize: normalizeCustomerPageSize(Number(urlText(query.pageSize))),
     sorts: parseCustomerSorts(urlText(query.sort), urlText(query.order)),
   };
 }
@@ -265,6 +268,9 @@ export function toCustomerUrlQuery(state: CustomerUrlState): Record<string, stri
   if (state.status !== CUSTOMER_ALL) query.status = state.status;
   if (state.sorts.length > 0) query.sort = toCustomerSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
+  if (state.pageSize && state.pageSize !== CUSTOMER_PAGE_SIZE) {
+    query.pageSize = String(state.pageSize);
+  }
   return query;
 }
 
@@ -386,6 +392,8 @@ export interface CustomerListStore {
   setLevel: (value: CustomerLevelFilter) => void;
   setStatus: (value: CustomerStatusFilter) => void;
   setPage: (page: number) => void;
+  /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */
+  setPageSize: (pageSize: number) => void;
   /** 点表头：同一列 升序 → 降序 → 取消；换一列从升序开始。排序变化回到第 1 页 */
   /** additive=true 是 Shift 点表头：追加 / 改向 / 去掉这一列，其余列顺序不动 */
   setSort: (key: CustomerSortKey, additive?: boolean) => void;
@@ -412,8 +420,18 @@ export interface CustomerListStore {
   exportRows: () => Promise<CustomerItem[]>;
 }
 
-/** 每页条数：页面、store、单测都用这一份 */
+/** 每页条数的可选档位：URL 校验与下拉框共用一份 */
+export const CUSTOMER_PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;
+
+/** 每页条数默认值：页面、store、单测都用这一份 */
 export const CUSTOMER_PAGE_SIZE = 5;
+
+/** 只认档位里的值：链接里手改成 7 当没写，回落到默认 */
+export function normalizeCustomerPageSize(value: number): number {
+  return (CUSTOMER_PAGE_SIZE_OPTIONS as readonly number[]).includes(value)
+    ? value
+    : CUSTOMER_PAGE_SIZE;
+}
 
 /** 导出上限：超过就只给前这么多条，界面据此提示收窄筛选 */
 export const CUSTOMER_EXPORT_LIMIT = 2000;
@@ -446,6 +464,7 @@ export function createCustomerListStore(
   let remoteSummary: Record<CustomerStatus, number> | null = null;
   let filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER };
   let page = 1;
+  let size = normalizeCustomerPageSize(pageSize);
   let sort: CustomerSort[] = [];
   // 排序串只在非空时才带给后端：`sort=` 空值会让某些后端报错
   const sortQuery = () => (sort.length > 0 ? { sorts: toCustomerSortsParam(sort) } : {});
@@ -461,7 +480,7 @@ export function createCustomerListStore(
     if (source) {
       // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了
       const total = remoteTotal;
-      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const totalPages = Math.max(1, Math.ceil(total / size));
       // 加载中不夹页：restore 指定的页码要原样发给服务端，等回包再按真实 total 校正
       if (status !== 'loading') {
         page = Math.min(Math.max(page, 1), totalPages);
@@ -469,9 +488,9 @@ export function createCustomerListStore(
       return {
         filter: { ...filter },
         page,
-        pageSize,
+        pageSize: size,
         sort: sort.map((entry) => ({ ...entry })),
-        result: { rows: [...remoteRows], page, pageSize, total, totalPages },
+        result: { rows: [...remoteRows], page, pageSize: size, total, totalPages },
         summary: remoteSummary ?? summarizeCustomers([]),
         summaryKnown: remoteSummary !== null,
         totalItems: total,
@@ -480,12 +499,12 @@ export function createCustomerListStore(
       };
     }
     const filtered = filterCustomers(list, filter);
-    const result = paginate(sortCustomers(filtered, sort), page, pageSize);
+    const result = paginate(sortCustomers(filtered, sort), page, size);
     page = result.page;
     return {
       filter: { ...filter },
       page: result.page,
-      pageSize,
+      pageSize: size,
       sort: sort.map((entry) => ({ ...entry })),
       result,
       summary: summarizeCustomers(filtered),
@@ -518,7 +537,7 @@ export function createCustomerListStore(
       const next = await source({
         ...filter,
         page,
-        pageSize,
+        pageSize: size,
         ...sortQuery(),
       });
       if (current !== ticket) return false;
@@ -638,6 +657,14 @@ export function createCustomerListStore(
       emit();
       reloadNow();
     },
+    setPageSize: (next) => {
+      if (!(CUSTOMER_PAGE_SIZE_OPTIONS as readonly number[]).includes(next)) return;
+      if (next === size) return;
+      size = normalizeCustomerPageSize(next);
+      resetPage();
+      emit();
+      reloadNow();
+    },
     setSort: (key, additive = false) => {
       const index = sort.findIndex((entry) => entry.key === key);
       if (additive) {
@@ -673,6 +700,7 @@ export function createCustomerListStore(
         status: state.status,
       };
       page = Math.max(1, state.page);
+      if (state.pageSize) size = normalizeCustomerPageSize(state.pageSize);
       sort = state.sorts.map((entry) => ({ ...entry }));
       // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去
       if (source) {

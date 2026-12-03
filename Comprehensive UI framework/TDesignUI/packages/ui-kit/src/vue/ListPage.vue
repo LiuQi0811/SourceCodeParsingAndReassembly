@@ -22,6 +22,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   actions: () => [],
   page: 1,
   pageSize: 10,
+  pageSizeOptions: () => [5, 10, 20, 50],
   total: 0,
   status: 'ready',
   error: '',
@@ -42,6 +43,7 @@ const emit = defineEmits<{
   filterChange: [key: string, value: string];
   filterReset: [];
   pageChange: [page: number];
+  pageSizeChange: [pageSize: number];
   retry: [];
   action: [key: string, row: T];
   noteAction: [];
@@ -193,7 +195,8 @@ function togglePage() {
 const totalPages = computed(() =>
   props.pageSize > 0 ? Math.max(1, Math.ceil(props.total / props.pageSize)) : 1,
 );
-const showPager = computed(() => props.total > props.pageSize && props.pageSize > 0);
+// 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
+const showPager = computed(() => props.total > 0 && props.pageSize > 0);
 const showLoading = computed(() => props.status === 'loading' && props.rows.length === 0);
 
 /** 默认取同名字段：列定义不必为每一列都写一个函数 */
@@ -433,7 +436,9 @@ function visibleActions(row: T) {
             :current="props.page"
             :total="props.total"
             :page-size="props.pageSize"
+            :page-size-options="props.pageSizeOptions"
             @current-change="(next) => emit('pageChange', next)"
+            @page-size-change="(size) => emit('pageSizeChange', size)"
           />
         </div>
 

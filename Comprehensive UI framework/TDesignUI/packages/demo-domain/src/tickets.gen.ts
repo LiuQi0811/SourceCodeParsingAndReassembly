@@ -219,6 +219,8 @@ export function sortTickets(
 /** URL 里的列表状态：筛选 + 页码 + 排序，刷新/分享/前进后退都靠它还原 */
 export interface TicketUrlState extends TicketFilter {
   page: number;
+  /** 每页条数；老链接没有这个参数，缺省就是默认档 */
+  pageSize?: number;
   sorts: TicketSort[];
 }
 
@@ -263,6 +265,7 @@ export function readTicketUrlState(query: Record<string, unknown>): TicketUrlSta
       ? (urlText(query.status) as TicketStatusFilter)
       : TICKET_ALL,
     page: Number.isInteger(page) && page > 0 ? page : 1,
+    pageSize: normalizeTicketPageSize(Number(urlText(query.pageSize))),
     sorts: parseTicketSorts(urlText(query.sort), urlText(query.order)),
   };
 }
@@ -275,6 +278,9 @@ export function toTicketUrlQuery(state: TicketUrlState): Record<string, string> 
   if (state.status !== TICKET_ALL) query.status = state.status;
   if (state.sorts.length > 0) query.sort = toTicketSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
+  if (state.pageSize && state.pageSize !== TICKET_PAGE_SIZE) {
+    query.pageSize = String(state.pageSize);
+  }
   return query;
 }
 
@@ -393,6 +399,8 @@ export interface TicketListStore {
   setPriority: (value: TicketPriorityFilter) => void;
   setStatus: (value: TicketStatusFilter) => void;
   setPage: (page: number) => void;
+  /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */
+  setPageSize: (pageSize: number) => void;
   /** 点表头：同一列 升序 → 降序 → 取消；换一列从升序开始。排序变化回到第 1 页 */
   /** additive=true 是 Shift 点表头：追加 / 改向 / 去掉这一列，其余列顺序不动 */
   setSort: (key: TicketSortKey, additive?: boolean) => void;
@@ -419,8 +427,16 @@ export interface TicketListStore {
   exportRows: () => Promise<TicketItem[]>;
 }
 
-/** 每页条数：页面、store、单测都用这一份 */
+/** 每页条数的可选档位：URL 校验与下拉框共用一份 */
+export const TICKET_PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;
+
+/** 每页条数默认值：页面、store、单测都用这一份 */
 export const TICKET_PAGE_SIZE = 5;
+
+/** 只认档位里的值：链接里手改成 7 当没写，回落到默认 */
+export function normalizeTicketPageSize(value: number): number {
+  return (TICKET_PAGE_SIZE_OPTIONS as readonly number[]).includes(value) ? value : TICKET_PAGE_SIZE;
+}
 
 /** 导出上限：超过就只给前这么多条，界面据此提示收窄筛选 */
 export const TICKET_EXPORT_LIMIT = 2000;
@@ -453,6 +469,7 @@ export function createTicketListStore(
   let remoteSummary: Record<TicketStatus, number> | null = null;
   let filter: TicketFilter = { ...DEFAULT_TICKET_FILTER };
   let page = 1;
+  let size = normalizeTicketPageSize(pageSize);
   let sort: TicketSort[] = [];
   // 排序串只在非空时才带给后端：`sort=` 空值会让某些后端报错
   const sortQuery = () => (sort.length > 0 ? { sorts: toTicketSortsParam(sort) } : {});
@@ -468,7 +485,7 @@ export function createTicketListStore(
     if (source) {
       // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了
       const total = remoteTotal;
-      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const totalPages = Math.max(1, Math.ceil(total / size));
       // 加载中不夹页：restore 指定的页码要原样发给服务端，等回包再按真实 total 校正
       if (status !== 'loading') {
         page = Math.min(Math.max(page, 1), totalPages);
@@ -476,9 +493,9 @@ export function createTicketListStore(
       return {
         filter: { ...filter },
         page,
-        pageSize,
+        pageSize: size,
         sort: sort.map((entry) => ({ ...entry })),
-        result: { rows: [...remoteRows], page, pageSize, total, totalPages },
+        result: { rows: [...remoteRows], page, pageSize: size, total, totalPages },
         summary: remoteSummary ?? summarizeTickets([]),
         summaryKnown: remoteSummary !== null,
         totalItems: total,
@@ -487,12 +504,12 @@ export function createTicketListStore(
       };
     }
     const filtered = filterTickets(list, filter);
-    const result = paginate(sortTickets(filtered, sort), page, pageSize);
+    const result = paginate(sortTickets(filtered, sort), page, size);
     page = result.page;
     return {
       filter: { ...filter },
       page: result.page,
-      pageSize,
+      pageSize: size,
       sort: sort.map((entry) => ({ ...entry })),
       result,
       summary: summarizeTickets(filtered),
@@ -525,7 +542,7 @@ export function createTicketListStore(
       const next = await source({
         ...filter,
         page,
-        pageSize,
+        pageSize: size,
         ...sortQuery(),
       });
       if (current !== ticket) return false;
@@ -647,6 +664,14 @@ export function createTicketListStore(
       emit();
       reloadNow();
     },
+    setPageSize: (next) => {
+      if (!(TICKET_PAGE_SIZE_OPTIONS as readonly number[]).includes(next)) return;
+      if (next === size) return;
+      size = normalizeTicketPageSize(next);
+      resetPage();
+      emit();
+      reloadNow();
+    },
     setSort: (key, additive = false) => {
       const index = sort.findIndex((entry) => entry.key === key);
       if (additive) {
@@ -682,6 +707,7 @@ export function createTicketListStore(
         status: state.status,
       };
       page = Math.max(1, state.page);
+      if (state.pageSize) size = normalizeTicketPageSize(state.pageSize);
       sort = state.sorts.map((entry) => ({ ...entry }));
       // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去
       if (source) {

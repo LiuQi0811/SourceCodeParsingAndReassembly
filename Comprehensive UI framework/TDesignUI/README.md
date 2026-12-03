@@ -284,6 +284,22 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 边界：排序列数不设上限，但每加一列 URL 就长一截，超过三四列可读性明显下降；被列设置藏起来的列**仍然参与排序**（它只是不显示，不是不存在），导出也按这组顺序；排序状态只活在 URL 里，不落本机——换个链接就是另一组排序，这和「刷新要能复现」是同一件事。后端要么支持 `sorts` 参数，要么在网关层拆成多列 `ORDER BY`，否则只能享受前端本地排序。
 
+### 每页条数：5 / 10 / 20 / 50 四档，换档回第一页
+
+列表原来固定每页 5 条。14 条工单要翻三页，看全貌得来回点；财务对账则恨不得一屏 50 条。档位做成可选，并且跟筛选一样进 URL：
+
+- ui-kit：`contract.ts` 加 `pageSizeOptions?: readonly number[]` 与 `onPageSizeChange?(pageSize)`；两端 `ListPage` 原样透传给 `Pagination`（Vue `:page-size-options` + `@page-size-change`，React 同名 props），默认 `[5, 10, 20, 50]`。**不给档位时 TDesign 会渲染一个禁用的「请选择」下拉**，默认值不是装饰。
+- 领域：`<ENTITY>_PAGE_SIZE_OPTIONS` 与 `normalize<Entity>PageSize()` 是唯一口径，URL、store、页面下拉全从这里取；档位外的值一律回默认 `<ENTITY>_PAGE_SIZE = 5`。
+- store：`size` 从构造参数变成闭包变量（`totalPages`、远端 `result`、本地 `paginate`、快照 `pageSize`、发给后端的 `pageSize` 全部改用它）。`setPageSize` 只认档位——怪值当没点，别把用户从 20 打回 5；同值不重复请求；换档先 `resetPage()` 再拉一次，页码不会停在越界的第 3 页。
+- URL：`?pageSize=20`，只写非默认档，默认 5 条的链接保持干净；老链接没这个参数就是 5 条。`restore` 认它，刷新、前进后退、把链接发给同事，看到的都是同一档。
+- 页面侧只改一行接线：`page-size-options` / `pageSizeOptions` 传领域常量，事件直接落到 `store.setPageSize`。`urlStateOf` 里补了 `pageSize`，否则换档后 URL 写回会把它当成「不该存在的参数」冲掉。
+- **分页栏的显隐条件改了**：原来「只有一页就不渲染分页」，档位一调大（14 条 + 20 条/页）下拉就跟着一起消失，再也调不回 5 条。现在只要有数据就留分页栏，一页时它显示「第 1 / 1 页」。
+- **React 写回改用 `store.get()`**：写 URL 的 effect 读的是本次渲染的 `snapshot`，而 `restore` 在同一轮已经把 `pageSize` 改成 20、下一帧才回来。于是 effect 拿着「5 条」的旧快照算查询串，跟链接里的 `pageSize=20` 判为不一致，反手把参数抹掉，再触发一次还原，屏幕从 20 条跳回 5 条。改成读 store 当前值即可；Vue 侧本来就是 watcher 读 store，没这个问题。
+
+实测：`/tickets?pageSize=20` 打开是「20 条/页」、14 行一屏见底，URL 仍是 `pageSize=20`；换回 5 条时 `pageSize` 从链接里消失，页码提示变成「第 1 / 3 页，共 14 条」；在第 2 页换档会回到第 1 页（`?page=2` 被丢掉）；`/customers?pageSize=20` 只有 6 条，分页栏仍在、显示「第 1 / 1 页，共 6 条」；React 端登录后直达带参链接同样落到 20 条/页，切回 5 条 URL 清空。域名单测各 +2（档位常量与坏值回落、换档回第 1 页且快照/结果同步、`restore` 认档位），ui-kit 两端各 +1（Vue 断言 `Pagination` 拿到四档并 `$emit('page-size-change', 20)`；React 真点开下拉选「20 条/页」，回传 `[20]`）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（413 用例，22 个 test 文件），两端 dev 模块 `200`。
+
+边界：四档写死在生成器里，某个业务要 100 条/页得先改 spec 侧常量（后续可做成 spec 字段）；换档会回到第 1 页（第 3 页在 20 条/页下可能根本不存在），跨页已勾选的主键不受影响；导出不受每页条数约束，服务端导出仍是筛选后的全量。
+
 ### 列设置进 URL：一条链接复现同一张表
 
 显隐、顺序、列宽此前只存在浏览器里。财务把链接发给同事：「按我这几列看」——对面打开还是默认那十几列，得重新勾一遍。所以列设置也进 URL：
@@ -755,19 +771,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView）                                  | 964  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2669 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2719 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 1997 | props 契约单一来源，渲染各写一份 |
-| 单测（22 个 test 文件，407 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4472 | 只测 packages，两端共用          |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2010 | props 契约单一来源，渲染各写一份 |
+| 单测（22 个 test 文件，413 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4615 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 724  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1965 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 2004 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面）                                                                                            | 1980 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx）                                                                                               | 2025 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4374 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6589 行 + 4472 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 4410 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6652 行 + 4615 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 96 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 33 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 98 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 78 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 

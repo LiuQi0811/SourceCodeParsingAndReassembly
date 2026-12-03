@@ -380,6 +380,8 @@ function domainSource(n) {
   lines.push('/** URL 里的列表状态：筛选 + 页码 + 排序，刷新/分享/前进后退都靠它还原 */');
   lines.push(`export interface ${entity}UrlState extends ${entity}Filter {`);
   lines.push('  page: number;');
+  lines.push('  /** 每页条数；老链接没有这个参数，缺省就是默认档 */');
+  lines.push('  pageSize?: number;');
   lines.push(`  sorts: ${entity}Sort[];`);
   lines.push('}');
   lines.push('');
@@ -431,6 +433,7 @@ function domainSource(n) {
     lines.push(`      : ${n.entity.toUpperCase()}_ALL,`);
   }
   lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
+  lines.push(`    pageSize: normalize${entity}PageSize(Number(urlText(query.pageSize))),`);
   lines.push(`    sorts: parse${entity}Sorts(urlText(query.sort), urlText(query.order)),`);
   lines.push('  };');
   lines.push('}');
@@ -448,6 +451,9 @@ function domainSource(n) {
   }
   lines.push(`  if (state.sorts.length > 0) query.sort = to${entity}SortsParam(state.sorts);`);
   lines.push('  if (state.page > 1) query.page = String(state.page);');
+  lines.push(`  if (state.pageSize && state.pageSize !== ${n.entity.toUpperCase()}_PAGE_SIZE) {`);
+  lines.push('    query.pageSize = String(state.pageSize);');
+  lines.push('  }');
   lines.push('  return query;');
   lines.push('}');
   lines.push('');
@@ -604,6 +610,8 @@ function domainSource(n) {
     lines.push(`  set${cap(field.key)}: (value: ${enumFilterTypeName(n, field)}) => void;`);
   }
   lines.push('  setPage: (page: number) => void;');
+  lines.push('  /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */');
+  lines.push('  setPageSize: (pageSize: number) => void;');
   lines.push(`  /** 点表头：同一列 升序 → 降序 → 取消；换一列从升序开始。排序变化回到第 1 页 */`);
   lines.push(`  /** additive=true 是 Shift 点表头：追加 / 改向 / 去掉这一列，其余列顺序不动 */`);
   lines.push(`  setSort: (key: ${entity}SortKey, additive?: boolean) => void;`);
@@ -637,8 +645,22 @@ function domainSource(n) {
   lines.push('}');
 
   lines.push('');
-  lines.push(`/** 每页条数：页面、store、单测都用这一份 */`);
+  lines.push(`/** 每页条数的可选档位：URL 校验与下拉框共用一份 */`);
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;`,
+  );
+  lines.push('');
+  lines.push(`/** 每页条数默认值：页面、store、单测都用这一份 */`);
   lines.push(`export const ${n.entity.toUpperCase()}_PAGE_SIZE = ${pageSize};`);
+  lines.push('');
+  lines.push('/** 只认档位里的值：链接里手改成 7 当没写，回落到默认 */');
+  lines.push(`export function normalize${entity}PageSize(value: number): number {`);
+  lines.push(
+    `  return (${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS as readonly number[]).includes(value)`,
+  );
+  lines.push('    ? value');
+  lines.push(`    : ${n.entity.toUpperCase()}_PAGE_SIZE;`);
+  lines.push('}');
   lines.push('');
   lines.push('/** 导出上限：超过就只给前这么多条，界面据此提示收窄筛选 */');
   lines.push(`export const ${n.entity.toUpperCase()}_EXPORT_LIMIT = ${EXPORT_LIMIT};`);
@@ -677,6 +699,7 @@ function domainSource(n) {
   );
   lines.push(`  let filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
   lines.push('  let page = 1;');
+  lines.push(`  let size = normalize${entity}PageSize(pageSize);`);
   lines.push(`  let sort: ${entity}Sort[] = [];`);
   lines.push('  // 排序串只在非空时才带给后端：`sort=` 空值会让某些后端报错');
   lines.push(
@@ -694,7 +717,7 @@ function domainSource(n) {
   lines.push('    if (source) {');
   lines.push('      // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了');
   lines.push('      const total = remoteTotal;');
-  lines.push('      const totalPages = Math.max(1, Math.ceil(total / pageSize));');
+  lines.push('      const totalPages = Math.max(1, Math.ceil(total / size));');
   lines.push(
     '      // 加载中不夹页：restore 指定的页码要原样发给服务端，等回包再按真实 total 校正',
   );
@@ -704,9 +727,9 @@ function domainSource(n) {
   lines.push('      return {');
   lines.push('        filter: { ...filter },');
   lines.push('        page,');
-  lines.push('        pageSize,');
+  lines.push('        pageSize: size,');
   lines.push('        sort: sort.map((entry) => ({ ...entry })),');
-  lines.push(`        result: { rows: [...remoteRows], page, pageSize, total, totalPages },`);
+  lines.push(`        result: { rows: [...remoteRows], page, pageSize: size, total, totalPages },`);
   lines.push(`        summary: remoteSummary ?? summarize${entity}s([]),`);
   lines.push('        summaryKnown: remoteSummary !== null,');
   lines.push('        totalItems: total,');
@@ -715,12 +738,12 @@ function domainSource(n) {
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
-  lines.push(`    const result = paginate(sort${entity}s(filtered, sort), page, pageSize);`);
+  lines.push(`    const result = paginate(sort${entity}s(filtered, sort), page, size);`);
   lines.push('    page = result.page;');
   lines.push('    return {');
   lines.push('      filter: { ...filter },');
   lines.push('      page: result.page,');
-  lines.push('      pageSize,');
+  lines.push('      pageSize: size,');
   lines.push('      sort: sort.map((entry) => ({ ...entry })),');
   lines.push('      result,');
   lines.push(`      summary: summarize${entity}s(filtered),`);
@@ -753,7 +776,7 @@ function domainSource(n) {
   lines.push(`      const next = await source({`);
   lines.push('        ...filter,');
   lines.push('        page,');
-  lines.push('        pageSize,');
+  lines.push('        pageSize: size,');
   lines.push('        ...sortQuery(),');
   lines.push('      });');
   lines.push('      if (current !== ticket) return false;');
@@ -870,6 +893,16 @@ function domainSource(n) {
   lines.push('      emit();');
   lines.push('      reloadNow();');
   lines.push('    },');
+  lines.push('    setPageSize: (next) => {');
+  lines.push(
+    `      if (!(${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS as readonly number[]).includes(next)) return;`,
+  );
+  lines.push('      if (next === size) return;');
+  lines.push(`      size = normalize${entity}PageSize(next);`);
+  lines.push('      resetPage();');
+  lines.push('      emit();');
+  lines.push('      reloadNow();');
+  lines.push('    },');
   lines.push('    setSort: (key, additive = false) => {');
   lines.push('      const index = sort.findIndex((entry) => entry.key === key);');
   lines.push('      if (additive) {');
@@ -905,6 +938,7 @@ function domainSource(n) {
   }
   lines.push('      };');
   lines.push('      page = Math.max(1, state.page);');
+  lines.push(`      if (state.pageSize) size = normalize${entity}PageSize(state.pageSize);`);
   lines.push('      sort = state.sorts.map((entry) => ({ ...entry }));');
   lines.push(
     '      // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去',
@@ -1461,6 +1495,8 @@ import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
   ${n.entity.toUpperCase()}_ALL,
   ${n.entity.toUpperCase()}_CATALOG,
+  ${n.entity.toUpperCase()}_PAGE_SIZE,
+  ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   create${entity}ListStore,
   createEmpty${entity}Draft,
   is${entity}DraftValid,
@@ -1942,6 +1978,62 @@ describe('${n.title}领域：URL 状态', () => {
     ]);
   });
 
+  it('每页条数进 URL：只认 5 / 10 / 20 / 50，坏值回默认档', () => {
+    // 下拉档位与默认档都出自同一份常量，页面与 URL 不会各说各话
+    expect([...${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS]).toEqual([5, 10, 20, 50]);
+    expect(read${entity}UrlState({ pageSize: '20' }).pageSize).toBe(20);
+    expect(read${entity}UrlState({ pageSize: '7' }).pageSize).toBe(
+      ${n.entity.toUpperCase()}_PAGE_SIZE,
+    );
+    expect(read${entity}UrlState({}).pageSize).toBe(${n.entity.toUpperCase()}_PAGE_SIZE);
+
+    expect(
+      to${entity}UrlQuery({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        page: 1,
+        pageSize: 50,
+        sorts: [],
+      }).pageSize,
+    ).toBe('50');
+    // 默认档位不写进链接：老链接没有这个参数，行为不变
+    expect(
+      to${entity}UrlQuery({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        page: 1,
+        pageSize: ${n.entity.toUpperCase()}_PAGE_SIZE,
+        sorts: [],
+      }).pageSize,
+    ).toBeUndefined();
+  });
+
+  it('换每页条数回到第 1 页，快照与结果同步；restore 也认链接里的档位', () => {
+    const store = create${entity}ListStore();
+    store.setPage(2);
+    store.setPageSize(20);
+    let snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(20);
+    expect(snap.result.pageSize).toBe(20);
+
+    // 档位外的值当没点：页面不会被一个怪参数从 20 打回默认
+    store.setPageSize(7);
+    expect(store.get().pageSize).toBe(20);
+
+    // restore 认链接里的档位；样例只有 6 条，10 条/页时页码回夹到 1
+    store.restore({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER, page: 2, pageSize: 10, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(10);
+    expect(snap.result.pageSize).toBe(10);
+
+    // 5 条/页时第 2 页是实的，页码原样还原
+    store.restore({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER, page: 2, pageSize: 5, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(2);
+    expect(snap.pageSize).toBe(5);
+    expect(snap.result.pageSize).toBe(5);
+  });
+
   it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {
     const store = create${entity}ListStore();
     store.restore({
@@ -2125,6 +2217,7 @@ import {
   createEmpty${entity}Draft,
   is${entity}DraftValid,
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
+  ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
 ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   to${entity}UrlQuery,
@@ -2172,6 +2265,7 @@ onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
   ...state.filter,
   page: state.page,
+  pageSize: state.pageSize,
   sorts: state.sort,
 });
 
@@ -2607,6 +2701,7 @@ async function save() {
     :actions="allActions"
     :page="snapshot.page"
     :page-size="snapshot.pageSize"
+    :page-size-options="${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS"
     :total="snapshot.result.total"
     :status="snapshot.status"
     :error="snapshot.error"
@@ -2629,6 +2724,7 @@ async function save() {
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
     @page-change="store.setPage"
+    @page-size-change="store.setPageSize"
     @retry="store.refresh()"
     @action="onAction"
   >
@@ -2734,6 +2830,7 @@ import {
   createEmpty${entity}Draft,
   is${entity}DraftValid,
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
+  ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
 ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   to${entity}UrlQuery,
@@ -2791,6 +2888,7 @@ export default function ${n.pageComponent}({
   const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
     ...state.filter,
     page: state.page,
+    pageSize: state.pageSize,
     sorts: state.sort,
   });
   useEffect(() => store.subscribe(setSnapshot), [store]);
@@ -2804,7 +2902,9 @@ export default function ${n.pageComponent}({
 
   // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
   useEffect(() => {
-    const nextState = urlStateOf(snapshot);
+    // 取 store 的当前值，不用本次渲染的 snapshot：restore 刚改完页码/条数，
+    // 渲染里的那份还是上一帧，照着写回会把链接里的 pageSize 冲掉（实测复现过）
+    const nextState = urlStateOf(store.get());
     const current = to${entity}UrlSearch(read${entity}UrlState(Object.fromEntries(searchParams)));
     if (to${entity}UrlSearch(nextState) === current) return;
     // 列设置参数不在领域状态里，写回筛选时原样带上，别被冲掉
@@ -2814,7 +2914,7 @@ export default function ${n.pageComponent}({
       if (value !== null) query[key] = value;
     }
     setSearchParams(query, { replace: true });
-  }, [snapshot, searchParams, setSearchParams]);
+  }, [snapshot, searchParams, setSearchParams, store]);
 
   // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
   const backTo = (path: string) => {
@@ -2973,12 +3073,13 @@ ${fields
 
   // 列设置一改就写回链接（replace：不往历史里堆每一步拖拽）
   useEffect(() => {
-    const query = { ...to${entity}UrlQuery(urlStateOf(snapshot)), ...viewQuery() };
+    // 同样取 store 当前值，避免用上一帧的 snapshot 覆盖刚写进链接的 pageSize
+    const query = { ...to${entity}UrlQuery(urlStateOf(store.get())), ...viewQuery() };
     if (toQueryString(Object.fromEntries(searchParams)) === toQueryString(query)) return;
     setSearchParams(query, { replace: true });
     // 列设置之外的依赖都是稳定的 store/路由句柄
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams]);
+  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
 
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
@@ -3214,6 +3315,7 @@ ${inputType}
         actions={allActions}
         page={snapshot.page}
         pageSize={snapshot.pageSize}
+        pageSizeOptions={${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS}
         total={snapshot.result.total}
         status={snapshot.status}
         error={snapshot.error}
@@ -3236,6 +3338,7 @@ ${inputType}
         onFilterChange={onFilter}
         onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}
+        onPageSizeChange={(size) => store.setPageSize(size)}
         onRetry={() => void store.refresh()}
         onAction={onAction}
         toolbar={

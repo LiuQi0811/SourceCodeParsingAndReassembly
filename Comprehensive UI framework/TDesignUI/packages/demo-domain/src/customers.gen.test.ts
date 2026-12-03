@@ -5,6 +5,8 @@ import {
   DEFAULT_CUSTOMER_FILTER,
   CUSTOMER_ALL,
   CUSTOMER_CATALOG,
+  CUSTOMER_PAGE_SIZE,
+  CUSTOMER_PAGE_SIZE_OPTIONS,
   createCustomerListStore,
   createEmptyCustomerDraft,
   isCustomerDraftValid,
@@ -502,6 +504,60 @@ describe('客户中心领域：URL 状态', () => {
     expect(readCustomerUrlState({ sort: 'nope:asc,creditLimit:asc' }).sorts).toEqual([
       { key: 'creditLimit', order: 'asc' },
     ]);
+  });
+
+  it('每页条数进 URL：只认 5 / 10 / 20 / 50，坏值回默认档', () => {
+    // 下拉档位与默认档都出自同一份常量，页面与 URL 不会各说各话
+    expect([...CUSTOMER_PAGE_SIZE_OPTIONS]).toEqual([5, 10, 20, 50]);
+    expect(readCustomerUrlState({ pageSize: '20' }).pageSize).toBe(20);
+    expect(readCustomerUrlState({ pageSize: '7' }).pageSize).toBe(CUSTOMER_PAGE_SIZE);
+    expect(readCustomerUrlState({}).pageSize).toBe(CUSTOMER_PAGE_SIZE);
+
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        pageSize: 50,
+        sorts: [],
+      }).pageSize,
+    ).toBe('50');
+    // 默认档位不写进链接：老链接没有这个参数，行为不变
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        pageSize: CUSTOMER_PAGE_SIZE,
+        sorts: [],
+      }).pageSize,
+    ).toBeUndefined();
+  });
+
+  it('换每页条数回到第 1 页，快照与结果同步；restore 也认链接里的档位', () => {
+    const store = createCustomerListStore();
+    store.setPage(2);
+    store.setPageSize(20);
+    let snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(20);
+    expect(snap.result.pageSize).toBe(20);
+
+    // 档位外的值当没点：页面不会被一个怪参数从 20 打回默认
+    store.setPageSize(7);
+    expect(store.get().pageSize).toBe(20);
+
+    // restore 认链接里的档位；样例只有 6 条，10 条/页时页码回夹到 1
+    store.restore({ ...DEFAULT_CUSTOMER_FILTER, page: 2, pageSize: 10, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(10);
+    expect(snap.result.pageSize).toBe(10);
+
+    // 5 条/页时第 2 页是实的，页码原样还原
+    store.restore({ ...DEFAULT_CUSTOMER_FILTER, page: 2, pageSize: 5, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(2);
+    expect(snap.pageSize).toBe(5);
+    expect(snap.result.pageSize).toBe(5);
   });
 
   it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {

@@ -37,6 +37,7 @@ export function ListPage<T>({
   actions = [],
   page = 1,
   pageSize = 10,
+  pageSizeOptions = [5, 10, 20, 50],
   total = 0,
   status = 'ready',
   error,
@@ -55,6 +56,7 @@ export function ListPage<T>({
   onFilterChange,
   onFilterReset,
   onPageChange,
+  onPageSizeChange,
   onRetry,
   onAction,
   onNoteAction,
@@ -67,7 +69,8 @@ export function ListPage<T>({
   onColumnResize,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
-  const showPager = total > pageSize && pageSize > 0;
+  // 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
+  const showPager = total > 0 && pageSize > 0;
   const showLoading = status === 'loading' && rows.length === 0;
   const rank = (key: string) => {
     const index = columnOrder.indexOf(key);
@@ -427,7 +430,9 @@ export function ListPage<T>({
                 current={page}
                 total={total}
                 pageSize={pageSize}
+                pageSizeOptions={[...pageSizeOptions]}
                 onCurrentChange={(next) => onPageChange?.(next)}
+                onPageSizeChange={(size) => onPageSizeChange?.(size)}
               />
             </div>
           ) : null}

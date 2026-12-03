@@ -18,6 +18,7 @@ import {
   createEmptyCustomerDraft,
   isCustomerDraftValid,
   CUSTOMER_EXPORT_LIMIT,
+  CUSTOMER_PAGE_SIZE_OPTIONS,
   CUSTOMER_PERMISSION_WRITE,
   readCustomerUrlState,
   toCustomerUrlQuery,
@@ -68,6 +69,7 @@ onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
   ...state.filter,
   page: state.page,
+  pageSize: state.pageSize,
   sorts: state.sort,
 });
 
@@ -546,6 +548,7 @@ async function save() {
     :actions="allActions"
     :page="snapshot.page"
     :page-size="snapshot.pageSize"
+    :page-size-options="CUSTOMER_PAGE_SIZE_OPTIONS"
     :total="snapshot.result.total"
     :status="snapshot.status"
     :error="snapshot.error"
@@ -570,6 +573,7 @@ async function save() {
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
     @page-change="store.setPage"
+    @page-size-change="store.setPageSize"
     @retry="store.refresh()"
     @action="onAction"
   >
