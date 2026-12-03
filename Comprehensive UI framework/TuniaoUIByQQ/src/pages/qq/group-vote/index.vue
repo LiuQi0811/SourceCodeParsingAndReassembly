@@ -137,7 +137,7 @@
 			kind: 'vote',
 			refId: vote.id,
 			title: vote.title,
-			sub: `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · ${totalOf(vote)} 人参与`,
+			sub: `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · ${totalOf(vote)} 票`,
 			badge: '群投票',
 		})
 		uni.showModal({
@@ -216,7 +216,7 @@
 					/>
 					<text class="vote-card__meta-text">{{ creatorName(vote.creatorId) }} 发起</text>
 					<text class="vote-card__sep">·</text>
-					<text class="vote-card__meta-text">{{ totalOf(vote) }} 人参与</text>
+					<text class="vote-card__meta-text">{{ totalOf(vote) }} 票</text>
 					<text v-if="vote.myVote" class="vote-card__voted">已投票</text>
 				</view>
 

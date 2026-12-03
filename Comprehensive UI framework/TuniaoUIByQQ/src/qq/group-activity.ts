@@ -103,9 +103,9 @@ export const groupVotes: QQGroupVote[] = [
 		convId: 'c5',
 		title: '新来的小猫叫什么名字？',
 		options: [
-			{ id: 'gv4o1', text: '团子', votes: 5 },
-			{ id: 'gv4o2', text: '芝麻', votes: 4 },
-			{ id: 'gv4o3', text: '布丁', votes: 3 },
+			{ id: 'gv4o1', text: '团子', votes: 4 },
+			{ id: 'gv4o2', text: '芝麻', votes: 2 },
+			{ id: 'gv4o3', text: '布丁', votes: 2 },
 		],
 		creatorId: 'u_xujiashu',
 		createdAt: '今天 09:15',
