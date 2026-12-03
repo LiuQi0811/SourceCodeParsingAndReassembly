@@ -370,7 +370,7 @@ export function removeGroupMember(convId: string, userId: string) {
 	const user = findUserOrNull(userId)
 	const text = `你已将「${user?.name || '该成员'}」移出群聊`
 	const time = nowTime()
-	getMessages(convId).push({
+	ensureMessages(convId).push({
 		id: uid('msg'),
 		convId,
 		senderId: 'system',
@@ -676,9 +676,14 @@ export function checkInGroup(convId: string) {
 	return true
 }
 
-export function getMessages(convId: string): QQMessage[] {
+function ensureMessages(convId: string): QQMessage[] {
 	if (!qqStore.messages[convId]) qqStore.messages[convId] = []
 	return qqStore.messages[convId]
+}
+
+/** 取某个会话的消息列表；只读访问不创建消息桶，避免旧聊天页挂载时写回空会话 */
+export function getMessages(convId: string): QQMessage[] {
+	return qqStore.messages[convId] || []
 }
 
 /** 清空未读 */
@@ -819,7 +824,7 @@ function simulateDelivery(convId: string, msgId: string) {
 
 /** 追加一条消息，并同步会话的最后一条与时间 */
 export function appendMessage(convId: string, msg: QQMessage) {
-	const list = getMessages(convId)
+	const list = ensureMessages(convId)
 	if (msg.senderId === 'me' && msg.type !== 'system') msg.status = 'sending'
 	list.push(msg)
 	if (msg.senderId === 'me' && msg.type !== 'system') simulateDelivery(convId, msg.id)
@@ -1258,7 +1263,7 @@ export function toggleMute(convId: string) {
 
 /** 清空一个会话的聊天记录，保留会话本身并留下一条系统提示 */
 export function clearConversationMessages(convId: string) {
-	const list = getMessages(convId)
+	const list = ensureMessages(convId)
 	const removed = list.length
 	const time = nowTime()
 	list.splice(0, list.length)
@@ -1441,7 +1446,7 @@ function startFriendConversation(user: QQUser) {
 	if (pending) pending.status = 'accepted'
 	const convId = openConversationWith(user.id)
 	const text = '你们已经是好友了，开始聊天吧'
-	const list = getMessages(convId)
+	const list = ensureMessages(convId)
 	if (!list.some((item) => item.type === 'system' && item.text === text)) {
 		list.push({
 			id: uid('msg'),
