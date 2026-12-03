@@ -25,6 +25,7 @@
 	] as const
 
 	const createShow = ref(false)
+	const endTarget = ref<QQGroupVote | null>(null)
 	const shareTipOpen = ref(false)
 	const shareTipContent = '现在去群聊看看这张投票卡片吗？'
 	const loading = ref(true)
@@ -121,17 +122,16 @@
 	}
 
 	function endVote(vote: QQGroupVote) {
-		uni.showModal({
-			title: '结束投票',
-			content: `确定结束「${vote.title}」吗？结束后不能再投票。`,
-			confirmText: '结束',
-			success: (res) => {
-				if (!res.confirm) return
-				closeGroupVote(vote.id)
-				tab.value = 'closed'
-				uni.showToast({ title: '投票已结束', icon: 'none' })
-			},
-		})
+		endTarget.value = vote
+	}
+
+	function confirmEndVote() {
+		const vote = endTarget.value
+		if (!vote) return
+		endTarget.value = null
+		closeGroupVote(vote.id)
+		tab.value = 'closed'
+		uni.showToast({ title: '投票已结束', icon: 'none' })
 	}
 
 	function shareToChat(vote: QQGroupVote) {
@@ -334,6 +334,21 @@
 					<text>发布投票</text>
 				</view>
 				<text class="vote-sheet__tip">演示为单选投票，发布后可实时看到票数变化</text>
+			</view>
+		</view>
+		<!-- 结束投票确认：页面内面板，避免系统弹窗在切换页签后残留 -->
+		<view v-if="endTarget" class="vote-end-mask" @tap="endTarget = null">
+			<view class="vote-end" @tap.stop>
+				<text class="vote-end__title">结束投票</text>
+				<text class="vote-end__sub">确定结束「{{ endTarget.title }}」吗？结束后不能再投票。</text>
+				<view class="vote-end__btns">
+					<view class="vote-end__btn" @tap="endTarget = null">
+						<text class="vote-end__btn-text">取消</text>
+					</view>
+					<view class="vote-end__btn vote-end__btn--primary" @tap="confirmEndVote">
+						<text class="vote-end__btn-text vote-end__btn-text--primary">结束投票</text>
+					</view>
+				</view>
 			</view>
 		</view>
 		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
@@ -907,6 +922,75 @@
 		text-align: center;
 		font-size: 10px;
 		color: var(--qq-text-4);
+	}
+
+	.vote-end-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 70;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0 24px;
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.vote-end {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.vote-end__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.vote-end__sub {
+		margin-top: 10px;
+		font-size: 13px;
+		line-height: 1.6;
+		color: var(--qq-text-3);
+	}
+
+	.vote-end__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.vote-end__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.vote-end__btn--primary {
+		background-color: #7b5cf0;
+	}
+
+	.vote-end__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.vote-end__btn-text--primary {
+		color: #ffffff;
 	}
 
 	@media (max-width: 380px) {
