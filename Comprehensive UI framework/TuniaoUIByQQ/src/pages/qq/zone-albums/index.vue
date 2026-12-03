@@ -44,6 +44,8 @@
 	let listUndoTimer: ReturnType<typeof setTimeout> | null = null
 
 	const deleteTarget = ref<QQZoneAlbum | null>(null)
+	const actionOpen = ref(false)
+	const actionAlbum = ref<QQZoneAlbum | null>(null)
 	const deleteContent = ref('')
 
 	function closeDeleteConfirm() {
@@ -287,14 +289,18 @@
 	}
 
 	function onMore(album: QQZoneAlbum) {
-		uni.showActionSheet({
-			itemList: ['编辑信息', '打开相册', '删除相册'],
-			success: (res) => {
-				if (res.tapIndex === 0) openEdit(album)
-				if (res.tapIndex === 1) goZoneAlbum(album.id)
-				if (res.tapIndex === 2) confirmDelete(album)
-			},
-		})
+		actionAlbum.value = album
+		actionOpen.value = true
+	}
+
+	function onActionSelect(key: string) {
+		const album = actionAlbum.value
+		actionOpen.value = false
+		actionAlbum.value = null
+		if (!album) return
+		if (key === 'edit') openEdit(album)
+		if (key === 'open') goZoneAlbum(album.id)
+		if (key === 'delete') confirmDelete(album)
 	}
 
 	function albumRelatedMomentCount(album: QQZoneAlbum) {
@@ -555,6 +561,18 @@
 				<text class="album-sheet__tip">{{ sheetTip }}</text>
 			</view>
 		</view>
+		<qq-action-menu
+			:visible="actionOpen"
+			:title="actionAlbum ? actionAlbum.name : ''"
+			:description="actionAlbum ? '点按管理这本相册' : ''"
+			:items="[
+				{ key: 'edit', label: '编辑信息', sub: '修改相册名称和描述' },
+				{ key: 'open', label: '打开相册', sub: '查看照片、评论和分享入口' },
+				{ key: 'delete', label: '删除相册', sub: '关联说说与照片引用会同步处理', danger: true },
+			]"
+			@close="actionOpen = false"
+			@select="onActionSelect"
+		/>
 		<!-- 删除相册确认：页面内面板，避免系统弹窗残留在列表页 -->
 		<view v-if="deleteTarget" class="album-confirm-mask" @tap="closeDeleteConfirm">
 			<view class="album-confirm" @tap.stop>

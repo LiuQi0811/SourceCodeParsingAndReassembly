@@ -109,6 +109,8 @@
 		photo?: QQZonePhoto
 		comment?: QQComment
 	} | null>(null)
+	const photoActionOpen = ref(false)
+	const photoActionTarget = ref<QQZonePhoto | null>(null)
 	/** 来源端「已恢复」条的照片缩略图，直接在当前相册解析 */
 	const restoredConfirmPhotos = computed(() => {
 		const target = restoredConfirm.value
@@ -907,13 +909,17 @@
 			togglePhotoSelection(photo)
 			return
 		}
-		uni.showActionSheet({
-			itemList: ['设为封面', '删除照片'],
-			success: (res) => {
-				if (res.tapIndex === 0) setCover(photo.id)
-				if (res.tapIndex === 1) confirmDelete(photo)
-			},
-		})
+		photoActionTarget.value = photo
+		photoActionOpen.value = true
+	}
+
+	function onPhotoActionSelect(key: string) {
+		const photo = photoActionTarget.value
+		photoActionOpen.value = false
+		photoActionTarget.value = null
+		if (!photo) return
+		if (key === 'cover') setCover(photo.id)
+		if (key === 'delete') confirmDelete(photo)
 	}
 
 	function setCover(photoId: string) {
@@ -2479,6 +2485,17 @@
 		</view>
 
 		<!-- 删除照片 / 评论确认：页面内面板，避免系统弹窗遮住相册与评论 -->
+		<qq-action-menu
+			:visible="photoActionOpen"
+			title="管理照片"
+			description="封面和删除操作会即时保存到本地演示数据"
+			:items="[
+				{ key: 'cover', label: '设为封面', sub: '相册列表和分享卡片会同步更新' },
+				{ key: 'delete', label: '删除照片', sub: '相关说说引用和评论会同步处理', danger: true },
+			]"
+			@close="photoActionOpen = false"
+			@select="onPhotoActionSelect"
+		/>
 		<view v-if="confirmState" class="album-confirm-mask" @tap="closeDeleteConfirm">
 			<view class="album-confirm" @tap.stop>
 				<text class="album-confirm__title">{{ confirmState.title }}</text>

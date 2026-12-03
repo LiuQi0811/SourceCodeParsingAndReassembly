@@ -37,6 +37,24 @@
 	const editOpen = ref(false)
 	const cardOpen = ref(false)
 	const deleteOpen = ref(false)
+	const moreActionOpen = ref(false)
+	const moreActionItems = computed(() => {
+		if (isSelf.value) {
+			return [
+				{ key: 'editProfile', label: '编辑资料', sub: '修改昵称、签名和所在地' },
+				{ key: 'myCard', label: '我的名片', sub: '查看可分享的名片样式' },
+			]
+		}
+		if (isFriend.value) {
+			return [
+				{ key: 'remark', label: '设置备注', sub: '只改变本机的显示名称' },
+				{ key: 'tags', label: '管理标签', sub: '给好友添加自定义标签' },
+				{ key: 'report', label: '举报该用户', sub: '演示环境会直接提交' },
+				{ key: 'delete', label: '删除好友', sub: '同时清理聊天记录和空间互动', danger: true },
+			]
+		}
+		return [{ key: 'report', label: '举报该用户', sub: '演示环境会直接提交' }]
+	})
 	const profileDraft = ref({
 		name: '',
 		signature: '',
@@ -196,32 +214,24 @@
 	}
 
 	function onMore() {
+		moreActionOpen.value = true
+	}
+
+	function onMoreAction(key: string) {
+		moreActionOpen.value = false
 		if (isSelf.value) {
-			uni.showActionSheet({
-				itemList: ['编辑资料', '我的名片'],
-				success: (res) => {
-					if (res.tapIndex === 0) openProfileEdit()
-					else if (res.tapIndex === 1) openMyCard()
-				},
-			})
+			if (key === 'editProfile') openProfileEdit()
+			if (key === 'myCard') openMyCard()
 			return
 		}
-		const items = isFriend.value
-			? ['设置备注', '管理标签', '举报该用户', '删除好友']
-			: ['举报该用户']
-		uni.showActionSheet({
-			itemList: items,
-			success: (res) => {
-				if (!isFriend.value) {
-					uni.showToast({ title: '已提交举报', icon: 'none' })
-					return
-				}
-				if (res.tapIndex === 0) openRemark()
-				else if (res.tapIndex === 1) openTags()
-				else if (res.tapIndex === 2) uni.showToast({ title: '已提交举报', icon: 'none' })
-				else if (res.tapIndex === 3) confirmDelete()
-			},
-		})
+		if (!isFriend.value) {
+			if (key === 'report') uni.showToast({ title: '已提交举报', icon: 'none' })
+			return
+		}
+		if (key === 'remark') openRemark()
+		if (key === 'tags') openTags()
+		if (key === 'report') uni.showToast({ title: '已提交举报', icon: 'none' })
+		if (key === 'delete') confirmDelete()
 	}
 
 	function openRemark() {
@@ -718,6 +728,15 @@
 				</view>
 			</view>
 		</view>
+
+		<qq-action-menu
+			:visible="moreActionOpen"
+			:title="isSelf ? '我的资料' : user.name"
+			:description="isSelf ? '管理自己的资料与名片' : '资料和操作仅保存在本机演示数据'"
+			:items="moreActionItems"
+			@close="moreActionOpen = false"
+			@select="onMoreAction"
+		/>
 
 		<!-- 加好友 / 同意申请确认：页面内面板，避免系统弹窗遮住资料页 -->
 		<view v-if="friendConfirm" class="cd-confirm-mask" @tap="closeFriendConfirm">

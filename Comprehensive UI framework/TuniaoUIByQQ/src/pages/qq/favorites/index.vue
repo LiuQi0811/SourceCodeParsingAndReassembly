@@ -18,6 +18,7 @@
 
 	const filter = ref<'all' | FavType>('all')
 	const playingId = ref('')
+	const actionFav = ref<Favorite | null>(null)
 
 	const list = ref<Favorite[]>([
 		{
@@ -124,13 +125,7 @@
 			return
 		}
 		if (fav.type === 'file') {
-			uni.showActionSheet({
-				itemList: ['预览文件', '转发到聊天', '取消收藏'],
-				success: (res) => {
-					if (res.tapIndex === 2) remove(fav.id)
-					else uni.showToast({ title: res.tapIndex === 0 ? '演示：预览文件' : '演示：转发到聊天', icon: 'none' })
-				},
-			})
+			actionFav.value = fav
 			return
 		}
 		if (fav.type === 'link') {
@@ -146,6 +141,21 @@
 	function remove(id: string) {
 		list.value = list.value.filter((f) => f.id !== id)
 		uni.showToast({ title: '已取消收藏', icon: 'none' })
+	}
+
+	function onFavAction(key: string) {
+		const fav = actionFav.value
+		actionFav.value = null
+		if (!fav) return
+		if (key === 'preview') {
+			uni.showToast({ title: '演示：预览文件', icon: 'none' })
+			return
+		}
+		if (key === 'forward') {
+			uni.showToast({ title: '演示：转发到聊天', icon: 'none' })
+			return
+		}
+		if (key === 'remove') remove(fav.id)
 	}
 
 	function onSwipe(option: any, fav: Favorite) {
@@ -230,6 +240,19 @@
 			<text class="fav-empty__text">还没有这类收藏</text>
 			<text class="fav-empty__desc">聊天里的图片、文件、链接都可以长按收藏</text>
 		</view>
+
+		<qq-action-menu
+			:visible="!!actionFav"
+			:title="actionFav ? actionFav.title : ''"
+			:description="actionFav ? actionFav.meta : ''"
+			:items="[
+				{ key: 'preview', label: '预览文件', sub: '演示环境不打开真实附件' },
+				{ key: 'forward', label: '转发到聊天', sub: '选择会话后以文件卡片发送' },
+				{ key: 'remove', label: '取消收藏', sub: '仅移除收藏记录，不影响原聊天文件', danger: true },
+			]"
+			@close="actionFav = null"
+			@select="onFavAction"
+		/>
 
 		<text class="fav-tip">左滑可取消收藏 · 收藏内容仅自己可见</text>
 	</view>

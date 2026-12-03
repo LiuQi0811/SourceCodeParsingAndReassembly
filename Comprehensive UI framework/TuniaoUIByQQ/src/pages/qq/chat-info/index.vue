@@ -36,6 +36,7 @@
 	const confirmContent = ref('')
 	const confirmText = ref('')
 	const pendingConfirm = ref<'clear' | 'delete' | 'block' | ''>('')
+	const reportOpen = ref(false)
 
 	function openConfirm(type: 'clear' | 'delete' | 'block', title: string, content: string, text: string) {
 		pendingConfirm.value = type
@@ -144,13 +145,18 @@
 	}
 
 	function onReport() {
-		const items = ['骚扰信息', '诈骗 / 广告', '侵权内容', '其他问题']
-		uni.showActionSheet({
-			itemList: items,
-			success: (res) => {
-				uni.showToast({ title: `已提交投诉：${items[res.tapIndex]}`, icon: 'none' })
-			},
-		})
+		reportOpen.value = true
+	}
+
+	function onReportSelect(key: string) {
+		reportOpen.value = false
+		const labels: Record<string, string> = {
+			harass: '骚扰信息',
+			fraud: '诈骗 / 广告',
+			infringe: '侵权内容',
+			other: '其他问题',
+		}
+		uni.showToast({ title: `已提交投诉：${labels[key] || '其他问题'}`, icon: 'none' })
 	}
 </script>
 
@@ -316,6 +322,20 @@
 		<view class="ci-delete" @tap="onDeleteConversation">删除会话</view>
 
 		<view class="ci-footer">聊天信息只保存在当前浏览器的本地演示快照</view>
+
+		<qq-action-menu
+			:visible="reportOpen"
+			title="投诉该聊天"
+			description="选择最接近的问题类型，演示环境会直接提交"
+			:items="[
+				{ key: 'harass', label: '骚扰信息', sub: '频繁发送无关内容或恶意打扰' },
+				{ key: 'fraud', label: '诈骗 / 广告', sub: '诱导转账、虚假活动或批量广告' },
+				{ key: 'infringe', label: '侵权内容', sub: '冒用身份、搬运作品或泄露隐私' },
+				{ key: 'other', label: '其他问题', sub: '以上类型都不完全匹配' },
+			]"
+			@close="reportOpen = false"
+			@select="onReportSelect"
+		/>
 
 		<!-- 清空 / 删除 / 拉黑确认：页面内面板，避免系统弹窗在跳转后残留 -->
 		<view v-if="confirmOpen" class="ci-confirm-mask" @tap="closeConfirm">

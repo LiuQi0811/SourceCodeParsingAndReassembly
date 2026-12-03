@@ -27,6 +27,7 @@
 		{ key: 'mine', label: '我发起的' },
 	] as const
 	const createShow = ref(false)
+	const todoAction = ref<QQGroupTodo | null>(null)
 	const shareTipOpen = ref(false)
 	const shareTipContent = '现在去群聊看看这张待办卡片吗？'
 	const loading = ref(true)
@@ -108,14 +109,15 @@
 	}
 
 	function onMore(todo: QQGroupTodo) {
-		uni.showActionSheet({
-			itemList: ['删除待办'],
-			success: (res) => {
-				if (res.tapIndex !== 0) return
-				removeGroupTodo(todo.id)
-				uni.showToast({ title: '已删除待办', icon: 'none' })
-			},
-		})
+		todoAction.value = todo
+	}
+
+	function onTodoAction(key: string) {
+		const todo = todoAction.value
+		todoAction.value = null
+		if (!todo || key !== 'delete') return
+		removeGroupTodo(todo.id)
+		uni.showToast({ title: '已删除待办', icon: 'none' })
 	}
 
 	const emptyText = computed(() => {
@@ -263,6 +265,16 @@
 				<text class="todo-sheet__tip">发布后会提醒群成员，可在列表中标记完成</text>
 			</view>
 		</view>
+		<qq-action-menu
+			:visible="!!todoAction"
+			:title="todoAction ? todoAction.title : ''"
+			:description="todoAction ? `${todoAction.doneCount} 人已完成 · ${todoAction.due}` : ''"
+			:items="[
+				{ key: 'delete', label: '删除待办', sub: '群聊卡片会同步标记为已失效', danger: true },
+			]"
+			@close="todoAction = null"
+			@select="onTodoAction"
+		/>
 		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>

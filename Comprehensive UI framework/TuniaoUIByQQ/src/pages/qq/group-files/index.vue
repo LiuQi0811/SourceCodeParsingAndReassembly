@@ -13,6 +13,7 @@
 	const convId = ref('')
 	const keyword = ref('')
 	const uploadOpen = ref(false)
+	const fileAction = ref<QQGroupFile | null>(null)
 	const uploadingName = ref('')
 	let uploadTimer: ReturnType<typeof setTimeout> | null = null
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -110,21 +111,23 @@
 	}
 
 	function onFile(file: QQGroupFile) {
-		uni.showActionSheet({
-			itemList: ['预览', '发送到聊天', '下载到本地'],
-			success: (res) => {
-				if (res.tapIndex === 1) {
-					sendGroupFileMessage(convId.value, file)
-					uni.showToast({ title: '已发送到群聊', icon: 'none' })
-					setTimeout(() => {
-						uni.navigateTo({ url: `/pages/qq/chat/index?id=${convId.value}` })
-					}, 500)
-					return
-				}
-				const label = ['预览', '发送到聊天', '下载到本地'][res.tapIndex] || '操作'
-				uni.showToast({ title: `演示：${label} ${file.name}`, icon: 'none' })
-			},
-		})
+		fileAction.value = file
+	}
+
+	function onFileAction(key: string) {
+		const file = fileAction.value
+		fileAction.value = null
+		if (!file) return
+		if (key === 'send') {
+			sendGroupFileMessage(convId.value, file)
+			uni.showToast({ title: '已发送到群聊', icon: 'none' })
+			setTimeout(() => {
+				uni.navigateTo({ url: `/pages/qq/chat/index?id=${convId.value}` })
+			}, 500)
+			return
+		}
+		const label = key === 'preview' ? '预览' : '下载到本地'
+		uni.showToast({ title: `演示：${label} ${file.name}`, icon: 'none' })
 	}
 </script>
 
@@ -247,6 +250,19 @@
 				<text class="upload-tip">演示环境不会上传到真实服务器，本机文件只保存名称、大小和类型</text>
 			</view>
 		</view>
+
+		<qq-action-menu
+			:visible="!!fileAction"
+			:title="fileAction ? fileAction.name : ''"
+			:description="fileAction ? `${fileAction.size} · ${fileAction.kind}` : ''"
+			:items="[
+				{ key: 'preview', label: '预览', sub: '演示环境不加载真实文件内容' },
+				{ key: 'send', label: '发送到聊天', sub: '以群文件卡片发送到当前群聊' },
+				{ key: 'download', label: '下载到本地', sub: '演示环境仅提示，不写入磁盘' },
+			]"
+			@close="fileAction = null"
+			@select="onFileAction"
+		/>
 
 		<text class="files-footer">群文件数据为本地演示 · 上传后自动保存</text>
 	</view>

@@ -79,15 +79,22 @@
 		uni.showToast({ title: '已重命名', icon: 'none' })
 	}
 
+	const actionOpen = ref(false)
+	const actionGroup = ref<QQContactGroup | null>(null)
+
 	function onMore(group: QQContactGroup) {
-		uni.showActionSheet({
-			itemList: ['重命名', '管理成员', '删除分组'],
-			success: (res) => {
-				if (res.tapIndex === 0) openRename(group)
-				if (res.tapIndex === 1) goContactGroup(group.id)
-				if (res.tapIndex === 2) confirmDelete(group)
-			},
-		})
+		actionGroup.value = group
+		actionOpen.value = true
+	}
+
+	function onActionSelect(key: string) {
+		const group = actionGroup.value
+		actionOpen.value = false
+		actionGroup.value = null
+		if (!group) return
+		if (key === 'rename') openRename(group)
+		if (key === 'members') goContactGroup(group.id)
+		if (key === 'delete') confirmDelete(group)
 	}
 
 	const deleteTarget = ref<QQContactGroup | null>(null)
@@ -229,6 +236,19 @@
 				<text class="group-sheet__tip">{{ sheetTip }}</text>
 			</view>
 		</view>
+
+		<qq-action-menu
+			:visible="actionOpen"
+			:title="actionGroup ? actionGroup.name : ''"
+			description="分组只影响联系人筛选，不改变好友关系"
+			:items="[
+				{ key: 'rename', label: '重命名', sub: '修改分组名称，最多 8 个字' },
+				{ key: 'members', label: '管理成员', sub: '勾选好友加入或移出这个分组' },
+				{ key: 'delete', label: '删除分组', sub: '组内好友不会被删除', danger: true },
+			]"
+			@close="actionOpen = false"
+			@select="onActionSelect"
+		/>
 
 		<view v-if="deleteTarget" class="groups-confirm-mask" @tap="closeDelete">
 			<view class="groups-confirm" @tap.stop>
