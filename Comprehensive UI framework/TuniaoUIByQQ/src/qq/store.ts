@@ -463,7 +463,28 @@ export function toggleGroupTodo(todoId: string) {
 
 export function removeGroupTodo(todoId: string) {
 	const index = qqStore.groupTodos.findIndex((t) => t.id === todoId)
-	if (index > -1) qqStore.groupTodos.splice(index, 1)
+	if (index < 0) return false
+	qqStore.groupTodos.splice(index, 1)
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'todo' &&
+				message.card.refId === todoId &&
+				!message.card.deleted
+			) {
+				message.card.deleted = true
+				message.card.sub = '原群待办已删除'
+				message.card.deletedSub = '原群待办已删除'
+				message.card.deletedBadge = '群待办 · 已删除'
+				message.card.deletedHint = '原群待办已删除'
+				touched.add(convId)
+			}
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+	return true
 }
 
 export function groupVotesOf(convId: string): QQGroupVote[] {
