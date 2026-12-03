@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { logout, qqStore, totalContacts } from '@/qq/store'
+	import { logout, qqStore, totalContacts, zoneVisitorTotal } from '@/qq/store'
 	import { goDrafts, goFavorites, goMyFiles, goScan, goSettings, goUserDetail, goWallet, goZone, TAB_PATHS } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
@@ -125,7 +125,7 @@
 				<text class="mine-stats__label">相册</text>
 			</view>
 			<view class="mine-stats__item mine-stats__item--last">
-				<text class="mine-stats__value">128</text>
+				<text class="mine-stats__value">{{ zoneVisitorTotal }}</text>
 				<text class="mine-stats__label">访客</text>
 			</view>
 		</view>
