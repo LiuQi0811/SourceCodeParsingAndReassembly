@@ -26,6 +26,10 @@
 			goMissingConversation('群聊暂不支持语音 / 视频通话')
 			return
 		}
+		if (conversation.type === 'service') {
+			goMissingConversation('服务号不支持语音 / 视频通话')
+			return
+		}
 		mode.value = options?.mode === 'video' ? 'video' : 'voice'
 		answerTimer = setTimeout(() => {
 			phase.value = 'connected'
