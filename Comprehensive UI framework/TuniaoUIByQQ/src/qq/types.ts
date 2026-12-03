@@ -384,6 +384,8 @@ export interface QQGroupTodo {
 	joined: boolean
 	/** 群内完成人数 */
 	doneCount: number
+	/** 创建时的群人数，作为历史进度分母；缺省时回退到当前成员 + 已移出成员 */
+	memberBase?: number
 	createdAt: string
 }
 

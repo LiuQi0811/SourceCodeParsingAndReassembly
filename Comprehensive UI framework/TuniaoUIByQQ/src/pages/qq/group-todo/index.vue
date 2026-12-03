@@ -52,8 +52,8 @@
 	})
 
 	const progressOf = (todo: QQGroupTodo) => {
-		// doneCount 是历史累计，分母也要用移出前的群人数，否则移出成员后进度会被放大
-		const base = (conv.value?.members || 128) + groupMetaOf(convId.value).removed.length
+		// 老待办按移出前人数算；移出后新建的待办按创建时人数算，避免分母永远偏大
+		const base = todo.memberBase || (conv.value?.members || 128) + groupMetaOf(convId.value).removed.length
 		return Math.min(100, Math.round((todo.doneCount / base) * 100))
 	}
 

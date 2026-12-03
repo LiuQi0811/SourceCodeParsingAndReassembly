@@ -444,6 +444,7 @@ export function addGroupTodo(convId: string, title: string, due: string) {
 		done: false,
 		joined: false,
 		doneCount: 0,
+		memberBase: findConversation(convId)?.members || 1,
 		createdAt: '刚刚',
 	}
 	qqStore.groupTodos.unshift(todo)

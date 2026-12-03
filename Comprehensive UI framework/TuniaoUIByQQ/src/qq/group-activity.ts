@@ -16,6 +16,7 @@ export const groupTodos: QQGroupTodo[] = [
 		done: false,
 		joined: false,
 		doneCount: 86,
+		memberBase: 128,
 		createdAt: '今天 09:32',
 	},
 	{
@@ -27,6 +28,7 @@ export const groupTodos: QQGroupTodo[] = [
 		done: false,
 		joined: false,
 		doneCount: 34,
+		memberBase: 128,
 		createdAt: '今天 08:50',
 	},
 	{
@@ -38,6 +40,7 @@ export const groupTodos: QQGroupTodo[] = [
 		done: true,
 		joined: true,
 		doneCount: 52,
+		memberBase: 128,
 		createdAt: '昨天 19:10',
 	},
 	{
@@ -49,6 +52,7 @@ export const groupTodos: QQGroupTodo[] = [
 		done: false,
 		joined: false,
 		doneCount: 5,
+		memberBase: 9,
 		createdAt: '今天 10:05',
 	},
 ]
