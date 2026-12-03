@@ -419,9 +419,10 @@ export function updateGroupNotice(convId: string, text: string) {
 	conv.notice = content
 	conv.noticeOwner = 'me'
 	conv.noticeUpdatedAt = '刚刚'
-	// 换了新版公告，旧版本已读记录作废
+	// 换了新版公告，旧版本已读记录与催办记录作废
 	conv.noticeVersion = (conv.noticeVersion || 0) + 1
 	conv.noticeReadIds = []
+	conv.noticeRemindMap = {}
 	ensureMessages(convId).push({
 		id: `m_notice_${Date.now()}`,
 		convId,
@@ -484,6 +485,13 @@ export function remindNoticeMembers(convId: string, userIds: string[]) {
 	})
 	conv.lastMessage = `你@了 ${names.length} 位成员`
 	conv.time = nowTime()
+	const remindMap = { ...(conv.noticeRemindMap || {}) }
+	userIds
+		.filter((id) => id !== 'me')
+		.forEach((id) => {
+			if (names.includes(findUser(id).name)) remindMap[id] = nowTime()
+		})
+	conv.noticeRemindMap = remindMap
 	return true
 }
 

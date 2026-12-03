@@ -110,6 +110,8 @@ export interface QQConversation {
 	noticeRemindAt?: string
 	/** 上次提醒对应的公告版本，用于判断这版公告是否已经提醒过 */
 	noticeRemindVersion?: number
+	/** 这版公告下已单独催过的成员：成员 id → 提醒时间，用于列表上显示「已提醒」 */
+	noticeRemindMap?: Record<string, string>
 	/** 群号 */
 	groupNo?: string
 }

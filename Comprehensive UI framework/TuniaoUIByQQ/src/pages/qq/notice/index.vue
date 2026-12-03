@@ -103,6 +103,14 @@
 		})
 	)
 	const unreadMembers = computed(() => memberRoster.value.filter((user) => !readMemberIds.value.includes(user.id)))
+	const remindMap = computed(() => conv.value?.noticeRemindMap || {})
+	const remindedCount = computed(
+		() => unreadMembers.value.filter((user) => remindMap.value[user.id]).length
+	)
+
+	function remindedAt(userId: string) {
+		return remindMap.value[userId] || ''
+	}
 	const unreadCount = computed(() => Math.max(0, total.value - readCount.value))
 
 	function openReader(tab: 'read' | 'unread' = 'read') {
@@ -125,7 +133,7 @@
 			return
 		}
 		readOpen.value = false
-		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
+		uni.showToast({ title: `${remindedAt(user.id) ? '已再次提醒' : '已在群里 @'}${user.name}`, icon: 'none' })
 	}
 
 	/** 这版公告是否已经提醒过全体成员 */
@@ -361,10 +369,18 @@
 								<text class="notice-reader__name">{{ user.name }}</text>
 								<text class="notice-reader__meta">{{ user.id === 'me' ? '我 · 还没确认' : '还没确认' }}</text>
 							</view>
-							<text class="notice-reader__act" @tap="remind(user)">提醒</text>
+							<text
+								v-if="remindedAt(user.id)"
+								class="notice-reader__act notice-reader__act--done"
+								@tap="remind(user)"
+							>已提醒 {{ remindedAt(user.id) }}</text>
+							<text v-else class="notice-reader__act" @tap="remind(user)">提醒</text>
 						</view>
 						<view v-if="!unreadMembers.length" class="notice-reader__empty">
 							<text class="notice-reader__empty-text">所有成员都已确认</text>
+						</view>
+						<view v-else-if="remindedCount" class="notice-reader__note">
+							<text class="notice-reader__note-text">已单独提醒 {{ remindedCount }} 位成员，点头像右侧标签可再次提醒</text>
 						</view>
 					</template>
 				</scroll-view>
@@ -717,6 +733,11 @@
 		font-size: 11px;
 		color: #12b7f5;
 		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.notice-reader__act--done {
+		color: var(--qq-text-3);
+		background-color: var(--qq-card-2);
 	}
 
 	.notice-reader__empty {
