@@ -13,6 +13,7 @@
 		}
 	})
 	const topPad = computed(() => (statusBarHeight.value ? `${statusBarHeight.value}px` : '8px'))
+	const groupCount = computed(() => qqStore.conversations.filter((conv) => conv.type === 'group').length)
 
 	const gridItems = [
 		{ key: 'wallet', label: '我的钱包', icon: 'money', color: '#FF9F1C' },
@@ -117,7 +118,7 @@
 				<text class="mine-stats__label">好友</text>
 			</view>
 			<view class="mine-stats__item">
-				<text class="mine-stats__value">4</text>
+				<text class="mine-stats__value">{{ groupCount }}</text>
 				<text class="mine-stats__label">群聊</text>
 			</view>
 			<view class="mine-stats__item">
