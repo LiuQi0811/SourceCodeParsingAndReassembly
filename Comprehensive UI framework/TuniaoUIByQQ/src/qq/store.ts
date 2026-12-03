@@ -531,7 +531,26 @@ export function voteGroupPoll(voteId: string, optionId: string) {
 
 export function closeGroupVote(voteId: string) {
 	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
-	if (vote) vote.closed = true
+	if (!vote) return false
+	vote.closed = true
+	const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'vote' &&
+				message.card.refId === voteId &&
+				!message.card.deleted
+			) {
+				message.card.sub = `已结束 · 累计 ${total} 票`
+				message.card.badge = '群投票 · 已结束'
+				touched.add(convId)
+			}
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
+	return true
 }
 
 export function createGroupAlbum(convId: string, name: string, photos: string[] = []) {

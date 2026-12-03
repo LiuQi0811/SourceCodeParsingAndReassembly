@@ -1513,7 +1513,7 @@
 									class="gc-foot__badge"
 									:class="{ 'gc-foot__badge--deleted': msg.card.deleted }"
 								>
-									{{ msg.card.deleted ? (msg.card.deletedBadge || '说说 · 已删除') : groupCardLabel(msg.card) }}
+									{{ msg.card.deleted ? (msg.card.deletedBadge || '说说 · 已删除') : (msg.card.badge || groupCardLabel(msg.card)) }}
 								</text>
 								<text class="gc-foot__hint">
 									{{ msg.card.deleted ? (msg.card.deletedHint || '原内容已删除') : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : msg.card.kind === 'merge' ? '点击查看聊天记录' : '点击查看详情' }}
