@@ -268,6 +268,17 @@ export function knownUsersOf(): QQUser[] {
 	return Array.from(knownUsers.values())
 }
 
+/** 演示共同群聊：产品设计组包含全部联系人，前端小分队只包含 6 位核心成员；已移出群组的成员不再返回该群 */
+export function sharedGroupsOf(userId: string): QQConversation[] {
+	const frontendMembers = ['u_linjiahe', 'u_suwan', 'u_chenyu', 'u_xujiashu', 'u_zhengyinuo', 'u_yansiyuan']
+	return qqStore.conversations.filter((item) => {
+		if (item.type !== 'group') return false
+		if (groupMetaOf(item.id).removed.includes(userId)) return false
+		if (item.id === 'c5') return frontendMembers.includes(userId)
+		return item.id === 'c3'
+	})
+}
+
 export function findUserOrNull(id: string): QQUser | null {
 	if (id === 'me') return qqStore.user
 	// 恢复本地快照后联系人可能变化，查询前同步一次，删除好友后仍能找到资料

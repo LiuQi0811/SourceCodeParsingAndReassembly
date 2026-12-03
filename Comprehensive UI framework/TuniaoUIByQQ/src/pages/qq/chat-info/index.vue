@@ -7,8 +7,8 @@
 		findUser,
 		getMessages,
 		isBlocked,
-		qqStore,
 		removeConversation,
+		sharedGroupsOf,
 		toggleBlockedUser,
 	} from '@/qq/store'
 	import {
@@ -28,16 +28,7 @@
 	const messageCount = computed(() => (conv.value ? getMessages(conv.value.id).length : 0))
 	const blocked = computed(() => (conv.value ? isBlocked(conv.value.targetId) : false))
 
-	/** 演示共同群聊：产品设计组包含全部联系人，前端小分队额外包含几位核心成员 */
-	const commonGroups = computed(() => {
-		const userId = conv.value?.targetId || ''
-		const frontendMembers = ['u_linjiahe', 'u_suwan', 'u_chenyu', 'u_xujiashu', 'u_zhengyinuo', 'u_yansiyuan']
-		return qqStore.conversations.filter((item) => {
-			if (item.type !== 'group') return false
-			if (item.id === 'c3') return true
-			return item.id === 'c5' && frontendMembers.includes(userId)
-		})
-	})
+	const commonGroups = computed(() => sharedGroupsOf(conv.value?.targetId || ''))
 
 	onLoad((options: any) => {
 		convId.value = options?.id || ''

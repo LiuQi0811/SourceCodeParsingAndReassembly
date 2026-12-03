@@ -6,10 +6,10 @@
 		addFriend,
 		deleteFriend,
 		findUserOrNull,
-		groupMetaOf,
 		isContact,
 		pendingRequestOf,
 		qqStore,
+		sharedGroupsOf,
 		updateContactRemark,
 		updateContactTags,
 		updateProfile,
@@ -127,11 +127,7 @@
 		user.value = found
 	})
 
-	const groups = computed(() =>
-		qqStore.conversations.filter(
-			(c) => c.type === 'group' && !groupMetaOf(c.id).removed.includes(userId.value)
-		)
-	)
+	const groups = computed(() => sharedGroupsOf(userId.value))
 
 	function copyQQ() {
 		uni.setClipboardData({
