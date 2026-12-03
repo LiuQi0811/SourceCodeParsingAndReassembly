@@ -6,6 +6,7 @@
 	const statusBarHeight = ref(0)
 	const torchOn = ref(false)
 	const scanning = ref(false)
+	const scanResult = ref(false)
 
 	onLoad(() => {
 		try {
@@ -21,17 +22,17 @@
 		scanning.value = true
 		setTimeout(() => {
 			scanning.value = false
-			uni.showModal({
-				title: '扫描成功',
-				content: '识别到「TuniaoUI 组件库」小程序码，是否打开？',
-				confirmText: '打开',
-				success: (res) => {
-					if (res.confirm) {
-						uni.showToast({ title: '演示：打开 TuniaoUI 文档', icon: 'none' })
-					}
-				},
-			})
+			scanResult.value = true
 		}, 1400)
+	}
+
+	function closeScanResult() {
+		scanResult.value = false
+	}
+
+	function openScanResult() {
+		scanResult.value = false
+		uni.showToast({ title: '演示：打开 TuniaoUI 文档', icon: 'none' })
 	}
 
 	function onAlbum() {
@@ -104,6 +105,24 @@
 					<tn-icon name="light" size="22px" color="tn-white" />
 				</view>
 				<text class="scan-action__label">闪光灯</text>
+			</view>
+		</view>
+		<view v-if="scanResult" class="scan-result-mask" @tap="closeScanResult">
+			<view class="scan-result" @tap.stop>
+				<view class="scan-result__badge">
+					<tn-icon name="scan" size="22px" color="#12b7f5" />
+				</view>
+				<text class="scan-result__title">扫描成功</text>
+				<text class="scan-result__name">TuniaoUI 组件库</text>
+				<text class="scan-result__sub">识别到小程序码，是否打开对应页面？</text>
+				<view class="scan-result__btns">
+					<view class="scan-result__btn" @tap="closeScanResult">
+						<text class="scan-result__btn-text">取消</text>
+					</view>
+					<view class="scan-result__btn scan-result__btn--primary" @tap="openScanResult">
+						<text class="scan-result__btn-text scan-result__btn-text--primary">打开</text>
+					</view>
+				</view>
 			</view>
 		</view>
 	</view>
@@ -310,8 +329,95 @@
 		background-color: rgba(255, 214, 102, 0.4);
 	}
 
-	.scan-action__label {
-		font-size: 11px;
-		color: rgba(255, 255, 255, 0.86);
+	.scan-result-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 6;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.55);
+	}
+
+	.scan-result {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: #ffffff;
+		text-align: center;
+	}
+
+	.scan-result__badge {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 46px;
+		height: 46px;
+		border-radius: 50%;
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.scan-result__title {
+		margin-top: 12px;
+		font-size: 17px;
+		font-weight: 600;
+		color: #11181f;
+	}
+
+	.scan-result__name {
+		margin-top: 8px;
+		font-size: 13.5px;
+		font-weight: 500;
+		color: #12b7f5;
+	}
+
+	.scan-result__sub {
+		margin-top: 6px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: #6b7480;
+	}
+
+	.scan-result__btns {
+		display: flex;
+		gap: 10px;
+		width: 100%;
+		margin-top: 20px;
+	}
+
+	.scan-result__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: #f2f4f7;
+	}
+
+	.scan-result__btn--primary {
+		background-color: #12b7f5;
+	}
+
+	.scan-result__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: #6b7480;
+	}
+
+	.scan-result__btn-text--primary {
+		color: #ffffff;
 	}
 </style>

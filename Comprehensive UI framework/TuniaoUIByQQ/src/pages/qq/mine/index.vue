@@ -5,6 +5,7 @@
 	import { goDrafts, goFavorites, goMyFiles, goScan, goSettings, goUserDetail, goWallet, goZone, TAB_PATHS } from '@/qq/router'
 
 	const statusBarHeight = ref(0)
+	const logoutOpen = ref(false)
 	onLoad(() => {
 		try {
 			statusBarHeight.value = uni.getSystemInfoSync().statusBarHeight || 0
@@ -53,15 +54,17 @@
 	}
 
 	function onLogout() {
-		uni.showModal({
-			title: '退出登录',
-			content: '确定要退出当前账号吗？',
-			success: (res) => {
-				if (!res.confirm) return
-				logout()
-				uni.reLaunch({ url: '/pages/qq/login/index' })
-			},
-		})
+		logoutOpen.value = true
+	}
+
+	function closeLogout() {
+		logoutOpen.value = false
+	}
+
+	function doLogout() {
+		logoutOpen.value = false
+		logout()
+		uni.reLaunch({ url: '/pages/qq/login/index' })
 	}
 </script>
 
@@ -198,6 +201,23 @@
 		<view class="mine-footer">
 			<text class="mine-footer__text">QQ 9.0 交互原型 · Powered by TuniaoUI</text>
 			<text class="mine-footer__version">v1.0.0 · 仅供学习演示</text>
+		</view>
+
+		<view v-if="logoutOpen" class="mine-confirm-mask" @tap="closeLogout">
+			<view class="mine-confirm" @tap.stop>
+				<text class="mine-confirm__title">退出登录</text>
+				<text class="mine-confirm__sub">
+					确定退出「{{ qqStore.user.name }}」的账号吗？本地演示数据会保留，下次登录可继续使用。
+				</text>
+				<view class="mine-confirm__btns">
+					<view class="mine-confirm__btn" @tap="closeLogout">
+						<text class="mine-confirm__btn-text">取消</text>
+					</view>
+					<view class="mine-confirm__btn mine-confirm__btn--danger" @tap="doLogout">
+						<text class="mine-confirm__btn-text mine-confirm__btn-text--danger">退出</text>
+					</view>
+				</view>
+			</view>
 		</view>
 
 		<qq-tabbar active="mine" />
@@ -608,5 +628,77 @@
 	.mine-footer__version {
 		font-size: 10px;
 		color: var(--qq-text-4);
+	}
+
+	.mine-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.44);
+	}
+
+	.mine-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.mine-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.mine-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.65;
+		color: var(--qq-text-2);
+	}
+
+	.mine-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.mine-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.mine-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.mine-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.mine-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>

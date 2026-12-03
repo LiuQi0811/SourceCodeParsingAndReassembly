@@ -90,18 +90,23 @@
 		})
 	}
 
+	const deleteTarget = ref<QQContactGroup | null>(null)
+
 	function confirmDelete(group: QQContactGroup) {
-		uni.showModal({
-			title: '删除分组',
-			content: `确定删除「${group.name}」吗？组内好友不会被删除。`,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm) return
-				if (deleteContactGroup(group.id)) {
-					uni.showToast({ title: '分组已删除', icon: 'none' })
-				}
-			},
-		})
+		deleteTarget.value = group
+	}
+
+	function closeDelete() {
+		deleteTarget.value = null
+	}
+
+	function doDeleteGroup() {
+		const group = deleteTarget.value
+		if (!group) return
+		deleteTarget.value = null
+		if (deleteContactGroup(group.id)) {
+			uni.showToast({ title: '分组已删除', icon: 'none' })
+		}
 	}
 </script>
 
@@ -222,6 +227,23 @@
 					{{ sheetMode === 'create' ? '创建分组' : '保存名称' }}
 				</view>
 				<text class="group-sheet__tip">{{ sheetTip }}</text>
+			</view>
+		</view>
+
+		<view v-if="deleteTarget" class="groups-confirm-mask" @tap="closeDelete">
+			<view class="groups-confirm" @tap.stop>
+				<text class="groups-confirm__title">删除分组</text>
+				<text class="groups-confirm__sub">
+					确定删除「{{ deleteTarget.name }}」吗？组内好友不会被删除，之后仍可在其他分组中找到他们。
+				</text>
+				<view class="groups-confirm__btns">
+					<view class="groups-confirm__btn" @tap="closeDelete">
+						<text class="groups-confirm__btn-text">取消</text>
+					</view>
+					<view class="groups-confirm__btn groups-confirm__btn--danger" @tap="doDeleteGroup">
+						<text class="groups-confirm__btn-text groups-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
 			</view>
 		</view>
 	</view>
@@ -421,6 +443,78 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.groups-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 3200;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.44);
+	}
+
+	.groups-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.groups-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.groups-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.65;
+		color: var(--qq-text-2);
+	}
+
+	.groups-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.groups-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.groups-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.groups-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.groups-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 	.group-mask {

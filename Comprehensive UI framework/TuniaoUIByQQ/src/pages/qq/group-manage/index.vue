@@ -29,6 +29,7 @@
 	const renameShow = ref(false)
 	const renameDraft = ref('')
 	const quitOpen = ref(false)
+	const transferOpen = ref(false)
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
@@ -112,12 +113,7 @@
 	}
 
 	function onTransfer() {
-		uni.showModal({
-			title: '转让群主',
-			content: '演示：群主转让需要对方同意，当前仅展示入口。',
-			showCancel: false,
-			confirmText: '知道了',
-		})
+		transferOpen.value = true
 	}
 
 	function onQuit() {
@@ -285,6 +281,22 @@
 					</view>
 					<view class="gm-dialog__btn gm-dialog__btn--danger" @tap="doQuit">
 						<text class="gm-dialog__btn-text gm-dialog__btn-text--danger">退出</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 转让群主提示 -->
+		<view v-if="transferOpen" class="gm-mask" @tap="transferOpen = false">
+			<view class="gm-dialog" @tap.stop>
+				<text class="gm-dialog__title">转让群主</text>
+				<text class="gm-dialog__sub">需要对方同意后才能完成</text>
+				<view class="gm-dialog__note gm-dialog__note--info">
+					演示环境暂未开放群主选择，当前仅展示转让入口；正式版本会先向目标成员发送确认。
+				</view>
+				<view class="gm-dialog__actions">
+					<view class="gm-dialog__btn gm-dialog__btn--primary" @tap="transferOpen = false">
+						<text class="gm-dialog__btn-text gm-dialog__btn-text--primary">知道了</text>
 					</view>
 				</view>
 			</view>
@@ -637,11 +649,16 @@
 
 	.gm-mask {
 		position: fixed;
-		inset: 0;
+		left: 50%;
+		top: 0;
+		bottom: 0;
 		z-index: 999;
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
 		background-color: rgba(0, 0, 0, 0.45);
 	}
 
@@ -676,6 +693,10 @@
 		font-size: 12.5px;
 		line-height: 1.6;
 		color: var(--qq-text-2);
+	}
+
+	.gm-dialog__note--info {
+		background-color: rgba(18, 183, 245, 0.08);
 	}
 
 	.gm-dialog__input {
