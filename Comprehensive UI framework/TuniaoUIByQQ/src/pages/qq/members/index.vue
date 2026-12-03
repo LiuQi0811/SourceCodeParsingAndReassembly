@@ -147,6 +147,8 @@
 				if (!res.confirm) return
 				removeGroupMember(convId.value, row.user.id)
 				closeSheet()
+				// 搜索只剩被移出的成员时清空关键词，避免 127 人的群停在空结果页
+				if (keyword.value.trim() && !filtered.value.length) keyword.value = ''
 				uni.showToast({ title: '已移出群聊', icon: 'none' })
 			},
 		})
