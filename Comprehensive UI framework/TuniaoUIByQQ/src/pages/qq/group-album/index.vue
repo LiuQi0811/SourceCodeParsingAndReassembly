@@ -174,6 +174,19 @@
 		if (!album || !album.assigneeId) return ''
 		return album.assigneeId === 'me' ? '我' : findUserOrNull(album.assigneeId)?.name || ''
 	})
+	/** 只看我负责的相册：和待办、投票的「我负责的」同一口径 */
+	const mineAlbums = computed(() => albums.value.filter((a) => a.assigneeId === 'me'))
+	const albumFilter = ref<'all' | 'mine'>('all')
+	const visibleAlbums = computed(() =>
+		albumFilter.value === 'mine' ? mineAlbums.value : albums.value
+	)
+	function selectAlbumFilter(key: 'all' | 'mine') {
+		albumFilter.value = key
+		// 切到「我负责的」时若当前相册不在范围内，顺手切到第一本自己负责的
+		if (key === 'mine' && active.value?.assigneeId !== 'me' && mineAlbums.value.length) {
+			activeId.value = mineAlbums.value[0].id
+		}
+	}
 	const albumOwnerOf = (album: QQGroupAlbum) => {
 		if (!album.assigneeId) return ''
 		return album.assigneeId === 'me' ? '我负责' : `${findUserOrNull(album.assigneeId)?.name || ''}负责`
@@ -348,11 +361,28 @@
 			</view>
 		</view>
 
+		<view v-if="mineAlbums.length" class="album-filter">
+			<view
+				class="album-filter__item"
+				:class="{ 'album-filter__item--on': albumFilter === 'all' }"
+				@tap="selectAlbumFilter('all')"
+			>
+				<text class="album-filter__text">全部 {{ albums.length }}</text>
+			</view>
+			<view
+				class="album-filter__item"
+				:class="{ 'album-filter__item--on': albumFilter === 'mine' }"
+				@tap="selectAlbumFilter('mine')"
+			>
+				<text class="album-filter__text">我负责的 {{ mineAlbums.length }}</text>
+			</view>
+		</view>
+
 		<!-- 相册切换 -->
 		<scroll-view class="album-scroll" scroll-x>
 			<view class="album-row">
 				<view
-					v-for="album in albums"
+					v-for="album in visibleAlbums"
 					:key="album.id"
 					class="album-card"
 					:class="{ 'album-card--active': activeId === album.id }"
@@ -677,6 +707,37 @@
 		display: inline-flex;
 		align-items: stretch;
 		padding: 0 12px;
+	}
+
+	.album-filter {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 12px 12px 0;
+	}
+
+	.album-filter__item {
+		display: flex;
+		align-items: center;
+		height: 26px;
+		padding: 0 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card);
+	}
+
+	.album-filter__item--on {
+		background-color: rgba(50, 196, 141, 0.14);
+	}
+
+	.album-filter__text {
+		font-size: 11px;
+		color: var(--qq-text-3);
+		white-space: nowrap;
+	}
+
+	.album-filter__item--on .album-filter__text {
+		font-weight: 600;
+		color: #32c48d;
 	}
 
 	.album-card__owner {
