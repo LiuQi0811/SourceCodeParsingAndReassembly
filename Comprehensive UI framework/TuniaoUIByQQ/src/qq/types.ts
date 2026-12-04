@@ -468,6 +468,8 @@ export interface QQGroupAlbum {
 	photos: string[]
 	creatorId: string
 	createdAt: string
+	/** 至少传过一张照片的成员；旧快照没有这个字段时按空数组处理 */
+	uploaders?: string[]
 	/** 最近一次把相册卡片发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
 }

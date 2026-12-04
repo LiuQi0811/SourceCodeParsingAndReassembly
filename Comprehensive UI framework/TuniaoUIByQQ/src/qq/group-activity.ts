@@ -131,6 +131,7 @@ export const groupAlbums: QQGroupAlbum[] = [
 		photos: ['/static/qq/m4.jpg', '/static/qq/m6.jpg', '/static/qq/m1.jpg'],
 		creatorId: 'u_linjiahe',
 		createdAt: '10 月 26 日',
+		uploaders: ['u_linjiahe', 'u_suwan', 'u_chenyu'],
 	},
 	{
 		id: 'ga2',
@@ -139,6 +140,7 @@ export const groupAlbums: QQGroupAlbum[] = [
 		photos: ['/static/qq/m2.jpg', '/static/qq/m3.jpg', '/static/qq/m5.jpg'],
 		creatorId: 'u_suwan',
 		createdAt: '11 月 08 日',
+		uploaders: ['u_suwan', 'u_zhengyinuo'],
 	},
 	{
 		id: 'ga3',
@@ -147,6 +149,7 @@ export const groupAlbums: QQGroupAlbum[] = [
 		photos: ['/static/qq/m1.jpg', '/static/qq/m5.jpg', '/static/qq/m2.jpg', '/static/qq/m4.jpg'],
 		creatorId: 'u_zhengyinuo',
 		createdAt: '11 月 20 日',
+		uploaders: ['u_zhengyinuo', 'me'],
 	},
 	{
 		id: 'ga4',
@@ -154,6 +157,7 @@ export const groupAlbums: QQGroupAlbum[] = [
 		name: '猫咪日常',
 		photos: ['/static/qq/m5.jpg', '/static/qq/m1.jpg', '/static/qq/m4.jpg'],
 		creatorId: 'u_xujiashu',
+		uploaders: ['u_xujiashu'],
 		createdAt: '11 月 22 日',
 	},
 ]

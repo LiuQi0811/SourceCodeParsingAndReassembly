@@ -6,6 +6,8 @@
 	createGroupAlbum,
 	findConversation,
 	groupAlbumsOf,
+	groupRosterOf,
+	remindAlbumUploaders,
 	shareGroupAlbum,
 } from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
@@ -82,6 +84,34 @@
 		activeId.value = album.id
 		createShow.value = false
 		uni.showToast({ title: '相册已创建并已发到群聊', icon: 'none' })
+	}
+
+	/** 谁给这本相册传过照片 */
+	const peopleOpen = ref(false)
+	const peopleTab = ref<'uploaded' | 'pending'>('uploaded')
+	const roster = computed(() => groupRosterOf(convId.value))
+	const uploadedIds = computed(() => new Set(active.value?.uploaders || []))
+	const uploadedMembers = computed(() => roster.value.filter((user) => uploadedIds.value.has(user.id)))
+	const pendingMembers = computed(() => roster.value.filter((user) => !uploadedIds.value.has(user.id)))
+	const uploadedCount = computed(() => uploadedMembers.value.length)
+	const albumBase = computed(() => conv.value?.members || roster.value.length)
+	const pendingCount = computed(() => Math.max(0, albumBase.value - uploadedCount.value))
+
+	function openPeople() {
+		if (!active.value) return
+		peopleTab.value = 'uploaded'
+		peopleOpen.value = true
+	}
+
+	function remindUploaders() {
+		if (!active.value) return
+		const count = remindAlbumUploaders(convId.value, active.value.id)
+		if (!count) {
+			uni.showToast({ title: '没有可提醒的成员', icon: 'none' })
+			return
+		}
+		peopleOpen.value = false
+		uni.showToast({ title: `已在群里 @${count} 位成员`, icon: 'none' })
 	}
 
 	function shareAlbum() {
@@ -164,7 +194,12 @@
 						</text>
 					</view>
 				</view>
-				<text class="album-gallery__meta">创建于 {{ active.createdAt }}</text>
+				<view class="album-gallery__meta-row">
+					<text class="album-gallery__meta">创建于 {{ active.createdAt }}</text>
+					<view class="album-gallery__people" @tap.stop="openPeople">
+						<text class="album-gallery__people-text">已传 {{ uploadedCount }} / {{ albumBase }} ›</text>
+					</view>
+				</view>
 			</view>
 
 			<view class="album-grid">
@@ -194,6 +229,71 @@
 		/>
 
 		<text class="album-footer">群相册为本地演示数据</text>
+
+		<!-- 上传情况 -->
+		<view v-if="peopleOpen && active" class="album-board-mask" @tap="peopleOpen = false">
+			<view class="album-board" @tap.stop>
+				<view class="album-board__head">
+					<text class="album-board__title">{{ active.name }}</text>
+					<text class="album-board__close" @tap="peopleOpen = false">关闭</text>
+				</view>
+				<text class="album-board__sub">已上传 {{ uploadedCount }} 人 · 未上传 {{ pendingCount }} 人</text>
+				<view class="album-board__tabs">
+					<view
+						class="album-board__tab"
+						:class="{ 'album-board__tab--on': peopleTab === 'uploaded' }"
+						@tap="peopleTab = 'uploaded'"
+					>
+						<text class="album-board__tab-text">已上传 {{ uploadedCount }}</text>
+					</view>
+					<view
+						class="album-board__tab"
+						:class="{ 'album-board__tab--on': peopleTab === 'pending' }"
+						@tap="peopleTab = 'pending'"
+					>
+						<text class="album-board__tab-text">未上传</text>
+					</view>
+				</view>
+				<scroll-view scroll-y class="album-board__list">
+					<template v-if="peopleTab === 'uploaded'">
+						<view v-for="user in uploadedMembers" :key="user.id" class="album-board__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
+							<view class="album-board__info">
+								<text class="album-board__user">{{ user.name }}</text>
+								<text v-if="user.id === 'me'" class="album-board__hint">我</text>
+							</view>
+							<text class="album-board__state">已上传</text>
+						</view>
+						<view v-if="!uploadedMembers.length" class="album-board__empty">
+							<text class="album-board__empty-text">还没有人上传</text>
+						</view>
+						<view v-if="pendingCount > 0" class="album-board__note">
+							<text class="album-board__note-text">
+								列表仅展示有资料的成员，其余 {{ pendingCount }} 人还没传，按模拟计数
+							</text>
+						</view>
+					</template>
+					<template v-else>
+						<view v-for="user in pendingMembers" :key="user.id" class="album-board__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
+							<view class="album-board__info">
+								<text class="album-board__user">{{ user.name }}</text>
+								<text v-if="user.id === 'me'" class="album-board__hint">我</text>
+							</view>
+							<text class="album-board__state">未上传</text>
+						</view>
+						<view v-if="!pendingMembers.length" class="album-board__empty">
+							<text class="album-board__empty-text">所有成员都传过了</text>
+						</view>
+					</template>
+				</scroll-view>
+				<view class="album-board__foot">
+					<view class="album-board__btn" @tap="remindUploaders">
+						<text class="album-board__btn-text">在群里提醒未上传成员</text>
+					</view>
+				</view>
+			</view>
+		</view>
 
 		<!-- 新建相册 -->
 		<view v-if="createShow" class="album-mask" @tap="closeCreate">
@@ -571,6 +671,184 @@
 		color: #12b7f5;
 		font-size: 12.5px;
 		font-weight: 600;
+	}
+
+
+	.album-gallery__meta-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-top: 3px;
+	}
+
+	.album-gallery__people {
+		padding: 2px 7px;
+		border-radius: 10px;
+		background-color: rgba(50, 196, 141, 0.12);
+	}
+
+	.album-gallery__people-text {
+		font-size: 9.5px;
+		color: #32c48d;
+	}
+
+	.album-board-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12140;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.album-board {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-height: 72vh;
+		overflow: hidden;
+		box-sizing: border-box;
+		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.album-board__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.album-board__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-board__close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.album-board__sub {
+		margin-top: 4px;
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.album-board__tabs {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+
+	.album-board__tab {
+		padding: 5px 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-board__tab--on {
+		background-color: rgba(50, 196, 141, 0.14);
+	}
+
+	.album-board__tab-text {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.album-board__tab--on .album-board__tab-text {
+		font-weight: 600;
+		color: #32c48d;
+	}
+
+	.album-board__list {
+		flex: 1;
+		height: 0;
+		min-height: 80px;
+		margin-top: 8px;
+		overflow: hidden;
+	}
+
+	.album-board__row {
+		display: flex;
+		align-items: center;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.album-board__row:last-child {
+		border-bottom: none;
+	}
+
+	.album-board__info {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		margin-left: 10px;
+		min-width: 0;
+	}
+
+	.album-board__user {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.album-board__hint {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.album-board__state {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.album-board__empty {
+		padding: 26px 0;
+		text-align: center;
+	}
+
+	.album-board__empty-text {
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.album-board__note {
+		padding: 10px 0 4px;
+	}
+
+	.album-board__note-text {
+		font-size: 10px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	.album-board__foot {
+		flex: none;
+		margin-top: 10px;
+	}
+
+	.album-board__btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 20px;
+		background-color: rgba(50, 196, 141, 0.12);
+	}
+
+	.album-board__btn-text {
+		font-size: 13px;
+		font-weight: 600;
+		color: #32c48d;
 	}
 
 	.album-footer {

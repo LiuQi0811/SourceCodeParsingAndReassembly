@@ -906,6 +906,7 @@ export function createGroupAlbum(convId: string, name: string, photos: string[] 
 		photos: [...photos],
 		creatorId: 'me',
 		createdAt: '刚刚',
+		uploaders: ['me'],
 	}
 	qqStore.groupAlbums.unshift(album)
 	// 发起即落群聊，列表与卡片张数从这里开始联动
@@ -958,7 +959,21 @@ export function addPhotoToAlbum(albumId: string, photo: string) {
 	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
 	if (!album || !photo) return
 	album.photos.push(photo)
+	if (!album.uploaders) album.uploaders = []
+	if (!album.uploaders.includes('me')) album.uploaders.push('me')
 	syncGroupAlbumChatCards(album)
+}
+
+/** 在群里 @ 还没给这本相册传过照片的成员（一次最多 5 人） */
+export function remindAlbumUploaders(convId: string, albumId: string) {
+	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
+	if (!album) return 0
+	const uploaded = new Set(album.uploaders || [])
+	const names = groupRosterOf(convId)
+		.filter((user) => user.id !== 'me' && !uploaded.has(user.id))
+		.map((user) => user.name)
+		.slice(0, 5)
+	return atMembersInGroup(convId, names, `相册「${album.name}」还没收到你的照片，来补几张吧。`)
 }
 
 function ensureGroupCheckin(convId: string): QQGroupCheckin {
