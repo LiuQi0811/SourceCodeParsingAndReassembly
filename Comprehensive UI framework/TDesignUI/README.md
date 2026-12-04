@@ -360,6 +360,20 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 边界：`DELETE` 失败时本机已经回到默认，但远端旧值还在，下次登录会盖回来（下次拖列又会覆盖它，属于可接受的取舍）；「账号已同步」只代表这一次请求成功，不保证另一台机器的页面已经刷新；恢复默认不碰筛选/排序/页码/勾选，也不重置每页条数；按钮点了没有二次确认——它只是视图，业务数据一条没动。
 
+### 字段级编辑权限：按钮级权限不够用了
+
+前面所有权限都是「按钮级」：有 `tickets:write` 就能新建、修改、删除。真实业务里还有更细的一档——**同一张表，某些字段只有特定角色能改**（工单的「处理备注」常常记着客户信息与排查细节，普通处理人可见不可改）。这一轮把这一档做进 spec，而不是散落在页面里：
+
+- spec 的字段新增可选 `access?: { read?: string; write?: string }`，值是权限码。生成器目前只消费 `write`（读权限不做，见边界），校验阶段就拦住非字符串的写法——写成 `true` 会在生成物里静默失效，不如当场报错。
+- 领域包导出 `TICKET_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>>`（只有声明了 `access.write` 的字段才进表；没声明的业务是 `{}`）。页面与后端对「哪些字段设了门槛」有同一份真相，不用两处抄名字。
+- 契约层 `FormInputField` / `FormTagsField` / `FormSelectField` 都加 `readonly?: boolean`，两端 `FormSection` 把它翻译成 TDesign 的 `disabled`（文本框、多行、日期、下拉、标签全走一条路）。`TagPicker` 补 `disabled`：标签照常显示、带 `is-disabled` 灰掉、点了直接 return（不是靠 CSS `pointer-events` 假装不可点）。
+- 表单弹层自己判权限：`const auth = useAuth()` + `readonly: !allows(auth, 'tickets:note')`。**值为 `undefined` 的字段不生成这一行**，所以没设门槛的业务，生成物里连 `allows` / `useAuth` 的 import 都不会出现（否则 lint 直接报未使用）。
+- 假后端兜第二层：`collections.tickets.fieldPermissions = { note: 'tickets:note' }`，更新（`PUT` / `PATCH /:id`）时**只拦真的改了值的字段**——表单会把只读字段原样一起提交，值没变就不算改，这样「改标题」不会被「备注没权限」误伤。新增 `editor / editor` 账号（`tickets:read` + `tickets:write` + `customers:read`，独缺 `tickets:note`）专门用来演示这一档。
+
+实测：`editor` 登录 Vue，打开工单详情 →「编辑工单」，「处理备注」的 `textarea.disabled === true`、其余五个控件可编辑；改标题保存 → 详情页标题立即更新、`note` 原样保留、mock 只收一次请求。React 同一操作 `textarea.disabled === true`，`admin` 登录则是 `false`（权限差一档，同一份生成代码两种行为）。API 直连：`editor` 的 `PATCH /tickets/T-1 { note }` → `403 { message: '没有改「处理备注」的权限（需要 tickets:note）' }`；`PUT` 带原值 `note` + 新 `title` → `200`；`admin` 改 `note` → `200`；`viewer` 改 `title` → `403`（还是按钮级那道门）。单测新增 4 条（两端 ui-kit 各 1 条 readonly 渲染 + 标签点击不发事件；两个业务各 1 条权限表只含声明字段），四道门禁与 `build:all` 全绿（435 用例，23 个 test 文件）。
+
+边界：只做写权限，**不做读权限**——`access.read` 已经允许写进 spec，但生成器与假后端都还没消费，`GET` 也不会剥字段，真要做「这个字段你别看见」得在回包映射处裁掉（详情页、列表、导出三处都要过一遍，这一轮没动）；`readonly` 只是界面约束，能绕过 UI 说明不了什么，真正的门在服务端（`note` 一改就 403）；新建路径不校验字段权限（空值提交等于没写，`editor` 新建时 `note` 留空即可）；批次 `PATCH` 只开放枚举字段，`note` 是文本字段，天然不在那条路径上。
+
 ## 第一个用脚手架长出来的业务应用：账单中心
 
 `apps/billing-vue` / `apps/billing-react` 不是手工搭的，是 `npm run gen:app -- billing --stack both --title 账单中心` 直接生成后只加了一个页面 —— 这一步是为了验证「基座到底够不够用」，结论是够：**从生成到跑起来，真正动手的只有 5 处**。
@@ -816,19 +830,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1061 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2887 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2893 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2053 | props 契约单一来源，渲染各写一份 |
-| 单测（23 个 test 文件，431 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4853 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 746  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2446 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2492 | 同上                             |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2082 | props 契约单一来源，渲染各写一份 |
+| 单测（23 个 test 文件，435 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4933 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                    | 751  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2452 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2496 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5343 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6982 行 + 4853 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5153 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）7022 行 + 4933 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 102 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 84 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 104 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 86 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 

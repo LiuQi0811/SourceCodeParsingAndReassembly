@@ -47,6 +47,7 @@ export function FormSection({
                 <span className="tds-form-label">{field.label}</span>
                 <Textarea
                   value={field.value}
+                  disabled={field.readonly}
                   placeholder={field.placeholder}
                   autosize={{ minRows: 3, maxRows: 6 }}
                   status={field.error ? 'error' : 'default'}
@@ -65,6 +66,7 @@ export function FormSection({
               <DatePicker
                 key={field.key}
                 value={field.value}
+                disabled={field.readonly}
                 label={field.label}
                 placeholder={field.placeholder ?? '选择日期'}
                 clearable
@@ -78,6 +80,7 @@ export function FormSection({
             <Input
               key={field.key}
               type={singleLineType(field)}
+              disabled={field.readonly}
               label={field.label}
               value={field.value}
               placeholder={field.placeholder}
@@ -90,6 +93,7 @@ export function FormSection({
             <Select
               key={field.key}
               label={field.label}
+              disabled={field.readonly}
               value={field.value}
               options={field.options.map((option) => ({ ...option }))}
               placeholder={field.placeholder ?? '请选择'}
@@ -107,6 +111,7 @@ export function FormSection({
               selected={field.value}
               text={field.text}
               error={field.error}
+              disabled={field.readonly}
               onPick={(value) => onChange(field.key, value)}
             />
           );

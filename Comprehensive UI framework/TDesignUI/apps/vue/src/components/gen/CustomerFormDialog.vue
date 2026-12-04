@@ -23,7 +23,9 @@ import {
 /*
  * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
  * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ * 字段级写权限在这里判：没权限的字段照常显示，但控件禁用。
  */
+
 const props = withDefaults(
   defineProps<{
     visible: boolean;

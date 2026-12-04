@@ -19,6 +19,8 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from '@tdesignui/demo-domain';
+import { allows } from '@tdesignui/shared';
+import { useAuth } from '../../useAuth';
 
 export interface TicketFormDialogProps {
   visible: boolean;
@@ -50,6 +52,7 @@ export function TicketFormDialog({
   onSubmit,
   onCancel,
 }: TicketFormDialogProps) {
+  const auth = useAuth();
   const [draft, setDraft] = useState<TicketDraft>(createEmptyTicketDraft);
   const [errors, setErrors] = useState<TicketDraftErrors>({});
   const [attempted, setAttempted] = useState(false);
@@ -143,6 +146,7 @@ export function TicketFormDialog({
       value: draft.note,
       placeholder: '排查过程、影响范围，最多 200 个字',
       hint: '多行文本，可不填',
+      readonly: !allows(auth, 'tickets:note'),
       error: shown.note,
     },
   ];

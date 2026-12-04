@@ -167,6 +167,12 @@
   cursor: pointer;
 }
 
+/* 字段级只读：标签还在，点不动，也看不出是「选中项」的强调 */
+.tds-pickable.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .tds-hint {
   font-size: 13px;
   color: var(--tds-color-text-tertiary);

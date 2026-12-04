@@ -87,6 +87,8 @@ export default {
       max: 200,
       placeholder: '排查过程、影响范围，最多 200 个字',
       hint: '多行文本，可不填',
+      // 写权限单独收紧：有 tickets:write 的账号也未必能改处理备注
+      access: { write: 'tickets:note' },
     },
   ],
   seed: [

@@ -13,6 +13,8 @@ export interface TagPickerProps {
   labelClass?: string;
   /** 筛选区用一行（标签与选项并排），表单里用两行 */
   inline?: boolean;
+  /** 只读：标签照常显示，点了不改（字段级权限用） */
+  disabled?: boolean;
   onPick: (value: string) => void;
 }
 
@@ -24,6 +26,7 @@ export function TagPicker({
   error,
   labelClass,
   inline,
+  disabled,
   onPick,
 }: TagPickerProps): ReactNode {
   return (
@@ -33,10 +36,13 @@ export function TagPicker({
         {options.map((item) => (
           <Tag
             key={item}
-            className="tds-pickable"
+            className={`tds-pickable${disabled ? ' is-disabled' : ''}`}
             theme={selected === item ? 'primary' : 'default'}
             variant={selected === item ? 'light' : 'outline'}
-            onClick={() => onPick(item)}
+            onClick={() => {
+              if (disabled) return;
+              onPick(item);
+            }}
           >
             {text ? text(item) : item}
           </Tag>

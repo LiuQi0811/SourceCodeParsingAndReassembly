@@ -208,6 +208,8 @@ export interface FormInputField {
   hint?: string;
   /** 有值则标红，并顶替 hint 显示 */
   error?: string;
+  /** 字段级只读：当前账号没有这个字段的写权限，控件禁用、值原样带回 */
+  readonly?: boolean;
 }
 
 export interface FormTagsField {
@@ -218,6 +220,8 @@ export interface FormTagsField {
   value: string;
   text?: (option: string) => string;
   error?: string;
+  /** 字段级只读：标签只展示、点了不改 */
+  readonly?: boolean;
 }
 
 /** 下拉选择用的一组候选项：值是远端记录的编号，文案是给人看的名称 */
@@ -239,6 +243,8 @@ export interface FormSelectField {
   placeholder?: string;
   hint?: string;
   error?: string;
+  /** 字段级只读：下拉禁用，值原样带回 */
+  readonly?: boolean;
 }
 
 export type FormField = FormInputField | FormTagsField | FormSelectField;

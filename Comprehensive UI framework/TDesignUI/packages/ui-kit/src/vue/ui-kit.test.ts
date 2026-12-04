@@ -672,6 +672,41 @@ describe('FormSection', () => {
     expect(wrapper.text()).toContain('客户');
     expect(wrapper.text()).toContain('关联客户档案，可不填');
   });
+
+  it('readonly 字段控件禁用、值照常显示，标签只读时不改', async () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          {
+            key: 'note',
+            type: 'input',
+            label: '处理备注',
+            value: '线上复现，导出接口 502',
+            inputType: 'textarea',
+            readonly: true,
+          },
+          { key: 'title', type: 'input', label: '工单标题', value: '登录页偶发白屏' },
+          {
+            key: 'status',
+            type: 'tags',
+            label: '状态',
+            options: ['open', 'doing'],
+            value: 'open',
+            readonly: true,
+          },
+        ],
+      },
+    });
+    expect(wrapper.find('textarea').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('textarea').element.value).toBe('线上复现，导出接口 502');
+    // 没标 readonly 的字段照常能改
+    await wrapper.find('input').setValue('登录页偶发白屏（已修）');
+    expect(wrapper.emitted('change')?.[0]).toEqual(['title', '登录页偶发白屏（已修）']);
+    // 只读标签点了不发事件
+    expect(wrapper.findAll('.tds-pickable.is-disabled')).toHaveLength(2);
+    await wrapper.findAll('.tds-pickable')[0]!.trigger('click');
+    expect(wrapper.emitted('change')?.filter((args) => args[0] === 'status')).toHaveLength(0);
+  });
 });
 
 describe('DetailPage', () => {

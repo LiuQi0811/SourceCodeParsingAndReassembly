@@ -43,6 +43,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
           <span class="tds-form-label">{{ field.label }}</span>
           <Textarea
             :value="field.value"
+            :disabled="field.readonly"
             :placeholder="field.placeholder ?? ''"
             :autosize="{ minRows: 3, maxRows: 6 }"
             :status="field.error ? 'error' : 'default'"
@@ -59,6 +60,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
         <DatePicker
           v-else-if="isDate(field)"
           :value="field.value"
+          :disabled="field.readonly"
           :label="field.label"
           :placeholder="field.placeholder ?? '选择日期'"
           clearable
@@ -68,6 +70,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
         />
         <Input
           v-else-if="field.type === 'input'"
+          :disabled="field.readonly"
           :type="singleLineType(field)"
           :label="field.label"
           :value="field.value"
@@ -80,6 +83,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
         <Select
           v-else-if="field.type === 'select'"
           :value="field.value"
+          :disabled="field.readonly"
           :label="field.label"
           :options="field.options"
           :placeholder="field.placeholder ?? '请选择'"
@@ -92,6 +96,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
         <TagPicker
           v-else
           :label="field.label"
+          :disabled="field.readonly"
           :options="field.options"
           :selected="field.value"
           :text="field.text"

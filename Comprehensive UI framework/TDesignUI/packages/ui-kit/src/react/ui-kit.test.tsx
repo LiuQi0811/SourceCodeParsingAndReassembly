@@ -776,6 +776,41 @@ describe('FormSection', () => {
     expect(container.textContent).toContain('客户');
     expect(container.textContent).toContain('关联客户档案，可不填');
   });
+
+  it('readonly 字段控件禁用、值照常显示，标签只读时不改', () => {
+    const changes: [string, string][] = [];
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'note',
+            type: 'input',
+            label: '处理备注',
+            value: '线上复现，导出接口 502',
+            inputType: 'textarea',
+            readonly: true,
+          },
+          {
+            key: 'status',
+            type: 'tags',
+            label: '状态',
+            options: ['open', 'doing'],
+            value: 'open',
+            readonly: true,
+          },
+        ]}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    expect(textarea.disabled).toBe(true);
+    expect(textarea.value).toBe('线上复现，导出接口 502');
+    // 只读标签带 is-disabled，点了不进 onChange
+    const pickables = container.querySelectorAll('.tds-pickable.is-disabled');
+    expect(pickables).toHaveLength(2);
+    fireEvent.click(pickables[1] as HTMLElement);
+    expect(changes).toEqual([]);
+  });
 });
 
 describe('DetailPage', () => {

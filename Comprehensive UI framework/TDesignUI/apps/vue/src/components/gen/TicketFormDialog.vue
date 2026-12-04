@@ -19,11 +19,16 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from '@tdesignui/demo-domain';
+import { allows } from '@tdesignui/shared';
+import { useAuth } from '../../useAuth';
 
 /*
  * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
  * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ * 字段级写权限在这里判：没权限的字段照常显示，但控件禁用。
  */
+const auth = useAuth();
+
 const props = withDefaults(
   defineProps<{
     visible: boolean;
@@ -146,6 +151,7 @@ const formFields = computed<FormField[]>(() => [
     value: draft.value.note,
     placeholder: '排查过程、影响范围，最多 200 个字',
     hint: '多行文本，可不填',
+    readonly: !allows(auth.value, 'tickets:note'),
     error: shown.value.note,
   },
 ]);

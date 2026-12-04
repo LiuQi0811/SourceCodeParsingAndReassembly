@@ -13,11 +13,18 @@ const props = defineProps<{
   labelClass?: string;
   /** 筛选区用一行（标签与选项并排），表单里用两行 */
   inline?: boolean;
+  /** 只读：标签照常显示，点了不改（字段级权限用） */
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{ pick: [value: string] }>();
 
 const textOf = (option: string) => (props.text ? props.text(option) : option);
+
+function pick(option: string) {
+  if (props.disabled) return;
+  emit('pick', option);
+}
 </script>
 
 <template>
@@ -28,9 +35,10 @@ const textOf = (option: string) => (props.text ? props.text(option) : option);
         v-for="item in props.options"
         :key="item"
         class="tds-pickable"
+        :class="{ 'is-disabled': props.disabled }"
         :theme="props.selected === item ? 'primary' : 'default'"
         :variant="props.selected === item ? 'light' : 'outline'"
-        @click="emit('pick', item)"
+        @click="pick(item)"
       >
         {{ textOf(item) }}
       </Tag>

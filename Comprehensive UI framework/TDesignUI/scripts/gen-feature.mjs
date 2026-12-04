@@ -163,6 +163,21 @@ function normalize(spec) {
     if (field.min !== undefined && field.max !== undefined && field.min > field.max) {
       throw new Error(`字段 ${field.key} 的 min 不能大于 max`);
     }
+    // 字段级权限只认「权限码」：写成布尔或别的形状，生成物里会静默失效，不如在这里拦住
+    if (field.access !== undefined) {
+      if (
+        typeof field.access !== 'object' ||
+        field.access === null ||
+        Array.isArray(field.access)
+      ) {
+        throw new Error(`字段 ${field.key} 的 access 必须是对象，例如 { write: 'tickets:note' }`);
+      }
+      for (const mode of ['read', 'write']) {
+        if (field.access[mode] !== undefined && typeof field.access[mode] !== 'string') {
+          throw new Error(`字段 ${field.key} 的 access.${mode} 必须是权限码字符串`);
+        }
+      }
+    }
     return field;
   });
 
@@ -686,6 +701,22 @@ function domainSource(n) {
   lines.push(
     `export const ${n.entity.toUpperCase()}_PERMISSION_READ = ${q(`${n.fileBase}:read`)};`,
   );
+  lines.push('');
+  const gatedFields = n.fields.filter((field) => field.access?.write);
+  lines.push('/** 字段级写权限：表里的字段只有拥有对应权限的账号能改，没列出的字段谁都能改 */');
+  if (gatedFields.length === 0) {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>> = {};`,
+    );
+  } else {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>> = {`,
+    );
+    for (const field of gatedFields) {
+      lines.push(`  ${field.key}: ${q(field.access.write)},`);
+    }
+    lines.push('};');
+  }
   lines.push('');
   lines.push('/**');
   lines.push(' * 列表状态机：筛选条件、页码、派生结果都在这里算。');
@@ -1569,6 +1600,12 @@ function domainTestSource(n) {
   const sortSample = numberFields[0]?.key ?? nameField;
   const secondEnumValue = firstEnum.options[1]?.value ?? firstEnum.options[0].value;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
+  // 权限表是纯数据，直接用字面量比对：多收或漏收字段都会当场挂掉
+  const gated = fields.filter((field) => field.access?.write);
+  const fieldPermissionLiteral =
+    gated.length === 0
+      ? '{}'
+      : `{ ${gated.map((field) => `${field.key}: ${q(field.access.write)}`).join(', ')} }`;
 
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
@@ -1595,6 +1632,7 @@ import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
   ${n.entity.toUpperCase()}_ALL,
   ${n.entity.toUpperCase()}_CATALOG,
+  ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS,
   ${n.entity.toUpperCase()}_PAGE_SIZE,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   create${entity}ListStore,
@@ -1619,6 +1657,12 @@ import {
 const first = ${n.entity.toUpperCase()}_CATALOG[0];
 const later = ${n.entity.toUpperCase()}_CATALOG[1] ?? first;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('${n.title}领域：字段级写权限', () => {
+  it('只有 spec 里声明 access.write 的字段才进权限表', () => {
+    expect(${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS).toEqual(${fieldPermissionLiteral});
+  });
+});
 
 describe('${n.title}领域：筛选', () => {
   it('默认筛选命中全部', () => {
@@ -3846,9 +3890,13 @@ async function save(input: ${entity}Input) {
 }
 
 /** 弹层里的字段声明：草稿、错误、关联候选项三项由调用方给表达式，两端共用同一份映射规则 */
-function dialogFieldLiterals(n, { draft, shown, relationOptions }) {
+function dialogFieldLiterals(n, { draft, shown, relationOptions, authExpr }) {
   return n.fields
     .map((field) => {
+      // 字段级写权限：有权限才给改，没权限控件禁用、值原样带回（后端仍会拦）
+      const accessLine = field.access?.write
+        ? `\n    readonly: !allows(${authExpr}, ${q(field.access.write)}),`
+        : '';
       if (field.type === 'relation') {
         return `  {
     key: ${q(field.key)},
@@ -3857,7 +3905,7 @@ function dialogFieldLiterals(n, { draft, shown, relationOptions }) {
     value: ${draft}.${field.key},
     options: ${relationOptions}.${field.key} ?? [],
     placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
-    hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},
+    hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},${accessLine}
     error: ${shown}.${field.key},
   },`;
       }
@@ -3870,7 +3918,7 @@ ${inputType}
     label: ${q(field.label)},
     value: ${draft}.${field.key},
     placeholder: ${q(field.placeholder ?? '')},
-    hint: ${q(field.hint ?? '')},
+    hint: ${q(field.hint ?? '')},${accessLine}
     error: ${shown}.${field.key},
   },`;
       }
@@ -3880,7 +3928,7 @@ ${inputType}
     label: ${q(field.label)},
     options: ${enumConstName(n, field)}.map((option) => option.value),
     value: ${draft}.${field.key},
-    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
+    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),${accessLine}
     error: ${shown}.${field.key},
   },`;
     })
@@ -3890,6 +3938,14 @@ ${inputType}
 function vueFormDialogSource(n) {
   const { entity, entityLabel } = n;
   const enumFields = n.groups.enumFields;
+  // 只有真声明了字段级写权限才引权限工具与登录态，否则生成物里就是一堆没用到的 import
+  const gated = n.fields.filter((field) => field.access?.write);
+  const authImport = gated.length
+    ? `import { allows } from '@tdesignui/shared';
+import { useAuth } from '../../useAuth';
+`
+    : '';
+  const authHook = gated.length ? `const auth = useAuth();\n` : '';
   // 没有关联字段也要给 relationOptions 留位：页面统一传，弹层不用分支
   const relationProp = `    /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
     relationOptions?: Record<string, readonly FormSelectOption[]>;
@@ -3912,11 +3968,13 @@ import {
   type ${entity}Item,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-
+${authImport}
 /*
  * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
  * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ * 字段级写权限在这里判：没权限的字段照常显示，但控件禁用。
  */
+${authHook}
 const props = withDefaults(
   defineProps<{
     visible: boolean;
@@ -3967,6 +4025,7 @@ ${dialogFieldLiterals(n, {
   draft: 'draft.value',
   shown: 'shown.value',
   relationOptions: 'props.relationOptions',
+  authExpr: 'auth.value',
 })}
 ]);
 
@@ -4012,6 +4071,14 @@ function reactFormDialogSource(n) {
   const enumFields = n.groups.enumFields;
   // 没有关联字段就别解构 relationOptions：用不到的变量 lint 会报
   const relationDestructure = relations.length > 0 ? '  relationOptions = {},\n' : '';
+  // 只有真声明了字段级写权限才引权限工具与登录态
+  const gated = n.fields.filter((field) => field.access?.write);
+  const authImport = gated.length
+    ? `import { allows } from '@tdesignui/shared';
+import { useAuth } from '../../useAuth';
+`
+    : '';
+  const authHook = gated.length ? `  const auth = useAuth();\n` : '';
   return `import { useEffect, useState } from 'react';
 import { Dialog } from 'tdesign-react';
 import { FormSection } from '@tdesignui/ui-kit/react';
@@ -4030,7 +4097,7 @@ import {
   type ${entity}Item,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-
+${authImport}
 export interface ${entity}FormDialogProps {
   visible: boolean;
   /** 传了就按编辑回填，不传 / null 是新建 */
@@ -4060,7 +4127,7 @@ ${relationDestructure}  submitting = false,
   onSubmit,
   onCancel,
 }: ${entity}FormDialogProps) {
-  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${entity}Draft);
+${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${entity}Draft);
   const [errors, setErrors] = useState<${entity}DraftErrors>({});
   const [attempted, setAttempted] = useState(false);
   // 没点过保存之前不标红：一打开就满屏错误很吓人
@@ -4081,6 +4148,7 @@ ${dialogFieldLiterals(n, {
   draft: 'draft',
   shown: 'shown',
   relationOptions: 'relationOptions',
+  authExpr: 'auth',
 })}
   ];
 

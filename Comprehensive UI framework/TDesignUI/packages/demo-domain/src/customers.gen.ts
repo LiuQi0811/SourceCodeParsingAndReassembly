@@ -452,6 +452,9 @@ export const CUSTOMER_PERMISSION_WRITE = 'customers:write';
 /** 读权限名：别的业务把这张表当关联字段时，先看有没有权限再拉候选项 */
 export const CUSTOMER_PERMISSION_READ = 'customers:read';
 
+/** 字段级写权限：表里的字段只有拥有对应权限的账号能改，没列出的字段谁都能改 */
+export const CUSTOMER_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>> = {};
+
 /**
  * 列表状态机：筛选条件、页码、派生结果都在这里算。
  * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。

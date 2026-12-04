@@ -8,15 +8,30 @@ const port = Number(process.argv[2] ?? 8099);
 
 const ALL = 'all';
 
-// 两个演示账号：admin 能读能写，viewer 只能读 —— 用来现场看按钮级权限
-// 权限按「实体:动作」命名，和 gen:feature 产出的 <ENTITY>_PERMISSION_WRITE 对齐
+// 三个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，viewer 只能读
+// 权限按「实体:动作」命名，和 gen:feature 产出的 <ENTITY>_PERMISSION_WRITE 对齐；
+// 字段级权限（如 tickets:note）由 collections.<集合>.fieldPermissions 声明
 const accounts = {
   admin: {
     id: 'u-admin',
     password: 'admin',
     name: '管理员',
     roles: ['admin'],
-    permissions: ['tickets:read', 'tickets:write', 'customers:read', 'customers:write'],
+    permissions: [
+      'tickets:read',
+      'tickets:write',
+      'tickets:note',
+      'customers:read',
+      'customers:write',
+    ],
+  },
+  editor: {
+    id: 'u-editor',
+    password: 'editor',
+    name: '工单编辑',
+    roles: ['editor'],
+    // 少了 tickets:note：能改工单，但改不了处理备注
+    permissions: ['tickets:read', 'tickets:write', 'customers:read'],
   },
   viewer: {
     id: 'u-viewer',
@@ -159,6 +174,10 @@ const collections = {
     ],
     filters: ['priority', 'status'],
     searchKeys: ['title', 'owner', 'note'],
+    // 字段级写权限：改这几个字段要额外权限，光有 <集合>:write 不够
+    // labels 只用于 403 文案，让报错能说出字段的中文名
+    fieldPermissions: { note: 'tickets:note' },
+    labels: { note: '处理备注' },
     seed: ticketSeed,
   },
   customers: {
@@ -462,6 +481,16 @@ const server = createServer(async (req, res) => {
   if (req.method === 'PUT' || req.method === 'PATCH') {
     const body = await readBody(req);
     const current = store.rows[index];
+    // 字段级权限：值真的变了才拦，原样带回不算「改」（表单会把只读字段一起提交）
+    const fieldPermissions = config.fieldPermissions ?? {};
+    for (const [key, permission] of Object.entries(fieldPermissions)) {
+      if (!(key in body)) continue;
+      if (String(body[key] ?? '') === String(current[key] ?? '')) continue;
+      if (user.permissions.includes(permission)) continue;
+      return json(res, 403, {
+        message: `没有改「${config.labels?.[key] ?? key}」的权限（需要 ${permission}）`,
+      });
+    }
     const item = {
       ...current,
       ...pick(config, body, current),
