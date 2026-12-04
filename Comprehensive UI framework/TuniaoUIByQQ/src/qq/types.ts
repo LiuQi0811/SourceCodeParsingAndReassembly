@@ -174,6 +174,8 @@ export interface QQGroupFile {
 	icon: string
 	color: string
 	kind: string
+	/** 最近一次把文件卡片发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
 }
 
 /** 文件消息里保存的文件摘要 */

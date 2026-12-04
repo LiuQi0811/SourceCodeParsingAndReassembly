@@ -561,7 +561,18 @@ export function addGroupFile(
 		ownerId: 'me',
 	}
 	ensureGroupFiles(convId).unshift(file)
+	// 上传即落群聊，群成员立刻能在消息流里看到这份文件
+	shareGroupFile(convId, file.id)
 	return file
+}
+
+/** 把群文件发到群聊（上传时自动调用，也支持在文件菜单里再发一次） */
+export function shareGroupFile(convId: string, fileId: string) {
+	const file = ensureGroupFiles(convId).find((item) => item.id === fileId)
+	if (!file) return null
+	const message = sendGroupFileMessage(convId, file)
+	file.sharedAt = nowTime()
+	return message
 }
 
 /** 把群文件发送到当前群聊，生成一条真实可回看的文件消息 */

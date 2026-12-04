@@ -6,7 +6,7 @@
 		findConversation,
 		groupFilesOf,
 		groupMetaOf,
-		sendGroupFileMessage,
+		shareGroupFile,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import type { QQGroupFile } from '@/qq/types'
@@ -80,7 +80,7 @@
 		})
 		uploadingName.value = ''
 		uploadOpen.value = false
-		uni.showToast({ title: '文件已保存到群文件', icon: 'none' })
+		uni.showToast({ title: '已上传并发到群聊', icon: 'none' })
 	}
 
 	function beginUpload(name: string, bytes: number, kind: string) {
@@ -131,8 +131,9 @@
 		fileAction.value = null
 		if (!file) return
 		if (key === 'send') {
-			sendGroupFileMessage(convId.value, file)
-			uni.showToast({ title: '已发送到群聊', icon: 'none' })
+			const again = !!file.sharedAt
+			shareGroupFile(convId.value, file.id)
+			uni.showToast({ title: again ? '已再发一次' : '已发送到群聊', icon: 'none' })
 			setTimeout(() => {
 				uni.navigateTo({ url: `/pages/qq/chat/index?id=${convId.value}` })
 			}, 500)
@@ -193,6 +194,7 @@
 						{{ file.size }} · {{ file.time }} ·
 						<text :class="{ 'file-row__owner--left': ownerLeft(file) }">{{ file.owner }}</text>
 						<text v-if="ownerLeft(file)" class="file-row__left">已退群</text>
+						<text v-if="file.sharedAt" class="file-row__shared">已发群聊</text>
 					</text>
 				</view>
 				<tn-icon name="more-horizontal" size="16px" color="#C9CDD4" />
@@ -279,7 +281,11 @@
 			"
 			:items="[
 				{ key: 'preview', label: '预览', sub: '演示环境不加载真实文件内容' },
-				{ key: 'send', label: '发送到聊天', sub: '以群文件卡片发送到当前群聊' },
+				{
+					key: 'send',
+					label: fileAction && fileAction.sharedAt ? `再发一次 · ${fileAction.sharedAt}` : '发送到聊天',
+					sub: '以群文件卡片发送到当前群聊',
+				},
 				{ key: 'download', label: '下载到本地', sub: '演示环境仅提示，不写入磁盘' },
 			]"
 			@close="fileAction = null"
@@ -433,6 +439,15 @@
 	.file-row__owner--left {
 		color: var(--qq-text-3);
 		text-decoration: line-through;
+	}
+
+	.file-row__shared {
+		margin-left: 5px;
+		padding: 1px 4px;
+		border-radius: 4px;
+		font-size: 9px;
+		color: #12b7f5;
+		background-color: rgba(18, 183, 245, 0.1);
 	}
 
 	.file-row__left {
