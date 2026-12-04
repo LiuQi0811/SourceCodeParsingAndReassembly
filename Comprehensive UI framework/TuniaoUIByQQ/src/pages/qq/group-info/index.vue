@@ -107,6 +107,8 @@
 		nudge?: OwnerNudge
 		/** 这条线刚催过负责人时记下的时刻，行尾顺手回显 */
 		nudgedAt?: string
+		/** 只有一件事、已过截止、又还没催过：行首点个红点并置顶 */
+		urgent?: boolean
 	}
 
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
@@ -117,6 +119,20 @@
 		if (todos.length) {
 			const names = [...new Set(todos.map((t) => nameOf(t.assigneeId!)))]
 			const single = todos.length === 1 ? todos[0] : null
+			// 别人手上逾期、又还没人催过的，才算这张卡要动手的急件；自己逾期该自己去做
+			const urgentTodo = todos.find(
+				(t) => t.assigneeId !== 'me' && isOverdue(t.due) && !(t.remindMap || {})[t.assigneeId!]
+			)
+			// 行尾「催他」优先催急件；没有急件才退回「这条线只有一件」的旧规矩
+			const target = urgentTodo || single
+			const todoUrgent = !!urgentTodo
+			// 刚催完急件后按钮会消失，但行尾的「已催 HH:MM」要留着，否则催没催过就看不出来了
+			const lateNudged = todos.find((t) => isOverdue(t.due) && (t.remindMap || {})[t.assigneeId!])
+			const todoNudgedAt = target
+				? (target.remindMap || {})[target.assigneeId!]
+				: lateNudged
+					? (lateNudged.remindMap || {})[lateNudged.assigneeId!]
+					: undefined
 			rows.push({
 				key: 'todo',
 				label: '群待办',
@@ -124,17 +140,18 @@
 				mine: todos.some((t) => t.assigneeId === 'me'),
 				go: () => goGroupTodo(convId.value),
 				nudge:
-					single && single.assigneeId !== 'me'
+					target && target.assigneeId !== 'me'
 						? {
-								userId: single.assigneeId!,
-								sentence: `请尽快完成群待办：${single.title}`,
-								topic: `todo:${single.id}`,
+								userId: target.assigneeId!,
+								sentence: `请尽快完成群待办：${target.title}`,
+								topic: `todo:${target.id}`,
 								label: '群待办',
-								remind: { kind: 'todo', itemId: single.id },
-								markId: single.id,
+								remind: { kind: 'todo', itemId: target.id },
+								markId: target.id,
 							}
 						: undefined,
-				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
+				nudgedAt: todoNudgedAt,
+				urgent: todoUrgent,
 			})
 		}
 		const votes = groupVotesOf(convId.value).filter((v) => v.assigneeId && !v.closed)
@@ -207,7 +224,8 @@
 				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
 			})
 		}
-		return rows
+		// 逾期又没人催的那行排到最前，卡里第一眼就是该动手的
+		return rows.sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent))
 	})
 
 	/** 卡片行尾的「催他」：只催这一行的负责人，冷却与各详情页共用同一套 topic */
@@ -510,8 +528,12 @@
 				<text class="group-card__pending-act">催第一条</text>
 			</view>
 			<view v-for="row in owners" :key="row.key" class="group-cell" @tap="row.go">
+				<view v-if="row.urgent" class="group-cell__dot" />
 				<text class="group-cell__label">{{ row.label }}</text>
-				<text class="group-cell__value" :class="{ 'group-cell__value--mine': row.mine }">
+				<text
+					class="group-cell__value"
+					:class="{ 'group-cell__value--mine': row.mine, 'group-cell__value--urgent': row.urgent }"
+				>
 					{{ row.names }}
 				</text>
 				<text v-if="row.nudgedAt" class="group-cell__nudged">已催 {{ row.nudgedAt }}</text>
@@ -1006,6 +1028,18 @@
 	.group-cell__value--mine {
 		font-weight: 600;
 		color: #32c48d;
+	}
+
+	.group-cell__dot {
+		flex-shrink: 0;
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background-color: rgb(250, 81, 81);
+	}
+
+	.group-cell__value--urgent {
+		color: rgb(250, 81, 81);
 	}
 
 	.group-cell__nudge {
