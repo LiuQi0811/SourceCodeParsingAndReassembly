@@ -198,7 +198,7 @@
 					<tn-icon name="camera" size="11px" color="#FFFFFF" />
 				</view>
 			</view>
-			<view class="gm-hero__main" @tap="openRename">
+			<view class="gm-hero__main" :class="{ 'is-ro': readOnly }" @tap="openRename">
 				<view class="gm-hero__row">
 					<text class="gm-hero__name">{{ conv ? conv.name : '群聊' }}</text>
 					<tn-icon name="right" size="12px" color="#9AA0A8" />
@@ -237,7 +237,7 @@
 					<qq-avatar :name="u.name" :from="u.avatarFrom" :to="u.avatarTo" :size="32" />
 					<text class="gm-admin__name">{{ u.name }}</text>
 				</view>
-				<view class="gm-admin gm-admin--add" @tap="goManageMembers">
+				<view class="gm-admin gm-admin--add" :class="{ 'is-ro': readOnly }" @tap="goManageMembers">
 					<view class="gm-admin__plus">
 						<tn-icon name="add" size="15px" color="#9AA0A8" />
 					</view>
@@ -265,7 +265,7 @@
 				<text class="gm-link__value">86.4 MB</text>
 				<tn-icon name="right" size="11px" color="#C2C6CC" />
 			</view>
-			<view class="gm-link gm-link--last" @tap="onTransfer">
+			<view class="gm-link gm-link--last" :class="{ 'is-ro': readOnly }" @tap="onTransfer">
 				<view class="gm-link__icon gm-link__icon--purple"><tn-icon name="level" size="17px" color="#8E54E9" /></view>
 				<text class="gm-link__label">转让群主</text>
 				<tn-icon name="right" size="11px" color="#C2C6CC" />

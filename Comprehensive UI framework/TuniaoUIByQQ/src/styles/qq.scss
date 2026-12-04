@@ -440,6 +440,11 @@ html.qq-dark .qq-ro-bar {
 	color: #ddb375;
 }
 
+/* 只读态下不可用的主按钮：整体压暗，点击仍会提示原因 */
+.is-ro {
+	opacity: 0.38;
+}
+
 html.qq-dark .qq-ro-bar::before {
 	background: #b8853a;
 }

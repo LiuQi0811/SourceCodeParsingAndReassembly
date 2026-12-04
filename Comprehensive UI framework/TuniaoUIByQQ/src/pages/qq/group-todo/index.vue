@@ -294,7 +294,7 @@
 	<view class="qq-page todo-page">
 		<qq-navbar title="群待办" bg="#F7F8FA">
 			<template #right>
-				<view class="todo-hd" @tap="openCreate">
+				<view class="todo-hd" @tap="openCreate" :class="{ 'is-ro': readOnly }">
 					<tn-icon name="add" size="22px" color="tn-grey-dark" />
 				</view>
 			</template>

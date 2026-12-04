@@ -279,7 +279,7 @@
 				<view class="checkin-main__right">
 					<view
 						class="checkin-btn"
-						:class="{ 'checkin-btn--checked': state.checked }"
+						:class="{ 'checkin-btn--checked': state.checked, 'is-ro': readOnly }"
 						@tap="doCheckin"
 					>
 						<tn-icon :name="state.checked ? 'check' : 'success-circle'" size="16px" color="#4776E6" />

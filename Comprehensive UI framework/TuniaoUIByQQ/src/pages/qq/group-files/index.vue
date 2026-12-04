@@ -211,7 +211,7 @@
 	<view class="qq-page files-page">
 		<qq-navbar title="群文件" bg="#F7F8FA">
 			<template #right>
-				<view class="files-hd" @tap="onUpload">
+				<view class="files-hd" @tap="onUpload" :class="{ 'is-ro': readOnly }">
 					<tn-icon name="my-add" size="20px" color="tn-grey-dark" />
 				</view>
 			</template>

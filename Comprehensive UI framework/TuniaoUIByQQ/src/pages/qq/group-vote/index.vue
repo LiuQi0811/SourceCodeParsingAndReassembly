@@ -304,7 +304,7 @@
 	<view class="qq-page vote-page">
 		<qq-navbar title="群投票" bg="#F7F8FA">
 			<template #right>
-				<view class="vote-hd" @tap="openCreate">
+				<view class="vote-hd" @tap="openCreate" :class="{ 'is-ro': readOnly }">
 					<tn-icon name="add" size="22px" color="tn-grey-dark" />
 				</view>
 			</template>

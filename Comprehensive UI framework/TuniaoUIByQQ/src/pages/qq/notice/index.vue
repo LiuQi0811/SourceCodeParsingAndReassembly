@@ -323,7 +323,7 @@
 	<view class="qq-page notice-page">
 		<qq-navbar title="群公告" bg="#F7F8FA">
 			<template #right>
-				<view class="notice-hd" @tap="onEdit">
+				<view class="notice-hd" @tap="onEdit" :class="{ 'is-ro': readOnly }">
 					<text class="notice-hd__text">编辑</text>
 				</view>
 			</template>

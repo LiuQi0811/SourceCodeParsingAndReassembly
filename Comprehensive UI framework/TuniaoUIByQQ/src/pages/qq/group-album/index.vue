@@ -229,7 +229,7 @@
 	<view class="qq-page album-page">
 		<qq-navbar title="群相册" bg="#F7F8FA">
 			<template #right>
-				<view class="album-hd" @tap="openCreate">
+				<view class="album-hd" @tap="openCreate" :class="{ 'is-ro': readOnly }">
 					<tn-icon name="add" size="22px" color="tn-grey-dark" />
 				</view>
 			</template>
@@ -278,7 +278,7 @@
 					<text class="album-card__name">{{ album.name }}</text>
 					<text class="album-card__count">{{ album.photos.length }} 张</text>
 				</view>
-				<view class="album-card album-card--new" @tap="openCreate">
+				<view class="album-card album-card--new" @tap="openCreate" :class="{ 'is-ro': readOnly }">
 					<view class="album-card__new">
 						<tn-icon name="add" size="18px" color="#9AA0A8" />
 						<text class="album-card__new-text">新建相册</text>
