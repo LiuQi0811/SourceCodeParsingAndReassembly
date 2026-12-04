@@ -39,6 +39,12 @@ async function load() {
 onMounted(load);
 const auth = useAuth();
 
+// 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
+// 旧的 item 里没有这个键，光把列放开只会显示空白
+watch(
+  () => auth.value.user?.permissions.join('|') ?? '',
+  () => void load(),
+);
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];

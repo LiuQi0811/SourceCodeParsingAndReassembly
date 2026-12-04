@@ -321,9 +321,16 @@ export interface AppShellProps {
   user?: string;
   /** 退出按钮文案，默认「退出登录」 */
   logoutLabel?: string;
+  /** 刷新会话（权限 / 角色可能在后台被改过）按钮文案，默认「刷新权限」 */
+  refreshLabel?: string;
+  /** 刷新进行中：按钮置灰并显示「刷新中…」，防连点 */
+  refreshing?: boolean;
+  /** 刷新结果的一行小字（成功或失败都写这儿）；留空则不显示 */
+  refreshNote?: string;
 }
 
-/** 壳的交互回调：Vue 端 emit 名为 logout */
+/** 壳的交互回调：Vue 端 emit 名为 logout / refresh */
 export interface AppShellHandlers {
   onLogout?: () => void;
+  onRefresh?: () => void;
 }

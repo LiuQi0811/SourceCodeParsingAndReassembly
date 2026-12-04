@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
-import { signOut } from '@tdesignui/shared';
+import { refreshSession, signOut } from '@tdesignui/shared';
 import { AppShell } from '@tdesignui/ui-kit/vue';
 import { authStore } from './api';
 import { useAuth } from './useAuth';
@@ -20,6 +20,24 @@ async function logout() {
   await signOut(authStore);
   await router.replace('/login');
 }
+
+// 刷新权限：token 不变，重新问一次 `/auth/me`；页面的列、只读态跟着 authStore 的订阅一起重算
+const refreshing = ref(false);
+const refreshNote = ref('');
+
+async function refresh() {
+  if (refreshing.value) return;
+  refreshing.value = true;
+  refreshNote.value = '';
+  try {
+    const user = await refreshSession(authStore);
+    refreshNote.value = `权限已更新 · ${user.permissions.length} 项`;
+  } catch (cause) {
+    refreshNote.value = cause instanceof Error ? cause.message : '刷新权限失败';
+  } finally {
+    refreshing.value = false;
+  }
+}
 </script>
 
 <template>
@@ -31,6 +49,9 @@ async function logout() {
     :product="APP_SPEC.product"
     stack-label="Vue 版"
     :user="userName"
+    :refreshing="refreshing"
+    :refresh-note="refreshNote"
+    @refresh="refresh"
     @logout="logout"
   >
     <template #nav>

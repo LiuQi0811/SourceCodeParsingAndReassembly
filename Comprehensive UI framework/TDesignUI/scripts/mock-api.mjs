@@ -11,35 +11,43 @@ const ALL = 'all';
 // 三个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，viewer 只能读
 // 权限按「实体:动作」命名，和 gen:feature 产出的 <ENTITY>_PERMISSION_WRITE 对齐；
 // 字段级权限（如 tickets:note）由 collections.<集合>.fieldPermissions 声明
+// 角色权限单独放一份常量：刷新端点在运行时改账号的 permissions，如果直接引用账号对象，
+// 「改成 admin 再改回 editor」会读到被改脏的自己，永远回不去
+const rolePermissions = {
+  admin: [
+    'tickets:read',
+    'tickets:write',
+    'tickets:note',
+    'customers:read',
+    'customers:write',
+    'customers:credit',
+  ],
+  // 少了 tickets:note：能改工单，但改不了处理备注
+  editor: ['tickets:read', 'tickets:write', 'customers:read'],
+  viewer: ['tickets:read', 'customers:read'],
+};
+
 const accounts = {
   admin: {
     id: 'u-admin',
     password: 'admin',
     name: '管理员',
     roles: ['admin'],
-    permissions: [
-      'tickets:read',
-      'tickets:write',
-      'tickets:note',
-      'customers:read',
-      'customers:write',
-      'customers:credit',
-    ],
+    permissions: [...rolePermissions.admin],
   },
   editor: {
     id: 'u-editor',
     password: 'editor',
     name: '工单编辑',
     roles: ['editor'],
-    // 少了 tickets:note：能改工单，但改不了处理备注
-    permissions: ['tickets:read', 'tickets:write', 'customers:read'],
+    permissions: [...rolePermissions.editor],
   },
   viewer: {
     id: 'u-viewer',
     password: 'viewer',
     name: '只读访客',
     roles: ['viewer'],
-    permissions: ['tickets:read', 'customers:read'],
+    permissions: [...rolePermissions.viewer],
   },
 };
 
@@ -348,6 +356,20 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && id === 'me') {
       const user = currentUser(req);
       return user ? json(res, 200, publicUser(user)) : json(res, 401, { message: '登录态无效' });
+    }
+    // 演示用：把自己换成另一个角色。真实系统里这是后台改的（改完要刷新才拿到），
+    // 这里只能给个入口，否则「刷新权限」永远刷不出变化 —— 只换权限，token 不动
+    if (req.method === 'POST' && id === 'demo-role') {
+      const user = currentUser(req);
+      if (!user) return json(res, 401, { message: '登录态无效' });
+      const body = await readBody(req);
+      const role = String(body.role ?? '');
+      if (!Object.prototype.hasOwnProperty.call(rolePermissions, role)) {
+        return json(res, 400, { message: '角色只能是 admin / editor / viewer' });
+      }
+      user.roles = [role];
+      user.permissions = [...rolePermissions[role]];
+      return json(res, 200, publicUser(user));
     }
     if (req.method === 'POST' && id === 'logout') return json(res, 204, undefined);
     return json(res, 404, { message: `没有这个接口：${path}` });

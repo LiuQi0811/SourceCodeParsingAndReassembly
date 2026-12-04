@@ -100,6 +100,12 @@ watch(
 // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
 const auth = useAuth();
 const canWrite = computed(() => allows(auth.value, CUSTOMER_PERMISSION_WRITE));
+// 权限变了（多半是刚点「刷新权限」）：列集合会重算，数据也得重拉——
+// 旧回包里根本没有新字段，不重拉就只能看到一排空格
+watch(
+  () => auth.value.user?.permissions.join('|') ?? '',
+  () => void store.refresh(),
+);
 
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;

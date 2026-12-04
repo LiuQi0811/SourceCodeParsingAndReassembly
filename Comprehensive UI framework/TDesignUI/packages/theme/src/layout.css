@@ -74,6 +74,16 @@
   white-space: nowrap;
 }
 
+/* 刷新权限的结果小字：成功与失败同一行，失败了也看得见原因 */
+.tds-note {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tds-main {
   padding: var(--tds-space-page);
 }

@@ -204,6 +204,25 @@ describe('AppShell', () => {
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 
+  it('刷新权限按钮点了回调 onRefresh，刷新中换成「刷新中…」', () => {
+    const onRefresh = vi.fn();
+    const { container, rerender } = render(
+      <AppShell product="登录态" user="工单编辑" onRefresh={onRefresh}>
+        内容
+      </AppShell>,
+    );
+    fireEvent.click(screen.getByText('刷新权限'));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AppShell product="登录态" user="工单编辑" refreshing refreshNote="权限已更新 · 4 项">
+        内容
+      </AppShell>,
+    );
+    expect(screen.getByText('刷新中…')).toBeTruthy();
+    expect(container.querySelector('.tds-note')?.textContent).toBe('权限已更新 · 4 项');
+  });
+
   it('主题单例一变，文案与 html 属性一起变', () => {
     render(<AppShell product="主题">内容</AppShell>);
     act(() => themeStore.set('dark'));

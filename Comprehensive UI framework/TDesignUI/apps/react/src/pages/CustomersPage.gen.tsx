@@ -121,6 +121,15 @@ export default function CustomersPage({
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, CUSTOMER_PERMISSION_WRITE);
+  // 权限变了（多半是刚点「刷新权限」）：列集合会重算，数据也得重拉——
+  // 旧回包里根本没有新字段，不重拉就只能看到一排空格
+  const permissionSig = auth.user?.permissions.join('|') ?? '';
+  const lastPermissionSig = useRef(permissionSig);
+  useEffect(() => {
+    if (lastPermissionSig.current === permissionSig) return;
+    lastPermissionSig.current = permissionSig;
+    void store.refresh();
+  }, [permissionSig, store]);
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: `${snapshot.totalItems} 个客户`, theme: 'primary' },

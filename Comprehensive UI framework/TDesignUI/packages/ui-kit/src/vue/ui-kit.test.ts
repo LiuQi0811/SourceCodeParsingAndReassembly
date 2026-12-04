@@ -195,6 +195,19 @@ describe('AppShell', () => {
     expect(wrapper.emitted('logout')).toHaveLength(1);
   });
 
+  it('刷新权限按钮点了 emit refresh，刷新中换成「刷新中…」', async () => {
+    const wrapper = mount(AppShell, { props: { product: '登录态', user: '工单编辑' } });
+    const refresh = wrapper.findAll('button').find((button) => button.text() === '刷新权限')!;
+    expect(refresh.exists()).toBe(true);
+    await refresh.trigger('click');
+    expect(wrapper.emitted('refresh')).toHaveLength(1);
+
+    await wrapper.setProps({ refreshing: true });
+    expect(wrapper.findAll('button').some((button) => button.text() === '刷新中…')).toBe(true);
+    await wrapper.setProps({ refreshing: false, refreshNote: '权限已更新 · 4 项' });
+    expect(wrapper.find('.tds-note').text()).toBe('权限已更新 · 4 项');
+  });
+
   it('主题单例一变，文案与 html 属性一起变', async () => {
     const wrapper = mount(AppShell, { props: { product: '主题' } });
     themeStore.set('dark');

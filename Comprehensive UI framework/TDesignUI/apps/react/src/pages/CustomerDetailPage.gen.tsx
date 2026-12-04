@@ -32,6 +32,8 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
   const auth = useAuth();
+  // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
+  const permissionSig = auth.user?.permissions.join('|') ?? '';
   useEffect(() => {
     let alive = true;
     void getCustomer(id)
@@ -48,7 +50,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
     return () => {
       alive = false;
     };
-  }, [id, reloadToken]);
+  }, [id, reloadToken, permissionSig]);
 
   /*
    * 编辑：与列表页共用同一个弹层（生成的 CustomerFormDialog），字段和校验都没有第二份。

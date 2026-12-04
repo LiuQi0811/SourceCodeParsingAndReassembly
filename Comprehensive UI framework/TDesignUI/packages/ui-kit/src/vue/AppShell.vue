@@ -10,9 +10,12 @@ const props = withDefaults(defineProps<AppShellProps>(), {
   hint: '',
   user: '',
   logoutLabel: '退出登录',
+  refreshLabel: '刷新权限',
+  refreshing: false,
+  refreshNote: '',
 });
 
-const emit = defineEmits<{ logout: [] }>();
+const emit = defineEmits<{ logout: []; refresh: [] }>();
 
 // 主题状态来自 shared 的共享单例，壳里订阅一次，导航、页脚、组件库同时变
 const theme = ref(themeStore.get());
@@ -41,6 +44,17 @@ function toggleTheme(dark: boolean) {
       <span v-if="props.stackLabel" class="tds-badge">{{ props.stackLabel }}</span>
       <template v-if="props.user">
         <span class="tds-user">{{ props.user }}</span>
+        <!-- 权限是登录时拿的；后台改了角色，点这里重新问一次，不用退出重登 -->
+        <Button
+          theme="default"
+          variant="text"
+          size="small"
+          :disabled="props.refreshing"
+          @click="emit('refresh')"
+        >
+          {{ props.refreshing ? '刷新中…' : props.refreshLabel }}
+        </Button>
+        <span v-if="props.refreshNote" class="tds-note">{{ props.refreshNote }}</span>
         <Button theme="default" variant="text" size="small" @click="emit('logout')">
           {{ props.logoutLabel }}
         </Button>

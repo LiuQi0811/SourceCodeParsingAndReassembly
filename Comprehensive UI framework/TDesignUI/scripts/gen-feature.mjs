@@ -2546,7 +2546,17 @@ watch(
 // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
 const auth = useAuth();
 const canWrite = computed(() => allows(auth.value, ${n.entity.toUpperCase()}_PERMISSION_WRITE));
-${relationBlock}
+${
+  gatedReads.length > 0
+    ? `// 权限变了（多半是刚点「刷新权限」）：列集合会重算，数据也得重拉——
+// 旧回包里根本没有新字段，不重拉就只能看到一排空格
+watch(
+  () => auth.value.user?.permissions.join('|') ?? '',
+  () => void store.refresh(),
+);
+`
+    : ''
+}${relationBlock}
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
@@ -3230,7 +3240,21 @@ export default function ${n.pageComponent}({
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, ${n.entity.toUpperCase()}_PERMISSION_WRITE);
-${relationBlock}
+${
+  gatedReads.length > 0
+    ? `  // 权限变了（多半是刚点「刷新权限」）：列集合会重算，数据也得重拉——
+  // 旧回包里根本没有新字段，不重拉就只能看到一排空格
+  const permissionSig = auth.user?.permissions.join('|') ?? '';
+  const lastPermissionSig = useRef(permissionSig);
+  useEffect(() => {
+    if (lastPermissionSig.current === permissionSig) return;
+    lastPermissionSig.current = permissionSig;
+    void store.refresh();
+  }, [permissionSig, store]);
+
+`
+    : ''
+}${relationBlock}
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: \`\${snapshot.totalItems} ${unit}\`, theme: 'primary' },
@@ -3853,7 +3877,17 @@ async function load() {
 }
 
 onMounted(load);
-${relationBlock}${authHook}const fields = computed<DetailField[]>(() => {
+${relationBlock}${authHook}${
+    gatedReads.length > 0
+      ? `// 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
+// 旧的 item 里没有这个键，光把列放开只会显示空白
+watch(
+  () => auth.value.user?.permissions.join('|') ?? '',
+  () => void load(),
+);
+`
+      : ''
+  }const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
@@ -4351,7 +4385,13 @@ export default function ${n.entity}DetailPage({
   const [error, setError] = useState('');
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
-${relationBlock}${authHook}  useEffect(() => {
+${relationBlock}${authHook}${
+    gatedReads.length > 0
+      ? `  // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
+  const permissionSig = auth.user?.permissions.join('|') ?? '';
+`
+      : ''
+  }  useEffect(() => {
     let alive = true;
     void get${entity}(id)
       .then((next) => {
@@ -4367,7 +4407,7 @@ ${relationBlock}${authHook}  useEffect(() => {
     return () => {
       alive = false;
     };
-  }, [id, reloadToken]);
+  }, [id, reloadToken${gatedReads.length > 0 ? ', permissionSig' : ''}]);
 
   /*
    * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。
