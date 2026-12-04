@@ -23,6 +23,12 @@
 			members: RosterMember[]
 			/** 每行右侧的状态文案，例如「已签到」「未上传」 */
 			stateText: string
+			/** 每行名字下方的说明，例如「已确认已读」；不传则本人显示「我」 */
+			subOf?: (member: RosterMember) => string
+			/** 每行右侧可点操作文案，例如「提醒」「撤回」；空串则退回 stateText */
+			actionOf?: (member: RosterMember) => string
+			/** 操作文案是否置灰（已提醒过等） */
+			actionDoneOf?: (member: RosterMember) => boolean
 			note?: string
 			emptyText?: string
 			footerText?: string
@@ -34,6 +40,9 @@
 			note: '',
 			emptyText: '暂无成员',
 			footerText: '',
+			subOf: undefined,
+			actionOf: undefined,
+			actionDoneOf: undefined,
 			accent: '#12B7F5',
 			zIndex: 12110,
 		}
@@ -43,6 +52,7 @@
 		(e: 'close'): void
 		(e: 'tab-change', key: string): void
 		(e: 'footer'): void
+		(e: 'member-action', member: RosterMember): void
 	}>()
 
 	/** 主色转成 12% 透明底，避免依赖 color-mix */
@@ -65,6 +75,7 @@
 				<text class="roster-close" @tap="emit('close')">关闭</text>
 			</view>
 			<text v-if="subtitle" class="roster-sub">{{ subtitle }}</text>
+			<slot name="header" />
 
 			<view v-if="tabs.length" class="roster-tabs">
 				<view
@@ -83,9 +94,18 @@
 					<qq-avatar :name="member.name" :from="member.avatarFrom" :to="member.avatarTo" :size="30" />
 					<view class="roster-info">
 						<text class="roster-user">{{ member.name }}</text>
-						<text v-if="member.id === 'me'" class="roster-hint">我</text>
+						<text v-if="subOf ? subOf(member) : member.id === 'me'" class="roster-hint">{{
+							subOf ? subOf(member) : '我'
+						}}</text>
 					</view>
-					<text class="roster-state">{{ stateText }}</text>
+					<text
+						v-if="actionOf && actionOf(member)"
+						class="roster-act"
+						:class="{ 'roster-act--done': actionDoneOf ? actionDoneOf(member) : false }"
+						@tap="emit('member-action', member)"
+						>{{ actionOf(member) }}</text
+					>
+					<text v-else class="roster-state">{{ stateText }}</text>
 				</view>
 				<view v-if="!members.length" class="roster-empty">
 					<text class="roster-empty__text">{{ emptyText }}</text>
@@ -213,6 +233,22 @@
 
 	.roster-hint {
 		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.roster-act {
+		flex-shrink: 0;
+		padding: 3px 9px;
+		border-radius: 10px;
+		background-color: var(--roster-tint);
+		font-size: 10px;
+		font-weight: 600;
+		color: var(--roster-accent);
+	}
+
+	.roster-act--done {
+		background-color: var(--qq-card-2);
+		font-weight: 400;
 		color: var(--qq-text-4);
 	}
 

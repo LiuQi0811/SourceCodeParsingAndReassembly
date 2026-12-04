@@ -123,6 +123,29 @@
 		uni.showToast({ title: '已撤回已读状态', icon: 'none' })
 	}
 
+	/** 行内说明：已读页都是「已确认已读」，未读页本人多一个「我」前缀 */
+	function readerSub(user: { id: string }) {
+		if (readTab.value === 'read') return user.id === 'me' ? '我 · 已确认已读' : '已确认已读'
+		return user.id === 'me' ? '我 · 还没确认' : '还没确认'
+	}
+
+	/** 行尾标签：已读页只有本人能撤回，未读页都能点提醒 */
+	function readerAction(user: { id: string }) {
+		if (readTab.value === 'read') return user.id === 'me' ? '撤回' : ''
+		const at = remindedAt(user.id)
+		return at ? `已提醒 ${at}` : '提醒'
+	}
+
+	function readerActionDone(user: { id: string }) {
+		return readTab.value === 'unread' && !!remindedAt(user.id)
+	}
+
+	/** 面板里点行尾标签：已读页撤回自己的确认，未读页催办该成员 */
+	function onReaderAction(user: { id: string; name: string }) {
+		if (readTab.value === 'read') revealAck()
+		else remind(user)
+	}
+
 	function remind(user: { id: string; name: string }) {
 		if (user.id === 'me') {
 			uni.showToast({ title: '自己确认一下就好', icon: 'none' })
@@ -318,80 +341,37 @@
 		</view>
 
 		<!-- 已读成员面板 -->
-		<view v-if="readOpen" class="notice-reader-mask" @tap="readOpen = false">
-			<view class="notice-reader" @tap.stop>
-				<view class="notice-reader__head">
-					<view class="notice-reader__title-row">
-						<text class="notice-reader__title">群公告已读</text>
-						<text class="notice-reader__close" @tap="readOpen = false">关闭</text>
-					</view>
-					<text class="notice-reader__sub">已读 {{ readCount }} 人 · 未读 {{ unreadCount }} 人</text>
-					<view class="notice-reader__tabs">
-						<view
-							class="notice-reader__tab"
-							:class="{ 'notice-reader__tab--on': readTab === 'read' }"
-							@tap="readTab = 'read'"
-						>
-							<text class="notice-reader__tab-text">已读 {{ readMembers.length }}</text>
-						</view>
-						<view
-							class="notice-reader__tab"
-							:class="{ 'notice-reader__tab--on': readTab === 'unread' }"
-							@tap="readTab = 'unread'"
-						>
-							<text class="notice-reader__tab-text">未读 {{ unreadMembers.length }}</text>
-						</view>
-					</view>
-				</view>
-
-				<scroll-view scroll-y class="notice-reader__list">
-					<template v-if="readTab === 'read'">
-						<view v-for="user in readMembers" :key="user.id" class="notice-reader__row">
-							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="34" />
-							<view class="notice-reader__info">
-								<text class="notice-reader__name">{{ user.name }}</text>
-								<text class="notice-reader__meta">{{ user.id === 'me' ? '我 · 已确认已读' : '已确认已读' }}</text>
-							</view>
-							<text v-if="user.id === 'me'" class="notice-reader__act" @tap="revealAck">撤回</text>
-							<text v-else class="notice-reader__state">已读</text>
-						</view>
-						<view v-if="!readMembers.length" class="notice-reader__empty">
-							<text class="notice-reader__empty-text">暂无成员确认已读</text>
-						</view>
-						<view v-if="readCount > readMembers.length" class="notice-reader__note">
-							<text class="notice-reader__note-text">列表仅展示有资料的成员，其余 {{ readCount - readMembers.length }} 人按模拟计数</text>
-						</view>
-					</template>
-					<template v-else>
-						<view v-for="user in unreadMembers" :key="user.id" class="notice-reader__row">
-							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="34" />
-							<view class="notice-reader__info">
-								<text class="notice-reader__name">{{ user.name }}</text>
-								<text class="notice-reader__meta">{{ user.id === 'me' ? '我 · 还没确认' : '还没确认' }}</text>
-							</view>
-							<text
-								v-if="remindedAt(user.id)"
-								class="notice-reader__act notice-reader__act--done"
-								@tap="remind(user)"
-							>已提醒 {{ remindedAt(user.id) }}</text>
-							<text v-else class="notice-reader__act" @tap="remind(user)">提醒</text>
-						</view>
-						<view v-if="!unreadMembers.length" class="notice-reader__empty">
-							<text class="notice-reader__empty-text">所有成员都已确认</text>
-						</view>
-						<view v-else-if="remindedCount" class="notice-reader__note">
-							<text class="notice-reader__note-text">已单独提醒 {{ remindedCount }} 位成员，点头像右侧标签可再次提醒</text>
-						</view>
-					</template>
-				</scroll-view>
-
-				<view class="notice-reader__foot">
-					<view class="notice-reader__btn" @tap="remindAllInGroup">
-						<text class="notice-reader__btn-text">{{ remindPanelLabel }}</text>
-					</view>
-				</view>
-			</view>
-		</view>
+		<qq-roster-sheet
+			:visible="readOpen"
+			:title="'群公告已读'"
+			:subtitle="`已读 ${readCount} 人 · 未读 ${unreadCount} 人`"
+			:tabs="[
+				{ key: 'read', label: `已读 ${readMembers.length}` },
+				{ key: 'unread', label: `未读 ${unreadMembers.length}` },
+			]"
+			:active-tab="readTab"
+			:members="readTab === 'read' ? readMembers : unreadMembers"
+			:state-text="readTab === 'read' ? '已读' : '还没确认'"
+			:sub-of="readerSub"
+			:action-of="readerAction"
+			:action-done-of="readerActionDone"
+			:note="
+				readTab === 'read'
+					? readCount > readMembers.length
+						? `列表仅展示有资料的成员，其余 ${readCount - readMembers.length} 人按模拟计数`
+						: ''
+					: unreadMembers.length && remindedCount
+						? `已单独提醒 ${remindedCount} 位成员，点右侧标签可再次提醒`
+						: ''
+			"
+			:empty-text="readTab === 'read' ? '暂无成员确认已读' : '所有成员都已确认'"
+			:footer-text="remindPanelLabel"
+			accent="#12B7F5"
+			@tab-change="readTab = $event === 'unread' ? 'unread' : 'read'"
+			@member-action="onReaderAction"
+			@footer="remindAllInGroup"
+			@close="readOpen = false"
+		/>
 
 		<view class="notice-footer">
 			<view class="notice-btn" :class="{ 'notice-btn--done': acknowledged }" @tap="toggleAck">
@@ -606,319 +586,6 @@
 		margin-left: 8px;
 		font-size: 10px;
 		color: #12b7f5;
-	}
-
-	.notice-reader-mask {
-		position: fixed;
-		left: 50%;
-		top: 0;
-		bottom: 0;
-		z-index: 12110;
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		width: 100%;
-		max-width: 430px;
-		transform: translateX(-50%);
-		background-color: rgba(0, 0, 0, 0.42);
-	}
-
-	.notice-reader {
-		display: flex;
-		flex-direction: column;
-		width: 100%;
-		max-height: 74vh;
-		overflow: hidden;
-		box-sizing: border-box;
-		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
-		border-radius: 16px 16px 0 0;
-		background-color: var(--qq-card);
-	}
-
-	.notice-reader__title-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.notice-reader__title {
-		font-size: 16px;
-		font-weight: 600;
-		color: var(--qq-text);
-	}
-
-	.notice-reader__close {
-		font-size: 12px;
-		color: var(--qq-text-3);
-	}
-
-	.notice-reader__sub {
-		margin-top: 4px;
-		font-size: 11px;
-		color: var(--qq-text-4);
-	}
-
-	.notice-reader__tabs {
-		display: flex;
-		gap: 8px;
-		margin-top: 12px;
-	}
-
-	.notice-reader__tab {
-		padding: 5px 12px;
-		border-radius: 13px;
-		background-color: var(--qq-card-2);
-	}
-
-	.notice-reader__tab--on {
-		background-color: rgba(18, 183, 245, 0.12);
-	}
-
-	.notice-reader__tab-text {
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
-
-	.notice-reader__tab--on .notice-reader__tab-text {
-		font-weight: 600;
-		color: #12b7f5;
-	}
-
-	.notice-reader__list {
-		flex: 1;
-		height: 0;
-		min-height: 80px;
-		margin-top: 8px;
-		overflow: hidden;
-	}
-
-	.notice-reader__row {
-		display: flex;
-		align-items: center;
-		padding: 9px 0;
-		border-bottom: 1px solid var(--qq-line);
-	}
-
-	.notice-reader__row:last-child {
-		border-bottom: none;
-	}
-
-	.notice-reader__info {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 2px;
-		margin-left: 10px;
-		min-width: 0;
-	}
-
-	.notice-reader__name {
-		font-size: 13px;
-		color: var(--qq-text);
-	}
-
-	.notice-reader__meta {
-		font-size: 10px;
-		color: var(--qq-text-4);
-	}
-
-	.notice-reader__state {
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
-
-	.notice-reader__act {
-		padding: 4px 10px;
-		border-radius: 11px;
-		font-size: 11px;
-		color: #12b7f5;
-		background-color: rgba(18, 183, 245, 0.1);
-	}
-
-	.notice-reader__act--done {
-		color: var(--qq-text-3);
-		background-color: var(--qq-card-2);
-	}
-
-	.notice-reader__empty {
-		padding: 26px 0;
-		text-align: center;
-	}
-
-	.notice-reader__empty-text {
-		font-size: 11px;
-		color: var(--qq-text-4);
-	}
-
-	.notice-reader__note {
-		padding: 10px 0 4px;
-	}
-
-	.notice-reader__note-text {
-		font-size: 10px;
-		line-height: 1.6;
-		color: var(--qq-text-4);
-	}
-
-	.notice-reader__foot {
-		flex: none;
-		margin-top: 10px;
-	}
-
-	.notice-reader__btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 40px;
-		border-radius: 20px;
-		background-color: rgba(18, 183, 245, 0.1);
-	}
-
-	.notice-reader__btn-text {
-		font-size: 13px;
-		font-weight: 600;
-		color: #12b7f5;
-	}
-
-	.notice-tip {
-		display: flex;
-		align-items: flex-start;
-		gap: 5px;
-		padding: 12px 4px 0;
-	}
-
-	.notice-tip__text {
-		flex: 1;
-		font-size: 10px;
-		line-height: 1.6;
-		color: var(--qq-text-4);
-	}
-
-	.notice-remind {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		margin-top: 10px;
-		padding: 7px 10px;
-		border-radius: 8px;
-		background-color: var(--qq-card-2);
-	}
-
-	.notice-remind__text {
-		font-size: 10px;
-		color: var(--qq-text-3);
-	}
-
-	.notice-tip__act {
-		flex: none;
-		padding: 2px 0 0 4px;
-		font-size: 10px;
-		color: #12b7f5;
-	}
-
-	.notice-edit-mask {
-		position: fixed;
-		left: 50%;
-		top: 0;
-		bottom: 0;
-		z-index: 12100;
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		width: 100%;
-		max-width: 430px;
-		transform: translateX(-50%);
-		background-color: rgba(0, 0, 0, 0.42);
-	}
-
-	.notice-edit {
-		width: 100%;
-		box-sizing: border-box;
-		padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
-		border-radius: 16px 16px 0 0;
-		background-color: var(--qq-card);
-	}
-
-	.notice-edit__head {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.notice-edit__title {
-		font-size: 16px;
-		font-weight: 600;
-		color: var(--qq-text);
-	}
-
-	.notice-edit__sub {
-		font-size: 11px;
-		line-height: 16px;
-		color: var(--qq-text-3);
-	}
-
-	.notice-edit__input {
-		width: 100%;
-		height: 132px;
-		margin-top: 12px;
-		padding: 11px 12px;
-		box-sizing: border-box;
-		border-radius: 10px;
-		background-color: var(--qq-card-2);
-		font-size: 13px;
-		line-height: 20px;
-		color: var(--qq-text);
-	}
-
-	.notice-edit__placeholder {
-		color: var(--qq-text-4);
-	}
-
-	.notice-edit__meta {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		margin-top: 7px;
-	}
-
-	.notice-edit__hint {
-		font-size: 10px;
-		color: var(--qq-text-4);
-	}
-
-	.notice-edit__count {
-		font-size: 10px;
-		color: var(--qq-text-4);
-	}
-
-	.notice-edit__btns {
-		display: flex;
-		gap: 10px;
-		margin-top: 14px;
-	}
-
-	.notice-edit__btn {
-		flex: 1;
-		height: 42px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border-radius: 10px;
-		background-color: var(--qq-card-2);
-	}
-
-	.notice-edit__btn--primary {
-		background-color: #12b7f5;
-	}
-
-	.notice-edit__btn-text {
-		font-size: 14px;
-		font-weight: 500;
-		color: var(--qq-text-2);
-	}
-
-	.notice-edit__btn-text--primary {
-		color: #ffffff;
 	}
 
 	.notice-footer {

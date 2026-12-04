@@ -326,83 +326,39 @@
 		<text class="vote-footer">群投票为本地演示数据</text>
 
 		<!-- 参与情况 -->
-		<view v-if="partOpen" class="vote-part-mask" @tap="closePart">
-			<view class="vote-part" @tap.stop>
-				<view class="vote-part__head">
-					<text class="vote-part__title">投票参与情况</text>
-					<text class="vote-part__close" @tap="closePart">关闭</text>
-				</view>
-				<text class="vote-part__name">{{ partVote ? partVote.title : '' }}</text>
-				<text v-if="partVote" class="vote-part__sub">
-					已投票 {{ votedCountOf(partVote) }} 人 · 未投票 {{ pendingCountOf(partVote) }} 人
-				</text>
-				<view class="vote-part__tabs">
-					<view
-						class="vote-part__tab"
-						:class="{ 'vote-part__tab--on': partTab === 'voted' }"
-						@tap="partTab = 'voted'"
-					>
-						<text class="vote-part__tab-text">已投票 {{ partVote ? votedCountOf(partVote) : 0 }}</text>
-					</view>
-					<view
-						class="vote-part__tab"
-						:class="{ 'vote-part__tab--on': partTab === 'pending' }"
-						@tap="partTab = 'pending'"
-					>
-						<text class="vote-part__tab-text">未投票 {{ partVote ? pendingCountOf(partVote) : 0 }}</text>
-					</view>
-				</view>
-				<scroll-view scroll-y class="vote-part__list">
-					<template v-if="partTab === 'voted'">
-						<view v-for="user in partVotedMembers" :key="user.id" class="vote-part__row">
-							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
-							<view class="vote-part__info">
-								<text class="vote-part__user">{{ user.name }}</text>
-								<text v-if="user.id === 'me'" class="vote-part__hint">我</text>
-							</view>
-							<text class="vote-part__state">已投票</text>
-						</view>
-						<view v-if="!partVotedMembers.length" class="vote-part__empty">
-							<text class="vote-part__empty-text">还没有成员投票</text>
-						</view>
-						<view
-							v-if="partVote && votedCountOf(partVote) > partVotedMembers.length"
-							class="vote-part__note"
-						>
-							<text class="vote-part__note-text">
-								列表仅展示有资料的成员，其余 {{ votedCountOf(partVote) - partVotedMembers.length }} 人按票数模拟
-							</text>
-						</view>
-					</template>
-					<template v-else>
-						<view v-for="user in partPendingMembers" :key="user.id" class="vote-part__row">
-							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
-							<view class="vote-part__info">
-								<text class="vote-part__user">{{ user.name }}</text>
-								<text v-if="user.id === 'me'" class="vote-part__hint">我</text>
-							</view>
-							<text class="vote-part__state">未投票</text>
-						</view>
-						<view v-if="!partPendingMembers.length" class="vote-part__empty">
-							<text class="vote-part__empty-text">所有成员都已投票</text>
-						</view>
-						<view
-							v-else-if="partVote && pendingCountOf(partVote) > partPendingMembers.length"
-							class="vote-part__note"
-						>
-							<text class="vote-part__note-text">
-								列表仅展示有资料的成员，其余 {{ pendingCountOf(partVote) - partPendingMembers.length }} 人按模拟计数
-							</text>
-						</view>
-					</template>
-				</scroll-view>
-				<view class="vote-part__foot">
-					<view class="vote-part__btn" @tap="remindPendingVoters">
-						<text class="vote-part__btn-text">在群里提醒未投票成员</text>
-					</view>
-				</view>
-			</view>
-		</view>
+		<qq-roster-sheet
+			:visible="partOpen"
+			:title="'投票参与情况'"
+			:subtitle="
+				partVote
+					? `已投票 ${votedCountOf(partVote)} 人 · 未投票 ${pendingCountOf(partVote)} 人`
+					: ''
+			"
+			:tabs="[
+				{ key: 'voted', label: `已投票 ${partVote ? votedCountOf(partVote) : 0}` },
+				{ key: 'pending', label: `未投票 ${partVote ? pendingCountOf(partVote) : 0}` },
+			]"
+			:active-tab="partTab"
+			:members="partTab === 'voted' ? partVotedMembers : partPendingMembers"
+			:state-text="partTab === 'voted' ? '已投票' : '未投票'"
+			:note="
+				partVote && partTab === 'voted' && votedCountOf(partVote) > partVotedMembers.length
+					? `列表仅展示有资料的成员，其余 ${votedCountOf(partVote) - partVotedMembers.length} 人按票数模拟`
+					: partVote && partTab === 'pending' && partPendingMembers.length && pendingCountOf(partVote) > partPendingMembers.length
+						? `列表仅展示有资料的成员，其余 ${pendingCountOf(partVote) - partPendingMembers.length} 人按模拟计数`
+						: ''
+			"
+			:empty-text="partTab === 'voted' ? '还没有成员投票' : '所有成员都已投票'"
+			footer-text="在群里提醒未投票成员"
+			accent="#12B7F5"
+			@tab-change="partTab = $event === 'pending' ? 'pending' : 'voted'"
+			@footer="remindPendingVoters"
+			@close="closePart"
+		>
+			<template #header>
+				<text v-if="partVote" class="vote-part__name">{{ partVote.title }}</text>
+			</template>
+		</qq-roster-sheet>
 
 		<!-- 发起投票 -->
 		<view v-if="createShow" class="vote-mask" @tap="closeCreate">
@@ -1125,171 +1081,12 @@
 		color: #12b7f5;
 	}
 
-	.vote-part-mask {
-		position: fixed;
-		left: 50%;
-		top: 0;
-		bottom: 0;
-		z-index: 12110;
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		width: 100%;
-		max-width: 430px;
-		transform: translateX(-50%);
-		background-color: rgba(0, 0, 0, 0.42);
-	}
-
-	.vote-part {
-		display: flex;
-		flex-direction: column;
-		width: 100%;
-		max-height: 74vh;
-		overflow: hidden;
-		box-sizing: border-box;
-		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
-		border-radius: 16px 16px 0 0;
-		background-color: var(--qq-card);
-	}
-
-	.vote-part__head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.vote-part__title {
-		font-size: 16px;
-		font-weight: 600;
-		color: var(--qq-text);
-	}
-
-	.vote-part__close {
-		font-size: 12px;
-		color: var(--qq-text-3);
-	}
-
 	.vote-part__name {
 		margin-top: 10px;
 		font-size: 14px;
 		font-weight: 500;
 		line-height: 1.45;
 		color: var(--qq-text);
-	}
-
-	.vote-part__sub {
-		margin-top: 5px;
-		font-size: 10.5px;
-		color: var(--qq-text-4);
-	}
-
-	.vote-part__tabs {
-		display: flex;
-		gap: 8px;
-		margin-top: 12px;
-	}
-
-	.vote-part__tab {
-		padding: 5px 12px;
-		border-radius: 13px;
-		background-color: var(--qq-card-2);
-	}
-
-	.vote-part__tab--on {
-		background-color: rgba(18, 183, 245, 0.12);
-	}
-
-	.vote-part__tab-text {
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
-
-	.vote-part__tab--on .vote-part__tab-text {
-		font-weight: 600;
-		color: #12b7f5;
-	}
-
-	.vote-part__list {
-		flex: 1;
-		height: 0;
-		min-height: 80px;
-		margin-top: 8px;
-		overflow: hidden;
-	}
-
-	.vote-part__row {
-		display: flex;
-		align-items: center;
-		padding: 9px 0;
-		border-bottom: 1px solid var(--qq-line);
-	}
-
-	.vote-part__row:last-child {
-		border-bottom: none;
-	}
-
-	.vote-part__info {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 2px;
-		margin-left: 10px;
-		min-width: 0;
-	}
-
-	.vote-part__user {
-		font-size: 13px;
-		color: var(--qq-text);
-	}
-
-	.vote-part__hint {
-		font-size: 10px;
-		color: var(--qq-text-4);
-	}
-
-	.vote-part__state {
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
-
-	.vote-part__empty {
-		padding: 26px 0;
-		text-align: center;
-	}
-
-	.vote-part__empty-text {
-		font-size: 11px;
-		color: var(--qq-text-4);
-	}
-
-	.vote-part__note {
-		padding: 10px 0 4px;
-	}
-
-	.vote-part__note-text {
-		font-size: 10px;
-		line-height: 1.6;
-		color: var(--qq-text-4);
-	}
-
-	.vote-part__foot {
-		flex: none;
-		margin-top: 10px;
-	}
-
-	.vote-part__btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 40px;
-		border-radius: 20px;
-		background-color: rgba(18, 183, 245, 0.1);
-	}
-
-	.vote-part__btn-text {
-		font-size: 13px;
-		font-weight: 600;
-		color: #12b7f5;
 	}
 
 	@media (max-width: 380px) {
