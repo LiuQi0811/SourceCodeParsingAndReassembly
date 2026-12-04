@@ -14,7 +14,9 @@
 		groupTodosOf,
 		groupVotesOf,
 		leaveGroup,
+		markReminded,
 		qqStore,
+		remindOneMember,
 		removeConversation,
 	} from '@/qq/store'
 	import {
@@ -87,41 +89,95 @@
 	const checkedToday = computed(() => groupCheckinTodayCount(convId.value))
 	const checkin = computed(() => groupCheckinOf(convId.value))
 
+	/** 一行里只有一件、且负责人不是自己时，才在行尾给一个直接催办的口子 */
+	type OwnerNudge = {
+		userId: string
+		sentence: string
+		topic: string
+		label: string
+		remind: { kind: 'todo' | 'vote' | 'album' | 'checkin'; itemId?: string }
+		markId: string
+	}
+	type OwnerRow = {
+		key: string
+		label: string
+		names: string
+		mine: boolean
+		go: () => void
+		nudge?: OwnerNudge
+	}
+
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
 	const owners = computed(() => {
 		const nameOf = (id: string) => (id === 'me' ? '我' : findUserOrNull(id)?.name || '')
-		const rows: { key: string; label: string; names: string; mine: boolean; go: () => void }[] = []
+		const rows: OwnerRow[] = []
 		const todos = groupTodosOf(convId.value).filter((t) => t.assigneeId && !t.joined)
 		if (todos.length) {
 			const names = [...new Set(todos.map((t) => nameOf(t.assigneeId!)))]
+			const single = todos.length === 1 ? todos[0] : null
 			rows.push({
 				key: 'todo',
 				label: '群待办',
 				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
 				mine: todos.some((t) => t.assigneeId === 'me'),
 				go: () => goGroupTodo(convId.value),
+				nudge:
+					single && single.assigneeId !== 'me'
+						? {
+								userId: single.assigneeId!,
+								sentence: `请尽快完成群待办：${single.title}`,
+								topic: `todo:${single.id}`,
+								label: '群待办',
+								remind: { kind: 'todo', itemId: single.id },
+								markId: single.id,
+							}
+						: undefined,
 			})
 		}
 		const votes = groupVotesOf(convId.value).filter((v) => v.assigneeId && !v.closed)
 		if (votes.length) {
 			const names = [...new Set(votes.map((v) => nameOf(v.assigneeId!)))]
+			const single = votes.length === 1 ? votes[0] : null
 			rows.push({
 				key: 'vote',
 				label: '群投票',
 				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
 				mine: votes.some((v) => v.assigneeId === 'me'),
 				go: () => goGroupVote(convId.value),
+				nudge:
+					single && single.assigneeId !== 'me'
+						? {
+								userId: single.assigneeId!,
+								sentence: `记得来投一票：${single.title}`,
+								topic: `vote:${single.id}`,
+								label: '群投票',
+								remind: { kind: 'vote', itemId: single.id },
+								markId: single.id,
+							}
+						: undefined,
 			})
 		}
 		const albums = groupAlbumsOf(convId.value).filter((a) => a.assigneeId)
 		if (albums.length) {
 			const names = [...new Set(albums.map((a) => nameOf(a.assigneeId!)))]
+			const single = albums.length === 1 ? albums[0] : null
 			rows.push({
 				key: 'album',
 				label: '群相册',
 				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
 				mine: albums.some((a) => a.assigneeId === 'me'),
 				go: () => goGroupAlbum(convId.value),
+				nudge:
+					single && single.assigneeId !== 'me'
+						? {
+								userId: single.assigneeId!,
+								sentence: `记得给相册传点照片：${single.name}`,
+								topic: `album:${single.id}`,
+								label: '群相册',
+								remind: { kind: 'album', itemId: single.id },
+								markId: single.id,
+							}
+						: undefined,
 			})
 		}
 		const checkinOwner = groupCheckinOf(convId.value).assigneeId
@@ -132,10 +188,40 @@
 				names: `${nameOf(checkinOwner)} 负责`,
 				mine: checkinOwner === 'me',
 				go: () => goGroupCheckin(convId.value),
+				nudge:
+					checkinOwner !== 'me'
+						? {
+								userId: checkinOwner,
+								sentence: '今天的签到交给你盯了，记得催大家打卡',
+								topic: 'checkin:' + new Date().toDateString(),
+								label: '群签到',
+								remind: { kind: 'checkin' },
+								markId: convId.value,
+							}
+						: undefined,
 			})
 		}
 		return rows
 	})
+
+	/** 卡片行尾的「催他」：只催这一行的负责人，冷却与各详情页共用同一套 topic */
+	function nudgeOwner(row: OwnerRow) {
+		const n = row.nudge
+		if (!n) return
+		const user = findUserOrNull(n.userId)
+		if (!user) return
+		const out = remindOneMember(convId.value, n.userId, n.sentence, n.topic, n.label, n.remind)
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded(n.remind.kind, n.markId, n.userId)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
 
 	/** 自己负责的待办里已经过截止的数量，卡片右上角顺带提醒 */
 	const myOverdueCount = computed(
@@ -409,6 +495,9 @@
 				<text class="group-cell__value" :class="{ 'group-cell__value--mine': row.mine }">
 					{{ row.names }}
 				</text>
+				<view v-if="row.nudge" class="group-cell__nudge" @tap.stop="nudgeOwner(row)">
+					<text class="group-cell__nudge-text">催他</text>
+				</view>
 				<tn-icon name="right" size="13px" color="#C9CDD4" />
 			</view>
 		</view>
@@ -873,6 +962,22 @@
 	.group-cell__value--mine {
 		font-weight: 600;
 		color: #32c48d;
+	}
+
+	.group-cell__nudge {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		height: 15px;
+		padding: 0 7px;
+		border-radius: 8px;
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.group-cell__nudge-text {
+		font-size: 10px;
+		line-height: 15px;
+		color: #12b7f5;
 	}
 
 	.group-quit {
