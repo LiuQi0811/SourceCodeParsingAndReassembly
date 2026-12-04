@@ -67,6 +67,8 @@ interface PersistedState {
 	groupAlbums: QQGroupAlbum[]
 	groupCheckins: Record<string, QQGroupCheckin>
 	groupFiles: Record<string, QQGroupFile[]>
+	/** 逐人催办的 10 分钟冷却（键：会话:成员:事项 → 毫秒时间戳） */
+	remindStamps?: Record<string, number>
 	devices: QQDevice[]
 	setting: {
 		notify: boolean
@@ -112,6 +114,7 @@ function makeSnapshot(): PersistedState {
 		groupAlbums: qqStore.groupAlbums,
 		groupCheckins: qqStore.groupCheckins,
 		groupFiles: qqStore.groupFiles,
+		remindStamps: { ...qqStore.remindStamps },
 		devices: qqStore.devices,
 		setting: {
 			notify: qqStore.setting.notify,
@@ -173,6 +176,12 @@ function restorePersistedState() {
 			if (user.gender === 'male' || user.gender === 'female') qqStore.user.gender = user.gender
 		}
 
+		if (saved.remindStamps && typeof saved.remindStamps === 'object') {
+			Object.keys(qqStore.remindStamps).forEach((key) => delete qqStore.remindStamps[key])
+			Object.entries(saved.remindStamps).forEach(([key, value]) => {
+				if (typeof value === 'number') qqStore.remindStamps[key] = value
+			})
+		}
 		replaceArray(qqStore.contacts, saved.contacts)
 		if (Array.isArray(saved.contactGroups)) replaceArray(qqStore.contactGroups, saved.contactGroups)
 		replaceArray(qqStore.conversations, saved.conversations)

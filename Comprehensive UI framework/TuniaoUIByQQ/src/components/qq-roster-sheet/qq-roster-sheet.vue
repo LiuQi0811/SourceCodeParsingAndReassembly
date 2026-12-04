@@ -34,6 +34,7 @@
 			note?: string
 			emptyText?: string
 			footerText?: string
+			altText?: string
 			accent?: string
 			zIndex?: number
 		}>(),
@@ -43,6 +44,7 @@
 			note: '',
 			emptyText: '暂无成员',
 			footerText: '',
+			altText: '',
 			subOf: undefined,
 			actionOf: undefined,
 			actionDoneOf: undefined,
@@ -55,6 +57,7 @@
 		(e: 'close'): void
 		(e: 'tab-change', key: string): void
 		(e: 'footer'): void
+		(e: 'alt'): void
 		(e: 'member-action', member: RosterMember): void
 	}>()
 
@@ -118,6 +121,9 @@
 			</scroll-view>
 
 			<view v-if="footerText" class="roster-foot">
+				<view v-if="altText" class="roster-alt" @tap="emit('alt')">
+					<text class="roster-alt__text">{{ altText }}</text>
+				</view>
 				<view class="roster-btn" @tap="emit('footer')">
 					<text class="roster-btn__text">{{ footerText }}</text>
 				</view>
@@ -289,6 +295,19 @@
 	.roster-foot {
 		flex: none;
 		margin-top: 10px;
+	}
+
+	.roster-alt {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 26px;
+		margin-bottom: 6px;
+	}
+
+	.roster-alt__text {
+		font-size: 12px;
+		color: var(--roster-accent);
 	}
 
 	.roster-btn {

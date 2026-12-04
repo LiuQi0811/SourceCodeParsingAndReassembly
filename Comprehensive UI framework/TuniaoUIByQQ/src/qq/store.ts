@@ -91,6 +91,8 @@ export const qqStore = reactive({
 	// 从聊天记录页返回时要定位的消息
 	focusConvId: '',
 	focusMessageId: '',
+	// 逐人催办的 10 分钟冷却记录（键：会话:成员:事项），跟随快照持久化
+	remindStamps: {} as Record<string, number>,
 	// 群管理状态（管理员 / 已移出成员 / 全员禁言 / 入群审批）
 	groupMeta: {} as Record<string, QQGroupMeta>,
 	// 群互动：待办 / 投票 / 相册 / 签到
@@ -492,20 +494,24 @@ function atMembersInGroup(
 	return names.length
 }
 
-/** 单独催办的冷却表：同一群、同一件事、同一个人 10 分钟内只 @ 一次 */
-const remindStamps = new Map<string, number>()
+/** 单独催办的冷却表：同一群、同一件事、同一个人 10 分钟内只 @ 一次；存进状态里，刷新后仍然有效 */
+function remindStampMap(): Record<string, number> {
+	if (!qqStore.remindStamps) qqStore.remindStamps = {}
+	return qqStore.remindStamps
+}
+
 const REMIND_COOLDOWN_MS = 10 * 60 * 1000
 
 export type RemindOutcome = 'sent' | 'self' | 'repeat' | 'missing'
 
 /** 同一群、同一件事、同一个人是否还在 10 分钟冷却里 */
 function isRemindCooling(convId: string, userId: string, topic: string) {
-	const last = remindStamps.get(`${convId}:${userId}:${topic}`) || 0
+	const last = remindStampMap()[`${convId}:${userId}:${topic}`] || 0
 	return Date.now() - last < REMIND_COOLDOWN_MS
 }
 
 function stampRemind(convId: string, userId: string, topic: string) {
-	remindStamps.set(`${convId}:${userId}:${topic}`, Date.now())
+	remindStampMap()[`${convId}:${userId}:${topic}`] = Date.now()
 }
 
 export type RemindKind = 'notice' | 'todo' | 'vote' | 'album' | 'checkin'
@@ -521,7 +527,7 @@ export function remindTopicOf(kind: RemindKind, itemId?: string) {
 export function coolingRemindIds(convId: string, kind: RemindKind, itemId?: string) {
 	const topic = remindTopicOf(kind, itemId)
 	const ids: string[] = []
-	for (const key of remindStamps.keys()) {
+	for (const key of Object.keys(remindStampMap())) {
 		const prefix = `${convId}:`
 		if (!key.startsWith(prefix) || !key.endsWith(`:${topic}`)) continue
 		const userId = key.slice(prefix.length, key.length - topic.length - 1)
@@ -590,22 +596,21 @@ export function markNoticeReminded(convId: string, userId: string) {
 /** 在群里 @ 指定成员，催他们看群公告 */
 export function remindNoticeMembers(convId: string, userIds: string[]) {
 	const conv = findConversation(convId)
-	if (!conv || conv.type !== 'group') return false
+	if (!conv || conv.type !== 'group') return 0
 	const eligible = userIds.filter((id) => id !== 'me' && !isRemindCooling(convId, id, 'notice')).slice(0, 5)
+	if (!eligible.length) return 0
 	eligible.forEach((id) => stampRemind(convId, id, 'notice'))
 	const names = eligible.flatMap((id) => {
 		const user = findUserOrNull(id)
 		return user ? [user.name] : []
 	})
-	if (!atMembersInGroup(convId, names, '请查看群公告并确认已读。', '群公告', { kind: 'notice' })) return false
+	if (!atMembersInGroup(convId, names, '请查看群公告并确认已读。', '群公告', { kind: 'notice' })) return 0
 	const remindMap = { ...(conv.noticeRemindMap || {}) }
-	userIds
-		.filter((id) => id !== 'me')
-		.forEach((id) => {
-			if (names.includes(findUser(id).name)) remindMap[id] = nowTime()
-		})
+	eligible.forEach((id) => {
+		remindMap[id] = nowTime()
+	})
 	conv.noticeRemindMap = remindMap
-	return true
+	return eligible.length
 }
 
 /** 标记或取消本人已读当前版本群公告 */

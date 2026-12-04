@@ -8,7 +8,9 @@
 		findUserOrNull,
 		groupMetaOf,
 		knownUsersOf,
+		coolingRemindIds,
 		remindAllNotice,
+		remindNoticeMembers,
 		remindOneMember,
 		markNoticeReminded,
 		remindSummary,
@@ -176,12 +178,31 @@
 		conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
 	)
 	const remindLabel = computed(() => (reminded.value ? '再次提醒' : '提醒全体'))
-	const remindPanelLabel = computed(() =>
-		reminded.value ? '再次提醒全体成员' : '在群里提醒全体成员'
-	)
+	/** 底部主按钮：按未读人数与 10 分钟冷却，说清这次能 @ 几个人 */
+	function remindPanelLabel() {
+		const cooling = coolingRemindIds(convId.value, 'notice')
+		const rest = unreadMembers.value.filter((user) => !cooling.includes(user.id)).length
+		if (!rest) return '这些人 10 分钟内都催过了'
+		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
+		return `在群里提醒 ${rest} 人`
+	}
+
+	/** 小字入口：仍然保留 @全体成员 这条更重的提醒 */
+	const remindAllLabel = computed(() => (reminded.value ? '再次 @全体成员' : '改为 @全体成员'))
 
 	/** 3 秒内连点视为误触，避免刷屏 */
 	let lastRemindAt = 0
+
+	/** 未读页底部批量：一次 @ 未读里的 5 个人，走逐人冷却 */
+	function remindUnreadInGroup() {
+		const count = remindNoticeMembers(convId.value, unreadMembers.value.map((user) => user.id))
+		if (!count) {
+			uni.showToast({ title: '这些成员 10 分钟内都催过了', icon: 'none' })
+			return
+		}
+		readOpen.value = false
+		uni.showToast({ title: `已在群里 @${count} 位未读成员`, icon: 'none' })
+	}
 
 	/** 在群里发 @全体成员 提醒查看公告，落到聊天页与消息列表预览 */
 	function remindAllInGroup() {
@@ -377,12 +398,14 @@
 						: ''
 			"
 			:empty-text="readTab === 'read' ? '暂无成员确认已读' : '所有成员都已确认'"
-			:footer-text="remindPanelLabel"
+			:footer-text="remindPanelLabel()"
+			:alt-text="remindAllLabel"
 			:meta-text="remindMeta"
 			accent="#12B7F5"
 			@tab-change="readTab = $event === 'unread' ? 'unread' : 'read'"
 			@member-action="onReaderAction"
-			@footer="remindAllInGroup"
+			@footer="remindUnreadInGroup"
+			@alt="remindAllInGroup"
 			@close="readOpen = false"
 		/>
 

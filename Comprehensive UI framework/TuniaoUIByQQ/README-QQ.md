@@ -875,6 +875,7 @@ src/
 336. 催办消息能点回去：`QQMessage` 新增 `remind?: { kind: 'notice'|'todo'|'vote'|'album'|'checkin'; itemId?: string }`，`atMembersInGroup` / `remindOneMember` 多收一个 `remind` 参数并写进消息，五条链路的批量与逐人调用点分别传 `{kind:'notice'}`、`{kind:'todo', itemId}`、`{kind:'vote', itemId}`、`{kind:'album', itemId}`、`{kind:'checkin'}`。聊天页 text 气泡加 `@tap="openRemindTarget(msg)"`，气泡底部出现一行「点击查看名单 ›」（自己发的用 82% 白，别人 @ 我用主色），点了按 kind 跳到对应页面并带上 `open` 查询：公告 `&open=unread`、签到 `&open=pending`、待办/投票/相册 `&open=<itemId>`。五个页面在 `onLoad` 读 `options.open` 自动开面板并切到「未读 / 未签到 / 未完成 / 未投票 / 未上传」那一页，不用再自己找入口。
 337. 批量催办也守冷却：`store.ts` 抽出 `isRemindCooling / stampRemind`（同一群 + 同一件事 + 同一人 10 分钟），`remindOneMember` 改走这两个函数，五个批量函数（公告按 id 列表、待办/投票/相册/签到按待办名单）先按 topic（`notice` / `todo:<id>` / `vote:<id>` / `album:<id>` / `checkin:<日期>`）过滤掉 10 分钟内已催过的人再取前 5 个，发出去后逐个打点；批量发成功时还会给每位被 @ 的人补一条 `markReminded`，所以面板行尾跟着变「已提醒 HH:mm」、概况行人数也一起涨。全部都在冷却时批量返回 0，页面的 toast 由「没有可提醒的成员」换成「这些成员 10 分钟内都催过了」。
 338. 底部批量按钮会报数：`store.ts` 新增 `RemindKind`、`remindTopicOf(kind, itemId)`（签到按自然日生成 topic）和 `coolingRemindIds(convId, kind, itemId)`，把某件事当前还在 10 分钟冷却里的成员 id 列出来。签到/待办/投票/相册四页据此算出「还有几个人没被催过」，把原来写死的 `footer-text` 换成 `footerLabel()`：剩余多于 5 人显示 `在群里提醒 5 人（还剩 12 人）`，5 人以内显示实际人数，全员都在冷却里则直接变 `这些人 10 分钟内都催过了`，不必点一下才知道没得催。
+339. 公告也走逐人批量，冷却还能活过刷新：`remindNoticeMembers` 改成返回人数（内部同样按 10 分钟冷却过滤、取前 5、写 `noticeRemindMap`），公告未读面板的底部主按钮换成「在群里提醒 N 人（还剩 M 人）」，原来的 @全体成员 降级成按钮上方的 12px 小字入口「改为 @全体成员 / 再次 @全体成员」（`qq-roster-sheet` 新增 `altText` prop 与 `alt` 事件）。同时把冷却表从模块内存的 `Map` 搬进 `qqStore.remindStamps`（键 `会话:成员:事项` → 毫秒时间戳）并纳入 `persist.ts` 快照，刷新后冷却仍然有效——之前刷新就「忘掉」冷却、按钮重新报满额，和行尾「已提醒」自相矛盾。
 
 
 
@@ -892,6 +893,14 @@ src/
 
 
 
+
+### 公告逐人批量与冷却持久化回归（AE229）
+
+- 公告未读页（13 人）：主按钮 `在群里提醒 5 人（还剩 13 人）`，上方小字 `改为 @全体成员`；点主按钮 → 群消息 `@林嘉禾 @严思远 @李知夏 @方予安 @宋清和`、toast「已在群里 @5 位未读成员」、面板关闭，`remindStamps` 5 条。
+- 刷新重进：按钮变 `在群里提醒 5 人（还剩 8 人）`（冷却已从快照恢复），概况行 `已催 5 人`；再批量一次 → 8 条 stamp、按钮 `在群里提醒 3 人`；第三次刷新仍显示 3 人。
+- 小字入口：点 `改为 @全体成员` → 消息 `@全体成员 请查看最新群公告…`、`mentionsAll=true`、面板关闭，与逐人批量互不影响。
+- 签到侧同样跨刷新有效：单点催林嘉禾后按钮 `5 人（还剩 8 人）`，刷新带 `open=pending` 直开，仍是 8 人、首行「已提醒 13:12」。
+- 375 深色（公告未读页）：面板 0/375、高 694，主按钮 `在群里提醒 2 人`（93×19）、小字 `改为 @全体成员` 均单行，`body.scrollWidth` 375。
 
 ### 批量按钮报数回归（AE228）
 
