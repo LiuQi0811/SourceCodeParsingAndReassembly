@@ -35,7 +35,7 @@
 	} from '@/qq/router'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
-	import { isOverdue } from '@/qq/group-due'
+	import { dueToday, isOverdue } from '@/qq/group-due'
 
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -111,6 +111,8 @@
 		nudgedAt?: string
 		/** 只有一件事、已过截止、又还没催过：行首点个红点并置顶 */
 		urgent?: boolean
+		/** 没人逾期，但有今天到点的事：橙点，比红点轻一档 */
+		soon?: boolean
 	}
 
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
@@ -128,6 +130,8 @@
 			// 行尾「催他」优先催急件；没有急件才退回「这条线只有一件」的旧规矩
 			const target = urgentTodo || single
 			const todoUrgent = !!urgentTodo
+			// 没有急件时，看有没有今天就要到点的
+			const todoSoon = !todoUrgent && todos.some((t) => !isOverdue(t.due) && dueToday(t.due))
 			// 刚催完急件后按钮会消失，但行尾的「已催 HH:MM」要留着，否则催没催过就看不出来了
 			const lateNudged = todos.find((t) => isOverdue(t.due) && (t.remindMap || {})[t.assigneeId!])
 			const todoNudgedAt = target
@@ -155,6 +159,7 @@
 						: undefined,
 				nudgedAt: todoNudgedAt,
 				urgent: todoUrgent,
+				soon: todoSoon,
 			})
 		}
 		const votes = groupVotesOf(convId.value).filter((v) => v.assigneeId && !v.closed)
@@ -540,6 +545,7 @@
 			</view>
 			<view v-for="row in owners" :key="row.key" class="group-cell" @tap="row.go">
 				<view v-if="row.urgent" class="group-cell__dot" />
+				<view v-else-if="row.soon" class="group-cell__dot group-cell__dot--soon" />
 				<text class="group-cell__label">{{ row.label }}</text>
 				<text
 					class="group-cell__value"
@@ -1047,6 +1053,10 @@
 		height: 6px;
 		border-radius: 50%;
 		background-color: rgb(250, 81, 81);
+	}
+
+	.group-cell__dot--soon {
+		background-color: rgb(255, 141, 26);
 	}
 
 	.group-cell__value--urgent {
