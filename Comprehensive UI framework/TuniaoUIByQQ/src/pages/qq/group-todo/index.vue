@@ -30,13 +30,16 @@
 	const todos = computed(() => groupTodosOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
-	const filter = ref<'all' | 'todo' | 'done' | 'mine'>('all')
-	const tabs = [
+	const filter = ref<'all' | 'todo' | 'done' | 'mine' | 'assigned'>('all')
+	const assignedCount = computed(() => todos.value.filter((t) => t.assigneeId === 'me').length)
+	// 「我负责的」只在真的接手过事项时出现，避免空标签占位
+	const tabs = computed(() => [
 		{ key: 'all', label: '全部' },
 		{ key: 'todo', label: '待完成' },
 		{ key: 'done', label: '已完成' },
 		{ key: 'mine', label: '我发起的' },
-	] as const
+		...(assignedCount.value ? [{ key: 'assigned', label: `我负责的 ${assignedCount.value}` }] : []),
+	])
 	const createShow = ref(false)
 	const todoAction = ref<QQGroupTodo | null>(null)
 	const deleteTodoTarget = ref<QQGroupTodo | null>(null)
@@ -70,6 +73,7 @@
 		if (filter.value === 'todo') return todos.value.filter((t) => !t.joined)
 		if (filter.value === 'done') return todos.value.filter((t) => t.joined)
 		if (filter.value === 'mine') return todos.value.filter((t) => t.creatorId === 'me')
+		if (filter.value === 'assigned') return todos.value.filter((t) => t.assigneeId === 'me')
 		return todos.value
 	})
 
@@ -147,6 +151,11 @@
 		return todo.assigneeId === 'me' ? '我' : findUser(todo.assigneeId).name
 	}
 	const detailAssignee = computed(() => assigneeNameOf(detail.value))
+	/** 指派给我时说「我负责」，说「指派给 我」很别扭 */
+	const assigneeChipOf = (todo: QQGroupTodo | null) => {
+		if (!todo || !todo.assigneeId) return ''
+		return todo.assigneeId === 'me' ? '我负责' : `指派给 ${assigneeNameOf(todo)}`
+	}
 	/** 负责人自己已经勾完了：卡片和详情都要说清「剩下的人还在等」 */
 	const detailAssigneeDone = computed(() => {
 		const todo = detail.value
@@ -432,7 +441,7 @@
 						<text class="todo-card__title">{{ todo.title }}</text>
 						<view v-if="todo.assigneeId" class="todo-card__assign">
 							<text
-								>指派给 {{ assigneeNameOf(todo) }}{{ assigneeDoneOf(todo) ? ' · 已完成' : '' }}</text
+								>{{ assigneeChipOf(todo) }}{{ assigneeDoneOf(todo) ? ' · 已完成' : '' }}</text
 							>
 						</view>
 						<view v-if="todo.creatorId === 'me'" class="todo-card__more" @tap.stop="onMore(todo)">
@@ -522,7 +531,7 @@
 						<text class="todo-detail__assign-text">
 							{{
 								detailAssignee
-									? `指派给 ${detailAssignee}${detailAssigneeDone ? ' · 已完成' : ''}`
+									? `${assigneeChipOf(detail)}${detailAssigneeDone ? ' · 已完成' : ''}`
 									: '指派给成员'
 							}}
 						</text>
@@ -748,16 +757,28 @@
 		align-items: center;
 		gap: 8px;
 		margin: 12px 12px 0;
+		/* 标签多到五个时窄屏会换行，这里改成横滑、不压缩文字 */
+		overflow-x: auto;
+		scrollbar-width: none;
+
+		&::-webkit-scrollbar {
+			display: none;
+		}
 	}
 
 	.todo-tab {
 		display: flex;
+		flex: 0 0 auto;
 		align-items: center;
 		justify-content: center;
 		height: 28px;
-		padding: 0 13px;
+		padding: 0 12px;
 		border-radius: 14px;
 		background-color: var(--qq-card);
+	}
+
+	.todo-tab__text {
+		white-space: nowrap;
 	}
 
 	.todo-tab--active {

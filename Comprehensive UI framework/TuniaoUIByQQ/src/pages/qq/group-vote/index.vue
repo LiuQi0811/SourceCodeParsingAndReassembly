@@ -30,11 +30,7 @@
 	const votes = computed(() => groupVotesOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
-	const tab = ref<'active' | 'closed'>('active')
-	const tabs = [
-		{ key: 'active', label: '进行中' },
-		{ key: 'closed', label: '已结束' },
-	] as const
+	const tab = ref<'active' | 'closed' | 'assigned'>('active')
 
 	const createShow = ref(false)
 	const endTarget = ref<QQGroupVote | null>(null)
@@ -63,7 +59,19 @@
 
 	const activeVotes = computed(() => votes.value.filter((v) => !v.closed))
 	const closedVotes = computed(() => votes.value.filter((v) => v.closed))
-	const shown = computed(() => (tab.value === 'active' ? activeVotes.value : closedVotes.value))
+	const assignedVotes = computed(() => votes.value.filter((v) => v.assigneeId === 'me'))
+	// 「我负责的」只有接手过投票才出现，避免空标签
+	const tabs = computed(() => [
+		{ key: 'active', label: '进行中' },
+		{ key: 'closed', label: '已结束' },
+		...(assignedVotes.value.length ? [{ key: 'assigned', label: '我负责的' }] : []),
+	])
+	const countOf = (key: string) =>
+		key === 'active' ? activeVotes.value.length : key === 'closed' ? closedVotes.value.length : assignedVotes.value.length
+	const shown = computed(() => {
+		if (tab.value === 'assigned') return assignedVotes.value
+		return tab.value === 'active' ? activeVotes.value : closedVotes.value
+	})
 
 	function selectTab(key: string) {
 		tab.value = key as typeof tab.value
@@ -179,6 +187,11 @@
 		const vote = partVote.value
 		if (!vote || !vote.assigneeId) return ''
 		return vote.assigneeId === 'me' ? '我' : findUser(vote.assigneeId).name
+	})
+	const partAssigneeChip = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return ''
+		return vote.assigneeId === 'me' ? '我负责' : `指派给 ${partAssignee.value}`
 	})
 	const partAssigneeVoted = computed(() => {
 		const vote = partVote.value
@@ -416,7 +429,7 @@
 				@tap="selectTab(item.key)"
 			>
 				<text class="vote-tab__text">{{ item.label }}</text>
-				<text class="vote-tab__count">{{ item.key === 'active' ? activeVotes.length : closedVotes.length }}</text>
+				<text class="vote-tab__count">{{ countOf(item.key) }}</text>
 			</view>
 		</view>
 
@@ -502,8 +515,10 @@
 		<qq-empty
 			v-else
 			icon="comment"
-			:title="tab === 'active' ? '还没有进行中的投票' : '还没有已结束的投票'"
-			sub="发起一个投票，听听大家的想法"
+			:title="
+				tab === 'active' ? '还没有进行中的投票' : tab === 'closed' ? '还没有已结束的投票' : '还没有你负责的投票'
+			"
+			sub="发起一个投票，听听大家的想法，也能在参与情况里指派负责人"
 			action-text="发起投票"
 			@action="openCreate"
 		/>
@@ -553,7 +568,7 @@
 					<text class="vote-part__assign-text">
 						{{
 							partAssignee
-								? `指派给 ${partAssignee}${partAssigneeVoted ? ' · 已投票' : ''}`
+								? `${partAssigneeChip}${partAssigneeVoted ? ' · 已投票' : ''}`
 								: '指派给成员'
 						}}
 					</text>
