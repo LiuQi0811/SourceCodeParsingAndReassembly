@@ -18,8 +18,10 @@
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 
 	const convId = ref('c3')
+	const remindTick = useRemindTick()
 	const conv = computed(() => findConversation(convId.value))
 	const state = computed(() => groupCheckinOf(convId.value))
 	const pop = ref(false)
@@ -186,6 +188,8 @@
 
 	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
 	function footerLabel() {
+		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
+		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'checkin', '')
 		const rest = pendingMembers.value.filter((user) => !cooling.includes(user.id)).length
 		if (!rest) return '这些人 10 分钟内都催过了'

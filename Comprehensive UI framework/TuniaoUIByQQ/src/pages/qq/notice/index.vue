@@ -18,8 +18,10 @@
 		updateGroupNotice,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 
 	const convId = ref('c3')
+	const remindTick = useRemindTick()
 	const acknowledged = computed(() => (conv.value?.noticeReadIds || []).includes('me'))
 	const likes = ref(12)
 	const liked = ref(false)
@@ -180,6 +182,8 @@
 	const remindLabel = computed(() => (reminded.value ? '再次提醒' : '提醒全体'))
 	/** 底部主按钮：按未读人数与 10 分钟冷却，说清这次能 @ 几个人 */
 	function remindPanelLabel() {
+		// 冷却到点后按钮人数要自己变
+		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'notice')
 		const rest = unreadMembers.value.filter((user) => !cooling.includes(user.id)).length
 		if (!rest) return '这些人 10 分钟内都催过了'
