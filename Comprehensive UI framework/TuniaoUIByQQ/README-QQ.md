@@ -2114,6 +2114,51 @@ src/
 4. 覆盖 430 浅色与 375 深色；来源行使用 9.5px 小字和可换行布局，375 下长相册名不会被截断或挤出卡片。
 5. 验收完成后恢复基线：11 条动态、2 本相册、生活随拍 3 张、旅行计划 0 张。
 
+## 群内活动统一模型（公告 / 待办 / 投票 / 签到 / 相册 / 群文件）
+
+六条「群内活动」链路（AE227–AE239 陆续收敛）现在共用同一套闭环，新增或排查时按这五段看：
+
+**1. 创建即发群**
+- 每类活动都有 `sharedAt`：创建 / 上传成功后自动往群里发一条卡片消息，列表卡片上写「已发群聊 · HH:mm」，操作菜单里留一个「再发一次 · HH:mm」。
+- 卡片消息本身的副文案（第几项 / 谁发起 / 截止时间）在消息渲染层按 `kind` 分支；会话最后一条预览取消息文本，催办时由 `atMembersInGroup` 写成 `你@了林嘉禾等 5 人 · 群投票`。
+
+**2. 名单面板（`qq-roster-sheet`，五处共用）**
+- 两切页：待做 / 已做（公告是已读 / 未读、投票是已投票 / 未投票、相册是已上传 / 未上传、签到是已签到 / 未签到）。
+- 每行：`subOf()` 给名字下面一行说明，`actionOf()` 决定行尾胶囊文案（`提醒` / `已提醒 14:32`），`actionDoneOf()` 控制置灰，`row-tap` 冒泡给档案层（行内胶囊用 `@tap.stop`）。
+- 面板底部一颗主按钮（批量逐人 @，带人数报数）+ 可选小字入口（公告的 @全体成员）；`metaText` 显示 `已催 N 人 · 最近 HH:mm @某某`。
+
+**3. @ 催办与冷却**
+- 单人：`remindOneMember(convId, userId, sentence, topic, label, remind)` 返回 `sent / self / repeat / missing`。
+- 批量：`remindNoticeMembers` / `remindTodoMembers` / … 先按 topic 过滤冷却、再取前 5 人，成功后逐人 `markReminded`，返回实际人数。
+- topic 由 `remindTopicOf(kind, itemId)` 生成（签到按自然日），冷却 10 分钟，落库在 `qqStore.remindStamps`（键 `会话:成员:事项`），随快照持久化，刷新不丢。
+- `useRemindTick()` 每 20 秒自增一次 ref，`footerLabel()` 开头 `void remindTick.value`，让「还剩几个人」跟着时间自己变。
+
+**4. 三处联动**
+- 群消息（`@林嘉禾` 文案 + 会话预览 `你@了林嘉禾等 5 人 · 群投票`）
+- 名单行尾（`已提醒 HH:mm` 置灰）
+- 消息可点回名单：消息带 `remind: { kind, itemId }`，聊天页气泡下方出现「点击查看名单 ›」，跳到对应页并带 `open=` 参数直开面板。
+
+**5. 点人看档案（`qq-member-sheet`，六处共用）**
+- props：`visible / name / avatarFrom / avatarTo / subtitle / headline / tone('ok'|'off') / lines[{label,value}] / note / actionText / accent`，emit `close / action`，`#body` 插槽给签到塞 7 天格子。
+- 结论用主色表示「做成了」，次级灰表示「没做成」；`actionText` 有值时渲染 38px 主色胶囊（催办 / 只看他的文件）。
+
+### 新增一类群内活动时的自查清单
+
+1. 类型里加 `sharedAt?` 与 `remindMap?`，store 加 `xxxOf(convId)` + `ensureXxx` 读取即建缓存。
+2. 创建 / 上传成功 → 写 `sharedAt` → 用 `sendMessage` 发卡片 + 更新会话预览。
+3. 页面挂 `qq-roster-sheet`：两切页、`subOf / actionOf / actionDoneOf`、`row-tap`、`footerLabel()`、`metaText`。
+4. `footerLabel()` 开头读完 `remindTick`，批量函数内部过滤 `coolingRemindIds`。
+5. `markReminded(kind, id, userId)` 与 `remindTopicOf(kind, id)` 里补这个 kind 的分支（`RemindKind` 联合类型会逼你补全）。
+6. 消息带 `remind: { kind, itemId }`，聊天页 `openRemindTarget` 与目标页 `onLoad(options.open)` 对上。
+7. 页面挂 `qq-member-sheet`，`openMemberCard` 按本活动数据造 `lines`，该催的时候给 `actionText`。
+8. 快照：新字段进 `PersistedState` + `makeSnapshot` + `restore`，改结构就把 `persist.ts` 的 `VERSION` 加一。
+
+### 模拟数据的口径（刻意保留，不是 bug）
+
+- 公告初始 75% 已读（96 / 128）、投票 111 / 128 已投、签到今日 37 人、相册 3 人上传：这些数字按比例算出来，名单只列出「有资料的成员」（约 13 人），差额由面板脚注说明「列表仅展示有资料的成员，其余 N 人按模拟计数」。
+- 因此「页头数字」与「名单行数」本来就不相等，判断是否出错看三处：页头数字、名单行数 + 脚注里的差额、以及催办后行尾与概况行是否同步。
+- 一旦接后端，把比例换成真实集合（`noticeReadIds` / `options[].voters` / `uploaders` / `board`）即可，名单面板不用改。
+
 ## 想改成真实数据
 
 - 数据都在 `src/qq/data.ts`，群互动演示数据在 `src/qq/group-activity.ts`，群文件初始数据在 `src/qq/group-files.ts`，钱包初始余额与账单在 `src/qq/wallet.ts`，空间访客与留言板在 `src/qq/zone.ts`，空间相册种子在 `src/qq/zone-album-seeds.ts`，好友分组种子在 `src/qq/contact-groups.ts`，按 `types.ts` 里的结构替换即可。
