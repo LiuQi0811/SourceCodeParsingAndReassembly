@@ -202,6 +202,30 @@
 			: ''
 		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
 	}
+	/** 直接催当前负责人传图 */
+	const nudgeAssignee = () => {
+		if (blocked()) return
+		const album = active.value
+		const id = album?.assigneeId
+		if (!album || !id) return
+		if (id === 'me') {
+			uni.showToast({ title: '这本相册在你自己手上', icon: 'none' })
+			return
+		}
+		const user = findUserOrNull(id)
+		if (!user) return
+		const out = remindOneMember(convId.value, id, `记得给相册传点照片：${album.name}`, `album:${album.id}`, '群相册', { kind: 'album', itemId: album.id })
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('album', album.id, id)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
 	const openAssign = () => {
 		if (blocked() || !active.value) return
 		assignOpen.value = true
@@ -488,18 +512,27 @@
 			@row-tap="openMemberCard"
 		>
 			<template #header>
-				<view v-if="active" class="album-part__assign" @tap="openAssign">
-					<tn-icon name="user" size="12px" color="#32C48D" />
-					<text class="album-part__assign-text">
-						{{
-							albumAssignee
-								? `${albumAssignee === '我' ? '我负责' : `指派给 ${albumAssignee}`}${
-										uploadedIds.has(active.assigneeId || '') ? ' · 已上传' : ''
-									}`
-								: '指派给成员'
-						}}
-					</text>
-					<tn-icon name="right" size="10px" color="#32C48D" />
+				<view v-if="active" class="album-part__assign-row">
+					<view class="album-part__assign" @tap="openAssign">
+						<tn-icon name="user" size="12px" color="#32C48D" />
+						<text class="album-part__assign-text">
+							{{
+								albumAssignee
+									? `${albumAssignee === '我' ? '我负责' : `指派给 ${albumAssignee}`}${
+											uploadedIds.has(active.assigneeId || '') ? ' · 已上传' : ''
+										}`
+									: '指派给成员'
+							}}
+						</text>
+						<tn-icon name="right" size="10px" color="#32C48D" />
+					</view>
+					<view
+						v-if="albumAssignee && active.assigneeId !== 'me' && !uploadedIds.has(active.assigneeId || '')"
+						class="album-part__nudge"
+						@tap.stop="nudgeAssignee"
+					>
+						<text class="album-part__nudge-text">催他</text>
+					</view>
 				</view>
 			</template>
 		</qq-roster-sheet>
@@ -987,6 +1020,27 @@
 
 	.album-gallery__people-text {
 		font-size: 9.5px;
+		color: #32c48d;
+	}
+
+	.album-part__assign-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.album-part__nudge {
+		display: flex;
+		align-items: center;
+		height: 15px;
+		padding: 0 7px;
+		border-radius: 8px;
+		background-color: rgba(50, 196, 141, 0.12);
+	}
+
+	.album-part__nudge-text {
+		font-size: 10px;
+		line-height: 15px;
 		color: #32c48d;
 	}
 

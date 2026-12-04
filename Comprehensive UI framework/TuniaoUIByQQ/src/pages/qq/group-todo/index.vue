@@ -18,7 +18,8 @@
 		removeGroupTodo,
 		shareGroupTodo,
 		toggleGroupTodo,
-	} from '@/qq/store'
+			findUserOrNull,
+} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
@@ -305,6 +306,31 @@
 		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
 	}
 
+	/** 直接催当前负责人一次，不用展开名单 */
+	function nudgeAssignee() {
+		if (blocked()) return
+		const todo = detail.value
+		const id = todo?.assigneeId
+		if (!todo || !id) return
+		if (id === 'me') {
+			uni.showToast({ title: '这条待办在你自己手上', icon: 'none' })
+			return
+		}
+		const user = findUserOrNull(id)
+		if (!user) return
+		const out = remindOneMember(convId.value, id, `请尽快完成群待办：${todo.title}`, `todo:${todo.id}`, '群待办', { kind: 'todo', itemId: todo.id })
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('todo', todo.id, id)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
+
 	function remindPending() {
 		if (blocked()) return
 		const todo = detail.value
@@ -545,16 +571,25 @@
 				<template v-if="detail">
 					<text class="todo-detail__name">{{ detail.title }}</text>
 					<text class="todo-detail__meta">{{ creatorName(detail.creatorId) }} 发起 · 截止 {{ detail.due }}</text>
-					<view class="todo-detail__assign" @tap="openAssign">
-						<tn-icon name="user" size="12px" color="#12B7F5" />
-						<text class="todo-detail__assign-text">
-							{{
-								detailAssignee
-									? `${assigneeChipOf(detail)}${detailAssigneeDone ? ' · 已完成' : ''}`
-									: '指派给成员'
-							}}
-						</text>
-						<tn-icon name="right" size="10px" color="#12B7F5" />
+					<view class="todo-detail__assign-row">
+						<view class="todo-detail__assign" @tap="openAssign">
+							<tn-icon name="user" size="12px" color="#12B7F5" />
+							<text class="todo-detail__assign-text">
+								{{
+									detailAssignee
+										? `${assigneeChipOf(detail)}${detailAssigneeDone ? ' · 已完成' : ''}`
+										: '指派给成员'
+								}}
+							</text>
+							<tn-icon name="right" size="10px" color="#12B7F5" />
+						</view>
+						<view
+							v-if="detailAssignee && detail.assigneeId !== 'me' && !detailAssigneeDone"
+							class="todo-detail__nudge"
+							@tap.stop="nudgeAssignee"
+						>
+							<text class="todo-detail__nudge-text">催他</text>
+						</view>
 					</view>
 					<view
 						v-if="(detail.assigneeLog || []).length > 1"
@@ -1239,6 +1274,27 @@
 		margin-top: 5px;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.todo-detail__assign-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.todo-detail__nudge {
+		display: flex;
+		align-items: center;
+		height: 15px;
+		padding: 0 7px;
+		border-radius: 8px;
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.todo-detail__nudge-text {
+		font-size: 10px;
+		line-height: 15px;
+		color: #12b7f5;
 	}
 
 	.todo-detail__assign {

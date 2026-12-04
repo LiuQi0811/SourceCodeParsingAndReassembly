@@ -18,7 +18,8 @@
 		remindSummary,
 		shareGroupVote,
 		voteGroupPoll,
-	} from '@/qq/store'
+			findUserOrNull,
+} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
@@ -293,6 +294,31 @@
 
 	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap))
 
+
+	/** 直接催当前负责人投票 */
+	function nudgeAssignee() {
+		if (blocked()) return
+		const vote = partVote.value
+		const id = vote?.assigneeId
+		if (!vote || !id) return
+		if (id === 'me') {
+			uni.showToast({ title: '这个投票在你自己手上', icon: 'none' })
+			return
+		}
+		const user = findUserOrNull(id)
+		if (!user) return
+		const out = remindOneMember(convId.value, id, `记得来投一票：${vote.title}`, `vote:${vote.id}`, '群投票', { kind: 'vote', itemId: vote.id })
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('vote', vote.id, id)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
 
 	function remindMember(user: { id: string; name: string }) {
 		if (blocked()) return
@@ -580,16 +606,25 @@
 		>
 			<template #header>
 				<text v-if="partVote" class="vote-part__name">{{ partVote.title }}</text>
-				<view v-if="partVote" class="vote-part__assign" @tap="openAssign">
-					<tn-icon name="user" size="12px" color="#12B7F5" />
-					<text class="vote-part__assign-text">
-						{{
-							partAssignee
-								? `${partAssigneeChip}${partAssigneeVoted ? ' · 已投票' : ''}`
-								: '指派给成员'
-						}}
-					</text>
-					<tn-icon name="right" size="10px" color="#12B7F5" />
+				<view v-if="partVote" class="vote-part__assign-row">
+					<view class="vote-part__assign" @tap="openAssign">
+						<tn-icon name="user" size="12px" color="#12B7F5" />
+						<text class="vote-part__assign-text">
+							{{
+								partAssignee
+									? `${partAssigneeChip}${partAssigneeVoted ? ' · 已投票' : ''}`
+									: '指派给成员'
+							}}
+						</text>
+						<tn-icon name="right" size="10px" color="#12B7F5" />
+					</view>
+					<view
+						v-if="partAssignee && partVote.assigneeId !== 'me' && !partAssigneeVoted"
+						class="vote-part__nudge"
+						@tap.stop="nudgeAssignee"
+					>
+						<text class="vote-part__nudge-text">催他</text>
+					</view>
 				</view>
 				<view
 					v-if="partVote && (partVote.assigneeLog || []).length > 1"
@@ -1415,6 +1450,27 @@
 	.vote-log__text {
 		font-size: 10px;
 		color: var(--qq-text-2);
+	}
+
+	.vote-part__assign-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.vote-part__nudge {
+		display: flex;
+		align-items: center;
+		height: 15px;
+		padding: 0 7px;
+		border-radius: 8px;
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.vote-part__nudge-text {
+		font-size: 10px;
+		line-height: 15px;
+		color: #12b7f5;
 	}
 
 	.vote-part__assign {

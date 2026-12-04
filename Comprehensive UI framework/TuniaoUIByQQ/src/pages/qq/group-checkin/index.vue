@@ -232,6 +232,37 @@
 			: ''
 		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
 	})
+	/** 直接催当前负责人打卡 */
+	function nudgeAssignee() {
+		if (blocked()) return
+		const id = state.value.assigneeId
+		if (!id) return
+		if (id === 'me') {
+			uni.showToast({ title: '今天的签到在你自己手上', icon: 'none' })
+			return
+		}
+		const user = findUserOrNull(id)
+		if (!user) return
+		const out = remindOneMember(
+			convId.value,
+			id,
+			'今天的签到交给你盯了，记得催大家打卡',
+			'checkin:' + new Date().toDateString(),
+			'群签到',
+			{ kind: 'checkin' }
+		)
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('checkin', convId.value, id)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
+
 	function openAssign() {
 		if (blocked()) return
 		assignOpen.value = true
@@ -423,18 +454,27 @@
 			@row-tap="openMemberProfile"
 		>
 			<template #header>
-				<view class="checkin-part__assign" @tap="openAssign">
-					<tn-icon name="user" size="12px" color="#FF7A45" />
-					<text class="checkin-part__assign-text">
-						{{
-							checkinAssignee
-								? `${checkinAssignee === '我' ? '我负责' : `指派给 ${checkinAssignee}`}${
-										checkedIds.has(state.assigneeId || '') ? ' · 已签到' : ''
-									}`
-								: '指派给成员'
-						}}
-					</text>
-					<tn-icon name="right" size="10px" color="#FF7A45" />
+				<view class="checkin-part__assign-row">
+					<view class="checkin-part__assign" @tap="openAssign">
+						<tn-icon name="user" size="12px" color="#FF7A45" />
+						<text class="checkin-part__assign-text">
+							{{
+								checkinAssignee
+									? `${checkinAssignee === '我' ? '我负责' : `指派给 ${checkinAssignee}`}${
+											checkedIds.has(state.assigneeId || '') ? ' · 已签到' : ''
+										}`
+									: '指派给成员'
+							}}
+						</text>
+						<tn-icon name="right" size="10px" color="#FF7A45" />
+					</view>
+					<view
+						v-if="checkinAssignee && state.assigneeId !== 'me' && !checkedIds.has(state.assigneeId || '')"
+						class="checkin-part__nudge"
+						@tap.stop="nudgeAssignee"
+					>
+						<text class="checkin-part__nudge-text">催他</text>
+					</view>
 				</view>
 			</template>
 		</qq-roster-sheet>
@@ -742,6 +782,28 @@
 		width: 1px;
 		height: 22px;
 		background-color: rgba(255, 255, 255, 0.18);
+	}
+
+	.checkin-part__assign-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 2px;
+	}
+
+	.checkin-part__nudge {
+		display: flex;
+		align-items: center;
+		height: 15px;
+		padding: 0 7px;
+		border-radius: 8px;
+		background-color: rgba(255, 122, 69, 0.12);
+	}
+
+	.checkin-part__nudge-text {
+		font-size: 10px;
+		line-height: 15px;
+		color: #ff7a45;
 	}
 
 	.checkin-part__assign {
