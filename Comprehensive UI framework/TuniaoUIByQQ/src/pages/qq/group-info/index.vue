@@ -15,6 +15,7 @@
 		groupVotesOf,
 		leaveGroup,
 		qqStore,
+		rejoinGroup,
 		removeConversation,
 	} from '@/qq/store'
 	import {
@@ -121,6 +122,11 @@
 		goNotice(convId.value)
 	}
 
+	function doRejoin() {
+		if (!rejoinGroup(convId.value)) return
+		uni.showToast({ title: '已重新加入群聊', icon: 'none' })
+	}
+
 	function onGroupManage() {
 		goGroupManage(convId.value)
 	}
@@ -161,9 +167,11 @@
 			<view class="group-head__main">
 				<view class="group-head__name-row">
 					<text class="group-head__name">{{ conv.name }}</text>
-					<text v-if="conv.muted" class="group-head__muted">免打扰</text>
-					<text v-if="meta.allMuted" class="group-head__muted group-head__muted--mute">全员禁言</text>
-					<text v-if="conv.left" class="group-head__muted">已退出</text>
+					<view class="group-head__chips">
+						<text v-if="conv.muted" class="group-head__muted">免打扰</text>
+						<text v-if="meta.allMuted" class="group-head__muted group-head__muted--mute">全员禁言</text>
+						<text v-if="conv.left" class="group-head__muted group-head__muted--left">已退出</text>
+					</view>
 				</view>
 				<text class="group-head__meta">
 					{{ memberTotal }} 人<text v-if="conv.groupNo"> · 群号 {{ conv.groupNo }}</text>
@@ -172,6 +180,10 @@
 			<view v-if="!conv.left" class="group-head__invite" @tap="onInvite">
 				<tn-icon name="my-add" size="15px" color="#12B7F5" />
 				<text class="group-head__invite-text">邀请</text>
+			</view>
+			<view v-else class="group-head__invite group-head__invite--join" @tap="doRejoin">
+				<tn-icon name="my-add" size="15px" color="#12B7F5" />
+				<text class="group-head__invite-text">重新加入</text>
 			</view>
 		</view>
 
@@ -269,7 +281,7 @@
 				</view>
 			</view>
 			<view class="group-inter">
-				<view class="group-inter__item" @tap="onTodo">
+				<view class="group-inter__item" :class="{ 'is-ro': conv.left }" @tap="onTodo">
 					<view class="group-inter__icon group-inter__icon--blue">
 						<tn-icon name="check" size="17px" color="#4776E6" />
 						<text v-if="todoPending" class="group-inter__badge">{{ todoPending }}</text>
@@ -277,7 +289,7 @@
 					<text class="group-inter__label">群待办</text>
 					<text class="group-inter__sub">{{ todoPending }} 项待完成</text>
 				</view>
-				<view class="group-inter__item" @tap="onVote">
+				<view class="group-inter__item" :class="{ 'is-ro': conv.left }" @tap="onVote">
 					<view class="group-inter__icon group-inter__icon--purple">
 						<tn-icon name="comment" size="17px" color="#8E54E9" />
 						<text v-if="voteActive" class="group-inter__badge group-inter__badge--purple">{{ voteActive }}</text>
@@ -285,14 +297,14 @@
 					<text class="group-inter__label">群投票</text>
 					<text class="group-inter__sub">{{ voteActive }} 个进行中</text>
 				</view>
-				<view class="group-inter__item" @tap="onAlbum">
+				<view class="group-inter__item" :class="{ 'is-ro': conv.left }" @tap="onAlbum">
 					<view class="group-inter__icon group-inter__icon--green">
 						<tn-icon name="image" size="17px" color="#32C48D" />
 					</view>
 					<text class="group-inter__label">群相册</text>
 					<text class="group-inter__sub">{{ albumCount }} 本 · {{ albumPhotos }} 张</text>
 				</view>
-				<view class="group-inter__item" @tap="onCheckin">
+				<view class="group-inter__item" :class="{ 'is-ro': conv.left }" @tap="onCheckin">
 					<view class="group-inter__icon group-inter__icon--orange">
 						<tn-icon name="success-circle" size="17px" color="#FF9F1C" />
 						<text v-if="!checkin.checked" class="group-inter__badge group-inter__badge--orange group-inter__badge--dot" />
@@ -377,21 +389,42 @@
 	.group-head__name-row {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 6px;
+		row-gap: 4px;
 	}
 
 	.group-head__name {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		font-size: 17px;
 		font-weight: 600;
 		color: var(--qq-text);
 	}
 
+	.group-head__chips {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+
 	.group-head__muted {
+		flex-shrink: 0;
+		white-space: nowrap;
 		padding: 1px 5px;
 		border-radius: 4px;
 		background-color: var(--qq-bg);
 		font-size: 9.5px;
 		color: var(--qq-text-3);
+	}
+
+	.group-head__muted--left {
+		background-color: rgba(250, 81, 81, 0.1);
+		color: #e8706c;
 	}
 
 	.group-head__muted--mute {
@@ -407,6 +440,8 @@
 	}
 
 	.group-head__invite {
+		flex-shrink: 0;
+		white-space: nowrap;
 		display: flex;
 		align-items: center;
 		gap: 2px;
