@@ -134,16 +134,20 @@
 	}
 
 	function onNickname() {
+		if (conv.value?.left) {
+			uni.showToast({ title: '你已退出该群聊，仅可查看', icon: 'none' })
+			return
+		}
 		uni.showToast({ title: '演示：修改我在本群的昵称', icon: 'none' })
 	}
 
 	function onQuit() {
-		if (!conv.value) return
+		if (!conv.value || conv.value.left) return
 		quitOpen.value = true
 	}
 
 	function doQuit() {
-		if (!conv.value) return
+		if (!conv.value || conv.value.left) return
 		quitOpen.value = false
 		leaveGroup(convId.value)
 		uni.showToast({ title: '已退出群聊', icon: 'none' })
@@ -344,17 +348,22 @@
 			</view>
 		</view>
 
-		<view class="group-quit" @tap="onQuit">退出群聊</view>
+		<view v-if="!conv?.left" class="group-quit" @tap="onQuit">退出群聊</view>
+		<view v-else class="group-quit group-quit--join" @tap="doRejoin">
+			{{ rejoinArmed ? '再点一次确认加入' : '重新加入群聊' }}
+		</view>
 
-		<view class="group-tip">群资料为演示数据 · 退出后该群会话会从消息列表移除</view>
+		<view class="group-tip">
+			群资料为演示数据 · 退出后历史消息仍可查看，也能在聊天页重新加入
+		</view>
 
 		<!-- 退出群聊确认 -->
 		<view v-if="quitOpen" class="group-mask" @tap="quitOpen = false">
 			<view class="group-sheet" @tap.stop>
 				<text class="group-sheet__title">退出群聊</text>
-				<text class="group-sheet__sub">同时移除群会话和群缓存</text>
+				<text class="group-sheet__sub">会话与历史消息会保留，变为只读</text>
 				<view class="group-sheet__note">
-					确定退出「{{ conv.name }}」吗？退出后将不再接收该群消息。
+					确定退出「{{ conv.name }}」吗？退出后将不再接收该群消息，仍可翻看历史记录，也能在本页或聊天页重新加入。
 				</view>
 				<view class="group-sheet__actions">
 					<view class="group-sheet__btn" @tap="quitOpen = false">取消</view>
@@ -748,6 +757,11 @@
 		background-color: var(--qq-card);
 		font-size: 14px;
 		color: #fa5151;
+	}
+
+	.group-quit--join {
+		color: #12b7f5;
+		font-weight: 600;
 	}
 
 	.group-tip {
