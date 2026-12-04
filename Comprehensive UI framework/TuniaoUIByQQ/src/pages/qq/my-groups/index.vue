@@ -7,10 +7,16 @@
 
 	// 与消息列表一致：置顶的群排前面，其余保持入群顺序
 	const groups = computed(() =>
-		[...groupConversations.value].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+		[...groupConversations.value].sort((a, b) => {
+			const pin = Number(!!b.pinned) - Number(!!a.pinned)
+			if (pin) return pin
+			// 已退出的群沉到列表末尾，和在群里的分开
+			return Number(!!a.left) - Number(!!b.left)
+		})
 	)
 	const totalMembers = computed(() => groups.value.reduce((sum, conv) => sum + (conv.members || 0), 0))
 	const hiddenCount = computed(() => groups.value.filter((conv) => conv.hidden).length)
+	const leftCount = computed(() => groups.value.filter((conv) => conv.left).length)
 
 	function openGroup(conv: QQConversation) {
 		goChatByConversation(conv.id)
@@ -76,7 +82,9 @@
 		<view class="mg-hero">
 			<view class="mg-hero__main">
 				<text class="mg-hero__title">{{ groups.length }} 个群聊</text>
-				<text class="mg-hero__sub">共 {{ totalMembers }} 位群成员 · 点按任意群进入聊天</text>
+				<text class="mg-hero__sub">
+					共 {{ totalMembers }} 位群成员<text v-if="leftCount"> · {{ leftCount }} 个已退出</text> · 点按任意群进入聊天
+				</text>
 			</view>
 			<view class="mg-hero__create" @tap="goCreate">
 				<tn-icon name="my-add" size="15px" color="#12B7F5" />
@@ -92,7 +100,13 @@
 		</view>
 
 		<view v-if="groups.length" class="mg-list">
-			<view v-for="conv in groups" :key="conv.id" class="mg-row" @tap="openGroup(conv)">
+			<view
+				v-for="conv in groups"
+				:key="conv.id"
+				class="mg-row"
+				:class="{ 'mg-row--left': conv.left }"
+				@tap="openGroup(conv)"
+			>
 				<view class="mg-row__avatar">
 					<qq-avatar
 						:name="conv.name"
@@ -106,9 +120,11 @@
 						<text class="mg-row__name">{{ conv.name }}</text>
 						<text v-if="conv.pinned" class="mg-row__flag">置顶</text>
 						<text v-if="conv.hidden" class="mg-row__hidden">已移除会话</text>
+						<text v-if="conv.left" class="mg-row__left">已退出</text>
 					</view>
 					<text class="mg-row__sub">
-						{{ conv.members || 0 }} 人 · 群号 {{ conv.groupNo || '884213906' }}
+						{{ conv.left ? '只可查看历史消息' : `${conv.members || 0} 人` }} · 群号
+						{{ conv.groupNo || '884213906' }}
 					</text>
 				</view>
 				<tn-icon v-if="conv.muted" name="notice-no" size="14px" color="tn-grey" />
@@ -292,6 +308,20 @@
 		line-height: 14px;
 		color: var(--qq-text-3);
 		background-color: var(--qq-card-2);
+	}
+
+	.mg-row--left .mg-row__name {
+		color: var(--qq-text-3);
+	}
+
+	.mg-row__left {
+		flex-shrink: 0;
+		padding: 1px 5px;
+		border-radius: 4px;
+		font-size: 9.5px;
+		line-height: 14px;
+		color: #e8706c;
+		background-color: rgba(250, 81, 81, 0.1);
 	}
 
 	.mg-row__sub {
