@@ -103,6 +103,8 @@
 	const roster = computed(() => groupRosterOf(convId.value))
 	/** 点名单里的某个人，看他这本相册传没传 */
 	const memberCard = ref<{
+		id: string
+		actionText: string
 		name: string
 		avatarFrom: string
 		avatarTo: string
@@ -119,6 +121,8 @@
 		const uploaded = (album.uploaders || []).includes(member.id)
 		const reminded = album.remindMap?.[member.id]
 		memberCard.value = {
+			id: member.id,
+			actionText: uploaded || member.id === 'me' || reminded ? '' : '在群里提醒他',
 			name: member.name,
 			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
 			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
@@ -173,6 +177,14 @@
 
 	const remindMeta = computed(() => remindSummary(active.value?.remindMap))
 
+
+	/** 档案里的按钮：直接催这一次，催完收起档案 */
+	function remindFromCard() {
+		const card = memberCard.value
+		if (!card) return
+		memberCard.value = null
+		remindMember({ id: card.id, name: card.name })
+	}
 
 	function remindMember(user: { id: string; name: string }) {
 		const album = active.value
@@ -358,6 +370,9 @@
 			:tone="memberCard.tone"
 			:lines="memberCard.lines"
 			:note="memberCard.note"
+			:action-text="memberCard.actionText"
+			accent="#32C48D"
+			@action="remindFromCard"
 			@close="memberCard = null"
 		/>
 

@@ -177,6 +177,8 @@
 
 	/** 面板里点某一行看小档案：已读的人看「什么时候确认的」，没读的人看催过几次 */
 	const memberCard = ref<{
+		id: string
+		actionText: string
 		name: string
 		avatarFrom: string
 		avatarTo: string
@@ -192,6 +194,8 @@
 		const at = remindedAt(member.id)
 		const mine = member.id === 'me'
 		memberCard.value = {
+			id: member.id,
+			actionText: read || mine || at ? '' : '在群里提醒他',
 			name: member.name,
 			avatarFrom: mine ? '#12B7F5' : member.avatarFrom,
 			avatarTo: mine ? '#4776E6' : member.avatarTo,
@@ -211,6 +215,14 @@
 		}
 	}
 
+
+	/** 档案里的按钮：直接催这一次，催完收起档案 */
+	function remindFromCard() {
+		const card = memberCard.value
+		if (!card) return
+		memberCard.value = null
+		remindOneNotice({ id: card.id, name: card.name })
+	}
 
 	/** 这版公告是否已经提醒过全体成员 */
 	const reminded = computed(() =>
@@ -462,6 +474,8 @@
 			:tone="memberCard.tone"
 			:lines="memberCard.lines"
 			:note="memberCard.note"
+			:action-text="memberCard.actionText"
+			@action="remindFromCard"
 			@close="memberCard = null"
 		/>
 

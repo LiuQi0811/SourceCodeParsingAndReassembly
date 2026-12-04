@@ -78,6 +78,8 @@
 
 	/** 点名单里的某个人，看他在这条待办上的状态 */
 	const memberCard = ref<{
+		id: string
+		actionText: string
 		name: string
 		avatarFrom: string
 		avatarTo: string
@@ -95,6 +97,8 @@
 		const done = member.id === 'me' ? todo.joined : doneIds.includes(member.id)
 		const reminded = todo.remindMap?.[member.id]
 		memberCard.value = {
+			id: member.id,
+			actionText: done || member.id === 'me' || reminded ? '' : '在群里提醒他',
 			name: member.name,
 			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
 			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
@@ -108,6 +112,14 @@
 			],
 			note: '完成名单为演示数据，只覆盖名单里出现过的成员',
 		}
+	}
+
+	/** 档案里的按钮：直接催这一次，催完把档案收起去看行尾的「已提醒」 */
+	function remindFromCard() {
+		const card = memberCard.value
+		if (!card) return
+		memberCard.value = null
+		remindMember({ id: card.id, name: card.name })
 	}
 
 	/** 待办详情面板：完成 / 未完成名单 */
@@ -434,6 +446,9 @@
 			:tone="memberCard.tone"
 			:lines="memberCard.lines"
 			:note="memberCard.note"
+			:action-text="memberCard.actionText"
+			accent="#12B7F5"
+			@action="remindFromCard"
 			@close="memberCard = null"
 		/>
 

@@ -92,11 +92,21 @@
 	const votedCountOf = (vote: QQGroupVote) => Math.min(baseOf(vote), totalOf(vote))
 	const pendingCountOf = (vote: QQGroupVote) => Math.max(0, baseOf(vote) - votedCountOf(vote))
 
+	/** 档案里的按钮：直接催这一次，催完收起档案 */
+	function remindFromCard() {
+		const card = memberCard.value
+		if (!card) return
+		memberCard.value = null
+		remindMember({ id: card.id, name: card.name })
+	}
+
 	/** 参与情况面板 */
 	const partOpen = ref(false)
 	const partVote = ref<QQGroupVote | null>(null)
 	/** 点名单里的某个人，看他投给了哪个选项 */
 	const memberCard = ref<{
+		id: string
+		actionText: string
 		name: string
 		avatarFrom: string
 		avatarTo: string
@@ -114,6 +124,8 @@
 		const reminded = vote.remindMap?.[member.id]
 		const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
 		memberCard.value = {
+			id: member.id,
+			actionText: picked || member.id === 'me' || reminded ? '' : '在群里提醒他',
 			name: member.name,
 			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
 			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
@@ -465,6 +477,9 @@
 			:tone="memberCard.tone"
 			:lines="memberCard.lines"
 			:note="memberCard.note"
+			:action-text="memberCard.actionText"
+			accent="#12B7F5"
+			@action="remindFromCard"
 			@close="memberCard = null"
 		/>
 

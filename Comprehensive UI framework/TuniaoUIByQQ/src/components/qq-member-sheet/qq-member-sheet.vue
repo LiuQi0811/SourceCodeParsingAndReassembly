@@ -18,6 +18,10 @@
 			tone?: 'ok' | 'off'
 			lines?: MemberLine[]
 			note?: string
+			/** 有值时在明细下方给一个主色按钮，比如「在群里提醒他」 */
+			actionText?: string
+			/** 按钮底色，跟各页面的名单面板主色对齐 */
+			accent?: string
 		}>(),
 		{
 			subtitle: '',
@@ -25,11 +29,14 @@
 			tone: 'off',
 			lines: () => [],
 			note: '',
+			actionText: '',
+			accent: '#12B7F5',
 		}
 	)
 
 	const emit = defineEmits<{
 		(e: 'close'): void
+		(e: 'action'): void
 	}>()
 
 	void props
@@ -50,6 +57,14 @@
 			<view v-for="line in lines" :key="line.label" class="member-line">
 				<text class="member-line__label">{{ line.label }}</text>
 				<text class="member-line__value">{{ line.value }}</text>
+			</view>
+			<view
+				v-if="actionText"
+				class="member-action"
+				:style="{ backgroundColor: accent }"
+				@tap="emit('action')"
+			>
+				<text class="member-action__text">{{ actionText }}</text>
 			</view>
 			<text v-if="note" class="member-note">{{ note }}</text>
 		</view>
@@ -139,6 +154,21 @@
 	.member-line__value {
 		font-size: 12px;
 		color: var(--qq-text);
+	}
+
+	.member-action {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 38px;
+		margin-top: 12px;
+		border-radius: 19px;
+	}
+
+	.member-action__text {
+		font-size: 13px;
+		font-weight: 600;
+		color: #ffffff;
 	}
 
 	.member-note {
