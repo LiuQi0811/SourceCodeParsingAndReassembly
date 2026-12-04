@@ -15,7 +15,6 @@
 		groupVotesOf,
 		leaveGroup,
 		qqStore,
-		rejoinGroup,
 		removeConversation,
 	} from '@/qq/store'
 	import {
@@ -32,6 +31,7 @@
 		goUserDetail,
 	} from '@/qq/router'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
 
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -122,8 +122,10 @@
 		goNotice(convId.value)
 	}
 
+	const { armed: rejoinArmed, tap: rejoinTap } = useRejoinConfirm(() => convId.value)
+
 	function doRejoin() {
-		if (!rejoinGroup(convId.value)) return
+		if (!rejoinTap()) return
 		uni.showToast({ title: '已重新加入群聊', icon: 'none' })
 	}
 
@@ -183,7 +185,7 @@
 			</view>
 			<view v-else class="group-head__invite group-head__invite--join" @tap="doRejoin">
 				<tn-icon name="my-add" size="15px" color="#12B7F5" />
-				<text class="group-head__invite-text">重新加入</text>
+				<text class="group-head__invite-text">{{ rejoinArmed ? '确认加入' : '重新加入' }}</text>
 			</view>
 		</view>
 

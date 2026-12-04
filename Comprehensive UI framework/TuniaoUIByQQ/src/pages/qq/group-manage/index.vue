@@ -15,7 +15,6 @@
 		leaveGroup,
 		removeConversation,
 		renameGroup,
-		rejoinGroup,
 		setGroupOwner,
 	} from '@/qq/store'
 	import {
@@ -29,6 +28,7 @@
 		goNotice,
 	} from '@/qq/router'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
+	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
 
 	const convId = ref('c3')
 	const renameShow = ref(false)
@@ -164,8 +164,10 @@
 		quitOpen.value = true
 	}
 
+	const { armed: rejoinArmed, tap: rejoinTap } = useRejoinConfirm(() => convId.value)
+
 	function doRejoin() {
-		if (!rejoinGroup(convId.value)) return
+		if (!rejoinTap()) return
 		uni.showToast({ title: '已重新加入群聊', icon: 'none' })
 	}
 
@@ -315,7 +317,9 @@
 			<text class="gm-danger__text">退出群聊</text>
 		</view>
 		<view v-else class="gm-danger" @tap="doRejoin">
-			<text class="gm-danger__text gm-danger__text--join">重新加入群聊</text>
+			<text class="gm-danger__text gm-danger__text--join">
+				{{ rejoinArmed ? '再点一次确认加入' : '重新加入群聊' }}
+			</text>
 		</view>
 
 		<text class="gm-footer">群管理操作为本地演示，不会影响真实群</text>

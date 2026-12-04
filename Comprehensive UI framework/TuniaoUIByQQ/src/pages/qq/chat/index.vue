@@ -55,6 +55,7 @@
 		goZoneAlbum,
 	} from '@/qq/router'
 	import { useConversationGuard } from '@/qq/conversation-guard'
+	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
 	import type { QQConversation, QQGroupCard, QQMergeItem, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
 	const convId = ref('')
@@ -64,10 +65,12 @@
 	)
 	/** 已退出该群：保留历史消息，输入与互动关闭 */
 	const leftGroup = computed(() => !!conv.value?.left)
+	const { armed: rejoinArmed, tap: rejoinTap } = useRejoinConfirm(() => conv.value?.id || '')
+
 	function doRejoin() {
 		const id = conv.value?.id
 		if (!id) return
-		if (!rejoinGroup(id)) return
+		if (!rejoinTap()) return
 		conv.value = findConversation(id)
 		messages.value = getMessages(id)
 		uni.showToast({ title: '已重新加入群聊', icon: 'none' })
@@ -1762,7 +1765,7 @@
 		<view v-else-if="leftGroup" class="chat-left">
 			<tn-icon name="notice-forbid" size="15px" color="#9AA0A8" />
 			<text class="chat-left__text">你已退出该群聊，仅可查看历史消息</text>
-			<text class="chat-left__action" @tap="doRejoin">重新加入</text>
+			<text class="chat-left__action" @tap="doRejoin">{{ rejoinArmed ? '确认重新加入' : '重新加入' }}</text>
 		</view>
 
 		<!-- 输入栏 -->
