@@ -88,7 +88,7 @@
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
 	const owners = computed(() => {
 		const nameOf = (id: string) => (id === 'me' ? '我' : findUserOrNull(id)?.name || '')
-		const rows: { key: string; label: string; names: string; go: () => void }[] = []
+		const rows: { key: string; label: string; names: string; mine: boolean; go: () => void }[] = []
 		const todos = groupTodosOf(convId.value).filter((t) => t.assigneeId && !t.joined)
 		if (todos.length) {
 			const names = [...new Set(todos.map((t) => nameOf(t.assigneeId!)))]
@@ -96,6 +96,7 @@
 				key: 'todo',
 				label: '群待办',
 				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
+				mine: todos.some((t) => t.assigneeId === 'me'),
 				go: () => goGroupTodo(convId.value),
 			})
 		}
@@ -106,6 +107,7 @@
 				key: 'vote',
 				label: '群投票',
 				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
+				mine: votes.some((v) => v.assigneeId === 'me'),
 				go: () => goGroupVote(convId.value),
 			})
 		}
@@ -116,6 +118,7 @@
 				key: 'album',
 				label: '群相册',
 				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
+				mine: albums.some((a) => a.assigneeId === 'me'),
 				go: () => goGroupAlbum(convId.value),
 			})
 		}
@@ -125,10 +128,22 @@
 				key: 'checkin',
 				label: '今日签到',
 				names: `${nameOf(checkinOwner)} 负责`,
+				mine: checkinOwner === 'me',
 				go: () => goGroupCheckin(convId.value),
 			})
 		}
 		return rows
+	})
+
+	/** 四条线里自己负责了几项，卡片右上角直接报数 */
+	const myOwnerCount = computed(() => {
+		const count = (list: { assigneeId?: string }[]) => list.filter((item) => item.assigneeId === 'me').length
+		return (
+			count(groupTodosOf(convId.value).filter((t) => !t.joined)) +
+			count(groupVotesOf(convId.value).filter((v) => !v.closed)) +
+			count(groupAlbumsOf(convId.value)) +
+			(groupCheckinOf(convId.value).assigneeId === 'me' ? 1 : 0)
+		)
 	})
 
 	function onTodo() {
@@ -371,11 +386,15 @@
 		<view v-if="owners.length" class="group-card">
 			<view class="group-card__head">
 				<text class="group-card__title">谁在负责</text>
-				<text class="group-card__hint">指派后催办先 @ 他</text>
+				<text class="group-card__hint" :class="{ 'group-card__hint--mine': myOwnerCount > 0 }">
+					{{ myOwnerCount ? `你负责 ${myOwnerCount} 项` : '指派后催办先 @ 他' }}
+				</text>
 			</view>
 			<view v-for="row in owners" :key="row.key" class="group-cell" @tap="row.go">
 				<text class="group-cell__label">{{ row.label }}</text>
-				<text class="group-cell__value">{{ row.names }}</text>
+				<text class="group-cell__value" :class="{ 'group-cell__value--mine': row.mine }">
+					{{ row.names }}
+				</text>
 				<tn-icon name="right" size="13px" color="#C9CDD4" />
 			</view>
 		</view>
@@ -548,6 +567,11 @@
 		margin-left: auto;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.group-card__hint--mine {
+		font-weight: 600;
+		color: #32c48d;
 	}
 
 	.group-card__extra {
@@ -810,6 +834,11 @@
 	.group-cell__value {
 		font-size: 12px;
 		color: var(--qq-text-3);
+	}
+
+	.group-cell__value--mine {
+		font-weight: 600;
+		color: #32c48d;
 	}
 
 	.group-quit {
