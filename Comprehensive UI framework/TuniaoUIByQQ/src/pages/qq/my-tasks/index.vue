@@ -29,6 +29,8 @@
 		tag: string
 		tone: 'blue' | 'purple' | 'green' | 'orange'
 		overdue: boolean
+		/** 这条事里已经催过几个人（remindMap 的条目数） */
+		nudged: number
 		go: () => void
 	}
 
@@ -56,6 +58,7 @@
 						tag: '待办',
 						tone: 'blue' as const,
 						overdue: isOverdue(t.due),
+						nudged: Object.keys(t.remindMap || {}).length,
 						go: () => openPage('group-todo', `&open=${t.id}`),
 					})),
 			})
@@ -76,6 +79,7 @@
 						tag: '投票',
 						tone: 'purple' as const,
 						overdue: false,
+						nudged: Object.keys(v.remindMap || {}).length,
 						go: () => openPage('group-vote', `&open=${v.id}`),
 					}
 				}),
@@ -95,6 +99,7 @@
 					tag: '相册',
 					tone: 'green' as const,
 					overdue: false,
+					nudged: Object.keys(a.remindMap || {}).length,
 					go: () => openPage('group-album', `&open=${a.id}`),
 				})),
 			})
@@ -113,6 +118,7 @@
 						tag: '签到',
 						tone: 'orange' as const,
 						overdue: false,
+						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
 				],
@@ -155,6 +161,7 @@
 					<view class="tasks-row__title-row">
 						<text class="tasks-row__title">{{ row.title }}</text>
 						<text v-if="row.overdue" class="tasks-row__overdue">已超时</text>
+						<text v-if="row.nudged" class="tasks-row__nudged">已催 {{ row.nudged }} 人</text>
 					</view>
 					<text class="tasks-row__sub">{{ row.sub }}</text>
 				</view>
@@ -298,6 +305,17 @@
 		font-size: 9px;
 		line-height: 15px;
 		color: #fa5151;
+	}
+
+	.tasks-row__nudged {
+		flex-shrink: 0;
+		height: 15px;
+		padding: 0 5px;
+		border-radius: 7px;
+		background-color: rgba(18, 183, 245, 0.12);
+		font-size: 9px;
+		line-height: 15px;
+		color: #12b7f5;
 	}
 
 	.tasks-row__title {
