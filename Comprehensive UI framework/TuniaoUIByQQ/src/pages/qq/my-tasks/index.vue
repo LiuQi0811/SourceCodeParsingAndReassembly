@@ -10,6 +10,7 @@
 		groupVotesOf,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { isOverdue } from '@/qq/group-due'
 
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -29,32 +30,6 @@
 		tone: 'blue' | 'purple' | 'green' | 'orange'
 		overdue: boolean
 		go: () => void
-	}
-
-	/** 「今天 18:00 / 明天 12:00 / 周五 17:00」这类文案转成时间点，判断是否已过截止 */
-	function dueDate(due: string): Date | null {
-		const text = (due || '').trim()
-		const now = new Date()
-		const hm = text.match(/(\d{1,2}):(\d{2})/)
-		const hour = hm ? Number(hm[1]) : 23
-		const minute = hm ? Number(hm[2]) : 59
-		const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute)
-		if (text.startsWith('今天')) return target
-		if (text.startsWith('明天')) return new Date(target.getTime() + 24 * 3600 * 1000)
-		const week = text.match(/周([一二三四五六日天])/)
-		if (week) {
-			const map: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
-			const want = map[week[1]]
-			const today = now.getDay() === 0 ? 7 : now.getDay()
-			target.setDate(target.getDate() + (want - today))
-			return target
-		}
-		return null
-	}
-
-	function isOverdue(due: string) {
-		const at = dueDate(due)
-		return !!at && at.getTime() < Date.now()
 	}
 
 	function openPage(path: string, extra = '') {

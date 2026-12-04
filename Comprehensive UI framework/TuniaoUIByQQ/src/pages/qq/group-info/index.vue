@@ -33,6 +33,7 @@
 	} from '@/qq/router'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
+	import { isOverdue } from '@/qq/group-due'
 
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -135,6 +136,13 @@
 		}
 		return rows
 	})
+
+	/** 自己负责的待办里已经过截止的数量，卡片右上角顺带提醒 */
+	const myOverdueCount = computed(
+		() =>
+			groupTodosOf(convId.value).filter((t) => t.assigneeId === 'me' && !t.joined && isOverdue(t.due))
+				.length
+	)
 
 	/** 四条线里自己负责了几项，卡片右上角直接报数 */
 	const myOwnerCount = computed(() => {
@@ -387,13 +395,12 @@
 		<view v-if="owners.length" class="group-card">
 			<view class="group-card__head">
 				<text class="group-card__title">谁在负责</text>
-				<view
-					v-if="myOwnerCount"
-					class="group-card__hint group-card__hint--mine"
-					@tap="goMyGroupTasks(convId)"
-				>
-					<text>你负责 {{ myOwnerCount }} 项</text>
-					<tn-icon name="right" size="10px" color="#32c48d" />
+				<view v-if="myOwnerCount" class="group-card__hint-wrap" @tap="goMyGroupTasks(convId)">
+					<text v-if="myOverdueCount" class="group-card__overdue">{{ myOverdueCount }} 项超时</text>
+					<view class="group-card__hint group-card__hint--mine">
+						<text>你负责 {{ myOwnerCount }} 项</text>
+						<tn-icon name="right" size="10px" color="#32c48d" />
+					</view>
 				</view>
 				<text v-else class="group-card__hint">指派后催办先 @ 他</text>
 			</view>
@@ -568,6 +575,23 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--qq-text);
+	}
+
+	.group-card__hint-wrap {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-left: auto;
+	}
+
+	.group-card__overdue {
+		height: 15px;
+		padding: 0 5px;
+		border-radius: 7px;
+		background-color: rgba(250, 81, 81, 0.12);
+		font-size: 9px;
+		line-height: 15px;
+		color: #fa5151;
 	}
 
 	.group-card__hint {
