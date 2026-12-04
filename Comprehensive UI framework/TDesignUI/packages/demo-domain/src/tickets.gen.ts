@@ -371,7 +371,11 @@ export type TicketBatchPatch = Partial<Pick<TicketInput, 'priority' | 'status'>>
 export type TicketWriter = {
   /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */
   create: (input: TicketInput) => Promise<TicketItem | null>;
-  update: (id: string, input: TicketInput) => Promise<TicketItem | null>;
+  update: (
+    id: string,
+    input: TicketInput,
+    expectedUpdatedAt?: string,
+  ) => Promise<TicketItem | null>;
   remove: (id: string) => Promise<unknown>;
   /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */
   removeMany?: (ids: string[]) => Promise<unknown>;
@@ -806,18 +810,10 @@ export function createTicketListStore(
       if (index === -1) {
         return null;
       }
-      let remote: TicketItem | null = null;
-      if (writer) {
-        try {
-          remote = await writer.update(id, input);
-        } catch (cause) {
-          return failWrite(cause);
-        }
-      }
-      okWrite();
-      // 编号、位置都不动；只替换用户能改的字段，日期按今天刷新
-      const local: TicketItem = {
-        id: list[index].id,
+      // 乐观更新：先把这一行改给用户看，请求回来再以服务端那条为准；失败整行回滚
+      const base = rows[index];
+      const optimistic: TicketItem = {
+        ...base,
         title: input.title.trim(),
         owner: input.owner.trim(),
         priority: input.priority,
@@ -828,7 +824,29 @@ export function createTicketListStore(
         note: input.note.trim(),
         updatedAt: formatDate(today),
       };
-      const item: TicketItem = remote ? { ...local, ...remote } : local;
+      if (source) {
+        remoteRows = [...remoteRows.slice(0, index), optimistic, ...remoteRows.slice(index + 1)];
+        emit();
+      }
+      let remote: TicketItem | null = null;
+      if (writer) {
+        try {
+          // 带上打开这一行时的版本号：服务端发现被改过回 409，而不是悄悄覆盖别人的改动
+          remote = await writer.update(id, input, base.updatedAt);
+        } catch (cause) {
+          // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）
+          if (source) {
+            const undone = remoteRows.findIndex((item) => item.id === id);
+            if (undone !== -1) {
+              remoteRows = [...remoteRows.slice(0, undone), base, ...remoteRows.slice(undone + 1)];
+            }
+          }
+          return failWrite(cause);
+        }
+      }
+      okWrite();
+      // 编号、位置都不动；后端给了就以后端那条为准，没给就用乐观那份
+      const item: TicketItem = remote ? { ...optimistic, ...remote } : optimistic;
       if (source) {
         await load();
         return item;

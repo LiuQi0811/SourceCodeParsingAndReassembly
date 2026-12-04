@@ -249,6 +249,13 @@ const readBody = (req) =>
     req.on('error', reject);
   });
 
+// 写操作的版本号精确到秒（本地时间）：只到日期的话，同一天两个人先后改就撞不上 409
+const stampNow = () => {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+};
+
 const statusEnum = (config) => config.enums.find((item) => item.status) ?? config.enums[0];
 
 const filterRows = (config, rows, params) => {
@@ -504,7 +511,7 @@ const server = createServer(async (req, res) => {
     }
     if (Object.keys(clean).length === 0) return json(res, 400, { message: 'patch 不能为空' });
     const wanted = new Set(ids);
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = stampNow();
     let updated = 0;
     store.rows = store.rows.map((row) => {
       if (!wanted.has(row.id)) return row;
@@ -519,7 +526,7 @@ const server = createServer(async (req, res) => {
     const item = {
       id: `${config.idPrefix}${store.seq++}`,
       ...pick(config, body),
-      updatedAt: new Date().toISOString().slice(0, 10),
+      updatedAt: stampNow(),
     };
     store.rows = [item, ...store.rows];
     return json(res, 201, item);
@@ -536,6 +543,17 @@ const server = createServer(async (req, res) => {
   if (req.method === 'PUT' || req.method === 'PATCH') {
     const body = await readBody(req);
     const current = store.rows[index];
+    // 乐观更新带的版本号：跟服务端当前值不一致就 409，让前端回滚，而不是悄悄覆盖别人的改动
+    if (
+      typeof body.expectedUpdatedAt === 'string' &&
+      body.expectedUpdatedAt !== current.updatedAt
+    ) {
+      return json(res, 409, {
+        message: `这条已被别人改过（服务端 ${current.updatedAt}），你的改动已回滚`,
+        current: hideUnreadable(current),
+      });
+    }
+    delete body.expectedUpdatedAt;
     // 字段级权限：值真的变了才拦，原样带回不算「改」（表单会把只读字段一起提交）
     const fieldPermissions = config.fieldPermissions ?? {};
     for (const [key, permission] of Object.entries(fieldPermissions)) {
@@ -549,7 +567,7 @@ const server = createServer(async (req, res) => {
     const item = {
       ...current,
       ...pick(config, body, current),
-      updatedAt: new Date().toISOString().slice(0, 10),
+      updatedAt: stampNow(),
     };
     store.rows = store.rows.map((row, i) => (i === index ? item : row));
     return json(res, 200, hideUnreadable(item));

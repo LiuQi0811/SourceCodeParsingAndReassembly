@@ -116,8 +116,16 @@ export async function createTicket(input: TicketInput): Promise<TicketItem | nul
   return payload ? toTicketItem(payload) : null;
 }
 
-export async function updateTicket(id: string, input: TicketInput): Promise<TicketItem | null> {
-  const payload = await api.put<unknown>(`${TICKET_API_PATH}/${encodeURIComponent(id)}`, input);
+export async function updateTicket(
+  id: string,
+  input: TicketInput,
+  expectedUpdatedAt?: string,
+): Promise<TicketItem | null> {
+  // 带上打开这行时的 updatedAt：后端发现被别人改过会回 409，前端据此回滚
+  const payload = await api.put<unknown>(
+    `${TICKET_API_PATH}/${encodeURIComponent(id)}`,
+    expectedUpdatedAt ? { ...input, expectedUpdatedAt } : input,
+  );
   return payload ? toTicketItem(payload) : null;
 }
 

@@ -118,8 +118,13 @@ export async function createCustomer(input: CustomerInput): Promise<CustomerItem
 export async function updateCustomer(
   id: string,
   input: CustomerInput,
+  expectedUpdatedAt?: string,
 ): Promise<CustomerItem | null> {
-  const payload = await api.put<unknown>(`${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`, input);
+  // 带上打开这行时的 updatedAt：后端发现被别人改过会回 409，前端据此回滚
+  const payload = await api.put<unknown>(
+    `${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`,
+    expectedUpdatedAt ? { ...input, expectedUpdatedAt } : input,
+  );
   return payload ? toCustomerItem(payload) : null;
 }
 

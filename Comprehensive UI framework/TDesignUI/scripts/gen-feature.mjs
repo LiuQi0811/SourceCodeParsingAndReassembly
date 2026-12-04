@@ -595,7 +595,9 @@ function domainSource(n) {
     `  /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */`,
   );
   lines.push(`  create: (input: ${entity}Input) => Promise<${entity}Item | null>;`);
-  lines.push(`  update: (id: string, input: ${entity}Input) => Promise<${entity}Item | null>;`);
+  lines.push(
+    `  update: (id: string, input: ${entity}Input, expectedUpdatedAt?: string) => Promise<${entity}Item | null>;`,
+  );
   lines.push(`  remove: (id: string) => Promise<unknown>;`);
   lines.push(`  /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */`);
   lines.push('  removeMany?: (ids: string[]) => Promise<unknown>;');
@@ -1091,18 +1093,10 @@ function domainSource(n) {
   lines.push('      if (index === -1) {');
   lines.push('        return null;');
   lines.push('      }');
-  lines.push(`      let remote: ${entity}Item | null = null;`);
-  lines.push('      if (writer) {');
-  lines.push('        try {');
-  lines.push('          remote = await writer.update(id, input);');
-  lines.push('        } catch (cause) {');
-  lines.push('          return failWrite(cause);');
-  lines.push('        }');
-  lines.push('      }');
-  lines.push('      okWrite();');
-  lines.push('      // 编号、位置都不动；只替换用户能改的字段，日期按今天刷新');
-  lines.push(`      const local: ${entity}Item = {`);
-  lines.push('        id: list[index].id,');
+  lines.push('      // 乐观更新：先把这一行改给用户看，请求回来再以服务端那条为准；失败整行回滚');
+  lines.push('      const base = rows[index];');
+  lines.push(`      const optimistic: ${entity}Item = {`);
+  lines.push('        ...base,');
   for (const field of fields) {
     const value =
       field.type === 'text' || field.type === 'textarea'
@@ -1112,7 +1106,41 @@ function domainSource(n) {
   }
   lines.push('        updatedAt: formatDate(today),');
   lines.push('      };');
-  lines.push(`      const item: ${entity}Item = remote ? { ...local, ...remote } : local;`);
+  lines.push('      if (source) {');
+  lines.push('        remoteRows = [');
+  lines.push('          ...remoteRows.slice(0, index),');
+  lines.push('          optimistic,');
+  lines.push('          ...remoteRows.slice(index + 1),');
+  lines.push('        ];');
+  lines.push('        emit();');
+  lines.push('      }');
+  lines.push(`      let remote: ${entity}Item | null = null;`);
+  lines.push('      if (writer) {');
+  lines.push('        try {');
+  lines.push(
+    '          // 带上打开这一行时的版本号：服务端发现被改过回 409，而不是悄悄覆盖别人的改动',
+  );
+  lines.push('          remote = await writer.update(id, input, base.updatedAt);');
+  lines.push('        } catch (cause) {');
+  lines.push('          // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）');
+  lines.push('          if (source) {');
+  lines.push('            const undone = remoteRows.findIndex((item) => item.id === id);');
+  lines.push('            if (undone !== -1) {');
+  lines.push('              remoteRows = [');
+  lines.push('                ...remoteRows.slice(0, undone),');
+  lines.push('                base,');
+  lines.push('                ...remoteRows.slice(undone + 1),');
+  lines.push('              ];');
+  lines.push('            }');
+  lines.push('          }');
+  lines.push('          return failWrite(cause);');
+  lines.push('        }');
+  lines.push('      }');
+  lines.push('      okWrite();');
+  lines.push('      // 编号、位置都不动；后端给了就以后端那条为准，没给就用乐观那份');
+  lines.push(
+    `      const item: ${entity}Item = remote ? { ...optimistic, ...remote } : optimistic;`,
+  );
   lines.push('      if (source) {');
   lines.push('        await load();');
   lines.push('        return item;');
@@ -1504,8 +1532,13 @@ export async function create${entity}(input: ${entity}Input): Promise<${entity}I
 export async function update${entity}(
   id: string,
   input: ${entity}Input,
+  expectedUpdatedAt?: string,
 ): Promise<${entity}Item | null> {
-  const payload = await api.put<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`, input);
+  // 带上打开这行时的 updatedAt：后端发现被别人改过会回 409，前端据此回滚
+  const payload = await api.put<unknown>(
+    \`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`,
+    expectedUpdatedAt ? { ...input, expectedUpdatedAt } : input,
+  );
   return payload ? to${entity}Item(payload) : null;
 }
 
@@ -1584,7 +1617,8 @@ const source = hasApiBackend() ? fetch${n.entity}s : undefined;
 // 写操作每次调用重新判断：退出登录后不用重建 store 也能回到本地演示
 const writer: ${n.entity}Writer = {
   create: (input) => (hasApiBackend() ? create${n.entity}(input) : Promise.resolve(null)),
-  update: (id, input) => (hasApiBackend() ? update${n.entity}(id, input) : Promise.resolve(null)),
+  update: (id, input, expectedUpdatedAt) =>
+    hasApiBackend() ? update${n.entity}(id, input, expectedUpdatedAt) : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? remove${n.entity}(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? remove${n.entity}s(ids) : Promise.resolve()),
   patchMany: (ids, patch) => (hasApiBackend() ? patch${n.entity}s(ids, patch) : Promise.resolve()),
@@ -1899,6 +1933,56 @@ describe('${n.title}领域：列表状态机', () => {
     });
     expect(await store2.add${entity}(to${entity}Input(${draftOk.join('\n    ')}))).not.toBeNull();
     expect(store2.get().error).toBe('');
+  });
+
+  it('乐观更新：请求挂起时屏幕已是新值，成功以服务端那条对齐', async () => {
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
+      Promise.resolve({ rows: [first], total: 1 });
+    let release: (value: ${entity}Item | null) => void = () => {};
+    const gate = new Promise<${entity}Item | null>((resolve) => {
+      release = resolve;
+    });
+    const versions: Array<string | undefined> = [];
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt) => {
+        versions.push(expectedUpdatedAt);
+        return gate;
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n      ')});
+    const saving = store.update${entity}(first.id, draft, new Date(2026, 1, 3));
+
+    // 还没等后端回来，这一行已经把草稿摆上屏幕；带上的版本号就是打开这行时的 updatedAt
+    expect(store.get().result.rows[0].${n.nameField}).toBe(draft.${n.nameField});
+    expect(versions[0]).toBe(first.updatedAt);
+
+    // 请求落地：以服务端那条为准（它可能刷新了日期与文案）
+    release({ ...first, ${n.nameField}: '服务端改过的名字', updatedAt: '2026-02-10' });
+    const saved = await saving;
+    expect(saved?.${n.nameField}).toBe('服务端改过的名字');
+  });
+
+  it('409 冲突：整行回滚，服务端提示原样交给页面', async () => {
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
+      Promise.resolve({ rows: [first, later], total: 2 });
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () =>
+        Promise.reject(
+          new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+        ),
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n    ')});
+
+    expect(await store.update${entity}(first.id, draft)).toBeNull();
+    expect(store.get().result.rows[0].${n.nameField}).toBe(first.${n.nameField});
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toContain('别人改过');
   });
 
   it('订阅能收到快照，取消后不再收到', () => {

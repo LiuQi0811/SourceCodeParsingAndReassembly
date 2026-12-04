@@ -296,6 +296,72 @@ describe('客户中心领域：列表状态机', () => {
     expect(store2.get().error).toBe('');
   });
 
+  it('乐观更新：请求挂起时屏幕已是新值，成功以服务端那条对齐', async () => {
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () =>
+      Promise.resolve({ rows: [first], total: 1 });
+    let release: (value: CustomerItem | null) => void = () => {};
+    const gate = new Promise<CustomerItem | null>((resolve) => {
+      release = resolve;
+    });
+    const versions: Array<string | undefined> = [];
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt) => {
+        versions.push(expectedUpdatedAt);
+        return gate;
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = toCustomerInput({
+      name: '客户名称样例',
+      owner: '负责人样例',
+      level: 'strategic',
+      status: 'active',
+      creditLimit: '2500000',
+      signedAt: '2026-12-01',
+      note: '合作备注样例',
+    });
+    const saving = store.updateCustomer(first.id, draft, new Date(2026, 1, 3));
+
+    // 还没等后端回来，这一行已经把草稿摆上屏幕；带上的版本号就是打开这行时的 updatedAt
+    expect(store.get().result.rows[0].name).toBe(draft.name);
+    expect(versions[0]).toBe(first.updatedAt);
+
+    // 请求落地：以服务端那条为准（它可能刷新了日期与文案）
+    release({ ...first, name: '服务端改过的名字', updatedAt: '2026-02-10' });
+    const saved = await saving;
+    expect(saved?.name).toBe('服务端改过的名字');
+  });
+
+  it('409 冲突：整行回滚，服务端提示原样交给页面', async () => {
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () =>
+      Promise.resolve({ rows: [first, later], total: 2 });
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () =>
+        Promise.reject(
+          new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+        ),
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = toCustomerInput({
+      name: '客户名称样例',
+      owner: '负责人样例',
+      level: 'strategic',
+      status: 'active',
+      creditLimit: '2500000',
+      signedAt: '2026-12-01',
+      note: '合作备注样例',
+    });
+
+    expect(await store.updateCustomer(first.id, draft)).toBeNull();
+    expect(store.get().result.rows[0].name).toBe(first.name);
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toContain('别人改过');
+  });
+
   it('订阅能收到快照，取消后不再收到', () => {
     const store = createCustomerListStore();
     const seen: number[] = [];
