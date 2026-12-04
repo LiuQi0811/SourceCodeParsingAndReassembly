@@ -21,6 +21,7 @@
 			findUserOrNull,
 } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
+	import { isOverdue } from '@/qq/group-due'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupTodo } from '@/qq/types'
@@ -158,6 +159,14 @@
 		if (!todo || !todo.assigneeId) return ''
 		return (todo.remindMap || {})[todo.assigneeId] || ''
 	})
+	/** 列表卡的超时标记：逾期且负责人还没被催过，直接说「超时未催」 */
+	const overdueTagOf = (todo: QQGroupTodo) => {
+		if (todo.joined || !isOverdue(todo.due)) return ''
+		// 自己负责的逾期件不叫「未催」，那是该自己去做
+		if (todo.assigneeId && todo.assigneeId !== 'me' && !(todo.remindMap || {})[todo.assigneeId])
+			return '超时未催'
+		return '已超时'
+	}
 	/** 指派给我时说「我负责」，说「指派给 我」很别扭 */
 	const assigneeChipOf = (todo: QQGroupTodo | null) => {
 		if (!todo || !todo.assigneeId) return ''
@@ -509,6 +518,7 @@
 						<text class="todo-card__meta-text">{{ creatorName(todo.creatorId) }} 发起</text>
 						<text class="todo-card__dot">·</text>
 						<text class="todo-card__due">截止 {{ todo.due }}</text>
+						<text v-if="overdueTagOf(todo)" class="todo-card__overdue">{{ overdueTagOf(todo) }}</text>
 					</view>
 					<view class="todo-card__progress-row">
 						<view class="todo-card__track">
@@ -982,6 +992,17 @@
 
 	.todo-card__dot {
 		margin: 0 4px;
+	}
+
+	.todo-card__overdue {
+		margin-left: 6px;
+		padding: 0 5px;
+		height: 15px;
+		line-height: 15px;
+		border-radius: 4px;
+		font-size: 9px;
+		color: rgb(250, 81, 81);
+		background-color: rgba(250, 81, 81, 0.12);
 	}
 
 	.todo-card__progress-row {
