@@ -477,6 +477,8 @@ export interface QQGroupCheckin {
 	total: number
 	todayCount: number
 	board: QQGroupCheckinEntry[]
+	/** 最近一次把签到卡片发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
 }
 
 /** 钱包账单类型 */

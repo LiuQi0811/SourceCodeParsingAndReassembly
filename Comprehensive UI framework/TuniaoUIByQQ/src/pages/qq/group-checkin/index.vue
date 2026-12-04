@@ -1,7 +1,17 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { checkInGroup, findConversation, findUser, groupCheckinOf, groupCheckinTodayCount, groupMetaOf, sendGroupCard } from '@/qq/store'
+	import {
+		checkInGroup,
+		findConversation,
+		findUser,
+		groupCheckinOf,
+		groupCheckinTodayCount,
+		groupMetaOf,
+		groupRosterOf,
+		remindCheckinMembers,
+		shareGroupCheckin,
+	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 
@@ -10,7 +20,7 @@
 	const state = computed(() => groupCheckinOf(convId.value))
 	const pop = ref(false)
 	const shareTipOpen = ref(false)
-	const shareTipContent = '现在去群聊看看这张签到卡片吗？'
+	const shareTipContent = ref('现在去群聊看看这张签到卡片吗？')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
@@ -63,14 +73,33 @@
 	}
 
 	function shareCheckin() {
-		sendGroupCard(convId.value, {
-			kind: 'checkin',
-			refId: convId.value,
-			title: `${conv.value?.name || '群聊'} · 今日打卡`,
-			sub: `连续 ${state.value.streak} 天 · 今日 ${todayCount.value} 人已签到`,
-			badge: '群签到',
-		})
+		const again = !!state.value.sharedAt
+		if (!shareGroupCheckin(convId.value)) return
 		shareTipOpen.value = true
+		shareTipContent.value = again ? '已经再发一次，去群聊看看卡片吧' : '今日打卡卡片已发到群聊，去看看吗？'
+	}
+
+	/** 今日签到名单面板 */
+	const boardOpen = ref(false)
+	const boardTab = ref<'checked' | 'pending'>('checked')
+	const roster = computed(() => groupRosterOf(convId.value))
+	const checkedIds = computed(() => new Set(state.value.board.map((entry) => entry.userId)))
+	const checkedMembers = computed(() => roster.value.filter((user) => checkedIds.value.has(user.id)))
+	const pendingMembers = computed(() => roster.value.filter((user) => !checkedIds.value.has(user.id)))
+
+	function openBoard() {
+		boardTab.value = 'checked'
+		boardOpen.value = true
+	}
+
+	function remindPendingCheckin() {
+		const count = remindCheckinMembers(convId.value)
+		if (!count) {
+			uni.showToast({ title: '没有可提醒的未签到成员', icon: 'none' })
+			return
+		}
+		boardOpen.value = false
+		uni.showToast({ title: `已在群里 @${count} 位未签到成员`, icon: 'none' })
 	}
 
 	function goShareChat() {
@@ -115,9 +144,9 @@
 			</view>
 
 			<view class="checkin-stats">
-				<view class="checkin-stat">
+				<view class="checkin-stat" @tap="openBoard">
 					<text class="checkin-stat__num">{{ todayCount }}</text>
-					<text class="checkin-stat__label">今日已签</text>
+					<text class="checkin-stat__label">今日已签 ›</text>
 				</view>
 				<view class="checkin-stat__line" />
 				<view class="checkin-stat">
@@ -134,7 +163,74 @@
 
 		<view class="checkin-share" @tap="shareCheckin">
 			<tn-icon name="share-triangle" size="13px" color="#12B7F5" />
-			<text>分享今日打卡到群聊</text>
+			<text>{{ state.sharedAt ? `再发一次 · ${state.sharedAt}` : '分享今日打卡到群聊' }}</text>
+		</view>
+
+		<!-- 今日签到名单 -->
+		<view v-if="boardOpen" class="checkin-board-mask" @tap="boardOpen = false">
+			<view class="checkin-board" @tap.stop>
+				<view class="checkin-board__head">
+					<text class="checkin-board__title">今日签到</text>
+					<text class="checkin-board__close" @tap="boardOpen = false">关闭</text>
+				</view>
+				<text class="checkin-board__sub">
+					已签到 {{ todayCount }} 人 · 未签到 {{ Math.max(0, (conv?.members ?? 128) - todayCount) }} 人
+				</text>
+				<view class="checkin-board__tabs">
+					<view
+						class="checkin-board__tab"
+						:class="{ 'checkin-board__tab--on': boardTab === 'checked' }"
+						@tap="boardTab = 'checked'"
+					>
+						<text class="checkin-board__tab-text">已签到 {{ todayCount }}</text>
+					</view>
+					<view
+						class="checkin-board__tab"
+						:class="{ 'checkin-board__tab--on': boardTab === 'pending' }"
+						@tap="boardTab = 'pending'"
+					>
+						<text class="checkin-board__tab-text">未签到</text>
+					</view>
+				</view>
+				<scroll-view scroll-y class="checkin-board__list">
+					<template v-if="boardTab === 'checked'">
+						<view v-for="user in checkedMembers" :key="user.id" class="checkin-board__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
+							<view class="checkin-board__info">
+								<text class="checkin-board__user">{{ user.name }}</text>
+								<text v-if="user.id === 'me'" class="checkin-board__hint">我</text>
+							</view>
+							<text class="checkin-board__state">已签到</text>
+						</view>
+						<view v-if="!checkedMembers.length" class="checkin-board__empty">
+							<text class="checkin-board__empty-text">今天还没有人签到</text>
+						</view>
+						<view v-if="todayCount > checkedMembers.length" class="checkin-board__note">
+							<text class="checkin-board__note-text">
+								列表仅展示有资料的成员，其余 {{ todayCount - checkedMembers.length }} 人按模拟计数
+							</text>
+						</view>
+					</template>
+					<template v-else>
+						<view v-for="user in pendingMembers" :key="user.id" class="checkin-board__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
+							<view class="checkin-board__info">
+								<text class="checkin-board__user">{{ user.name }}</text>
+								<text v-if="user.id === 'me'" class="checkin-board__hint">我</text>
+							</view>
+							<text class="checkin-board__state">未签到</text>
+						</view>
+						<view v-if="!pendingMembers.length" class="checkin-board__empty">
+							<text class="checkin-board__empty-text">所有成员都已签到</text>
+						</view>
+					</template>
+				</scroll-view>
+				<view class="checkin-board__foot">
+					<view class="checkin-board__btn" @tap="remindPendingCheckin">
+						<text class="checkin-board__btn-text">在群里提醒未签到成员</text>
+					</view>
+				</view>
+			</view>
 		</view>
 
 		<!-- 本周 -->
@@ -570,6 +666,166 @@
 		text-align: center;
 		font-size: 9.5px;
 		color: var(--qq-text-4);
+	}
+
+
+	.checkin-board-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12110;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.checkin-board {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-height: 74vh;
+		overflow: hidden;
+		box-sizing: border-box;
+		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.checkin-board__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.checkin-board__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.checkin-board__close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.checkin-board__sub {
+		margin-top: 4px;
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.checkin-board__tabs {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+
+	.checkin-board__tab {
+		padding: 5px 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card-2);
+	}
+
+	.checkin-board__tab--on {
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.checkin-board__tab-text {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.checkin-board__tab--on .checkin-board__tab-text {
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.checkin-board__list {
+		flex: 1;
+		height: 0;
+		min-height: 80px;
+		margin-top: 8px;
+		overflow: hidden;
+	}
+
+	.checkin-board__row {
+		display: flex;
+		align-items: center;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.checkin-board__row:last-child {
+		border-bottom: none;
+	}
+
+	.checkin-board__info {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		margin-left: 10px;
+		min-width: 0;
+	}
+
+	.checkin-board__user {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.checkin-board__hint {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.checkin-board__state {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.checkin-board__empty {
+		padding: 26px 0;
+		text-align: center;
+	}
+
+	.checkin-board__empty-text {
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.checkin-board__note {
+		padding: 10px 0 4px;
+	}
+
+	.checkin-board__note-text {
+		font-size: 10px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	.checkin-board__foot {
+		flex: none;
+		margin-top: 10px;
+	}
+
+	.checkin-board__btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 20px;
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.checkin-board__btn-text {
+		font-size: 13px;
+		font-weight: 600;
+		color: #12b7f5;
 	}
 
 	.checkin-footer {

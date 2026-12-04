@@ -963,6 +963,33 @@ function syncCheckinChatCards(convId: string) {
 	for (const targetConvId of touched) syncConversationPreview(targetConvId)
 }
 
+/** 把今日打卡卡片发到群聊（手动分享时调用，重复分享会刷新时间） */
+export function shareGroupCheckin(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv) return false
+	const state = ensureGroupCheckin(convId)
+	sendGroupCard(convId, {
+		kind: 'checkin',
+		refId: convId,
+		title: `${conv.name || '群聊'} · 今日打卡`,
+		sub: `连续 ${state.streak} 天 · 今日 ${groupCheckinTodayCount(convId)} 人已签到`,
+		badge: '群签到',
+	})
+	state.sharedAt = nowTime()
+	return true
+}
+
+/** 在群里 @ 今天还没签到的成员（一次最多 5 人） */
+export function remindCheckinMembers(convId: string) {
+	const state = groupCheckinOf(convId)
+	const checked = new Set(state.board.map((entry) => entry.userId))
+	const names = groupRosterOf(convId)
+		.filter((user) => user.id !== 'me' && !checked.has(user.id))
+		.map((user) => user.name)
+		.slice(0, 5)
+	return atMembersInGroup(convId, names, '今天还没打卡，记得来群里签到。')
+}
+
 /** 群签到：同一会话一天只能签一次（演示用内存状态） */
 export function checkInGroup(convId: string) {
 	const state = ensureGroupCheckin(convId)
