@@ -13,6 +13,7 @@
 		setGroupAdmin,
 	} from '@/qq/store'
 	import { goMissingConversation, goUserDetail, isGroupConversation } from '@/qq/router'
+	import { useGroupReadOnly } from '@/qq/group-page-guard'
 	import type { QQUser } from '@/qq/types'
 
 	const convId = ref('')
@@ -46,6 +47,7 @@
 		ensureGroup()
 	})
 
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 	const conv = computed(() => findConversation(convId.value))
 	const total = computed(() => conv.value?.members || 128)
 	const meta = computed(() => groupMetaOf(convId.value))
@@ -111,6 +113,7 @@
 	}
 
 	function toggleManage() {
+		if (blocked()) return
 		manageMode.value = !manageMode.value
 		if (!manageMode.value) {
 			sheetRow.value = null
@@ -134,6 +137,7 @@
 	}
 
 	function sheetToggleAdmin() {
+		if (blocked()) return
 		const row = sheetRow.value
 		if (!row) return
 		const next = row.role !== 'admin'
@@ -154,6 +158,7 @@
 	}
 
 	function doRemove() {
+		if (blocked()) return
 		const row = removeRow.value
 		if (!row) return
 		removeGroupMember(convId.value, row.user.id)
@@ -172,10 +177,12 @@
 	)
 
 	function onInvite() {
+		if (blocked()) return
 		inviteOpen.value = true
 	}
 
 	function doInvite(user: QQUser) {
+		if (blocked()) return
 		if (!restoreGroupMember(convId.value, user.id)) return
 		uni.showToast({ title: `已邀请「${user.name}」加入群聊`, icon: 'none' })
 		if (!removedRows.value.length) inviteOpen.value = false
@@ -186,11 +193,13 @@
 	<view class="qq-page members-page" :class="{ 'members-page--manage': manageMode }">
 		<qq-navbar title="群成员" bg="#F7F8FA">
 			<template #right>
-				<view class="members-hd" @tap="toggleManage">
+				<view class="members-hd" :class="{ 'is-ro': readOnly }" @tap="toggleManage">
 					<text class="members-hd__text">{{ manageMode ? '完成' : '管理' }}</text>
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="members-head">
 			<view class="members-head__text">
@@ -198,7 +207,7 @@
 				<text v-if="total > roster.length" class="members-head__tips">演示只展示部分成员</text>
 				<text v-if="manageMode" class="members-head__tips members-head__tips--manage">管理模式：点击成员可设为管理员或移出群聊</text>
 			</view>
-			<view class="members-head__invite" @tap="onInvite">
+			<view v-if="!readOnly" class="members-head__invite" @tap="onInvite">
 				<tn-icon name="my-add" size="15px" color="#12B7F5" />
 				<text class="members-head__invite-text">邀请</text>
 			</view>
