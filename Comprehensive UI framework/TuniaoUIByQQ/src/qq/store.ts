@@ -1911,6 +1911,12 @@ export function rejoinGroup(convId: string) {
 	return true
 }
 
+/** 群是否处于「已退出」只读态：历史可看，但不能再产生任何写操作 */
+export function groupIsReadOnly(convId: string) {
+	const conv = findConversation(convId)
+	return !!conv?.left
+}
+
 export function removeConversation(convId: string) {
 	const index = qqStore.conversations.findIndex((c) => c.id === convId)
 	const removed = index > -1 ? qqStore.conversations[index] : undefined

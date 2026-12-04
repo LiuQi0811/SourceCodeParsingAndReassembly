@@ -18,7 +18,7 @@
 		toggleGroupTodo,
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
-	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupTodo } from '@/qq/types'
 
@@ -27,6 +27,7 @@
 	const conv = computed(() => findConversation(convId.value))
 	const todos = computed(() => groupTodosOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 	const filter = ref<'all' | 'todo' | 'done' | 'mine'>('all')
 	const tabs = [
 		{ key: 'all', label: '全部' },
@@ -217,11 +218,13 @@
 	}
 
 	function toggle(todo: QQGroupTodo) {
+		if (blocked()) return
 		const next = toggleGroupTodo(todo.id)
 		uni.showToast({ title: next ? '已标记完成' : '已恢复为待完成', icon: 'none' })
 	}
 
 	function shareToChat(todo: QQGroupTodo) {
+		if (blocked()) return
 		const again = !!todo.sharedAt
 		shareGroupTodo(convId.value, todo.id)
 		shareTipOpen.value = true
@@ -234,6 +237,7 @@
 	}
 
 	function openCreate() {
+		if (blocked()) return
 		title.value = ''
 		due.value = dueOptions[0]
 		createShow.value = true
@@ -244,6 +248,7 @@
 	}
 
 	function saveTodo() {
+		if (blocked()) return
 		if (!title.value.trim()) {
 			uni.showToast({ title: '请填写待办内容', icon: 'none' })
 			return
@@ -294,6 +299,8 @@
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<!-- 汇总 -->
 		<view class="todo-hero">

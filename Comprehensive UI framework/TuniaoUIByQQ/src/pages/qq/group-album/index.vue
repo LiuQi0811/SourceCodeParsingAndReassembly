@@ -14,7 +14,7 @@
 	remindSummary,
 	shareGroupAlbum,
 } from '@/qq/store'
-	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupAlbum } from '@/qq/types'
 
@@ -24,6 +24,7 @@
 	const albums = computed(() => groupAlbumsOf(convId.value))
 	const activeId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 
 	const createShow = ref(false)
 	const albumName = ref('')
@@ -65,6 +66,7 @@
 	}
 
 	function addPhoto() {
+		if (blocked()) return
 		if (!active.value) {
 			uni.showToast({ title: '请先新建相册', icon: 'none' })
 			return
@@ -76,6 +78,7 @@
 	}
 
 	function openCreate() {
+		if (blocked()) return
 		albumName.value = ''
 		selectedCover.value = coverOptions[0]
 		createShow.value = true
@@ -86,6 +89,7 @@
 	}
 
 	function saveAlbum() {
+		if (blocked()) return
 		if (!albumName.value.trim()) {
 			uni.showToast({ title: '请填写相册名称', icon: 'none' })
 			return
@@ -214,6 +218,7 @@
 	}
 
 	function shareAlbum() {
+		if (blocked()) return
 		if (!active.value) return
 		if (!shareGroupAlbum(convId.value, active.value.id)) return
 		uni.showToast({ title: active.value.sharedAt ? '已再发一次' : '已发到群聊', icon: 'none' })
@@ -229,6 +234,8 @@
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<!-- 相册汇总 -->
 		<view class="album-hero">

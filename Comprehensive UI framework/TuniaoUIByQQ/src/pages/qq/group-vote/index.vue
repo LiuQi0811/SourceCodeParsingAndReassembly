@@ -18,7 +18,7 @@
 		voteGroupPoll,
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
-	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupVote, QQGroupVoteOption } from '@/qq/types'
 
@@ -27,6 +27,7 @@
 	const conv = computed(() => findConversation(convId.value))
 	const votes = computed(() => groupVotesOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 	const tab = ref<'active' | 'closed'>('active')
 	const tabs = [
 		{ key: 'active', label: '进行中' },
@@ -217,6 +218,7 @@
 	}
 
 	function onVote(vote: QQGroupVote, option: QQGroupVoteOption) {
+		if (blocked()) return
 		if (vote.closed) {
 			uni.showToast({ title: '投票已结束', icon: 'none' })
 			return
@@ -231,6 +233,7 @@
 	}
 
 	function openCreate() {
+		if (blocked()) return
 		title.value = ''
 		optionTexts.value = ['', '']
 		deadline.value = deadlineOptions[0]
@@ -255,6 +258,7 @@
 	}
 
 	function saveVote() {
+		if (blocked()) return
 		if (!title.value.trim()) {
 			uni.showToast({ title: '请填写投票主题', icon: 'none' })
 			return
@@ -283,6 +287,7 @@
 	}
 
 	function shareToChat(vote: QQGroupVote) {
+		if (blocked()) return
 		const again = !!vote.sharedAt
 		shareGroupVote(convId.value, vote.id)
 		shareTipOpen.value = true
@@ -304,6 +309,8 @@
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="vote-hero">
 			<view class="vote-hero__deco vote-hero__deco--a" />

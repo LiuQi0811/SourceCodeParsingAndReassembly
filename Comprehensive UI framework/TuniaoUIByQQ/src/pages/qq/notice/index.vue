@@ -16,7 +16,7 @@
 		toggleNoticeAck,
 		updateGroupNotice,
 	} from '@/qq/store'
-	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 
 	const convId = ref('c3')
@@ -25,6 +25,7 @@
 	const likes = ref(12)
 	const liked = ref(false)
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
@@ -270,6 +271,7 @@
 	const EDIT_MAX = 200
 
 	function onEdit() {
+		if (blocked()) return
 		editText.value = conv.value?.notice || ''
 		editOpen.value = true
 	}
@@ -279,6 +281,7 @@
 	}
 
 	function submitEdit() {
+		if (blocked()) return
 		const content = editText.value.trim()
 		if (!content) {
 			uni.showToast({ title: '公告内容不能为空', icon: 'none' })
@@ -297,6 +300,7 @@
 	}
 
 	function toggleAck() {
+		if (blocked()) return
 		const next = !acknowledged.value
 		if (!toggleNoticeAck(convId.value, next)) return
 		uni.showToast({ title: next ? '已标记为已知晓' : '已取消知晓', icon: 'none' })
@@ -324,6 +328,8 @@
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="notice-body">
 			<view class="notice-card">

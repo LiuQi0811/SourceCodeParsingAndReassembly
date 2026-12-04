@@ -412,6 +412,38 @@ html.qq-dark .chat-bg--peach {
 }
 
 
+/* 已退出群的只读提示条：群活动各页共用 */
+.qq-ro-bar {
+	margin: 8px 12px 0;
+	padding: 8px 12px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	border-radius: 10px;
+	background: #fff6e6;
+	color: #a4701d;
+	font-size: 12px;
+	line-height: 17px;
+}
+
+.qq-ro-bar::before {
+	content: '';
+	flex: 0 0 6px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: #e0a03a;
+}
+
+html.qq-dark .qq-ro-bar {
+	background: rgba(224, 160, 58, 0.14);
+	color: #ddb375;
+}
+
+html.qq-dark .qq-ro-bar::before {
+	background: #b8853a;
+}
+
 /* 隐藏 H5 端滚动条，保留滚动能力 */
 ::-webkit-scrollbar {
 	width: 0;

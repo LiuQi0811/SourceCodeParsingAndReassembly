@@ -9,7 +9,7 @@
 		groupMetaOf,
 		shareGroupFile,
 	} from '@/qq/store'
-	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import type { QQGroupFile } from '@/qq/types'
 
 	const convId = ref('')
@@ -19,6 +19,7 @@
 	const uploadingName = ref('')
 	let uploadTimer: ReturnType<typeof setTimeout> | null = null
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
@@ -156,11 +157,13 @@
 	]
 
 	function onUpload() {
+		if (blocked()) return
 		uploadingName.value = ''
 		uploadOpen.value = true
 	}
 
 	function pickLocalFile() {
+		if (blocked()) return
 		const input = document.createElement('input')
 		input.type = 'file'
 		input.accept = '.pdf,.doc,.docx,.txt,.md,.zip,.rar,.7z,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov'
@@ -178,6 +181,7 @@
 	}
 
 	function uploadDemo(item: { name: string; size: number; kind: string }) {
+		if (blocked()) return
 		beginUpload(item.name, item.size, item.kind)
 	}
 
@@ -212,6 +216,8 @@
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="files-summary">
 			<view class="files-summary__icon">

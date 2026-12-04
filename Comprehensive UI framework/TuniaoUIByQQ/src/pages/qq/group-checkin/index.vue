@@ -17,7 +17,7 @@
 		shareGroupCheckin,
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
-	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 
 	const convId = ref('c3')
@@ -28,6 +28,7 @@
 	const shareTipOpen = ref(false)
 	const shareTipContent = ref('现在去群聊看看这张签到卡片吗？')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
@@ -163,6 +164,7 @@
 	const todayCount = computed(() => groupCheckinTodayCount(convId.value))
 
 	function doCheckin() {
+		if (blocked()) return
 		if (state.value.checked) {
 			uni.showToast({ title: '今天已经签到过了', icon: 'none' })
 			return
@@ -176,6 +178,7 @@
 	}
 
 	function shareCheckin() {
+		if (blocked()) return
 		const again = !!state.value.sharedAt
 		if (!shareGroupCheckin(convId.value)) return
 		shareTipOpen.value = true
@@ -255,6 +258,8 @@
 <template>
 	<view class="qq-page checkin-page">
 		<qq-navbar title="群签到" bg="#F7F8FA" />
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<!-- 签到主卡 -->
 		<view class="checkin-hero">

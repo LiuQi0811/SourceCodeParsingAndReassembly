@@ -1,4 +1,6 @@
+import { computed } from 'vue'
 import { isGroupConversation } from './router'
+import { groupIsReadOnly } from './store'
 import { useConversationGuard } from './conversation-guard'
 
 /**
@@ -11,4 +13,18 @@ export function useGroupPageGuard(getConvId: () => string) {
 		loadTitle: '群聊不存在',
 		showTitle: '群聊不存在',
 	})
+}
+
+/**
+ * 已退出（只读）群的操作闸门：写操作入口先问一句 blocked()，
+ * 返回 true 表示已被拦下（已弹提示），调用方直接 return 即可。
+ */
+export function useGroupReadOnly(getConvId: () => string) {
+	const readOnly = computed(() => groupIsReadOnly(getConvId()))
+	function blocked() {
+		if (!readOnly.value) return false
+		uni.showToast({ title: '你已退出该群聊，仅可查看', icon: 'none' })
+		return true
+	}
+	return { readOnly, blocked }
 }
