@@ -3,8 +3,9 @@
 	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import {
 		findConversation,
-		findUser,
+		findUserOrNull,
 		groupMetaOf,
+		groupRosterOf,
 		qqStore,
 		removeGroupMember,
 		restoreGroupMember,
@@ -54,48 +55,37 @@
 		title?: string
 	}
 
-	function contactUser(id: string): QQUser | undefined {
-		if (id === 'me') return qqStore.user
-		const friend = qqStore.contacts.find((u) => u.id === id)
-		if (friend) return friend
-		const known = findUser(id)
-		return known.id === id ? known : undefined
+	const OWNER_ID = 'u_linjiahe'
+	const SEED_ADMINS = ['u_suwan', 'u_chenyu']
+
+	function roleOf(id: string): MemberRow['role'] {
+		if (id === OWNER_ID) return 'owner'
+		if (meta.value.admins.includes(id) || SEED_ADMINS.includes(id)) return 'admin'
+		return 'member'
 	}
 
-	/** 演示群成员：群主 林嘉禾、管理员取群管理状态，其余取通讯录好友 */
+	/** 群成员列表：与各活动名单共用同一份名册（大群里含自动补位的成员），自己排在最前 */
 	const roster = computed<MemberRow[]>(() => {
 		const rows: MemberRow[] = []
-		const add = (id: string, role: MemberRow['role']) => {
-			if (meta.value.removed.includes(id)) return
-			if (meta.value.admins.includes(id)) role = 'admin'
-			else if (role === 'admin') role = 'member'
-			const user = contactUser(id)
-			if (user) rows.push({ user, role })
+		const removed = meta.value.removed
+		const push = (user: QQUser) => {
+			if (removed.includes(user.id)) return
+			rows.push({ user, role: roleOf(user.id) })
 		}
-		add('u_linjiahe', 'owner')
-		;[ 'u_suwan', 'u_chenyu' ].forEach((id) => add(id, 'admin'))
-		if (convId.value === 'c5') add('u_gunanzhou', 'member')
-		;[
-			'me',
-			'u_xujiashu',
-			'u_zhengyinuo',
-			'u_yansiyuan',
-			'u_lizhixia',
-			'u_fangyuan',
-			'u_liangxingye',
-			'u_songqinghe',
-			'u_wangyan',
-			'u_yangman',
-			'u_zhouyuning',
-			'u_zhangke',
-		].forEach((id) => add(id, 'member'))
-		return rows.slice(0, Math.max(1, Math.min(total.value, rows.length)))
+		push(qqStore.user)
+		groupRosterOf(convId.value).forEach((user) => {
+			if (user.id !== 'me') push(user)
+		})
+		return rows.slice(0, Math.max(1, total.value))
 	})
 
 	const filtered = computed(() => {
 		const kw = keyword.value.trim()
 		if (!kw) return roster.value
-		return roster.value.filter((row) => row.user.name.includes(kw))
+		// 名字、备注、QQ 号、群昵称都能搜到
+		return roster.value.filter((row) =>
+			[row.user.name, row.user.qq || '', row.user.signature || ''].some((field) => field.includes(kw))
+		)
 	})
 
 	const ownerRows = computed(() => filtered.value.filter((r) => r.role === 'owner'))
@@ -175,9 +165,10 @@
 
 	/** 可邀请的人：最近被移出本群的成员，重新邀请后人数与参与记录一起回来 */
 	const removedRows = computed(() =>
-		meta.value.removed
-			.map((id) => contactUser(id) || (id === 'me' ? qqStore.user : undefined))
-			.filter((user): user is QQUser => !!user)
+		meta.value.removed.flatMap((id) => {
+			const user = findUserOrNull(id)
+			return user ? [user] : []
+		})
 	)
 
 	function onInvite() {
