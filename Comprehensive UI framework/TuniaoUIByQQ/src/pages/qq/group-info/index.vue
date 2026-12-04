@@ -229,6 +229,15 @@
 		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
 	}
 
+	/** 指派了别人、这一轮还没催过的线，卡头顺手报个数 */
+	const pendingNudgeRows = computed(() => owners.value.filter((row) => row.nudge && !row.nudgedAt))
+
+	/** 卡头的提醒条：直接催其中第一条，省得逐行找 */
+	function nudgeFirstPending() {
+		const first = pendingNudgeRows.value[0]
+		if (first) nudgeOwner(first)
+	}
+
 	/** 自己负责的待办里已经过截止的数量，卡片右上角顺带提醒 */
 	const myOverdueCount = computed(
 		() =>
@@ -496,6 +505,10 @@
 				</view>
 				<text v-else class="group-card__hint">指派后催办先 @ 他</text>
 			</view>
+			<view v-if="pendingNudgeRows.length" class="group-card__pending" @tap="nudgeFirstPending">
+				<text class="group-card__pending-text">{{ pendingNudgeRows.length }} 条负责人还没催</text>
+				<text class="group-card__pending-act">催第一条</text>
+			</view>
 			<view v-for="row in owners" :key="row.key" class="group-cell" @tap="row.go">
 				<text class="group-cell__label">{{ row.label }}</text>
 				<text class="group-cell__value" :class="{ 'group-cell__value--mine': row.mine }">
@@ -702,6 +715,30 @@
 		gap: 1px;
 		font-weight: 600;
 		color: #32c48d;
+	}
+
+	.group-card__pending {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		height: 28px;
+		margin-top: 10px;
+		padding: 0 10px;
+		border-radius: 9px;
+		background-color: rgba(18, 183, 245, 0.08);
+	}
+
+	.group-card__pending-text {
+		font-size: 10.5px;
+		line-height: 14px;
+		color: #12b7f5;
+	}
+
+	.group-card__pending-act {
+		font-size: 10.5px;
+		font-weight: 600;
+		line-height: 14px;
+		color: #12b7f5;
 	}
 
 	.group-card__extra {
