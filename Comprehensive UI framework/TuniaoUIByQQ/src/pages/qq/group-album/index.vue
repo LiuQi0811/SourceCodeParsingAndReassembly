@@ -174,6 +174,10 @@
 		if (!album || !album.assigneeId) return ''
 		return album.assigneeId === 'me' ? '我' : findUserOrNull(album.assigneeId)?.name || ''
 	})
+	const albumOwnerOf = (album: QQGroupAlbum) => {
+		if (!album.assigneeId) return ''
+		return album.assigneeId === 'me' ? '我负责' : `${findUserOrNull(album.assigneeId)?.name || ''}负责`
+	}
 	const assignHistoryOf = (album: QQGroupAlbum | null) => {
 		const log = album?.assigneeLog || []
 		if (!log.length) return ''
@@ -359,6 +363,9 @@
 						<tn-icon name="image" size="19px" color="#9AA0A8" />
 					</view>
 					<view class="album-card__mask" />
+					<view v-if="album.assigneeId" class="album-card__owner">
+						<text class="album-card__owner-text">{{ albumOwnerOf(album) }}</text>
+					</view>
 					<text class="album-card__name">{{ album.name }}</text>
 					<text class="album-card__count">{{ album.photos.length }} 张</text>
 				</view>
@@ -670,6 +677,25 @@
 		display: inline-flex;
 		align-items: stretch;
 		padding: 0 12px;
+	}
+
+	.album-card__owner {
+		position: absolute;
+		top: 6px;
+		left: 6px;
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		height: 16px;
+		padding: 0 6px;
+		border-radius: 8px;
+		background: rgba(50, 196, 141, 0.88);
+	}
+
+	.album-card__owner-text {
+		font-size: 9px;
+		line-height: 16px;
+		color: #ffffff;
 	}
 
 	.album-card {
