@@ -844,6 +844,42 @@ export function addGroupTodo(convId: string, title: string, due: string) {
 	return todo
 }
 
+/** 把待办指派给某位成员：记下对象并发一条系统消息，卡片副文案跟着变 */
+export function assignGroupTodo(convId: string, todoId: string, userId: string) {
+	const todo = qqStore.groupTodos.find((item) => item.id === todoId)
+	const conv = findConversation(convId)
+	if (!todo || !conv || conv.left) return false
+	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
+	if (!target) return false
+	todo.assigneeId = userId
+	const text = userId === 'me' ? '你把这条待办指派给了自己' : `你把待办指派给了 ${target.name}`
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text,
+		time: nowTime(),
+	})
+	return true
+}
+
+/** 取消指派 */
+export function clearGroupTodoAssignee(convId: string, todoId: string) {
+	const todo = qqStore.groupTodos.find((item) => item.id === todoId)
+	if (!todo || !todo.assigneeId) return false
+	delete todo.assigneeId
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你取消了这条待办的指派',
+		time: nowTime(),
+	})
+	return true
+}
+
 /** 待办卡片副文案，发起与完成联动共用 */
 function todoCardSub(todo: QQGroupTodo) {
 	return `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`

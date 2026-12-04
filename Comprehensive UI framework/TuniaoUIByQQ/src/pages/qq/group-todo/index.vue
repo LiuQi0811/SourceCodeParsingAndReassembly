@@ -3,6 +3,8 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		addGroupTodo,
+		assignGroupTodo,
+		clearGroupTodoAssignee,
 		findConversation,
 		findUser,
 		groupMetaOf,
@@ -128,6 +130,52 @@
 	const detail = ref<QQGroupTodo | null>(null)
 	const detailTab = ref<'done' | 'pending'>('done')
 	const roster = computed(() => groupRosterOf(convId.value))
+
+	/** 指派面板：候选人是「我」+ 当前名册 */
+	const assignOpen = ref(false)
+	const assignMembers = computed(() => [
+		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
+		...roster.value.map((user) => ({
+			id: user.id,
+			name: user.name,
+			avatarFrom: user.avatarFrom,
+			avatarTo: user.avatarTo,
+		})),
+	])
+	const assigneeNameOf = (todo: QQGroupTodo | null) => {
+		if (!todo || !todo.assigneeId) return ''
+		return todo.assigneeId === 'me' ? '我' : findUser(todo.assigneeId).name
+	}
+	const detailAssignee = computed(() => assigneeNameOf(detail.value))
+	const openAssign = () => {
+		if (blocked() || !detail.value) return
+		assignOpen.value = true
+	}
+	const pickAssignee = (member: { id: string; name: string }) => {
+		if (blocked() || !detail.value) return
+		const todo = detail.value
+		// 再点一次当前负责人就是取消指派
+		if (todo.assigneeId === member.id) {
+			clearAssignee()
+			return
+		}
+		const ok = assignGroupTodo(convId.value, todo.id, member.id)
+		assignOpen.value = false
+		uni.showToast({
+			title: ok ? `已指派给 ${member.name}` : '已经指派给这位成员了',
+			icon: 'none',
+		})
+	}
+	const clearAssignee = () => {
+		if (blocked() || !detail.value) return
+		const ok = clearGroupTodoAssignee(convId.value, detail.value.id)
+		assignOpen.value = false
+		uni.showToast({ title: ok ? '已取消指派' : '还没有指派', icon: 'none' })
+	}
+	const assignState = (member: { id: string; name: string }) =>
+		detail.value && detail.value.assigneeId === member.id ? '已指派' : '选择'
+	const assignDone = (member: { id: string; name: string }) =>
+		!!detail.value && detail.value.assigneeId === member.id
 
 	const detailDoneCount = computed(() => {
 		const todo = detail.value
@@ -354,6 +402,9 @@
 				<view class="todo-card__main" @tap="openDetail(todo)">
 					<view class="todo-card__top">
 						<text class="todo-card__title">{{ todo.title }}</text>
+						<view v-if="todo.assigneeId" class="todo-card__assign">
+							<text>指派给 {{ assigneeNameOf(todo) }}</text>
+						</view>
 						<view v-if="todo.creatorId === 'me'" class="todo-card__more" @tap.stop="onMore(todo)">
 							<tn-icon name="more-horizontal" size="17px" color="#9AA0A8" />
 						</view>
@@ -435,6 +486,13 @@
 				<template v-if="detail">
 					<text class="todo-detail__name">{{ detail.title }}</text>
 					<text class="todo-detail__meta">{{ creatorName(detail.creatorId) }} 发起 · 截止 {{ detail.due }}</text>
+					<view class="todo-detail__assign" @tap="openAssign">
+						<tn-icon name="user" size="12px" color="#12B7F5" />
+						<text class="todo-detail__assign-text">
+							{{ detailAssignee ? `指派给 ${detailAssignee}` : '指派给成员' }}
+						</text>
+						<tn-icon name="right" size="10px" color="#12B7F5" />
+					</view>
 					<view class="todo-detail__progress">
 						<view class="todo-detail__track">
 							<view class="todo-detail__bar" :style="{ width: `${progressOf(detail)}%` }" />
@@ -444,6 +502,26 @@
 				</template>
 			</template>
 		</qq-roster-sheet>
+
+		<qq-roster-sheet
+			:visible="assignOpen"
+			title="指派给谁"
+			subtitle="指派后会在群里留一条系统消息，卡片也会标出负责人"
+			:tabs="[]"
+			active-tab=""
+			:members="assignMembers"
+			state-text="选择"
+			:action-of="assignState"
+			:action-done-of="assignDone"
+			:sub-of="() => ''"
+			:note="
+				detailAssignee ? `当前指派给 ${detailAssignee} · 再点一次可取消` : '还没指派，点一位成员即可指派'
+			"
+			accent="#12B7F5"
+			@row-tap="pickAssignee"
+			@member-action="pickAssignee"
+			@close="assignOpen = false"
+		/>
 
 		<qq-member-sheet
 			v-if="memberCard"
@@ -716,6 +794,22 @@
 		font-weight: 500;
 		line-height: 1.45;
 		color: var(--qq-text);
+	}
+
+	.todo-card__assign {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		height: 18px;
+		padding: 0 6px;
+		border-radius: 9px;
+		background: rgba(18, 183, 245, 0.12);
+
+		text {
+			font-size: 10px;
+			line-height: 18px;
+			color: #12b7f5;
+		}
 	}
 
 	.todo-card--done .todo-card__title {
@@ -1050,6 +1144,23 @@
 		margin-top: 5px;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.todo-detail__assign {
+		display: flex;
+		width: fit-content;
+		align-items: center;
+		gap: 4px;
+		height: 24px;
+		margin-top: 8px;
+		padding: 0 8px;
+		border-radius: 12px;
+		background: rgba(18, 183, 245, 0.1);
+
+		text {
+			font-size: 10.5px;
+			color: #12b7f5;
+		}
 	}
 
 	.todo-detail__progress {

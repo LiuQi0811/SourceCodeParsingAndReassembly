@@ -439,6 +439,8 @@ export interface QQGroupTodo {
 	memberBase?: number
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 被指派的人；为空表示还没指派 */
+	assigneeId?: string
 	createdAt: string
 	/** 最近一次发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
