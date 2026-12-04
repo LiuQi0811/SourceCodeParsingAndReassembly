@@ -276,6 +276,20 @@
 		})
 	}
 
+	/** 点催办气泡回到对应群活动名单面板 */
+	function openRemindTarget(msg: QQMessage) {
+		const target = msg.remind
+		if (!target) return
+		const base = (path: string, extra = '') => `/pages/qq/${path}/index?id=${msg.convId}${extra}`
+		let url = ''
+		if (target.kind === 'notice') url = base('notice', '&open=unread')
+		else if (target.kind === 'checkin') url = base('group-checkin', '&open=pending')
+		else if (target.kind === 'todo') url = base('group-todo', `&open=${target.itemId || ''}`)
+		else if (target.kind === 'vote') url = base('group-vote', `&open=${target.itemId || ''}`)
+		else url = base('group-album', `&open=${target.itemId || ''}`)
+		uni.navigateTo({ url })
+	}
+
 	function jumpToQuote(source: { id?: string; name: string; text: string }) {
 		if (!source.id) {
 			uni.showToast({ title: '原消息已撤回或不存在', icon: 'none' })
@@ -1379,6 +1393,7 @@
 							v-if="msg.type === 'text'"
 							class="chat-bubble"
 							:class="msg.senderId === 'me' ? 'chat-bubble--self' : 'chat-bubble--other'"
+							@tap="openRemindTarget(msg)"
 						>
 							<view
 								v-if="msg.quote"
@@ -1398,6 +1413,7 @@
 									:class="{ 'chat-text__at': seg.at }"
 								>{{ seg.text }}</text>
 							</view>
+								<text v-if="msg.remind" class="chat-remind-hint">点击查看名单 ›</text>
 						</view>
 
 						<view
@@ -2354,6 +2370,19 @@
 		margin-bottom: 3px;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.chat-remind-hint {
+		display: block;
+		margin-top: 4px;
+		font-size: 10px;
+		line-height: 1.2;
+		color: var(--qq-primary, #12b7f5);
+		opacity: 0.9;
+	}
+
+	.chat-bubble--self .chat-remind-hint {
+		color: rgba(255, 255, 255, 0.82);
 	}
 
 	.chat-bubble {

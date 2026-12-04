@@ -44,6 +44,13 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		if (options?.open) {
+			const target = groupTodosOf(convId.value).find((t) => t.id === options.open)
+			if (target) {
+				openDetail(target)
+				detailTab.value = 'pending'
+			}
+		}
 		setTimeout(() => {
 			loading.value = false
 		}, 420)
@@ -117,7 +124,7 @@
 	function remindMember(user: { id: string; name: string }) {
 		const todo = detail.value
 		if (!todo) return
-		const out = remindOneMember(convId.value, user.id, `请尽快完成群待办：${todo.title}`, `todo:${todo.id}`, '群待办')
+		const out = remindOneMember(convId.value, user.id, `请尽快完成群待办：${todo.title}`, `todo:${todo.id}`, '群待办', { kind: 'todo', itemId: todo.id })
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return

@@ -256,6 +256,8 @@ export interface QQMessage {
 	mentionsAll?: boolean
 	/** 这条消息 @ 的成员昵称，用于正文里逐段着色 */
 	mentionNames?: string[]
+	/** 催办消息指向的群活动，点气泡可回到对应名单面板 */
+	remind?: { kind: 'notice' | 'todo' | 'vote' | 'album' | 'checkin'; itemId?: string }
 	time: string
 	/** 消息所属日期分组，缺省为今天（历史记录用“昨天 / 周一”等） */
 	day?: string

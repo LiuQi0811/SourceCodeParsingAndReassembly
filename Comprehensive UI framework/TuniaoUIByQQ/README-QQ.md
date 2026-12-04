@@ -872,6 +872,7 @@ src/
 333. 逐人催办统一走 `remindOneMember(convId, userId, sentence, topic)`：store 里新增一份内存冷却表 `remindStamps`，同一个群、同一件事、同一个人 10 分钟内只 @ 一次，返回 `sent / self / repeat / missing` 四种结果。公告面板原本就有行尾「提醒」，待办、投票、签到、相册四个面板也补上 `actionOf`——只在「未完成 / 未投票 / 未上传 / 未签到」页的非本人行显示蓝色（或对应主色）「提醒」胶囊，点一次群里就多一条单人 @，面板不关；10 分钟内再点弹「刚提醒过，10 分钟内不重复 @」。公告那边把旧的 `remind()` 换成 `remindOneMember` + `markNoticeReminded`，保留「已提醒 HH:mm」标签与置灰。批量按钮（一次 @5 人）行为不变。冷却表在内存里，刷新页面即失效。
 334. 催办后的会话预览带上事项名：`atMembersInGroup` 多收一个 `label`，预览从「你@了 N 位成员」变成 `你@了林嘉禾 · 群公告`（单人写名字）、`你@了林嘉禾等 5 人 · 群签到`（批量写「某某等 N 人」+ 人数）。公告 / 待办 / 投票 / 相册 / 签到五条链路分别传「群公告 / 群待办 / 群投票 / 群相册 / 群签到」，逐人催办与批量催办口径一致；`remindOneMember` 同步加 `label` 参数。不带 label 的旧调用仍退化为 `你@了某某`。
 335. 面板里能看到「谁被催过」：`QQGroupTodo / QQGroupVote / QQGroupAlbum / QQGroupCheckin` 各加 `remindMap?: Record<string, string>`（成员 id → 最近提醒时间），写入统一走 `markReminded(kind, itemId, userId)`；签到这一路因为 `groupCheckinOf` 只读不建缓存，`markReminded` 内部改调 `ensureGroupCheckin` 才能落盘。面板行尾标签随之升级为「已提醒 11:12」并置灰（和公告一致），`qq-roster-sheet` 新增 `metaText`，在副标题下显示 `remindSummary()` 生成的 `已催 2 人 · 最近 11:13 @许嘉树`，五处面板都传。
+336. 催办消息能点回去：`QQMessage` 新增 `remind?: { kind: 'notice'|'todo'|'vote'|'album'|'checkin'; itemId?: string }`，`atMembersInGroup` / `remindOneMember` 多收一个 `remind` 参数并写进消息，五条链路的批量与逐人调用点分别传 `{kind:'notice'}`、`{kind:'todo', itemId}`、`{kind:'vote', itemId}`、`{kind:'album', itemId}`、`{kind:'checkin'}`。聊天页 text 气泡加 `@tap="openRemindTarget(msg)"`，气泡底部出现一行「点击查看名单 ›」（自己发的用 82% 白，别人 @ 我用主色），点了按 kind 跳到对应页面并带上 `open` 查询：公告 `&open=unread`、签到 `&open=pending`、待办/投票/相册 `&open=<itemId>`。五个页面在 `onLoad` 读 `options.open` 自动开面板并切到「未读 / 未签到 / 未完成 / 未投票 / 未上传」那一页，不用再自己找入口。
 
 
 
@@ -889,6 +890,14 @@ src/
 
 
 
+
+### 催办气泡回跳名单回归（AE226）
+
+- 签到：未签到页点第一行「提醒」→ `c3` 末条消息带 `remind={kind:'checkin'}`，正文 `@林嘉禾 今天还没打卡，记得来群里签到。`；聊天页该气泡下方出现 `点击查看名单 ›`（10px，`rgba(255,255,255,0.82)`）。
+- 点该气泡 → 跳到 `#/pages/qq/group-checkin/index?id=c3&open=pending`，名单面板自动打开并停在「未签到」切页（9 行），被催那行显示「已提醒 11:19」。
+- 待办：点未完成页「提醒」→ 气泡点击落到 `group-todo&open=gt1`，面板 10 行、停在「未完成」；投票 → `group-vote&open=gv1`（12 行）；相册 → `group-album&open=ga1`（14 行）；公告 → `notice&open=unread`（13 行）。
+- 直接带 `open` 开页面同样生效：notice/todo/vote/album 四个 hash 直接访问均自动开面板（tabs 分别 `已读 4 / 未读 13`、`已完成 86 / 未完成 42`、`已投票 111 / 未投票 17`、`已上传 3 / 未上传`）。
+- 375 深色（聊天页 + 公告未读页）：5 条催办气泡各带一行提示，单行 222×12（气泡宽 246）；点最后一条进 `notice&open=unread`，面板 0/375、高 694，`body.scrollWidth` 375。
 
 ### 催办记录与概况行回归（AE225）
 

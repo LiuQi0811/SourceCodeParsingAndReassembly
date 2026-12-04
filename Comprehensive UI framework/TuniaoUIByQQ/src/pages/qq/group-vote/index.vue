@@ -43,6 +43,13 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		if (options?.open) {
+			const target = groupVotesOf(convId.value).find((v) => v.id === options.open)
+			if (target) {
+				openPart(target)
+				partTab.value = 'pending'
+			}
+		}
 		setTimeout(() => {
 			loading.value = false
 		}, 420)
@@ -124,7 +131,7 @@
 	function remindMember(user: { id: string; name: string }) {
 		const vote = partVote.value
 		if (!vote) return
-		const out = remindOneMember(convId.value, user.id, `记得来投一票：${vote.title}`, `vote:${vote.id}`, '群投票')
+		const out = remindOneMember(convId.value, user.id, `记得来投一票：${vote.title}`, `vote:${vote.id}`, '群投票', { kind: 'vote', itemId: vote.id })
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return

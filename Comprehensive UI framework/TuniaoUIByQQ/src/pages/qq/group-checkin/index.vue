@@ -29,6 +29,10 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		if (options?.open === 'pending') {
+			boardTab.value = 'pending'
+			boardOpen.value = true
+		}
 	})
 
 	const dateText = computed(() => {
@@ -142,7 +146,7 @@
 
 
 	function remindMember(user: { id: string; name: string }) {
-		const out = remindOneMember(convId.value, user.id, '今天还没打卡，记得来群里签到。', 'checkin:' + new Date().toDateString(), '群签到')
+		const out = remindOneMember(convId.value, user.id, '今天还没打卡，记得来群里签到。', 'checkin:' + new Date().toDateString(), '群签到', { kind: 'checkin' })
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return

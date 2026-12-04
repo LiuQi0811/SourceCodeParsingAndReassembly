@@ -30,7 +30,12 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
-		if (albums.value.length) activeId.value = albums.value[0].id
+		if (options?.open) activeId.value = options.open
+		if (!active.value && albums.value.length) activeId.value = albums.value[0].id
+		if (options?.open) {
+			openPeople()
+			peopleTab.value = 'pending'
+		}
 	})
 	const active = computed(() => albums.value.find((a) => a.id === activeId.value) || albums.value[0])
 
@@ -124,7 +129,7 @@
 	function remindMember(user: { id: string; name: string }) {
 		const album = active.value
 		if (!album) return
-		const out = remindOneMember(convId.value, user.id, `相册「${album.name}」还没收到你的照片，来补几张吧。`, `album:${album.id}`, '群相册')
+		const out = remindOneMember(convId.value, user.id, `相册「${album.name}」还没收到你的照片，来补几张吧。`, `album:${album.id}`, '群相册', { kind: 'album', itemId: album.id })
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return

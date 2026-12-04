@@ -26,6 +26,7 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		if (options?.open === 'unread') openReader('unread')
 	})
 
 	const conv = computed(() => findConversation(convId.value))
@@ -150,7 +151,7 @@
 			uni.showToast({ title: '自己确认一下就好', icon: 'none' })
 			return
 		}
-		const out = remindOneMember(convId.value, user.id, '请查看群公告并确认已读。', 'notice', '群公告')
+		const out = remindOneMember(convId.value, user.id, '请查看群公告并确认已读。', 'notice', '群公告', { kind: 'notice' })
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return
