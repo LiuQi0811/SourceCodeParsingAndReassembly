@@ -42,6 +42,7 @@
 		goChannelDetail,
 		goChatHistory,
 		goChatInfo,
+		goGroupAlbum,
 		goGroupCheckin,
 		goGroupInfo,
 		goGroupTodo,
@@ -845,6 +846,10 @@
 		if (card.kind === 'article') {
 			return goOfficialArticle(card.refId)
 		}
+		if (card.kind === 'group-album') {
+			goGroupAlbum(conv.value.id)
+			return
+		}
 		if (card.kind === 'album' && card.albumId) {
 			return goZoneAlbum(card.albumId, card.albumOwnerId || 'me', card.refId)
 		}
@@ -1455,7 +1460,7 @@
 									:class="`gc-icon--${msg.card.kind}`"
 								>
 									<tn-icon
-										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : msg.card.kind === 'merge' ? 'message' : 'check'"
+										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : msg.card.kind === 'group-album' ? 'image' : msg.card.kind === 'merge' ? 'message' : 'check'"
 										size="18px"
 										color="#FFFFFF"
 									/>
@@ -2764,6 +2769,10 @@
 
 	.gc-icon--article {
 		background: linear-gradient(135deg, #ff9a44, #fc6076);
+	}
+
+	.gc-icon--group-album {
+		background: linear-gradient(135deg, #4776e6, #12b7f5);
 	}
 
 	.gc-icon--album {

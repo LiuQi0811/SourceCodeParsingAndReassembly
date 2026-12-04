@@ -6,6 +6,7 @@
 	createGroupAlbum,
 	findConversation,
 	groupAlbumsOf,
+	shareGroupAlbum,
 } from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import type { QQGroupAlbum } from '@/qq/types'
@@ -80,7 +81,13 @@
 		if (!album) return
 		activeId.value = album.id
 		createShow.value = false
-		uni.showToast({ title: '相册已创建', icon: 'none' })
+		uni.showToast({ title: '相册已创建并已发到群聊', icon: 'none' })
+	}
+
+	function shareAlbum() {
+		if (!active.value) return
+		if (!shareGroupAlbum(convId.value, active.value.id)) return
+		uni.showToast({ title: active.value.sharedAt ? '已再发一次' : '已发到群聊', icon: 'none' })
 	}
 </script>
 
@@ -150,6 +157,12 @@
 				<view class="album-gallery__title-row">
 					<text class="album-gallery__title">{{ active.name }}</text>
 					<text class="album-gallery__count">{{ active.photos.length }} 张照片</text>
+					<view class="album-gallery__share" @tap.stop="shareAlbum">
+						<tn-icon name="share-triangle" size="12px" color="#12B7F5" />
+						<text class="album-gallery__share-text">
+							{{ active.sharedAt ? `再发一次 · ${active.sharedAt}` : '发到群聊' }}
+						</text>
+					</view>
 				</view>
 				<text class="album-gallery__meta">创建于 {{ active.createdAt }}</text>
 			</view>
@@ -220,7 +233,7 @@
 				<view class="album-sheet__submit" @tap="saveAlbum">
 					<text>创建相册</text>
 				</view>
-				<text class="album-sheet__tip">演示会以所选封面初始化相册，可继续添加照片</text>
+				<text class="album-sheet__tip">创建后会立刻在群里发出相册卡片，可继续添加照片</text>
 			</view>
 		</view>
 	</view>
@@ -446,6 +459,22 @@
 		font-size: 15px;
 		font-weight: 600;
 		color: var(--qq-text);
+	}
+
+	.album-gallery__share {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		margin-left: 8px;
+		padding: 3px 8px;
+		border-radius: 11px;
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.album-gallery__share-text {
+		margin-left: 3px;
+		font-size: 9.5px;
+		color: #12b7f5;
 	}
 
 	.album-gallery__count {

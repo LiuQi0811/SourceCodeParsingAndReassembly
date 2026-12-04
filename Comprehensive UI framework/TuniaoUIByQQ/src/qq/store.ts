@@ -908,12 +908,57 @@ export function createGroupAlbum(convId: string, name: string, photos: string[] 
 		createdAt: '刚刚',
 	}
 	qqStore.groupAlbums.unshift(album)
+	// 发起即落群聊，列表与卡片张数从这里开始联动
+	shareGroupAlbum(convId, album.id)
 	return album
+}
+
+/** 群相册卡片副文案：张数 + 最近更新时间 */
+function groupAlbumSub(album: QQGroupAlbum) {
+	return `${album.photos.length} 张照片 · 更新于 ${nowTime()}`
+}
+
+/** 把群相册卡片发到群聊（新建相册时自动调用，也支持手动再发一次） */
+export function shareGroupAlbum(convId: string, albumId: string) {
+	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
+	if (!album) return false
+	sendGroupCard(convId, {
+		kind: 'group-album',
+		refId: convId,
+		albumId: album.id,
+		title: album.name,
+		sub: groupAlbumSub(album),
+		badge: '群相册',
+	})
+	album.sharedAt = nowTime()
+	return true
+}
+
+/** 相册增删照片后回写已发出的卡片，避免群里的卡片还停在旧张数 */
+export function syncGroupAlbumChatCards(album: QQGroupAlbum) {
+	const touched = new Set<string>()
+	for (const [convId, messages] of Object.entries(qqStore.messages)) {
+		for (const message of messages) {
+			if (
+				message.type === 'group-card' &&
+				message.card?.kind === 'group-album' &&
+				message.card.refId === album.convId &&
+				message.card.albumId === album.id &&
+				!message.card.deleted
+			) {
+				message.card.sub = groupAlbumSub(album)
+				touched.add(convId)
+			}
+		}
+	}
+	for (const convId of touched) syncConversationPreview(convId)
 }
 
 export function addPhotoToAlbum(albumId: string, photo: string) {
 	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
-	if (album && photo) album.photos.push(photo)
+	if (!album || !photo) return
+	album.photos.push(photo)
+	syncGroupAlbumChatCards(album)
 }
 
 function ensureGroupCheckin(convId: string): QQGroupCheckin {
@@ -1108,6 +1153,7 @@ export function groupCardLabel(card: QQGroupCard) {
 	if (card.kind === 'channel') return '频道'
 	if (card.kind === 'article') return '公众号文章'
 	if (card.kind === 'album') return '空间相册'
+	if (card.kind === 'group-album') return '群相册'
 	if (card.kind === 'moment') return '说说'
 	if (card.kind === 'merge') return '合并转发'
 	return '群签到'

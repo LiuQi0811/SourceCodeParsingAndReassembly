@@ -129,7 +129,16 @@ export type QQMessageType =
 	| 'location'
 	| 'contact'
 
-export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article' | 'album' | 'moment' | 'merge'
+export type QQGroupCardKind =
+	| 'todo'
+	| 'vote'
+	| 'checkin'
+	| 'channel'
+	| 'article'
+	| 'album'
+	| 'group-album'
+	| 'moment'
+	| 'merge'
 
 /** 合并转发卡里的单条消息快照，用于打开「聊天记录」面板 */
 export interface QQMergeItem {
@@ -459,6 +468,8 @@ export interface QQGroupAlbum {
 	photos: string[]
 	creatorId: string
 	createdAt: string
+	/** 最近一次把相册卡片发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
 }
 
 /** 群签到榜条目 */
