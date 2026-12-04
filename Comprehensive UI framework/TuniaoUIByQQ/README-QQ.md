@@ -873,6 +873,7 @@ src/
 334. 催办后的会话预览带上事项名：`atMembersInGroup` 多收一个 `label`，预览从「你@了 N 位成员」变成 `你@了林嘉禾 · 群公告`（单人写名字）、`你@了林嘉禾等 5 人 · 群签到`（批量写「某某等 N 人」+ 人数）。公告 / 待办 / 投票 / 相册 / 签到五条链路分别传「群公告 / 群待办 / 群投票 / 群相册 / 群签到」，逐人催办与批量催办口径一致；`remindOneMember` 同步加 `label` 参数。不带 label 的旧调用仍退化为 `你@了某某`。
 335. 面板里能看到「谁被催过」：`QQGroupTodo / QQGroupVote / QQGroupAlbum / QQGroupCheckin` 各加 `remindMap?: Record<string, string>`（成员 id → 最近提醒时间），写入统一走 `markReminded(kind, itemId, userId)`；签到这一路因为 `groupCheckinOf` 只读不建缓存，`markReminded` 内部改调 `ensureGroupCheckin` 才能落盘。面板行尾标签随之升级为「已提醒 11:12」并置灰（和公告一致），`qq-roster-sheet` 新增 `metaText`，在副标题下显示 `remindSummary()` 生成的 `已催 2 人 · 最近 11:13 @许嘉树`，五处面板都传。
 336. 催办消息能点回去：`QQMessage` 新增 `remind?: { kind: 'notice'|'todo'|'vote'|'album'|'checkin'; itemId?: string }`，`atMembersInGroup` / `remindOneMember` 多收一个 `remind` 参数并写进消息，五条链路的批量与逐人调用点分别传 `{kind:'notice'}`、`{kind:'todo', itemId}`、`{kind:'vote', itemId}`、`{kind:'album', itemId}`、`{kind:'checkin'}`。聊天页 text 气泡加 `@tap="openRemindTarget(msg)"`，气泡底部出现一行「点击查看名单 ›」（自己发的用 82% 白，别人 @ 我用主色），点了按 kind 跳到对应页面并带上 `open` 查询：公告 `&open=unread`、签到 `&open=pending`、待办/投票/相册 `&open=<itemId>`。五个页面在 `onLoad` 读 `options.open` 自动开面板并切到「未读 / 未签到 / 未完成 / 未投票 / 未上传」那一页，不用再自己找入口。
+337. 批量催办也守冷却：`store.ts` 抽出 `isRemindCooling / stampRemind`（同一群 + 同一件事 + 同一人 10 分钟），`remindOneMember` 改走这两个函数，五个批量函数（公告按 id 列表、待办/投票/相册/签到按待办名单）先按 topic（`notice` / `todo:<id>` / `vote:<id>` / `album:<id>` / `checkin:<日期>`）过滤掉 10 分钟内已催过的人再取前 5 个，发出去后逐个打点；批量发成功时还会给每位被 @ 的人补一条 `markReminded`，所以面板行尾跟着变「已提醒 HH:mm」、概况行人数也一起涨。全部都在冷却时批量返回 0，页面的 toast 由「没有可提醒的成员」换成「这些成员 10 分钟内都催过了」。
 
 
 
@@ -890,6 +891,13 @@ src/
 
 
 
+
+### 批量催办避险与冷却回归（AE227）
+
+- 投票（未投票页 15 人）：先逐人催苏晚 → 批量 3 次分别 `@5 / @5 / @4`，四批 `mentionNames` 合起来 15 个名字互不重复；第 4 次批量返回 0，toast「这些成员 10 分钟内都催过了」，消息条数不再增加。
+- 签到：先逐人催林嘉禾，再点底部批量 → 这条只剩 `王砚 / 杨蔓 / 周予宁 / 张可 / 梁星野`，`hasLin=false`；面板重开后前 6 行全为「已提醒 12:36」，概况行 `已催 6 人 · 最近 12:36 @林嘉禾`，第 7 行起仍是橙色「提醒」。
+- 待办 `gt1`、相册 `ga1` 批量后 `remindMap` 各 5 条，刷新重进面板行尾依旧「已提醒 12:37」。
+- 375 深色（签到未签到页）：面板 0/375、高 625，概况行与 6 行「已提醒」正常，`body.scrollWidth` 375。
 
 ### 催办气泡回跳名单回归（AE226）
 

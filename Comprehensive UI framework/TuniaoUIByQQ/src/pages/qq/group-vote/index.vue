@@ -149,7 +149,7 @@
 		if (!vote) return
 		const count = remindVoteMembers(convId.value, vote.id)
 		if (!count) {
-			uni.showToast({ title: '没有可提醒的未投票成员', icon: 'none' })
+			uni.showToast({ title: partPendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未投票成员', icon: 'none' })
 			return
 		}
 		partOpen.value = false

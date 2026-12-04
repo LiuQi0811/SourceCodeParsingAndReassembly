@@ -498,6 +498,16 @@ const REMIND_COOLDOWN_MS = 10 * 60 * 1000
 
 export type RemindOutcome = 'sent' | 'self' | 'repeat' | 'missing'
 
+/** 同一群、同一件事、同一个人是否还在 10 分钟冷却里 */
+function isRemindCooling(convId: string, userId: string, topic: string) {
+	const last = remindStamps.get(`${convId}:${userId}:${topic}`) || 0
+	return Date.now() - last < REMIND_COOLDOWN_MS
+}
+
+function stampRemind(convId: string, userId: string, topic: string) {
+	remindStamps.set(`${convId}:${userId}:${topic}`, Date.now())
+}
+
 /**
  * 单独催一位成员：五个群活动面板共用这一条路径。
  * topic 用来区分「同一件事」，例如 notice / todo:td1 / vote:gv1 / album:al1 / checkin:2026-12-04。
@@ -513,10 +523,8 @@ export function remindOneMember(
 	if (userId === 'me') return 'self'
 	const user = findUserOrNull(userId)
 	if (!user) return 'missing'
-	const key = `${convId}:${userId}:${topic}`
-	const last = remindStamps.get(key) || 0
-	if (Date.now() - last < REMIND_COOLDOWN_MS) return 'repeat'
-	remindStamps.set(key, Date.now())
+	if (isRemindCooling(convId, userId, topic)) return 'repeat'
+	stampRemind(convId, userId, topic)
 	atMembersInGroup(convId, [user.name], sentence, label, remind)
 	return 'sent'
 }
@@ -561,13 +569,12 @@ export function markNoticeReminded(convId: string, userId: string) {
 export function remindNoticeMembers(convId: string, userIds: string[]) {
 	const conv = findConversation(convId)
 	if (!conv || conv.type !== 'group') return false
-	const names = userIds
-		.filter((id) => id !== 'me')
-		.flatMap((id) => {
-			const user = findUserOrNull(id)
-			return user ? [user.name] : []
-		})
-		.slice(0, 5)
+	const eligible = userIds.filter((id) => id !== 'me' && !isRemindCooling(convId, id, 'notice')).slice(0, 5)
+	eligible.forEach((id) => stampRemind(convId, id, 'notice'))
+	const names = eligible.flatMap((id) => {
+		const user = findUserOrNull(id)
+		return user ? [user.name] : []
+	})
 	if (!atMembersInGroup(convId, names, '请查看群公告并确认已读。', '群公告', { kind: 'notice' })) return false
 	const remindMap = { ...(conv.noticeRemindMap || {}) }
 	userIds
@@ -815,11 +822,16 @@ export function remindTodoMembers(convId: string, todoId: string) {
 	const todo = qqStore.groupTodos.find((t) => t.id === todoId)
 	if (!conv || conv.type !== 'group' || !todo) return 0
 	const doneIds = todo.doneIds || []
-	const names = groupRosterOf(convId)
+	const topic = `todo:${todo.id}`
+	const members = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !doneIds.includes(user.id))
-		.map((user) => user.name)
+		.filter((user) => !isRemindCooling(convId, user.id, topic))
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, `请尽快完成群待办：${todo.title}`, '群待办', { kind: 'todo', itemId: todo.id })
+	members.forEach((user) => stampRemind(convId, user.id, topic))
+	const names = members.map((user) => user.name)
+	const count = atMembersInGroup(convId, names, `请尽快完成群待办：${todo.title}`, '群待办', { kind: 'todo', itemId: todo.id })
+	if (count) members.forEach((user) => markReminded('todo', todo.id, user.id))
+	return count
 }
 
 /** 我完成 / 取消完成某条待办 */
@@ -970,11 +982,16 @@ export function remindVoteMembers(convId: string, voteId: string) {
 	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
 	if (!conv || conv.type !== 'group' || !vote) return 0
 	const voted = new Set(vote.options.flatMap((option) => option.voters || []))
-	const names = groupRosterOf(convId)
+	const topic = `vote:${vote.id}`
+	const members = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !voted.has(user.id))
-		.map((user) => user.name)
+		.filter((user) => !isRemindCooling(convId, user.id, topic))
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, `记得来投一票：${vote.title}`, '群投票', { kind: 'vote', itemId: vote.id })
+	members.forEach((user) => stampRemind(convId, user.id, topic))
+	const names = members.map((user) => user.name)
+	const count = atMembersInGroup(convId, names, `记得来投一票：${vote.title}`, '群投票', { kind: 'vote', itemId: vote.id })
+	if (count) members.forEach((user) => markReminded('vote', vote.id, user.id))
+	return count
 }
 
 export function closeGroupVote(voteId: string) {
@@ -1058,11 +1075,16 @@ export function remindAlbumUploaders(convId: string, albumId: string) {
 	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
 	if (!album) return 0
 	const uploaded = new Set(album.uploaders || [])
-	const names = groupRosterOf(convId)
+	const topic = `album:${album.id}`
+	const members = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !uploaded.has(user.id))
-		.map((user) => user.name)
+		.filter((user) => !isRemindCooling(convId, user.id, topic))
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, `相册「${album.name}」还没收到你的照片，来补几张吧。`, '群相册', { kind: 'album', itemId: album.id })
+	members.forEach((user) => stampRemind(convId, user.id, topic))
+	const names = members.map((user) => user.name)
+	const count = atMembersInGroup(convId, names, `相册「${album.name}」还没收到你的照片，来补几张吧。`, '群相册', { kind: 'album', itemId: album.id })
+	if (count) members.forEach((user) => markReminded('album', album.id, user.id))
+	return count
 }
 
 function ensureGroupCheckin(convId: string): QQGroupCheckin {
@@ -1132,11 +1154,16 @@ export function shareGroupCheckin(convId: string) {
 export function remindCheckinMembers(convId: string) {
 	const state = groupCheckinOf(convId)
 	const checked = new Set(state.board.map((entry) => entry.userId))
-	const names = groupRosterOf(convId)
+	const topic = 'checkin:' + new Date().toDateString()
+	const members = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !checked.has(user.id))
-		.map((user) => user.name)
+		.filter((user) => !isRemindCooling(convId, user.id, topic))
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, '今天还没打卡，记得来群里签到。', '群签到', { kind: 'checkin' })
+	members.forEach((user) => stampRemind(convId, user.id, topic))
+	const names = members.map((user) => user.name)
+	const count = atMembersInGroup(convId, names, '今天还没打卡，记得来群里签到。', '群签到', { kind: 'checkin' })
+	if (count) members.forEach((user) => markReminded('checkin', convId, user.id))
+	return count
 }
 
 /** 群签到：同一会话一天只能签一次（演示用内存状态） */

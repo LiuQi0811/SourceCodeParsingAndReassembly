@@ -146,7 +146,7 @@
 		if (!active.value) return
 		const count = remindAlbumUploaders(convId.value, active.value.id)
 		if (!count) {
-			uni.showToast({ title: '没有可提醒的成员', icon: 'none' })
+			uni.showToast({ title: pendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的成员', icon: 'none' })
 			return
 		}
 		peopleOpen.value = false

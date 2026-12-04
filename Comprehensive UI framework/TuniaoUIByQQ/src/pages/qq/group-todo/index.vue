@@ -142,7 +142,7 @@
 		if (!todo) return
 		const count = remindTodoMembers(convId.value, todo.id)
 		if (!count) {
-			uni.showToast({ title: '没有可提醒的未完成成员', icon: 'none' })
+			uni.showToast({ title: detailPendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未完成成员', icon: 'none' })
 			return
 		}
 		detail.value = null
