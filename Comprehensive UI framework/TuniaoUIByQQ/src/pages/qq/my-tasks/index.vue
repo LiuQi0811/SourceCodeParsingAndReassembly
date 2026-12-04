@@ -160,7 +160,7 @@
 				<view class="tasks-row__main">
 					<view class="tasks-row__title-row">
 						<text class="tasks-row__title">{{ row.title }}</text>
-						<text v-if="row.overdue" class="tasks-row__overdue">已超时</text>
+						<text v-if="row.overdue" class="tasks-row__overdue">{{ row.nudged ? '已超时' : '超时未催' }}</text>
 						<text v-if="row.nudged" class="tasks-row__nudged">已催 {{ row.nudged }} 人</text>
 					</view>
 					<text class="tasks-row__sub">{{ row.sub }}</text>
