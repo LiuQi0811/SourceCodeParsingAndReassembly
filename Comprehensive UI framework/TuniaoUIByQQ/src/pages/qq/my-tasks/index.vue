@@ -129,6 +129,9 @@
 	})
 
 	const total = computed(() => groups.value.reduce((n, s) => n + s.rows.length, 0))
+	/** 分区里有几件事既超时又没催过，分部标题顺手点出来 */
+	const urgentCount = (section: { rows: TaskRow[] }) =>
+		section.rows.filter((row) => row.overdue && !row.nudged).length
 </script>
 
 <template>
@@ -146,6 +149,7 @@
 		<view v-for="section in groups" :key="section.key" class="tasks-group">
 			<view class="tasks-group__head">
 				<text class="tasks-group__label">{{ section.label }}</text>
+				<text v-if="urgentCount(section)" class="tasks-group__urgent">{{ urgentCount(section) }} 项超时未催</text>
 				<text class="tasks-group__count">{{ section.rows.length }} 项</text>
 			</view>
 			<view
@@ -235,6 +239,16 @@
 		font-size: 12.5px;
 		font-weight: 600;
 		color: var(--qq-text);
+	}
+
+	.tasks-group__urgent {
+		margin-left: auto;
+		font-size: 10px;
+		color: #fa5151;
+	}
+
+	.tasks-group__urgent + .tasks-group__count {
+		margin-left: 8px;
 	}
 
 	.tasks-group__count {
