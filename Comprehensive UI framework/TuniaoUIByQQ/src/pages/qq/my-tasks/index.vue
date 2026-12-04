@@ -27,7 +27,34 @@
 		sub: string
 		tag: string
 		tone: 'blue' | 'purple' | 'green' | 'orange'
+		overdue: boolean
 		go: () => void
+	}
+
+	/** 「今天 18:00 / 明天 12:00 / 周五 17:00」这类文案转成时间点，判断是否已过截止 */
+	function dueDate(due: string): Date | null {
+		const text = (due || '').trim()
+		const now = new Date()
+		const hm = text.match(/(\d{1,2}):(\d{2})/)
+		const hour = hm ? Number(hm[1]) : 23
+		const minute = hm ? Number(hm[2]) : 59
+		const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute)
+		if (text.startsWith('今天')) return target
+		if (text.startsWith('明天')) return new Date(target.getTime() + 24 * 3600 * 1000)
+		const week = text.match(/周([一二三四五六日天])/)
+		if (week) {
+			const map: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
+			const want = map[week[1]]
+			const today = now.getDay() === 0 ? 7 : now.getDay()
+			target.setDate(target.getDate() + (want - today))
+			return target
+		}
+		return null
+	}
+
+	function isOverdue(due: string) {
+		const at = dueDate(due)
+		return !!at && at.getTime() < Date.now()
 	}
 
 	function openPage(path: string, extra = '') {
@@ -44,14 +71,18 @@
 				key: 'todo',
 				label: '群待办',
 				tone: 'blue',
-				rows: todos.map((t) => ({
-					key: t.id,
-					title: t.title,
-					sub: `${t.doneCount}/${t.memberBase || conv.value?.members || 0} 已完成 · ${t.due}`,
-					tag: '待办',
-					tone: 'blue',
-					go: () => openPage('group-todo', `&open=${t.id}`),
-				})),
+				// 已过截止的排前面，先处理最急的
+				rows: [...todos]
+					.sort((a, b) => Number(isOverdue(b.due)) - Number(isOverdue(a.due)))
+					.map((t) => ({
+						key: t.id,
+						title: t.title,
+						sub: `${t.doneCount}/${t.memberBase || conv.value?.members || 0} 已完成 · ${t.due}`,
+						tag: '待办',
+						tone: 'blue' as const,
+						overdue: isOverdue(t.due),
+						go: () => openPage('group-todo', `&open=${t.id}`),
+					})),
 			})
 		}
 
@@ -69,6 +100,7 @@
 						sub: `${total} 人已投 · ${v.deadline}`,
 						tag: '投票',
 						tone: 'purple' as const,
+						overdue: false,
 						go: () => openPage('group-vote', `&open=${v.id}`),
 					}
 				}),
@@ -86,7 +118,8 @@
 					title: a.name,
 					sub: `${a.photos.length} 张照片 · ${(a.uploaders || []).length} 人已传`,
 					tag: '相册',
-					tone: 'green',
+					tone: 'green' as const,
+					overdue: false,
 					go: () => openPage('group-album', `&open=${a.id}`),
 				})),
 			})
@@ -103,7 +136,8 @@
 						title: '今天还没来签到的人',
 						sub: `今日 ${groupCheckinTodayCount(convId.value)} 人已签`,
 						tag: '签到',
-						tone: 'orange',
+						tone: 'orange' as const,
+						overdue: false,
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
 				],
@@ -143,7 +177,10 @@
 					<text class="tasks-row__tag-text">{{ row.tag }}</text>
 				</view>
 				<view class="tasks-row__main">
-					<text class="tasks-row__title">{{ row.title }}</text>
+					<view class="tasks-row__title-row">
+						<text class="tasks-row__title">{{ row.title }}</text>
+						<text v-if="row.overdue" class="tasks-row__overdue">已超时</text>
+					</view>
 					<text class="tasks-row__sub">{{ row.sub }}</text>
 				</view>
 				<tn-icon name="right" size="12px" color="#C9CDD4" />
@@ -268,6 +305,24 @@
 		flex-direction: column;
 		gap: 2px;
 		min-width: 0;
+	}
+
+	.tasks-row__title-row {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	.tasks-row__overdue {
+		flex-shrink: 0;
+		height: 15px;
+		padding: 0 5px;
+		border-radius: 7px;
+		background-color: rgba(250, 81, 81, 0.12);
+		font-size: 9px;
+		line-height: 15px;
+		color: #fa5151;
 	}
 
 	.tasks-row__title {
