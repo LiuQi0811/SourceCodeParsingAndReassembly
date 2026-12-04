@@ -1869,6 +1869,26 @@ export function clearConversationMessages(convId: string) {
 }
 
 /** 删除会话，同时清掉该会话的消息桶，避免快照长期保留无法再进入的历史 */
+/** 退出群聊：保留会话与历史消息，标记为只读 */
+export function leaveGroup(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group' || conv.left) return false
+	conv.left = true
+	conv.unread = 0
+	const time = nowTime()
+	ensureMessages(convId).push({
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你已退出该群聊',
+		time,
+	})
+	conv.lastMessage = '你已退出该群聊，仅可查看历史消息'
+	conv.time = time
+	return true
+}
+
 export function removeConversation(convId: string) {
 	const index = qqStore.conversations.findIndex((c) => c.id === convId)
 	const removed = index > -1 ? qqStore.conversations[index] : undefined

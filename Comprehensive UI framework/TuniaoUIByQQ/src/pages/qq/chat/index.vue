@@ -61,6 +61,13 @@
 	const groupMuted = computed(() =>
 		conv.value?.type === 'group' ? groupMetaOf(conv.value.id).allMuted : false
 	)
+	/** 已退出该群：保留历史消息，输入与互动关闭 */
+	const leftGroup = computed(() => !!conv.value?.left)
+	function blockedByLeft() {
+		if (!leftGroup.value) return false
+		uni.showToast({ title: '你已退出该群聊，不能发言', icon: 'none' })
+		return true
+	}
 	const draft = ref('')
 	const emojiOpen = ref(false)
 	const moreOpen = ref(false)
@@ -386,6 +393,7 @@
 
 	function send() {
 		if (!canSend.value || !conv.value) return
+		if (blockedByLeft()) return
 		if (blockedByMute()) return
 		const askMention = /在吗|@/.test(draft.value)
 		const sent = sendText(conv.value.id, draft.value)
@@ -437,6 +445,11 @@
 	}
 
 	function toggleMore() {
+		if (moreOpen.value) {
+			moreOpen.value = false
+			return
+		}
+		if (blockedByLeft()) return
 		moreOpen.value = !moreOpen.value
 		emojiOpen.value = false
 		nextTick(() => scrollToBottom())
@@ -1734,6 +1747,12 @@
 			<view class="chat-multi__cancel" @tap="exitMulti">取消</view>
 		</view>
 
+		<!-- 已退出该群：只读提示，替代输入栏 -->
+		<view v-else-if="leftGroup" class="chat-left">
+			<tn-icon name="notice-forbid" size="15px" color="#9AA0A8" />
+			<text class="chat-left__text">你已退出该群聊，仅可查看历史消息</text>
+		</view>
+
 		<!-- 输入栏 -->
 		<view v-else class="chat-input" :class="{ 'chat-input--panel': emojiOpen || moreOpen }">
 			<view v-if="deletedCardCount" class="chat-clean" @tap="openCleanConfirm">
@@ -2288,6 +2307,23 @@
 
 	.chat-mute__text {
 		font-size: 11.5px;
+		color: var(--qq-text-3);
+	}
+
+	/* 已退出该群：底部的只读提示条，替代输入栏 */
+	.chat-left {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		height: 52px;
+		padding: 0 14px;
+		background-color: var(--qq-card);
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.chat-left__text {
+		font-size: 12px;
 		color: var(--qq-text-3);
 	}
 

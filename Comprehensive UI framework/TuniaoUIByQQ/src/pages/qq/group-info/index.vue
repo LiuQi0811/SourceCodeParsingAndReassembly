@@ -13,6 +13,7 @@
 		groupRosterOf,
 		groupTodosOf,
 		groupVotesOf,
+		leaveGroup,
 		qqStore,
 		removeConversation,
 	} from '@/qq/store'
@@ -136,7 +137,7 @@
 	function doQuit() {
 		if (!conv.value) return
 		quitOpen.value = false
-		removeConversation(convId.value)
+		leaveGroup(convId.value)
 		uni.showToast({ title: '已退出群聊', icon: 'none' })
 		setTimeout(() => {
 			uni.reLaunch({ url: TAB_PATHS.message })
@@ -162,12 +163,13 @@
 					<text class="group-head__name">{{ conv.name }}</text>
 					<text v-if="conv.muted" class="group-head__muted">免打扰</text>
 					<text v-if="meta.allMuted" class="group-head__muted group-head__muted--mute">全员禁言</text>
+					<text v-if="conv.left" class="group-head__muted">已退出</text>
 				</view>
 				<text class="group-head__meta">
 					{{ memberTotal }} 人<text v-if="conv.groupNo"> · 群号 {{ conv.groupNo }}</text>
 				</text>
 			</view>
-			<view class="group-head__invite" @tap="onInvite">
+			<view v-if="!conv.left" class="group-head__invite" @tap="onInvite">
 				<tn-icon name="my-add" size="15px" color="#12B7F5" />
 				<text class="group-head__invite-text">邀请</text>
 			</view>
@@ -227,7 +229,7 @@
 					/>
 					<text class="member-grid__name">{{ member.name }}</text>
 				</view>
-				<view class="member-grid__item" @tap="onInvite">
+				<view v-if="!conv.left" class="member-grid__item" @tap="onInvite">
 					<view class="member-grid__add">
 						<tn-icon name="add" size="19px" color="#9AA0A8" />
 					</view>

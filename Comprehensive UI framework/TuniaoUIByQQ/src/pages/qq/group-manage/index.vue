@@ -12,6 +12,7 @@
 		groupTodosOf,
 		groupVotesOf,
 		qqStore,
+		leaveGroup,
 		removeConversation,
 		renameGroup,
 		setGroupOwner,
@@ -157,7 +158,7 @@
 	function doQuit() {
 		if (!conv.value) return
 		quitOpen.value = false
-		removeConversation(convId.value)
+		leaveGroup(convId.value)
 		uni.showToast({ title: '已退出群聊', icon: 'none' })
 		setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), 700)
 	}
@@ -304,9 +305,9 @@
 		<view v-if="quitOpen" class="gm-mask" @tap="quitOpen = false">
 			<view class="gm-dialog" @tap.stop>
 				<text class="gm-dialog__title">退出群聊</text>
-				<text class="gm-dialog__sub">同时移除群会话和群缓存</text>
+				<text class="gm-dialog__sub">会话与历史消息会保留，变为只读</text>
 				<view class="gm-dialog__note">
-					确定退出「{{ conv ? conv.name : '当前群聊' }}」吗？退出后将不再接收该群消息。
+					确定退出「{{ conv ? conv.name : '当前群聊' }}」吗？退出后将不再接收该群消息，仍可翻看历史记录，但不能再发言。
 				</view>
 				<view class="gm-dialog__actions">
 					<view class="gm-dialog__btn" @tap="quitOpen = false">

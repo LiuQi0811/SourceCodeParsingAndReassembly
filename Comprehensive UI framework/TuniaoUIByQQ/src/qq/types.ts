@@ -84,6 +84,8 @@ export interface QQConversation {
 	avatarFrom: string
 	avatarTo: string
 	avatarText?: string
+	/** 自己已退出该群（会话保留，只读） */
+	left?: boolean
 	lastMessage: string
 	time: string
 	unread: number
