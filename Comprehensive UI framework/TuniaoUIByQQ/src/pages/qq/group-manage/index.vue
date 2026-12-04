@@ -15,6 +15,7 @@
 		leaveGroup,
 		removeConversation,
 		renameGroup,
+		rejoinGroup,
 		setGroupOwner,
 	} from '@/qq/store'
 	import {
@@ -27,7 +28,7 @@
 		goMembers,
 		goNotice,
 	} from '@/qq/router'
-	import { useGroupPageGuard } from '@/qq/group-page-guard'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 
 	const convId = ref('c3')
 	const renameShow = ref(false)
@@ -50,6 +51,7 @@
 			})
 	})
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
@@ -90,6 +92,7 @@
 	}
 
 	function openRename() {
+		if (blocked()) return
 		renameDraft.value = conv.value?.name || ''
 		renameShow.value = true
 	}
@@ -99,6 +102,7 @@
 	}
 
 	function saveRename() {
+		if (blocked()) return
 		const next = renameDraft.value.trim()
 		if (!next) {
 			uni.showToast({ title: '群名称不能为空', icon: 'none' })
@@ -114,6 +118,7 @@
 	}
 
 	function onAvatar() {
+		if (blocked()) return
 		uni.showToast({ title: '演示：从相册选择群头像', icon: 'none' })
 	}
 
@@ -122,16 +127,19 @@
 	}
 
 	function onMutedChange(e: any) {
+		if (blocked()) return
 		const on = typeof e === 'boolean' ? e : !!e?.detail?.value
 		uni.showToast({ title: on ? '已开启全员禁言' : '已解除全员禁言', icon: 'none' })
 	}
 
 	function onApprovalChange(e: any) {
+		if (blocked()) return
 		const on = typeof e === 'boolean' ? e : !!e?.detail?.value
 		uni.showToast({ title: on ? '新成员入群需审批' : '已关闭入群审批', icon: 'none' })
 	}
 
 	function onTransfer() {
+		if (blocked()) return
 		transferPick.value = ''
 		transferKw.value = ''
 		transferOpen.value = true
@@ -142,6 +150,7 @@
 	}
 
 	function doTransfer() {
+		if (blocked()) return
 		const id = transferPick.value
 		if (!id) return
 		const target = findUserOrNull(id)
@@ -153,6 +162,11 @@
 	function onQuit() {
 		if (!conv.value) return
 		quitOpen.value = true
+	}
+
+	function doRejoin() {
+		if (!rejoinGroup(convId.value)) return
+		uni.showToast({ title: '已重新加入群聊', icon: 'none' })
 	}
 
 	function doQuit() {
@@ -167,6 +181,8 @@
 <template>
 	<view class="qq-page gm-page">
 		<qq-navbar title="群管理" bg="#F7F8FA" />
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="gm-hero">
 			<view class="gm-hero__avatar" @tap="onAvatar">
@@ -295,8 +311,11 @@
 			</view>
 		</view>
 
-		<view class="gm-danger" @tap="onQuit">
+		<view v-if="!readOnly" class="gm-danger" @tap="onQuit">
 			<text class="gm-danger__text">退出群聊</text>
+		</view>
+		<view v-else class="gm-danger" @tap="doRejoin">
+			<text class="gm-danger__text gm-danger__text--join">重新加入群聊</text>
 		</view>
 
 		<text class="gm-footer">群管理操作为本地演示，不会影响真实群</text>
@@ -709,6 +728,11 @@
 	.gm-danger__text {
 		font-size: 13px;
 		color: #fa5151;
+	}
+
+	.gm-danger__text--join {
+		color: #12b7f5;
+		font-weight: 600;
 	}
 
 	.gm-footer {
