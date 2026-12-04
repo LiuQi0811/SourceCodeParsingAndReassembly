@@ -95,6 +95,8 @@
 		sentence: string
 		topic: string
 		label: string
+		/** 这条要催的事叫什么，卡头浅蓝条直接点名 */
+		title: string
 		remind: { kind: 'todo' | 'vote' | 'album' | 'checkin'; itemId?: string }
 		markId: string
 	}
@@ -146,6 +148,7 @@
 								sentence: `请尽快完成群待办：${target.title}`,
 								topic: `todo:${target.id}`,
 								label: '群待办',
+								title: target.title,
 								remind: { kind: 'todo', itemId: target.id },
 								markId: target.id,
 							}
@@ -171,6 +174,7 @@
 								sentence: `记得来投一票：${single.title}`,
 								topic: `vote:${single.id}`,
 								label: '群投票',
+								title: single.title,
 								remind: { kind: 'vote', itemId: single.id },
 								markId: single.id,
 							}
@@ -195,6 +199,7 @@
 								sentence: `记得给相册传点照片：${single.name}`,
 								topic: `album:${single.id}`,
 								label: '群相册',
+								title: single.name,
 								remind: { kind: 'album', itemId: single.id },
 								markId: single.id,
 							}
@@ -217,6 +222,7 @@
 								sentence: '今天的签到交给你盯了，记得催大家打卡',
 								topic: 'checkin:' + new Date().toDateString(),
 								label: '群签到',
+								title: '今日签到',
 								remind: { kind: 'checkin' },
 								markId: convId.value,
 							}
@@ -249,6 +255,9 @@
 
 	/** 指派了别人、这一轮还没催过的线，卡头顺手报个数 */
 	const pendingNudgeRows = computed(() => owners.value.filter((row) => row.nudge && !row.nudgedAt))
+
+	/** 浅蓝条里点名的第一件事 */
+	const pendingTitle = computed(() => pendingNudgeRows.value[0]?.nudge?.title || '')
 
 	/** 卡头的提醒条：直接催其中第一条，省得逐行找 */
 	function nudgeFirstPending() {
@@ -524,7 +533,9 @@
 				<text v-else class="group-card__hint">指派后催办先 @ 他</text>
 			</view>
 			<view v-if="pendingNudgeRows.length" class="group-card__pending" @tap="nudgeFirstPending">
-				<text class="group-card__pending-text">{{ pendingNudgeRows.length }} 条负责人还没催</text>
+				<text class="group-card__pending-text">
+					{{ pendingNudgeRows.length === 1 ? pendingTitle : `${pendingNudgeRows.length} 条` }} 还没催
+				</text>
 				<text class="group-card__pending-act">催第一条</text>
 			</view>
 			<view v-for="row in owners" :key="row.key" class="group-cell" @tap="row.go">
