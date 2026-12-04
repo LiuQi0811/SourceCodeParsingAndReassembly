@@ -147,6 +147,14 @@
 		return todo.assigneeId === 'me' ? '我' : findUser(todo.assigneeId).name
 	}
 	const detailAssignee = computed(() => assigneeNameOf(detail.value))
+	/** 负责人自己已经勾完了：卡片和详情都要说清「剩下的人还在等」 */
+	const detailAssigneeDone = computed(() => {
+		const todo = detail.value
+		if (!todo || !todo.assigneeId) return false
+		return (todo.doneIds || []).includes(todo.assigneeId)
+	})
+	const assigneeDoneOf = (todo: QQGroupTodo) =>
+		!!todo.assigneeId && (todo.doneIds || []).includes(todo.assigneeId)
 	const openAssign = () => {
 		if (blocked() || !detail.value) return
 		assignOpen.value = true
@@ -172,10 +180,17 @@
 		assignOpen.value = false
 		uni.showToast({ title: ok ? '已取消指派' : '还没有指派', icon: 'none' })
 	}
-	const assignState = (member: { id: string; name: string }) =>
-		detail.value && detail.value.assigneeId === member.id ? '已指派' : '选择'
-	const assignDone = (member: { id: string; name: string }) =>
-		!!detail.value && detail.value.assigneeId === member.id
+	const assignState = (member: { id: string; name: string }) => {
+		const todo = detail.value
+		if (!todo) return '选择'
+		if (todo.assigneeId === member.id) return '已指派'
+		return (todo.doneIds || []).includes(member.id) ? '已完成' : '选择'
+	}
+	const assignDone = (member: { id: string; name: string }) => {
+		const todo = detail.value
+		if (!todo) return false
+		return todo.assigneeId === member.id || (todo.doneIds || []).includes(member.id)
+	}
 
 	const detailDoneCount = computed(() => {
 		const todo = detail.value
@@ -416,7 +431,9 @@
 					<view class="todo-card__top">
 						<text class="todo-card__title">{{ todo.title }}</text>
 						<view v-if="todo.assigneeId" class="todo-card__assign">
-							<text>指派给 {{ assigneeNameOf(todo) }}</text>
+							<text
+								>指派给 {{ assigneeNameOf(todo) }}{{ assigneeDoneOf(todo) ? ' · 已完成' : '' }}</text
+							>
 						</view>
 						<view v-if="todo.creatorId === 'me'" class="todo-card__more" @tap.stop="onMore(todo)">
 							<tn-icon name="more-horizontal" size="17px" color="#9AA0A8" />
@@ -503,7 +520,11 @@
 					<view class="todo-detail__assign" @tap="openAssign">
 						<tn-icon name="user" size="12px" color="#12B7F5" />
 						<text class="todo-detail__assign-text">
-							{{ detailAssignee ? `指派给 ${detailAssignee}` : '指派给成员' }}
+							{{
+								detailAssignee
+									? `指派给 ${detailAssignee}${detailAssigneeDone ? ' · 已完成' : ''}`
+									: '指派给成员'
+							}}
 						</text>
 						<tn-icon name="right" size="10px" color="#12B7F5" />
 					</view>
