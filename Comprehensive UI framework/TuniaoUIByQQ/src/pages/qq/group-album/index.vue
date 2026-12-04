@@ -184,6 +184,7 @@
 
 	/** 档案里的按钮：直接催这一次，催完收起档案 */
 	function remindFromCard() {
+		if (blocked()) return
 		const card = memberCard.value
 		if (!card) return
 		memberCard.value = null
@@ -191,6 +192,7 @@
 	}
 
 	function remindMember(user: { id: string; name: string }) {
+		if (blocked()) return
 		const album = active.value
 		if (!album) return
 		const out = remindOneMember(convId.value, user.id, `相册「${album.name}」还没收到你的照片，来补几张吧。`, `album:${album.id}`, '群相册', { kind: 'album', itemId: album.id })
@@ -207,6 +209,7 @@
 	}
 
 	function remindUploaders() {
+		if (blocked()) return
 		if (!active.value) return
 		const count = remindAlbumUploaders(convId.value, active.value.id)
 		if (!count) {

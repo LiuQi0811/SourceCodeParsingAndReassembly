@@ -95,6 +95,7 @@
 
 	/** 档案里的按钮：直接催这一次，催完收起档案 */
 	function remindFromCard() {
+		if (blocked()) return
 		const card = memberCard.value
 		if (!card) return
 		memberCard.value = null
@@ -190,6 +191,7 @@
 
 
 	function remindMember(user: { id: string; name: string }) {
+		if (blocked()) return
 		const vote = partVote.value
 		if (!vote) return
 		const out = remindOneMember(convId.value, user.id, `记得来投一票：${vote.title}`, `vote:${vote.id}`, '群投票', { kind: 'vote', itemId: vote.id })
@@ -206,6 +208,7 @@
 	}
 
 	function remindPendingVoters() {
+		if (blocked()) return
 		const vote = partVote.value
 		if (!vote) return
 		const count = remindVoteMembers(convId.value, vote.id)

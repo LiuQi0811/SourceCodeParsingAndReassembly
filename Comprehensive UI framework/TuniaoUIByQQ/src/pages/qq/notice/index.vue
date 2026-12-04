@@ -142,6 +142,7 @@
 
 	/** 单独提醒某位成员看公告：10 分钟内同一个人不重复 @ */
 	function remindOneNotice(user: { id: string; name: string }) {
+		if (blocked()) return
 		if (user.id === 'me') {
 			uni.showToast({ title: '自己确认一下就好', icon: 'none' })
 			return
@@ -162,6 +163,7 @@
 
 	/** 面板里点行尾标签：已读页撤回自己的确认，未读页催办该成员 */
 	function onReaderAction(user: { id: string; name: string }) {
+		if (blocked()) return
 		if (readTab.value === 'read') revealAck()
 		else remindOneNotice(user)
 	}
@@ -209,6 +211,7 @@
 
 	/** 档案里的按钮：直接催这一次，催完收起档案 */
 	function remindFromCard() {
+		if (blocked()) return
 		const card = memberCard.value
 		if (!card) return
 		memberCard.value = null
@@ -239,6 +242,7 @@
 
 	/** 未读页底部批量：一次 @ 未读里的 5 个人，走逐人冷却 */
 	function remindUnreadInGroup() {
+		if (blocked()) return
 		const count = remindNoticeMembers(convId.value, unreadMembers.value.map((user) => user.id))
 		if (!count) {
 			uni.showToast({ title: '这些成员 10 分钟内都催过了', icon: 'none' })
@@ -250,6 +254,7 @@
 
 	/** 在群里发 @全体成员 提醒查看公告，落到聊天页与消息列表预览 */
 	function remindAllInGroup() {
+		if (blocked()) return
 		const now = Date.now()
 		if (now - lastRemindAt < 3000) {
 			uni.showToast({ title: '刚提醒过，请稍后再试', icon: 'none' })

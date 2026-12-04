@@ -117,6 +117,7 @@
 
 	/** 档案里的按钮：直接催这一次，催完把档案收起去看行尾的「已提醒」 */
 	function remindFromCard() {
+		if (blocked()) return
 		const card = memberCard.value
 		if (!card) return
 		memberCard.value = null
@@ -184,6 +185,7 @@
 
 
 	function remindMember(user: { id: string; name: string }) {
+		if (blocked()) return
 		const todo = detail.value
 		if (!todo) return
 		const out = remindOneMember(convId.value, user.id, `请尽快完成群待办：${todo.title}`, `todo:${todo.id}`, '群待办', { kind: 'todo', itemId: todo.id })
@@ -200,6 +202,7 @@
 	}
 
 	function remindPending() {
+		if (blocked()) return
 		const todo = detail.value
 		if (!todo) return
 		const count = remindTodoMembers(convId.value, todo.id)

@@ -226,6 +226,7 @@
 
 
 	function remindMember(user: { id: string; name: string }) {
+		if (blocked()) return
 		const out = remindOneMember(convId.value, user.id, '今天还没打卡，记得来群里签到。', 'checkin:' + new Date().toDateString(), '群签到', { kind: 'checkin' })
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
@@ -240,6 +241,7 @@
 	}
 
 	function remindPendingCheckin() {
+		if (blocked()) return
 		const count = remindCheckinMembers(convId.value)
 		if (!count) {
 			uni.showToast({ title: pendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未签到成员', icon: 'none' })
