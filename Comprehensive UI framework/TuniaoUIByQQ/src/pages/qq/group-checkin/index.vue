@@ -106,6 +106,7 @@
 		avatarTo: string
 		time: string
 		streak: number
+		checked: boolean
 	} | null>(null)
 
 	function openProfile(row: { userId: string; rank: number; time: string; streak: number; user: { name: string; avatarFrom: string; avatarTo: string } }) {
@@ -117,6 +118,27 @@
 			avatarTo: row.userId === 'me' ? '#4776E6' : row.user.avatarTo,
 			time: row.time,
 			streak: row.streak,
+			checked: true,
+		}
+	}
+
+	/** 从名单面板点人：今天签过就复用榜单数据，没签就按断签展示 */
+	function openMemberProfile(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const board = state.value.board.filter((entry) => !groupMetaOf(convId.value).removed.includes(entry.userId))
+		const index = board.findIndex((entry) => entry.userId === member.id)
+		if (index >= 0) {
+			openProfile({ ...board[index], rank: index + 1, user: findUser(member.id) })
+			return
+		}
+		profile.value = {
+			userId: member.id,
+			rank: 0,
+			name: member.name,
+			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
+			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
+			time: '',
+			streak: 0,
+			checked: false,
 		}
 	}
 
@@ -315,6 +337,7 @@
 			@close="boardOpen = false"
 			@footer="remindPendingCheckin"
 			@member-action="remindMember"
+			@row-tap="openMemberProfile"
 		/>
 
 		<!-- 本周 -->
@@ -388,13 +411,15 @@
 					<qq-avatar :name="profile.name" :from="profile.avatarFrom" :to="profile.avatarTo" :size="44" />
 					<view class="profile-main">
 						<text class="profile-name">{{ profile.name }}</text>
-						<text class="profile-sub">今日第 {{ profile.rank }} 名 · {{ profile.time }} 签到</text>
+						<text class="profile-sub">{{
+							profile.checked ? `今日第 ${profile.rank} 名 · ${profile.time} 签到` : '今天还没签到，连签已断'
+						}}</text>
 					</view>
 					<text class="profile-close" @tap="profile = null">关闭</text>
 				</view>
 				<view class="profile-streak">
-					<text class="profile-streak__num">{{ profile.streak }}</text>
-					<text class="profile-streak__unit">天连续签到</text>
+					<text class="profile-streak__num" :class="{ 'profile-streak__num--off': !profile.checked }">{{ profile.streak }}</text>
+					<text class="profile-streak__unit">{{ profile.checked ? '天连续签到' : '天（今天未签，已归零）' }}</text>
 				</view>
 				<text class="profile-label">最近 7 天</text>
 				<view class="profile-week">
@@ -712,7 +737,8 @@
 	.profile-mask {
 		position: fixed;
 		inset: 0;
-		z-index: 70;
+		/* 要压在名单面板之上（面板 z-index 12110） */
+		z-index: 13000;
 		display: flex;
 		align-items: flex-end;
 		justify-content: center;
@@ -768,6 +794,10 @@
 		font-weight: 700;
 		line-height: 1;
 		color: #ff9f1c;
+	}
+
+	.profile-streak__num--off {
+		color: var(--qq-text-3);
 	}
 
 	.profile-streak__unit {

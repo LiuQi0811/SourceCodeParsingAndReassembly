@@ -59,6 +59,7 @@
 		(e: 'footer'): void
 		(e: 'alt'): void
 		(e: 'member-action', member: RosterMember): void
+		(e: 'row-tap', member: RosterMember): void
 	}>()
 
 	/** 主色转成 12% 透明底，避免依赖 color-mix */
@@ -97,7 +98,7 @@
 			</view>
 
 			<scroll-view scroll-y class="roster-list">
-				<view v-for="member in members" :key="member.id" class="roster-row">
+				<view v-for="member in members" :key="member.id" class="roster-row" @tap="emit('row-tap', member)">
 					<qq-avatar :name="member.name" :from="member.avatarFrom" :to="member.avatarTo" :size="30" />
 					<view class="roster-info">
 						<text class="roster-user">{{ member.name }}</text>
@@ -109,7 +110,7 @@
 						v-if="actionOf && actionOf(member)"
 						class="roster-act"
 						:class="{ 'roster-act--done': actionDoneOf ? actionDoneOf(member) : false }"
-						@tap="emit('member-action', member)"
+						@tap.stop="emit('member-action', member)"
 						>{{ actionOf(member) }}</text
 					>
 					<text v-else class="roster-state">{{ stateText }}</text>
