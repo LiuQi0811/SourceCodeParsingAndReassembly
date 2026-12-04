@@ -50,6 +50,10 @@
 
 	/** 点上传者看小档案：这个人一共传了多少个文件、占多大、最近一次是什么时候 */
 	const memberCard = ref<{
+		ownerId: string
+		ownerName: string
+		actionText: string
+		count: number
 		name: string
 		avatarFrom: string
 		avatarTo: string
@@ -68,6 +72,10 @@
 		const bytes = own.reduce((sum, item) => sum + sizeOf(item), 0)
 		const left = ownerLeft(file)
 		memberCard.value = {
+			ownerId: file.ownerId,
+			ownerName: file.owner,
+			actionText: `只看${mine ? '我' : file.owner}的 ${own.length} 个文件`,
+			count: own.length,
 			name: mine ? '我' : file.owner,
 			avatarFrom: mine ? '#12B7F5' : user?.avatarFrom || '#12B7F5',
 			avatarTo: mine ? '#4776E6' : user?.avatarTo || '#0A83C4',
@@ -83,6 +91,15 @@
 				? '该成员已离开本群，上传的文件仍保留在群文件里'
 				: '文件列表为本地演示数据，上传记录跟当前群绑定',
 		}
+	}
+
+	/** 档案里的按钮：把列表过滤成这个人上传的文件（复用搜索框，输入框里能看到筛选词） */
+	function filterByOwner() {
+		const card = memberCard.value
+		if (!card) return
+		memberCard.value = null
+		keyword.value = card.ownerName
+		uni.showToast({ title: `只看${card.ownerName}的 ${card.count} 个文件`, icon: 'none' })
 	}
 
 	function sizeOf(file: QQGroupFile) {
@@ -349,6 +366,9 @@
 			:tone="memberCard.tone"
 			:lines="memberCard.lines"
 			:note="memberCard.note"
+			:action-text="memberCard.actionText"
+			accent="#12B7F5"
+			@action="filterByOwner"
 			@close="memberCard = null"
 		/>
 
