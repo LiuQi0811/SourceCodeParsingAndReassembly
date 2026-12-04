@@ -5,6 +5,7 @@
 		findConversation,
 		groupAlbumsOf,
 		groupCheckinOf,
+		groupCheckinTodayCount,
 		groupFilesOf,
 		groupMetaOf,
 		groupRosterOf,
@@ -75,6 +76,8 @@
 	const todoPending = computed(() => groupTodosOf(convId.value).filter((t) => !t.joined).length)
 	const voteActive = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed).length)
 	const albumCount = computed(() => groupAlbumsOf(convId.value).length)
+	const albumPhotos = computed(() => groupAlbumsOf(convId.value).reduce((n, a) => n + a.photos.length, 0))
+	const checkedToday = computed(() => groupCheckinTodayCount(convId.value))
 	const checkin = computed(() => groupCheckinOf(convId.value))
 
 	function onTodo() {
@@ -267,7 +270,7 @@
 						<text v-if="todoPending" class="group-inter__badge">{{ todoPending }}</text>
 					</view>
 					<text class="group-inter__label">群待办</text>
-					<text class="group-inter__sub">{{ todoPending }} 项</text>
+					<text class="group-inter__sub">{{ todoPending }} 项待完成</text>
 				</view>
 				<view class="group-inter__item" @tap="onVote">
 					<view class="group-inter__icon group-inter__icon--purple">
@@ -282,14 +285,15 @@
 						<tn-icon name="image" size="17px" color="#32C48D" />
 					</view>
 					<text class="group-inter__label">群相册</text>
-					<text class="group-inter__sub">{{ albumCount }} 个相册</text>
+					<text class="group-inter__sub">{{ albumCount }} 本 · {{ albumPhotos }} 张</text>
 				</view>
 				<view class="group-inter__item" @tap="onCheckin">
 					<view class="group-inter__icon group-inter__icon--orange">
 						<tn-icon name="success-circle" size="17px" color="#FF9F1C" />
+						<text v-if="!checkin.checked" class="group-inter__badge group-inter__badge--orange group-inter__badge--dot" />
 					</view>
 					<text class="group-inter__label">群签到</text>
-					<text class="group-inter__sub">{{ checkin.checked ? '今日已签到' : '今日待签到' }}</text>
+					<text class="group-inter__sub">今日 {{ checkedToday }} 人已签</text>
 				</view>
 			</view>
 		</view>
@@ -639,6 +643,20 @@
 
 	.group-inter__badge--purple {
 		background-color: #8e54e9;
+	}
+
+	.group-inter__badge--orange {
+		background-color: #ff9f1c;
+	}
+
+	.group-inter__badge--dot {
+		right: -2px;
+		top: -2px;
+		width: 8px;
+		min-width: 8px;
+		height: 8px;
+		padding: 0;
+		border-radius: 4px;
 	}
 
 	.group-inter__label {
