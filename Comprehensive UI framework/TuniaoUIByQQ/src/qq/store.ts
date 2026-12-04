@@ -868,6 +868,7 @@ export function assignGroupTodo(convId: string, todoId: string, userId: string) 
 		text,
 		time: nowTime(),
 	})
+	if (userId !== 'me') atMembersInGroup(convId, [target.name], '这条待办交给你了，记得跟进', '群待办')
 	return true
 }
 
@@ -1149,6 +1150,7 @@ export function assignGroupVote(convId: string, voteId: string, userId: string) 
 		text,
 		time: nowTime(),
 	})
+	if (userId !== 'me') atMembersInGroup(convId, [target.name], '这个投票交给你盯了，记得催大家投', '群投票')
 	return true
 }
 
@@ -1269,6 +1271,7 @@ export function assignGroupAlbum(convId: string, albumId: string, userId: string
 		text,
 		time: nowTime(),
 	})
+	if (userId !== 'me') atMembersInGroup(convId, [target.name], '这本相册交给你盯了，记得催大家传图', '群相册')
 	return true
 }
 
@@ -1420,6 +1423,7 @@ export function assignGroupCheckin(convId: string, userId: string) {
 		text,
 		time: nowTime(),
 	})
+	if (userId !== 'me') atMembersInGroup(convId, [target.name], '今天的签到交给你盯了，记得催大家打卡', '群签到')
 	return true
 }
 
