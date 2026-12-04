@@ -459,6 +459,26 @@ export function remindAllNotice(convId: string) {
 	return true
 }
 
+/** 在群里 @ 一批成员：统一拼文本、带 mentionNames、刷新预览，返回实际 @ 到的人数 */
+function atMembersInGroup(convId: string, names: string[], sentence: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group' || !names.length) return 0
+	ensureMessages(convId).push({
+		id: `m_at_member_${Date.now()}`,
+		convId,
+		senderId: 'me',
+		senderName: '我',
+		type: 'text',
+		text: `${names.map((name) => `@${name}`).join(' ')} ${sentence}`,
+		mentionNames: names,
+		time: nowTime(),
+		status: 'sent',
+	})
+	conv.lastMessage = `你@了 ${names.length} 位成员`
+	conv.time = nowTime()
+	return names.length
+}
+
 /** 在群里 @ 指定成员，催他们看群公告 */
 export function remindNoticeMembers(convId: string, userIds: string[]) {
 	const conv = findConversation(convId)
@@ -470,21 +490,7 @@ export function remindNoticeMembers(convId: string, userIds: string[]) {
 			return user ? [user.name] : []
 		})
 		.slice(0, 5)
-	if (!names.length) return false
-	const text = `${names.map((name) => `@${name}`).join(' ')} 请查看群公告并确认已读。`
-	ensureMessages(convId).push({
-		id: `m_at_member_${Date.now()}`,
-		convId,
-		senderId: 'me',
-		senderName: '我',
-		type: 'text',
-		text,
-		mentionNames: names,
-		time: nowTime(),
-		status: 'sent',
-	})
-	conv.lastMessage = `你@了 ${names.length} 位成员`
-	conv.time = nowTime()
+	if (!atMembersInGroup(convId, names, '请查看群公告并确认已读。')) return false
 	const remindMap = { ...(conv.noticeRemindMap || {}) }
 	userIds
 		.filter((id) => id !== 'me')
@@ -676,6 +682,17 @@ export function addGroupTodo(convId: string, title: string, due: string) {
 	return todo
 }
 
+/** 待办卡片副文案，发起与完成联动共用 */
+function todoCardSub(todo: QQGroupTodo) {
+	return `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`
+}
+
+/** 投票卡片副文案，发起、结束与投票联动共用 */
+function voteCardSub(vote: QQGroupVote) {
+	const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
+	return `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · 累计 ${total} 票`
+}
+
 /** 把一条待办发到群聊（发起时自动调用，也支持手动再发一次） */
 export function shareGroupTodo(convId: string, todoId: string) {
 	const todo = qqStore.groupTodos.find((t) => t.id === todoId)
@@ -684,7 +701,7 @@ export function shareGroupTodo(convId: string, todoId: string) {
 		kind: 'todo',
 		refId: todo.id,
 		title: todo.title,
-		sub: `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`,
+		sub: todoCardSub(todo),
 		badge: '群待办',
 	})
 	todo.sharedAt = nowTime()
@@ -713,21 +730,7 @@ export function remindTodoMembers(convId: string, todoId: string) {
 		.filter((user) => user.id !== 'me' && !doneIds.includes(user.id))
 		.map((user) => user.name)
 		.slice(0, 5)
-	if (!names.length) return 0
-	ensureMessages(convId).push({
-		id: `m_todo_at_${Date.now()}`,
-		convId,
-		senderId: 'me',
-		senderName: '我',
-		type: 'text',
-		text: `${names.map((name) => `@${name}`).join(' ')} 请尽快完成群待办：${todo.title}`,
-		mentionNames: names,
-		time: nowTime(),
-		status: 'sent',
-	})
-	conv.lastMessage = `你@了 ${names.length} 位成员`
-	conv.time = nowTime()
-	return names.length
+	return atMembersInGroup(convId, names, `请尽快完成群待办：${todo.title}`)
 }
 
 /** 我完成 / 取消完成某条待办 */
@@ -741,7 +744,7 @@ function syncTodoChatCards(todo: QQGroupTodo) {
 				message.card.refId === todo.id &&
 				!message.card.deleted
 			) {
-				message.card.sub = `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`
+				message.card.sub = todoCardSub(todo)
 				message.card.badge = '群待办'
 				touched.add(convId)
 			}
@@ -827,12 +830,11 @@ export function createGroupVote(
 export function shareGroupVote(convId: string, voteId: string) {
 	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
 	if (!vote) return false
-	const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
 	sendGroupCard(convId, {
 		kind: 'vote',
 		refId: vote.id,
 		title: vote.title,
-		sub: `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · 累计 ${total} 票`,
+		sub: voteCardSub(vote),
 		badge: vote.closed ? '群投票 · 已结束' : '群投票',
 	})
 	vote.sharedAt = nowTime()
@@ -841,8 +843,7 @@ export function shareGroupVote(convId: string, voteId: string) {
 
 /** 投一票：每人只能投一次，已结束不可投 */
 function syncVoteChatCards(vote: QQGroupVote) {
-	const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
-	const sub = `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · 累计 ${total} 票`
+	const sub = voteCardSub(vote)
 	const touched = new Set<string>()
 	for (const [convId, messages] of Object.entries(qqStore.messages)) {
 		for (const message of messages) {
@@ -884,21 +885,7 @@ export function remindVoteMembers(convId: string, voteId: string) {
 		.filter((user) => user.id !== 'me' && !voted.has(user.id))
 		.map((user) => user.name)
 		.slice(0, 5)
-	if (!names.length) return 0
-	ensureMessages(convId).push({
-		id: `m_vote_at_${Date.now()}`,
-		convId,
-		senderId: 'me',
-		senderName: '我',
-		type: 'text',
-		text: `${names.map((name) => `@${name}`).join(' ')} 记得来投一票：${vote.title}`,
-		mentionNames: names,
-		time: nowTime(),
-		status: 'sent',
-	})
-	conv.lastMessage = `你@了 ${names.length} 位成员`
-	conv.time = nowTime()
-	return names.length
+	return atMembersInGroup(convId, names, `记得来投一票：${vote.title}`)
 }
 
 export function closeGroupVote(voteId: string) {
