@@ -194,6 +194,12 @@
 		if (!vote || !vote.assigneeId) return ''
 		return vote.assigneeId === 'me' ? '我负责' : `指派给 ${partAssignee.value}`
 	})
+	/** 这位负责人上次被催的时刻，与群信息卡同一个 remindMap */
+	const partNudgedAt = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return ''
+		return (vote.remindMap || {})[vote.assigneeId] || ''
+	})
 	const assignHistoryOf = (vote: QQGroupVote | null) => {
 		const log = vote?.assigneeLog || []
 		if (!log.length) return ''
@@ -618,6 +624,7 @@
 						</text>
 						<tn-icon name="right" size="10px" color="#12B7F5" />
 					</view>
+					<text v-if="partNudgedAt" class="vote-part__nudged">上次 {{ partNudgedAt }}</text>
 					<view
 						v-if="partAssignee && partVote.assigneeId !== 'me' && !partAssigneeVoted"
 						class="vote-part__nudge"
@@ -1456,6 +1463,12 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+
+	.vote-part__nudged {
+		font-size: 10px;
+		line-height: 15px;
+		color: var(--qq-text-3);
 	}
 
 	.vote-part__nudge {

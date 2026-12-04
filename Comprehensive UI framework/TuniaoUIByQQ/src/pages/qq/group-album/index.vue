@@ -174,6 +174,12 @@
 		if (!album || !album.assigneeId) return ''
 		return album.assigneeId === 'me' ? '我' : findUserOrNull(album.assigneeId)?.name || ''
 	})
+	/** 这位负责人上次被催的时刻，与群信息卡同一个 remindMap */
+	const albumNudgedAt = computed(() => {
+		const album = active.value
+		if (!album || !album.assigneeId) return ''
+		return (album.remindMap || {})[album.assigneeId] || ''
+	})
 	/** 只看我负责的相册：和待办、投票的「我负责的」同一口径 */
 	const mineAlbums = computed(() => albums.value.filter((a) => a.assigneeId === 'me'))
 	const albumFilter = ref<'all' | 'mine'>('all')
@@ -526,6 +532,7 @@
 						</text>
 						<tn-icon name="right" size="10px" color="#32C48D" />
 					</view>
+					<text v-if="albumNudgedAt" class="album-part__nudged">上次 {{ albumNudgedAt }}</text>
 					<view
 						v-if="albumAssignee && active.assigneeId !== 'me' && !uploadedIds.has(active.assigneeId || '')"
 						class="album-part__nudge"
@@ -1027,6 +1034,12 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+
+	.album-part__nudged {
+		font-size: 10px;
+		line-height: 15px;
+		color: var(--qq-text-3);
 	}
 
 	.album-part__nudge {

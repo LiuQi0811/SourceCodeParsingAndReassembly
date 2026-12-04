@@ -221,6 +221,12 @@
 		if (!id) return ''
 		return id === 'me' ? '我' : findUserOrNull(id)?.name || ''
 	})
+	/** 这位负责人上次被催的时刻，与群信息卡同一个 remindMap */
+	const checkinNudgedAt = computed(() => {
+		const id = state.value.assigneeId
+		if (!id) return ''
+		return (state.value.remindMap || {})[id] || ''
+	})
 	const assignHistoryOf = computed(() => {
 		const log = state.value.assigneeLog || []
 		if (!log.length) return ''
@@ -468,6 +474,7 @@
 						</text>
 						<tn-icon name="right" size="10px" color="#FF7A45" />
 					</view>
+					<text v-if="checkinNudgedAt" class="checkin-part__nudged">上次 {{ checkinNudgedAt }}</text>
 					<view
 						v-if="checkinAssignee && state.assigneeId !== 'me' && !checkedIds.has(state.assigneeId || '')"
 						class="checkin-part__nudge"
@@ -789,6 +796,12 @@
 		align-items: center;
 		gap: 8px;
 		margin-bottom: 2px;
+	}
+
+	.checkin-part__nudged {
+		font-size: 10px;
+		line-height: 15px;
+		color: var(--qq-text-3);
 	}
 
 	.checkin-part__nudge {

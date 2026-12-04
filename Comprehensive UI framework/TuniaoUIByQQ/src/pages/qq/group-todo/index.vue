@@ -152,6 +152,12 @@
 		return todo.assigneeId === 'me' ? '我' : findUser(todo.assigneeId).name
 	}
 	const detailAssignee = computed(() => assigneeNameOf(detail.value))
+	/** 这位负责人上次被催的时刻，与群信息卡同一个 remindMap */
+	const detailNudgedAt = computed(() => {
+		const todo = detail.value
+		if (!todo || !todo.assigneeId) return ''
+		return (todo.remindMap || {})[todo.assigneeId] || ''
+	})
 	/** 指派给我时说「我负责」，说「指派给 我」很别扭 */
 	const assigneeChipOf = (todo: QQGroupTodo | null) => {
 		if (!todo || !todo.assigneeId) return ''
@@ -583,6 +589,7 @@
 							</text>
 							<tn-icon name="right" size="10px" color="#12B7F5" />
 						</view>
+						<text v-if="detailNudgedAt" class="todo-detail__nudged">上次 {{ detailNudgedAt }}</text>
 						<view
 							v-if="detailAssignee && detail.assigneeId !== 'me' && !detailAssigneeDone"
 							class="todo-detail__nudge"
@@ -1280,6 +1287,12 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+
+	.todo-detail__nudged {
+		font-size: 10px;
+		line-height: 15px;
+		color: var(--qq-text-3);
 	}
 
 	.todo-detail__nudge {
