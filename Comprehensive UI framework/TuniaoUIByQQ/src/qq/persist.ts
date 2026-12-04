@@ -25,7 +25,7 @@ import type { ZoneMoveUndoRecord } from './store'
 import { initialZoneAlbums } from './zone-album-seeds'
 
 const STORAGE_KEY = 'qq-demo-state'
-const VERSION = 1
+const VERSION = 2
 const SAVE_DELAY = 160
 
 function isMoveUndoRecord(undo: ZoneMoveUndoRecord | null | undefined): undo is ZoneMoveUndoRecord {

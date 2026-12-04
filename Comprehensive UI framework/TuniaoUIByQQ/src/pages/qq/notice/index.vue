@@ -2,12 +2,11 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
-		FRONTEND_GROUP_MEMBER_IDS,
 		findConversation,
 		findUser,
 		findUserOrNull,
 		groupMetaOf,
-		knownUsersOf,
+		groupRosterOf,
 		coolingRemindIds,
 		remindAllNotice,
 		remindNoticeMembers,
@@ -85,17 +84,8 @@
 	const readOpen = ref(false)
 	const readTab = ref<'read' | 'unread'>('read')
 
-	/** 有资料的同群成员（列表只展示这部分，其余人数按模拟值计入） */
-	const memberRoster = computed(() => {
-		const meta = groupMetaOf(convId.value)
-		const ids = convId.value === 'c5' ? FRONTEND_GROUP_MEMBER_IDS : knownUsersOf().map((user) => user.id)
-		return ids
-			.filter((id) => !meta.removed.includes(id))
-			.flatMap((id) => {
-				const user = findUserOrNull(id)
-				return user ? [user] : []
-			})
-	})
+	/** 群成员名册：与待办 / 投票 / 相册共用同一份（大群里含自动补位的成员） */
+	const memberRoster = computed(() => groupRosterOf(convId.value))
 
 	const readMemberIds = computed(() => {
 		// 版本 0 的示例已读成员 + 名单里真实确认过的人（例如本人）
@@ -211,7 +201,7 @@
 			],
 			note: mine
 				? '本人的已读状态来自公告页底部「我已知晓」，切页后不再可撤回'
-				: '已读名单为演示数据，只覆盖名单里出现过的成员',
+				: '已读与未读两页加起来正好是群成员总数',
 		}
 	}
 

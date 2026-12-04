@@ -17,6 +17,7 @@ import { walletSeed } from './wallet'
 import { initialContactGroups, contactGroupColors } from './contact-groups'
 import { initialZoneAlbums } from './zone-album-seeds'
 import { initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
+import { virtualGroupMembers, virtualMemberById } from './group-roster-seed'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -299,6 +300,8 @@ export function findUserOrNull(id: string): QQUser | null {
 		qqStore.contacts.find((u) => u.id === id) ||
 		knownUsers.get(id) ||
 		qqStore.friendRequests.find((r) => r.user.id === id)?.user ||
+		// 大群里自动补位的成员不在联系人里，按 id 现生成
+		virtualMemberById(id) ||
 		null
 	)
 }
@@ -834,13 +837,21 @@ export function shareGroupTodo(convId: string, todoId: string) {
 /** 有资料的同群成员（不含已移出），名单类面板统一从这里取 */
 export function groupRosterOf(convId: string): QQUser[] {
 	const meta = groupMetaOf(convId)
-	const ids = convId === 'c5' ? FRONTEND_GROUP_MEMBER_IDS : knownUsersOf().map((user) => user.id)
-	return ids
-		.filter((id) => !meta.removed.includes(id))
-		.flatMap((id) => {
+	if (convId === 'c5') {
+		return FRONTEND_GROUP_MEMBER_IDS.filter((id) => !meta.removed.includes(id)).flatMap((id) => {
 			const user = findUserOrNull(id)
 			return user ? [user] : []
 		})
+	}
+	const known = knownUsersOf()
+		.filter((user) => !meta.removed.includes(user.id))
+		.flatMap((user) => (findUserOrNull(user.id) ? [user] : []))
+	// 大群里没有资料的成员按固定规则补位，名单长度对齐群人数
+	const total = findConversation(convId)?.members || known.length
+	const fillers = virtualGroupMembers(convId, Math.max(0, total - known.length)).filter(
+		(user) => !meta.removed.includes(user.id)
+	)
+	return [...known, ...fillers]
 }
 
 /** 在群里 @ 还没完成待办的成员（一次最多 5 人），返回实际 @ 到的人数 */

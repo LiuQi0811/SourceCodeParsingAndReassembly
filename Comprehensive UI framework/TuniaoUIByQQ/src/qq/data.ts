@@ -1,4 +1,5 @@
 /* QQ 原型的内置演示数据（mock）：只用于界面与交互演示，不连接任何真实账号 */
+import { virtualIds } from './group-roster-seed'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -283,6 +284,7 @@ export const conversations: QQConversation[] = [
 		muted: true,
 		members: 128,
 		groupNo: '884213906',
+		noticeReadIds: virtualIds('c3', 92),
 		notice: '本周需求评审改到周五下午三点，地点 3F 会议室；请各组提前把原型和接口文档发到群文件。',
 	},
 	{
