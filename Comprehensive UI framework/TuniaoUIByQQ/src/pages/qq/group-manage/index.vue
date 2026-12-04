@@ -7,11 +7,14 @@
 		groupAlbumsOf,
 		groupCheckinOf,
 		groupMetaOf,
+		groupOwnerOf,
+		groupRosterOf,
 		groupTodosOf,
 		groupVotesOf,
 		qqStore,
 		removeConversation,
 		renameGroup,
+		setGroupOwner,
 	} from '@/qq/store'
 	import {
 		TAB_PATHS,
@@ -30,6 +33,21 @@
 	const renameDraft = ref('')
 	const quitOpen = ref(false)
 	const transferOpen = ref(false)
+	const transferPick = ref('')
+	const transferKw = ref('')
+
+	/** 可转让的人：名册里除自己和现群主以外的成员，管理员排在最前 */
+	const transferRows = computed(() => {
+		const owner = groupOwnerOf(convId.value)
+		const kw = transferKw.value.trim()
+		return groupRosterOf(convId.value)
+			.filter((user) => user.id !== 'me' && user.id !== owner)
+			.filter((user) => !kw || user.name.includes(kw) || (user.qq || '').includes(kw))
+			.sort((a, b) => {
+				const rank = (id: string) => (groupMetaOf(convId.value).admins.includes(id) ? 0 : 1)
+				return rank(a.id) - rank(b.id)
+			})
+	})
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 
 	onLoad((options: any) => {
@@ -113,7 +131,22 @@
 	}
 
 	function onTransfer() {
+		transferPick.value = ''
+		transferKw.value = ''
 		transferOpen.value = true
+	}
+
+	function transferRole(id: string) {
+		return groupMetaOf(convId.value).admins.includes(id) ? '管理员' : ''
+	}
+
+	function doTransfer() {
+		const id = transferPick.value
+		if (!id) return
+		const target = findUserOrNull(id)
+		if (!setGroupOwner(convId.value, id)) return
+		transferOpen.value = false
+		uni.showToast({ title: `群主已转让给「${target?.name || '该成员'}」`, icon: 'none' })
 	}
 
 	function onQuit() {
@@ -286,17 +319,55 @@
 			</view>
 		</view>
 
-		<!-- 转让群主提示 -->
+		<!-- 转让群主：从群成员里选人 -->
 		<view v-if="transferOpen" class="gm-mask" @tap="transferOpen = false">
-			<view class="gm-dialog" @tap.stop>
+			<view class="gm-dialog gm-dialog--transfer" @tap.stop>
 				<text class="gm-dialog__title">转让群主</text>
-				<text class="gm-dialog__sub">需要对方同意后才能完成</text>
-				<view class="gm-dialog__note gm-dialog__note--info">
-					演示环境暂未开放群主选择，当前仅展示转让入口；正式版本会先向目标成员发送确认。
+				<text class="gm-dialog__sub">转让后原群主将成为管理员，新群主可管理群成员与群公告</text>
+				<view class="gm-picker__search">
+					<tn-icon name="search" size="15px" color="#9AA0A8" />
+					<input
+						v-model="transferKw"
+						class="gm-picker__input"
+						placeholder="搜索群成员"
+						confirm-type="search"
+					/>
 				</view>
+				<scroll-view scroll-y class="gm-picker">
+					<view
+						v-for="user in transferRows"
+						:key="user.id"
+						class="gm-picker__row"
+						:class="{ 'gm-picker__row--on': transferPick === user.id }"
+						@tap="transferPick = user.id"
+					>
+						<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="34" />
+						<view class="gm-picker__main">
+							<text class="gm-picker__name">{{ user.name }}</text>
+							<text class="gm-picker__sub">{{ transferRole(user.id) || '群成员' }}</text>
+						</view>
+						<tn-icon
+							v-if="transferPick === user.id"
+							name="check"
+							size="18px"
+							color="#12B7F5"
+						/>
+					</view>
+					<view v-if="!transferRows.length" class="gm-picker__empty">没有匹配的群成员</view>
+				</scroll-view>
 				<view class="gm-dialog__actions">
-					<view class="gm-dialog__btn gm-dialog__btn--primary" @tap="transferOpen = false">
-						<text class="gm-dialog__btn-text gm-dialog__btn-text--primary">知道了</text>
+					<view class="gm-dialog__btn" @tap="transferOpen = false">
+						<text class="gm-dialog__btn-text">取消</text>
+					</view>
+					<view
+						class="gm-dialog__btn"
+						:class="{ 'gm-dialog__btn--primary': !!transferPick }"
+						@tap="doTransfer"
+					>
+						<text
+							class="gm-dialog__btn-text"
+							:class="{ 'gm-dialog__btn-text--primary': !!transferPick }"
+						>转让</text>
 					</view>
 				</view>
 			</view>
@@ -667,6 +738,70 @@
 		padding: 20px 18px 14px;
 		border-radius: 14px;
 		background-color: var(--qq-card);
+	}
+
+	/* 转让群主：弹窗里放可滚动的成员选择列表 */
+	.gm-dialog--transfer {
+		width: 300px;
+	}
+
+	.gm-picker__search {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 34px;
+		margin-top: 12px;
+		padding: 0 10px;
+		border-radius: 9px;
+		background-color: var(--qq-card-2);
+	}
+
+	.gm-picker__input {
+		flex: 1;
+		height: 34px;
+		font-size: 12.5px;
+		color: var(--qq-text);
+	}
+
+	.gm-picker {
+		height: 264px;
+		margin-top: 10px;
+	}
+
+	.gm-picker__row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 7px 6px;
+		border-radius: 9px;
+	}
+
+	.gm-picker__row--on {
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.gm-picker__main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.gm-picker__name {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.gm-picker__sub {
+		margin-top: 2px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.gm-picker__empty {
+		padding: 24px 0;
+		text-align: center;
+		font-size: 12px;
+		color: var(--qq-text-4);
 	}
 
 	.gm-dialog__title {

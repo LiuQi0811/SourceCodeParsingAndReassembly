@@ -3,11 +3,13 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		findConversation,
+		findUserOrNull,
 		groupAlbumsOf,
 		groupCheckinOf,
 		groupCheckinTodayCount,
 		groupFilesOf,
 		groupMetaOf,
+		groupOwnerOf,
 		groupRosterOf,
 		groupTodosOf,
 		groupVotesOf,
@@ -51,7 +53,8 @@
 	/** 公告作者与时间，编辑过就显示本人 */
 	const noticeMeta = computed(() => {
 		if (conv.value?.noticeOwner === 'me') return '江屿 · ' + (conv.value?.noticeUpdatedAt || '刚刚')
-		const author = convId.value === 'c5' ? '许嘉树 · 管理员' : '林嘉禾 · 群主'
+		const ownerName = findUserOrNull(groupOwnerOf(convId.value))?.name || '林嘉禾'
+		const author = convId.value === 'c5' ? '许嘉树 · 管理员' : `${ownerName} · 群主`
 		return `${author} · 今天 09:30`
 	})
 

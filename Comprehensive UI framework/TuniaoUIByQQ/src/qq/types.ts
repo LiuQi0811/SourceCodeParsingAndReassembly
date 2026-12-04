@@ -405,6 +405,8 @@ export interface QQGroupRemovedDetail {
 }
 
 export interface QQGroupMeta {
+	/** 群主用户 id；老快照里没有这个字段时按林嘉禾算 */
+	ownerId?: string
 	/** 管理员用户 id（不含群主） */
 	admins: string[]
 	/** 已移出群聊的用户 id */

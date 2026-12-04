@@ -5,6 +5,7 @@
 		findConversation,
 		findUserOrNull,
 		groupMetaOf,
+		groupOwnerOf,
 		groupRosterOf,
 		qqStore,
 		removeGroupMember,
@@ -55,11 +56,10 @@
 		title?: string
 	}
 
-	const OWNER_ID = 'u_linjiahe'
 	const SEED_ADMINS = ['u_suwan', 'u_chenyu']
 
 	function roleOf(id: string): MemberRow['role'] {
-		if (id === OWNER_ID) return 'owner'
+		if (id === groupOwnerOf(convId.value)) return 'owner'
 		if (meta.value.admins.includes(id) || SEED_ADMINS.includes(id)) return 'admin'
 		return 'member'
 	}

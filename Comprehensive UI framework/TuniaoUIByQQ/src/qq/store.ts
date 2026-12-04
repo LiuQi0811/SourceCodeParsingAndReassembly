@@ -18,6 +18,9 @@ import { initialContactGroups, contactGroupColors } from './contact-groups'
 import { initialZoneAlbums } from './zone-album-seeds'
 import { initialZoneBoards, initialZoneVisitors, zoneVisitorBaseTotal } from './zone'
 import { virtualGroupMembers, virtualMemberById } from './group-roster-seed'
+
+/** 演示默认群主：林嘉禾 */
+const DEFAULT_GROUP_OWNER = 'u_linjiahe'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -343,11 +346,44 @@ export function findConversation(id: string): QQConversation | undefined {
 
 function defaultGroupMeta(): QQGroupMeta {
 	return {
+		ownerId: DEFAULT_GROUP_OWNER,
 		admins: ['u_suwan', 'u_chenyu'],
 		removed: [],
 		allMuted: false,
 		approval: false,
 	}
+}
+
+/** 群主 id：群主可以转让，未设置时回落到演示默认值 */
+export function groupOwnerOf(convId: string): string {
+	return groupMetaOf(convId).ownerId || DEFAULT_GROUP_OWNER
+}
+
+/** 转让群主：新群主从管理员列表里摘掉，原群主降为普通成员，并留一条系统消息 */
+export function setGroupOwner(convId: string, userId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group') return false
+	const meta = ensureGroupMeta(convId)
+	const from = meta.ownerId || DEFAULT_GROUP_OWNER
+	if (!userId || userId === from || userId === 'me') return false
+	if (meta.removed.includes(userId)) return false
+	meta.ownerId = userId
+	meta.admins = meta.admins.filter((id) => id !== userId)
+	if (from !== 'me' && !meta.admins.includes(from)) meta.admins.push(from)
+	const next = findUserOrNull(userId)
+	const text = `你已将群主转让给「${next?.name || '该成员'}」`
+	const time = nowTime()
+	ensureMessages(convId).push({
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text,
+		time,
+	})
+	conv.lastMessage = text
+	conv.time = time
+	return true
 }
 
 function ensureGroupMeta(convId: string): QQGroupMeta {
