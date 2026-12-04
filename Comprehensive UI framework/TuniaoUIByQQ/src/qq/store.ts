@@ -1100,15 +1100,58 @@ export function remindVoteMembers(convId: string, voteId: string) {
 	if (!conv || conv.type !== 'group' || !vote) return 0
 	const voted = new Set(vote.options.flatMap((option) => option.voters || []))
 	const topic = `vote:${vote.id}`
-	const members = groupRosterOf(convId)
+	const pending = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !voted.has(user.id))
 		.filter((user) => !isRemindCooling(convId, user.id, topic))
-		.slice(0, 5)
+	// 负责人先 @，一次 5 个名额时不会被挤掉
+	const ordered = vote.assigneeId
+		? [
+				...pending.filter((user) => user.id === vote.assigneeId),
+				...pending.filter((user) => user.id !== vote.assigneeId),
+		  ]
+		: pending
+	const members = ordered.slice(0, 5)
 	members.forEach((user) => stampRemind(convId, user.id, topic))
 	const names = members.map((user) => user.name)
 	const count = atMembersInGroup(convId, names, `记得来投一票：${vote.title}`, '群投票', { kind: 'vote', itemId: vote.id })
 	if (count) members.forEach((user) => markReminded('vote', vote.id, user.id))
 	return count
+}
+
+/** 把投票指派给某位成员跟进：记下对象并发系统消息 */
+export function assignGroupVote(convId: string, voteId: string, userId: string) {
+	const vote = qqStore.groupVotes.find((item) => item.id === voteId)
+	const conv = findConversation(convId)
+	if (!vote || !conv || conv.left) return false
+	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
+	if (!target) return false
+	vote.assigneeId = userId
+	const text = userId === 'me' ? '你把这条投票指派给了自己' : `你把投票指派给了 ${target.name}`
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text,
+		time: nowTime(),
+	})
+	return true
+}
+
+/** 取消投票指派 */
+export function clearGroupVoteAssignee(convId: string, voteId: string) {
+	const vote = qqStore.groupVotes.find((item) => item.id === voteId)
+	if (!vote || !vote.assigneeId) return false
+	delete vote.assigneeId
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你取消了这条投票的指派',
+		time: nowTime(),
+	})
+	return true
 }
 
 export function closeGroupVote(voteId: string) {

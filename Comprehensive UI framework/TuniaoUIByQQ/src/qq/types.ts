@@ -472,6 +472,8 @@ export interface QQGroupVote {
 	sharedAt?: string
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 被指派跟进的人；为空表示还没指派 */
+	assigneeId?: string
 }
 
 /** 群相册 */

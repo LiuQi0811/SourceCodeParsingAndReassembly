@@ -2,6 +2,8 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
+		assignGroupVote,
+		clearGroupVoteAssignee,
 		closeGroupVote,
 		createGroupVote,
 		findConversation,
@@ -151,7 +153,79 @@
 		return set
 	})
 	const partVotedMembers = computed(() => roster.value.filter((user) => voterIds.value.has(user.id)))
-	const partPendingMembers = computed(() => roster.value.filter((user) => !voterIds.value.has(user.id)))
+	const partPendingMembers = computed(() => {
+		const pending = roster.value.filter((user) => !voterIds.value.has(user.id))
+		// 负责人置顶，未投票名单里先看到他
+		const assigneeId = partVote.value?.assigneeId
+		if (!assigneeId) return pending
+		return [
+			...pending.filter((user) => user.id === assigneeId),
+			...pending.filter((user) => user.id !== assigneeId),
+		]
+	})
+
+	/** 投票指派：候选人是「我」+ 当前名册 */
+	const assignOpen = ref(false)
+	const assignMembers = computed(() => [
+		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
+		...roster.value.map((user) => ({
+			id: user.id,
+			name: user.name,
+			avatarFrom: user.avatarFrom,
+			avatarTo: user.avatarTo,
+		})),
+	])
+	const partAssignee = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return ''
+		return vote.assigneeId === 'me' ? '我' : findUser(vote.assigneeId).name
+	})
+	const partAssigneeVoted = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return false
+		return voterIds.value.has(vote.assigneeId)
+	})
+	const openAssign = () => {
+		if (blocked() || !partVote.value) return
+		assignOpen.value = true
+	}
+	const pickAssignee = (member: { id: string; name: string }) => {
+		if (blocked() || !partVote.value) return
+		const vote = partVote.value
+		if (vote.assigneeId === member.id) {
+			clearAssignee()
+			return
+		}
+		const ok = assignGroupVote(convId.value, vote.id, member.id)
+		assignOpen.value = false
+		uni.showToast({
+			title: ok ? `已指派给 ${member.name}` : '已经指派给这位成员了',
+			icon: 'none',
+		})
+	}
+	const clearAssignee = () => {
+		if (blocked() || !partVote.value) return
+		const ok = clearGroupVoteAssignee(convId.value, partVote.value.id)
+		assignOpen.value = false
+		uni.showToast({ title: ok ? '已取消指派' : '还没有指派', icon: 'none' })
+	}
+	const assignState = (member: { id: string; name: string }) => {
+		const vote = partVote.value
+		if (!vote) return '选择'
+		if (vote.assigneeId === member.id) return '已指派'
+		return voterIds.value.has(member.id) ? '已投票' : '选择'
+	}
+	const assignDone = (member: { id: string; name: string }) => {
+		const vote = partVote.value
+		if (!vote) return false
+		return vote.assigneeId === member.id || voterIds.value.has(member.id)
+	}
+
+	/** 未投票名单里给负责人打标 */
+	function memberSub(user: { id: string }) {
+		if (partTab.value === 'pending' && partVote.value?.assigneeId === user.id) return '负责人'
+		return user.id === 'me' ? '我' : ''
+	}
 
 	function openPart(vote: QQGroupVote) {
 		partVote.value = vote
@@ -463,6 +537,7 @@
 			:footer-text="footerLabel()"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
+			:sub-of="memberSub"
 			:meta-text="remindMeta"
 			accent="#12B7F5"
 			@tab-change="partTab = $event === 'pending' ? 'pending' : 'voted'"
@@ -473,8 +548,39 @@
 		>
 			<template #header>
 				<text v-if="partVote" class="vote-part__name">{{ partVote.title }}</text>
+				<view v-if="partVote" class="vote-part__assign" @tap="openAssign">
+					<tn-icon name="user" size="12px" color="#12B7F5" />
+					<text class="vote-part__assign-text">
+						{{
+							partAssignee
+								? `指派给 ${partAssignee}${partAssigneeVoted ? ' · 已投票' : ''}`
+								: '指派给成员'
+						}}
+					</text>
+					<tn-icon name="right" size="10px" color="#12B7F5" />
+				</view>
 			</template>
 		</qq-roster-sheet>
+
+		<qq-roster-sheet
+			:visible="assignOpen"
+			title="指派给谁"
+			subtitle="指派后会在群里留一条系统消息，催办时也会先 @ 他"
+			:tabs="[]"
+			active-tab=""
+			:members="assignMembers"
+			state-text="选择"
+			:action-of="assignState"
+			:action-done-of="assignDone"
+			:sub-of="() => ''"
+			:note="
+				partAssignee ? `当前指派给 ${partAssignee} · 再点一次可取消` : '还没指派，点一位成员即可指派'
+			"
+			accent="#12B7F5"
+			@row-tap="pickAssignee"
+			@member-action="pickAssignee"
+			@close="assignOpen = false"
+		/>
 
 		<qq-member-sheet
 			v-if="memberCard"
@@ -1220,6 +1326,23 @@
 		font-weight: 500;
 		line-height: 1.45;
 		color: var(--qq-text);
+	}
+
+	.vote-part__assign {
+		display: flex;
+		width: fit-content;
+		align-items: center;
+		gap: 4px;
+		height: 24px;
+		margin-top: 8px;
+		padding: 0 8px;
+		border-radius: 12px;
+		background: rgba(18, 183, 245, 0.1);
+
+		text {
+			font-size: 10.5px;
+			color: #12b7f5;
+		}
 	}
 
 	@media (max-width: 380px) {
