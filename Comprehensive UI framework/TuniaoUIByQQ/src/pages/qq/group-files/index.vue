@@ -4,6 +4,7 @@
 	import {
 		addGroupFile,
 		findConversation,
+		findUserOrNull,
 		groupFilesOf,
 		groupMetaOf,
 		shareGroupFile,
@@ -46,6 +47,47 @@
 				f.owner.includes(kw)
 		)
 	})
+
+	/** 点上传者看小档案：这个人一共传了多少个文件、占多大、最近一次是什么时候 */
+	const memberCard = ref<{
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		subtitle: string
+		headline: string
+		tone: 'ok' | 'off'
+		lines: { label: string; value: string }[]
+		note: string
+	} | null>(null)
+
+	function openOwner(file: QQGroupFile) {
+		if (!file.ownerId) return
+		const user = findUserOrNull(file.ownerId)
+		const mine = file.ownerId === 'me'
+		const own = files.value.filter((item) => item.ownerId === file.ownerId)
+		const bytes = own.reduce((sum, item) => sum + sizeOf(item), 0)
+		const left = ownerLeft(file)
+		memberCard.value = {
+			name: mine ? '我' : file.owner,
+			avatarFrom: mine ? '#12B7F5' : user?.avatarFrom || '#12B7F5',
+			avatarTo: mine ? '#4776E6' : user?.avatarTo || '#0A83C4',
+			subtitle: '群文件上传者',
+			headline: left ? '已退群' : mine ? '我上传的文件' : '本群成员',
+			tone: left ? 'off' : 'ok',
+			lines: [
+				{ label: '上传文件', value: `${own.length} 个` },
+				{ label: '占用空间', value: formatSize(bytes) },
+				{ label: '最近上传', value: own[0]?.time || file.time },
+			],
+			note: left
+				? '该成员已离开本群，上传的文件仍保留在群文件里'
+				: '文件列表为本地演示数据，上传记录跟当前群绑定',
+		}
+	}
+
+	function sizeOf(file: QQGroupFile) {
+		return Math.round(parseFloat(file.size) * (file.size.includes('GB') ? 1024 ** 3 : file.size.includes('MB') ? 1024 ** 2 : file.size.includes('KB') ? 1024 : 1))
+	}
 
 	function formatSize(bytes: number) {
 		if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
@@ -192,7 +234,11 @@
 					<text class="file-row__name">{{ file.name }}</text>
 					<text class="file-row__meta">
 						{{ file.size }} · {{ file.time }} ·
-						<text :class="{ 'file-row__owner--left': ownerLeft(file) }">{{ file.owner }}</text>
+						<text
+							:class="{ 'file-row__owner--left': ownerLeft(file), 'file-row__owner--link': !!file.ownerId }"
+							@tap.stop="openOwner(file)"
+							>{{ file.owner }}</text
+						>
 						<text v-if="ownerLeft(file)" class="file-row__left">已退群</text>
 						<text v-if="file.sharedAt" class="file-row__shared">已发群聊</text>
 					</text>
@@ -290,6 +336,20 @@
 			]"
 			@close="fileAction = null"
 			@select="onFileAction"
+		/>
+
+		<qq-member-sheet
+			v-if="memberCard"
+			:visible="!!memberCard"
+			:name="memberCard.name"
+			:avatar-from="memberCard.avatarFrom"
+			:avatar-to="memberCard.avatarTo"
+			:subtitle="memberCard.subtitle"
+			:headline="memberCard.headline"
+			:tone="memberCard.tone"
+			:lines="memberCard.lines"
+			:note="memberCard.note"
+			@close="memberCard = null"
 		/>
 
 		<text class="files-footer">群文件数据为本地演示 · 上传后自动保存</text>
@@ -436,6 +496,10 @@
 	}
 
 	/* 上传者已不在群里：名字降权 + 「已退群」小标签，文件本身保留 */
+	.file-row__owner--link {
+		color: #12b7f5;
+	}
+
 	.file-row__owner--left {
 		color: var(--qq-text-3);
 		text-decoration: line-through;
