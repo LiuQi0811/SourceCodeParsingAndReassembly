@@ -159,7 +159,11 @@
 					@open="swipeOpenId = conv.id"
 					@close="onSwipeClose(conv.id)"
 				>
-					<view class="conv" :class="{ 'conv--pinned': conv.pinned }" @tap="openChat(conv)">
+					<view
+						class="conv"
+						:class="{ 'conv--pinned': conv.pinned, 'conv--left': conv.left }"
+						@tap="openChat(conv)"
+					>
 						<qq-avatar
 							:name="conv.name"
 							:from="conv.avatarFrom"
@@ -173,7 +177,10 @@
 							<view class="conv__top">
 								<view class="conv__name-row">
 									<text class="conv__name">{{ conv.name }}</text>
-									<text v-if="conv.type === 'group'" class="qq-chip">{{ conv.members }}人</text>
+									<text v-if="conv.type === 'group' && !conv.left" class="qq-chip">
+										{{ conv.members }}人
+									</text>
+									<text v-if="conv.left" class="conv__left-chip">已退出</text>
 									<tn-icon
 										v-if="conv.muted"
 										name="notice-no"
@@ -403,6 +410,21 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+
+	.conv--left .conv__name {
+		color: var(--qq-text-3);
+	}
+
+	.conv__left-chip {
+		display: inline-flex;
+		align-items: center;
+		height: 16px;
+		padding: 0 6px;
+		border-radius: 8px;
+		background-color: rgba(250, 81, 81, 0.1);
+		color: #e8706c;
+		font-size: 10px;
 	}
 
 	.conv__preview--unread {
