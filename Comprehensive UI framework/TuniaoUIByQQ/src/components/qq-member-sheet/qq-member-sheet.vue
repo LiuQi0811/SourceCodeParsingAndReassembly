@@ -58,6 +58,7 @@
 				<text class="member-line__label">{{ line.label }}</text>
 				<text class="member-line__value">{{ line.value }}</text>
 			</view>
+			<slot name="body" />
 			<view
 				v-if="actionText"
 				class="member-action"

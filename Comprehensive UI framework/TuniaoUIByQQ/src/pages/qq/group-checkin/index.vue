@@ -405,18 +405,17 @@
 		</view>
 
 		<text class="checkin-footer">群签到为本地演示数据 · 每天可签到一次</text>
-		<view v-if="profile" class="profile-mask" @tap="profile = null">
-			<view class="profile-sheet" @tap.stop>
-				<view class="profile-head">
-					<qq-avatar :name="profile.name" :from="profile.avatarFrom" :to="profile.avatarTo" :size="44" />
-					<view class="profile-main">
-						<text class="profile-name">{{ profile.name }}</text>
-						<text class="profile-sub">{{
-							profile.checked ? `今日第 ${profile.rank} 名 · ${profile.time} 签到` : '今天还没签到，连签已断'
-						}}</text>
-					</view>
-					<text class="profile-close" @tap="profile = null">关闭</text>
-				</view>
+		<qq-member-sheet
+			v-if="profile"
+			:visible="!!profile"
+			:name="profile.name"
+			:avatar-from="profile.avatarFrom"
+			:avatar-to="profile.avatarTo"
+			:subtitle="profile.checked ? `今日第 ${profile.rank} 名 · ${profile.time} 签到` : '今天还没签到，连签已断'"
+			note="连续天数取自今日签到榜，历史格子按连续天数倒推"
+			@close="profile = null"
+		>
+			<template #body>
 				<view class="profile-streak">
 					<text class="profile-streak__num" :class="{ 'profile-streak__num--off': !profile.checked }">{{ profile.streak }}</text>
 					<text class="profile-streak__unit">{{ profile.checked ? '天连续签到' : '天（今天未签，已归零）' }}</text>
@@ -430,9 +429,8 @@
 						</view>
 					</view>
 				</view>
-				<text class="profile-note">连续天数取自今日签到榜，历史格子按连续天数倒推</text>
-			</view>
-		</view>
+			</template>
+		</qq-member-sheet>
 
 		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
@@ -734,54 +732,12 @@
 		color: var(--qq-text-3);
 	}
 
-	.profile-mask {
-		position: fixed;
-		inset: 0;
-		/* 要压在名单面板之上（面板 z-index 12110） */
-		z-index: 13000;
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		background-color: rgba(0, 0, 0, 0.45);
-	}
 
-	.profile-sheet {
-		width: 100%;
-		max-width: 430px;
-		padding: 18px 16px 20px;
-		border-radius: 16px 16px 0 0;
-		background-color: var(--qq-card);
-	}
 
-	.profile-head {
-		display: flex;
-		align-items: center;
-	}
 
-	.profile-main {
-		flex: 1;
-		min-width: 0;
-		margin-left: 10px;
-	}
 
-	.profile-name {
-		display: block;
-		font-size: 15px;
-		font-weight: 600;
-		color: var(--qq-text);
-	}
 
-	.profile-sub {
-		display: block;
-		margin-top: 3px;
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
 
-	.profile-close {
-		font-size: 12px;
-		color: var(--qq-text-3);
-	}
 
 	.profile-streak {
 		display: flex;
