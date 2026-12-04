@@ -106,7 +106,7 @@
 	function remindMember(user: { id: string; name: string }) {
 		const todo = detail.value
 		if (!todo) return
-		const out = remindOneMember(convId.value, user.id, `请尽快完成群待办：${todo.title}`, `todo:${todo.id}`)
+		const out = remindOneMember(convId.value, user.id, `请尽快完成群待办：${todo.title}`, `todo:${todo.id}`, '群待办')
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return

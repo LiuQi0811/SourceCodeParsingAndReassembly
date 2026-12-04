@@ -113,7 +113,7 @@
 	function remindMember(user: { id: string; name: string }) {
 		const vote = partVote.value
 		if (!vote) return
-		const out = remindOneMember(convId.value, user.id, `记得来投一票：${vote.title}`, `vote:${vote.id}`)
+		const out = remindOneMember(convId.value, user.id, `记得来投一票：${vote.title}`, `vote:${vote.id}`, '群投票')
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return

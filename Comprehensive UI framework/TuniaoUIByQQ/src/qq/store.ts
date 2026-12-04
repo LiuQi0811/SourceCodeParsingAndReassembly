@@ -459,8 +459,14 @@ export function remindAllNotice(convId: string) {
 	return true
 }
 
+/** @ 之后会话列表的预览文案：一个人写名字，多个人写「某某等 N 人」，再带上事项名 */
+function mentionPreview(names: string[], label?: string) {
+	const who = names.length === 1 ? names[0] : `${names[0]}等 ${names.length} 人`
+	return label ? `你@了${who} · ${label}` : `你@了${who}`
+}
+
 /** 在群里 @ 一批成员：统一拼文本、带 mentionNames、刷新预览，返回实际 @ 到的人数 */
-function atMembersInGroup(convId: string, names: string[], sentence: string) {
+function atMembersInGroup(convId: string, names: string[], sentence: string, label?: string) {
 	const conv = findConversation(convId)
 	if (!conv || conv.type !== 'group' || !names.length) return 0
 	ensureMessages(convId).push({
@@ -474,7 +480,7 @@ function atMembersInGroup(convId: string, names: string[], sentence: string) {
 		time: nowTime(),
 		status: 'sent',
 	})
-	conv.lastMessage = `你@了 ${names.length} 位成员`
+	conv.lastMessage = mentionPreview(names, label)
 	conv.time = nowTime()
 	return names.length
 }
@@ -489,7 +495,13 @@ export type RemindOutcome = 'sent' | 'self' | 'repeat' | 'missing'
  * 单独催一位成员：五个群活动面板共用这一条路径。
  * topic 用来区分「同一件事」，例如 notice / todo:td1 / vote:gv1 / album:al1 / checkin:2026-12-04。
  */
-export function remindOneMember(convId: string, userId: string, sentence: string, topic: string): RemindOutcome {
+export function remindOneMember(
+	convId: string,
+	userId: string,
+	sentence: string,
+	topic: string,
+	label?: string
+): RemindOutcome {
 	if (userId === 'me') return 'self'
 	const user = findUserOrNull(userId)
 	if (!user) return 'missing'
@@ -497,7 +509,7 @@ export function remindOneMember(convId: string, userId: string, sentence: string
 	const last = remindStamps.get(key) || 0
 	if (Date.now() - last < REMIND_COOLDOWN_MS) return 'repeat'
 	remindStamps.set(key, Date.now())
-	atMembersInGroup(convId, [user.name], sentence)
+	atMembersInGroup(convId, [user.name], sentence, label)
 	return 'sent'
 }
 
@@ -522,7 +534,7 @@ export function remindNoticeMembers(convId: string, userIds: string[]) {
 			return user ? [user.name] : []
 		})
 		.slice(0, 5)
-	if (!atMembersInGroup(convId, names, '请查看群公告并确认已读。')) return false
+	if (!atMembersInGroup(convId, names, '请查看群公告并确认已读。', '群公告')) return false
 	const remindMap = { ...(conv.noticeRemindMap || {}) }
 	userIds
 		.filter((id) => id !== 'me')
@@ -773,7 +785,7 @@ export function remindTodoMembers(convId: string, todoId: string) {
 		.filter((user) => user.id !== 'me' && !doneIds.includes(user.id))
 		.map((user) => user.name)
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, `请尽快完成群待办：${todo.title}`)
+	return atMembersInGroup(convId, names, `请尽快完成群待办：${todo.title}`, '群待办')
 }
 
 /** 我完成 / 取消完成某条待办 */
@@ -928,7 +940,7 @@ export function remindVoteMembers(convId: string, voteId: string) {
 		.filter((user) => user.id !== 'me' && !voted.has(user.id))
 		.map((user) => user.name)
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, `记得来投一票：${vote.title}`)
+	return atMembersInGroup(convId, names, `记得来投一票：${vote.title}`, '群投票')
 }
 
 export function closeGroupVote(voteId: string) {
@@ -1016,7 +1028,7 @@ export function remindAlbumUploaders(convId: string, albumId: string) {
 		.filter((user) => user.id !== 'me' && !uploaded.has(user.id))
 		.map((user) => user.name)
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, `相册「${album.name}」还没收到你的照片，来补几张吧。`)
+	return atMembersInGroup(convId, names, `相册「${album.name}」还没收到你的照片，来补几张吧。`, '群相册')
 }
 
 function ensureGroupCheckin(convId: string): QQGroupCheckin {
@@ -1090,7 +1102,7 @@ export function remindCheckinMembers(convId: string) {
 		.filter((user) => user.id !== 'me' && !checked.has(user.id))
 		.map((user) => user.name)
 		.slice(0, 5)
-	return atMembersInGroup(convId, names, '今天还没打卡，记得来群里签到。')
+	return atMembersInGroup(convId, names, '今天还没打卡，记得来群里签到。', '群签到')
 }
 
 /** 群签到：同一会话一天只能签一次（演示用内存状态） */

@@ -113,7 +113,7 @@
 	function remindMember(user: { id: string; name: string }) {
 		const album = active.value
 		if (!album) return
-		const out = remindOneMember(convId.value, user.id, `相册「${album.name}」还没收到你的照片，来补几张吧。`, `album:${album.id}`)
+		const out = remindOneMember(convId.value, user.id, `相册「${album.name}」还没收到你的照片，来补几张吧。`, `album:${album.id}`, '群相册')
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return

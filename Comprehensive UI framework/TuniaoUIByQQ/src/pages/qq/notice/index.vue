@@ -147,7 +147,7 @@
 			uni.showToast({ title: '自己确认一下就好', icon: 'none' })
 			return
 		}
-		const out = remindOneMember(convId.value, user.id, '请查看群公告并确认已读。', 'notice')
+		const out = remindOneMember(convId.value, user.id, '请查看群公告并确认已读。', 'notice', '群公告')
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
 			return
