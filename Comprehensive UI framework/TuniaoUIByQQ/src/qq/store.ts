@@ -691,6 +691,45 @@ export function shareGroupTodo(convId: string, todoId: string) {
 	return true
 }
 
+/** 有资料的同群成员（不含已移出），名单类面板统一从这里取 */
+export function groupRosterOf(convId: string): QQUser[] {
+	const meta = groupMetaOf(convId)
+	const ids = convId === 'c5' ? FRONTEND_GROUP_MEMBER_IDS : knownUsersOf().map((user) => user.id)
+	return ids
+		.filter((id) => !meta.removed.includes(id))
+		.flatMap((id) => {
+			const user = findUserOrNull(id)
+			return user ? [user] : []
+		})
+}
+
+/** 在群里 @ 还没完成待办的成员（一次最多 5 人），返回实际 @ 到的人数 */
+export function remindTodoMembers(convId: string, todoId: string) {
+	const conv = findConversation(convId)
+	const todo = qqStore.groupTodos.find((t) => t.id === todoId)
+	if (!conv || conv.type !== 'group' || !todo) return 0
+	const doneIds = todo.doneIds || []
+	const names = groupRosterOf(convId)
+		.filter((user) => user.id !== 'me' && !doneIds.includes(user.id))
+		.map((user) => user.name)
+		.slice(0, 5)
+	if (!names.length) return 0
+	ensureMessages(convId).push({
+		id: `m_todo_at_${Date.now()}`,
+		convId,
+		senderId: 'me',
+		senderName: '我',
+		type: 'text',
+		text: `${names.map((name) => `@${name}`).join(' ')} 请尽快完成群待办：${todo.title}`,
+		mentionNames: names,
+		time: nowTime(),
+		status: 'sent',
+	})
+	conv.lastMessage = `你@了 ${names.length} 位成员`
+	conv.time = nowTime()
+	return names.length
+}
+
 /** 我完成 / 取消完成某条待办 */
 function syncTodoChatCards(todo: QQGroupTodo) {
 	const touched = new Set<string>()

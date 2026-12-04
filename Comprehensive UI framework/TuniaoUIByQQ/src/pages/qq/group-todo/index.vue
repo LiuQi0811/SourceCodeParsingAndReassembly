@@ -6,7 +6,9 @@
 		findConversation,
 		findUser,
 		groupMetaOf,
+		groupRosterOf,
 		groupTodosOf,
+		remindTodoMembers,
 		removeGroupTodo,
 		shareGroupTodo,
 		toggleGroupTodo,
@@ -55,10 +57,55 @@
 		return todos.value
 	})
 
-	const progressOf = (todo: QQGroupTodo) => {
-		// 老待办按移出前人数算；移出后新建的待办按创建时人数算，避免分母永远偏大
-		const base = todo.memberBase || (conv.value?.members || 128) + groupMetaOf(convId.value).removed.length
-		return Math.min(100, Math.round((todo.doneCount / base) * 100))
+	// 老待办按移出前人数算；移出后新建的待办按创建时人数算，避免分母永远偏大
+	const baseOf = (todo: QQGroupTodo) =>
+		todo.memberBase || (conv.value?.members || 128) + groupMetaOf(convId.value).removed.length
+
+	const progressOf = (todo: QQGroupTodo) => Math.min(100, Math.round((todo.doneCount / baseOf(todo)) * 100))
+
+	/** 待办详情面板：完成 / 未完成名单 */
+	const detail = ref<QQGroupTodo | null>(null)
+	const detailTab = ref<'done' | 'pending'>('done')
+	const roster = computed(() => groupRosterOf(convId.value))
+
+	const detailDoneCount = computed(() => {
+		const todo = detail.value
+		if (!todo) return 0
+		return Math.min(baseOf(todo), todo.doneCount)
+	})
+	const detailPendingCount = computed(() => {
+		const todo = detail.value
+		if (!todo) return 0
+		return Math.max(0, baseOf(todo) - detailDoneCount.value)
+	})
+	const detailDoneMembers = computed(() => {
+		const ids = detail.value?.doneIds || []
+		return roster.value.filter((user) => ids.includes(user.id))
+	})
+	const detailPendingMembers = computed(() => {
+		const ids = detail.value?.doneIds || []
+		return roster.value.filter((user) => !ids.includes(user.id))
+	})
+
+	function openDetail(todo: QQGroupTodo) {
+		detail.value = todo
+		detailTab.value = todo.joined ? 'pending' : 'done'
+	}
+
+	function closeDetail() {
+		detail.value = null
+	}
+
+	function remindPending() {
+		const todo = detail.value
+		if (!todo) return
+		const count = remindTodoMembers(convId.value, todo.id)
+		if (!count) {
+			uni.showToast({ title: '没有可提醒的未完成成员', icon: 'none' })
+			return
+		}
+		detail.value = null
+		uni.showToast({ title: `已在群里 @${count} 位未完成成员`, icon: 'none' })
 	}
 
 	const creatorName = (id: string) => (id === 'me' ? '我' : findUser(id).name)
@@ -192,10 +239,10 @@
 				<view class="todo-card__check" :class="{ 'todo-card__check--on': todo.joined }" @tap="toggle(todo)">
 					<tn-icon v-if="todo.joined" name="check" size="15px" color="#FFFFFF" />
 				</view>
-				<view class="todo-card__main">
+				<view class="todo-card__main" @tap="openDetail(todo)">
 					<view class="todo-card__top">
 						<text class="todo-card__title">{{ todo.title }}</text>
-						<view v-if="todo.creatorId === 'me'" class="todo-card__more" @tap="onMore(todo)">
+						<view v-if="todo.creatorId === 'me'" class="todo-card__more" @tap.stop="onMore(todo)">
 							<tn-icon name="more-horizontal" size="17px" color="#9AA0A8" />
 						</view>
 					</view>
@@ -236,6 +283,88 @@
 		/>
 
 		<text class="todo-footer">群待办为本地演示数据</text>
+
+		<!-- 待办详情 -->
+		<view v-if="detail" class="todo-detail-mask" @tap="closeDetail">
+			<view class="todo-detail" @tap.stop>
+				<view class="todo-detail__head">
+					<text class="todo-detail__title">待办详情</text>
+					<text class="todo-detail__close" @tap="closeDetail">关闭</text>
+				</view>
+				<text class="todo-detail__name">{{ detail.title }}</text>
+				<text class="todo-detail__meta">
+					{{ creatorName(detail.creatorId) }} 发起 · 截止 {{ detail.due }}
+				</text>
+				<view class="todo-detail__progress">
+					<view class="todo-detail__track">
+						<view class="todo-detail__bar" :style="{ width: `${progressOf(detail)}%` }" />
+					</view>
+					<text class="todo-detail__pct">{{ progressOf(detail) }}%</text>
+				</view>
+				<text class="todo-detail__sub">
+					已完成 {{ detailDoneCount }} 人 · 未完成 {{ detailPendingCount }} 人
+				</text>
+				<view class="todo-detail__tabs">
+					<view
+						class="todo-detail__tab"
+						:class="{ 'todo-detail__tab--on': detailTab === 'done' }"
+						@tap="detailTab = 'done'"
+					>
+						<text class="todo-detail__tab-text">已完成 {{ detailDoneCount }}</text>
+					</view>
+					<view
+						class="todo-detail__tab"
+						:class="{ 'todo-detail__tab--on': detailTab === 'pending' }"
+						@tap="detailTab = 'pending'"
+					>
+						<text class="todo-detail__tab-text">未完成 {{ detailPendingCount }}</text>
+					</view>
+				</view>
+				<scroll-view scroll-y class="todo-detail__list">
+					<template v-if="detailTab === 'done'">
+						<view v-for="user in detailDoneMembers" :key="user.id" class="todo-detail__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
+							<view class="todo-detail__info">
+								<text class="todo-detail__user">{{ user.name }}</text>
+								<text v-if="user.id === 'me'" class="todo-detail__hint">我</text>
+							</view>
+							<text class="todo-detail__state">已完成</text>
+						</view>
+						<view v-if="!detailDoneMembers.length" class="todo-detail__empty">
+							<text class="todo-detail__empty-text">还没有成员完成</text>
+						</view>
+						<view v-if="detailDoneCount > detailDoneMembers.length" class="todo-detail__note">
+							<text class="todo-detail__note-text">
+								列表仅展示有资料的成员，其余 {{ detailDoneCount - detailDoneMembers.length }} 人按模拟计数
+							</text>
+						</view>
+					</template>
+					<template v-else>
+						<view v-for="user in detailPendingMembers" :key="user.id" class="todo-detail__row">
+							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
+							<view class="todo-detail__info">
+								<text class="todo-detail__user">{{ user.name }}</text>
+								<text v-if="user.id === 'me'" class="todo-detail__hint">我</text>
+							</view>
+							<text class="todo-detail__state">未完成</text>
+						</view>
+						<view v-if="!detailPendingMembers.length" class="todo-detail__empty">
+							<text class="todo-detail__empty-text">所有成员都已完成</text>
+						</view>
+						<view v-if="detailPendingCount > detailPendingMembers.length" class="todo-detail__note">
+							<text class="todo-detail__note-text">
+								列表仅展示有资料的成员，其余 {{ detailPendingCount - detailPendingMembers.length }} 人按模拟计数
+							</text>
+						</view>
+					</template>
+				</scroll-view>
+				<view class="todo-detail__foot">
+					<view class="todo-detail__btn" @tap="remindPending">
+						<text class="todo-detail__btn-text">在群里提醒未完成成员</text>
+					</view>
+				</view>
+			</view>
+		</view>
 
 		<!-- 新建待办 -->
 		<view v-if="createShow" class="todo-mask" @tap="closeCreate">
@@ -810,6 +939,213 @@
 
 	.todo-confirm__btn-text--danger {
 		color: #ffffff;
+	}
+
+
+	.todo-detail-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12110;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.todo-detail {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-height: 78vh;
+		overflow: hidden;
+		box-sizing: border-box;
+		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.todo-detail__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.todo-detail__title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.todo-detail__close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.todo-detail__name {
+		margin-top: 10px;
+		font-size: 14px;
+		font-weight: 500;
+		line-height: 1.45;
+		color: var(--qq-text);
+	}
+
+	.todo-detail__meta {
+		margin-top: 5px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.todo-detail__progress {
+		display: flex;
+		align-items: center;
+		margin-top: 12px;
+	}
+
+	.todo-detail__track {
+		position: relative;
+		flex: 1;
+		height: 5px;
+		border-radius: 2.5px;
+		background-color: var(--qq-line);
+		overflow: hidden;
+	}
+
+	.todo-detail__bar {
+		position: absolute;
+		left: 0;
+		top: 0;
+		bottom: 0;
+		border-radius: 2.5px;
+		background: linear-gradient(90deg, #12b7f5, #4776e6);
+		transition: width 0.3s ease;
+	}
+
+	.todo-detail__pct {
+		flex-shrink: 0;
+		margin-left: 8px;
+		font-size: 10px;
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.todo-detail__sub {
+		margin-top: 6px;
+		font-size: 10.5px;
+		color: var(--qq-text-4);
+	}
+
+	.todo-detail__tabs {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+
+	.todo-detail__tab {
+		padding: 5px 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card-2);
+	}
+
+	.todo-detail__tab--on {
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.todo-detail__tab-text {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.todo-detail__tab--on .todo-detail__tab-text {
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.todo-detail__list {
+		flex: 1;
+		height: 0;
+		min-height: 80px;
+		margin-top: 8px;
+		overflow: hidden;
+	}
+
+	.todo-detail__row {
+		display: flex;
+		align-items: center;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.todo-detail__row:last-child {
+		border-bottom: none;
+	}
+
+	.todo-detail__info {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		margin-left: 10px;
+		min-width: 0;
+	}
+
+	.todo-detail__user {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.todo-detail__hint {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.todo-detail__state {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.todo-detail__empty {
+		padding: 26px 0;
+		text-align: center;
+	}
+
+	.todo-detail__empty-text {
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.todo-detail__note {
+		padding: 10px 0 4px;
+	}
+
+	.todo-detail__note-text {
+		font-size: 10px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	.todo-detail__foot {
+		flex: none;
+		margin-top: 10px;
+	}
+
+	.todo-detail__btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 20px;
+		background-color: rgba(18, 183, 245, 0.1);
+	}
+
+	.todo-detail__btn-text {
+		font-size: 13px;
+		font-weight: 600;
+		color: #12b7f5;
 	}
 
 	@media (max-width: 380px) {

@@ -2,16 +2,14 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
-		FRONTEND_GROUP_MEMBER_IDS,
 		findConversation,
-		findUserOrNull,
 		groupAlbumsOf,
 		groupCheckinOf,
 		groupFilesOf,
 		groupMetaOf,
+		groupRosterOf,
 		groupTodosOf,
 		groupVotesOf,
-		knownUsersOf,
 		qqStore,
 		removeConversation,
 	} from '@/qq/store'
@@ -42,17 +40,8 @@
 	const conv = computed(() => findConversation(convId.value))
 	const meta = computed(() => groupMetaOf(convId.value))
 
-	const members = computed(() => {
-		// c5 只展示真实群成员；c3 从全量已知用户取，删好友但仍在群里的成员不会消失；统一过滤已移出成员
-		const ids = convId.value === 'c5' ? FRONTEND_GROUP_MEMBER_IDS : knownUsersOf().map((user) => user.id)
-		return ids
-			.filter((id) => id !== 'me' && !meta.value.removed.includes(id))
-			.flatMap((id) => {
-				const user = findUserOrNull(id)
-				return user ? [user] : []
-			})
-			.slice(0, 8)
-	})
+	// 名单口径统一由 groupRosterOf 提供：c5 用真实群成员，c3 用全量已知用户，均过滤已移出成员
+	const members = computed(() => groupRosterOf(convId.value).filter((user) => user.id !== 'me').slice(0, 8))
 
 	const memberTotal = computed(() => conv.value?.members || members.value.length + 1)
 
