@@ -14,8 +14,8 @@ import {
   customerStatusTheme,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { safeBackTarget } from '@tdesignui/shared';
-
+import { allows, safeBackTarget } from '@tdesignui/shared';
+import { useAuth } from '../useAuth';
 /** 客户详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getCustomer（后端或样例），404 落到「不存在」 */
 export interface CustomerDetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
@@ -31,6 +31,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   const [error, setError] = useState('');
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
+  const auth = useAuth();
   useEffect(() => {
     let alive = true;
     void getCustomer(id)
@@ -105,7 +106,10 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         {
           key: 'creditLimit',
           label: '授信额度（元）',
-          value: item.creditLimit.toLocaleString('zh-CN'),
+          value:
+            auth && allows(auth, 'customers:credit')
+              ? item.creditLimit.toLocaleString('zh-CN')
+              : '无权查看',
         },
         { key: 'signedAt', label: '签约日期', value: item.signedAt },
         { key: 'note', label: '合作备注', value: item.note, wide: true },

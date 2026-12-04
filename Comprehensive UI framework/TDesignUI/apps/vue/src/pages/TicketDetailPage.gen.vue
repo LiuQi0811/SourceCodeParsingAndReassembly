@@ -53,7 +53,6 @@ onMounted(async () => {
     customerIdOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
   }
 });
-
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];

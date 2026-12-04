@@ -13,7 +13,8 @@ import {
   customerStatusTheme,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { safeBackTarget } from '@tdesignui/shared';
+import { allows, safeBackTarget } from '@tdesignui/shared';
+import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
 // 详情按路由参数取一条：配了后端走 GET /customers/:id，没配就从样例里找
@@ -36,6 +37,7 @@ async function load() {
 }
 
 onMounted(load);
+const auth = useAuth();
 
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
@@ -54,7 +56,10 @@ const fields = computed<DetailField[]>(() => {
     {
       key: 'creditLimit',
       label: '授信额度（元）',
-      value: data.creditLimit.toLocaleString('zh-CN'),
+      value:
+        auth.value && allows(auth.value, 'customers:credit')
+          ? data.creditLimit.toLocaleString('zh-CN')
+          : '无权查看',
     },
     { key: 'signedAt', label: '签约日期', value: data.signedAt },
     { key: 'note', label: '合作备注', value: data.note, wide: true },

@@ -372,7 +372,21 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 实测：`editor` 登录 Vue，打开工单详情 →「编辑工单」，「处理备注」的 `textarea.disabled === true`、其余五个控件可编辑；改标题保存 → 详情页标题立即更新、`note` 原样保留、mock 只收一次请求。React 同一操作 `textarea.disabled === true`，`admin` 登录则是 `false`（权限差一档，同一份生成代码两种行为）。API 直连：`editor` 的 `PATCH /tickets/T-1 { note }` → `403 { message: '没有改「处理备注」的权限（需要 tickets:note）' }`；`PUT` 带原值 `note` + 新 `title` → `200`；`admin` 改 `note` → `200`；`viewer` 改 `title` → `403`（还是按钮级那道门）。单测新增 4 条（两端 ui-kit 各 1 条 readonly 渲染 + 标签点击不发事件；两个业务各 1 条权限表只含声明字段），四道门禁与 `build:all` 全绿（435 用例，23 个 test 文件）。
 
-边界：只做写权限，**不做读权限**——`access.read` 已经允许写进 spec，但生成器与假后端都还没消费，`GET` 也不会剥字段，真要做「这个字段你别看见」得在回包映射处裁掉（详情页、列表、导出三处都要过一遍，这一轮没动）；`readonly` 只是界面约束，能绕过 UI 说明不了什么，真正的门在服务端（`note` 一改就 403）；新建路径不校验字段权限（空值提交等于没写，`editor` 新建时 `note` 留空即可）；批次 `PATCH` 只开放枚举字段，`note` 是文本字段，天然不在那条路径上。
+边界：这里只管「可见但不可改」；字段级**读**权限是另一档，见下一节；`readonly` 只是界面约束，能绕过 UI 说明不了什么，真正的门在服务端（`note` 一改就 403）；新建路径不校验字段权限（空值提交等于没写，`editor` 新建时 `note` 留空即可）；批次 `PATCH` 只开放枚举字段，`note` 是文本字段，天然不在那条路径上。
+
+### 字段级读权限：这个字段你别看见
+
+写权限只解决「能不能改」，还有更硬的一档——**这个字段压根不该出现在你眼前**（客户的授信额度是商业条款，普通处理人连数字都不该看到）。读权限不能只做界面隐藏：前端藏了、接口还在返回，抓个包就漏了。所以这条路是「服务端先裁，前端再藏」：
+
+- spec 同一处 `access.read`，生成器导出 `CUSTOMER_FIELD_READ_PERMISSIONS`（tickets 没有声明，就是 `{}`）。校验与写权限同一套：值必须是权限码字符串。
+- 列表页：没读权限的列**直接不在列集合里**——列设置里看不到、顺序里没有、导出 CSV 不会带上（导出按可见列拼，天然跟着走）。不是渲染时藏一格：那样列宽、顺序、`hide=` 链接都会留一个幽灵列。
+- 详情页：字段还在（客户档案少一行反而像坏了），值换成「无权查看」。想看得找有权限的账号，而不是看一片空白。
+- 假后端：`collections.customers.fieldReadPermissions = { creditLimit: 'customers:credit' }`，列表、详情、导出、写回四条出参路径统一按 `permissions` 剥字段。`admin` 补了 `customers:credit`，`editor` / `viewer` 拿到的 JSON 里根本没有这个键。
+- 没声明读权限的业务，生成物**一个字都不变**（不生成过滤段、不多引 `allows` / `useAuth`），避免为了一个还没人用的能力把两份代码都写脏。
+
+实测：`editor` 登录，Vue / React 客户列表列设置都是 `8/8`（客户名、负责人、等级、状态、签约日期、备注、更新 + 编号），表头没有「授信额度（元）」；详情页该行显示「无权查看」，其余字段照旧。`admin` 同一页面是 9 列、详情显示 `2,000,000`。API 直连：`editor` 的 `GET /customers/C-1001`、`GET /customers`、`GET /customers/export` 三处回包都没有 `creditLimit` 键，`admin` 三处都有。单测新增 2 条（两个业务各 1 条：读权限表只含声明 `access.read` 的字段），四道门禁与 `build:all` 全绿（437 用例，23 个 test 文件）。
+
+边界：权限是**登录时就定下来的**（`permissions` 随会话落盘），后台改了角色要重新登录才生效——这轮没做权限刷新；读权限只影响展示与出参，**排序 / 筛选仍能按这个字段的 key 发请求**（服务端照做，只是回包不带值），真要连「能不能按它排」都管，得在校验 URL 那一层再挡一道；读权限不参与表单校验（`editor` 本来就没有 `customers:write`，连弹层都打不开；将来若有「能写不能读」的账号，表单里的必填项会拿不到初值，需要在 spec 里禁止这种组合，目前靠人守）；导出仍是服务端出 JSON、前端拼 CSV，所以「没权限就不给这一列」只在前端生效一次，服务端并不生成文件。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -830,19 +844,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1061 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2893 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2899 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2082 | props 契约单一来源，渲染各写一份 |
-| 单测（23 个 test 文件，435 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4933 | 只测 packages，两端共用          |
+| 单测（23 个 test 文件，437 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4941 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 751  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2452 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2496 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2468 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2507 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5153 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）7022 行 + 4933 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5380 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）7028 行 + 4941 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 104 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 86 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 104 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 88 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 

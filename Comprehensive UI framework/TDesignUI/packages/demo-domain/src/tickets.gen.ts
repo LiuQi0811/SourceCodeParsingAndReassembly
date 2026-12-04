@@ -462,6 +462,9 @@ export const TICKET_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>> = 
   note: 'tickets:note',
 };
 
+/** 字段级读权限：表里的字段只有拥有对应权限的账号能看到（列表、详情、导出都不给） */
+export const TICKET_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> = {};
+
 /**
  * 列表状态机：筛选条件、页码、派生结果都在这里算。
  * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。

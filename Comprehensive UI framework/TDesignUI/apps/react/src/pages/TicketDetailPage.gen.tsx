@@ -19,7 +19,6 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
-
 /** 工单详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getTicket（后端或样例），404 落到「不存在」 */
 export interface TicketDetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */

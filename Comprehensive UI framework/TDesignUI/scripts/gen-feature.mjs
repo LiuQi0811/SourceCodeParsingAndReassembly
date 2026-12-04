@@ -718,6 +718,24 @@ function domainSource(n) {
     lines.push('};');
   }
   lines.push('');
+  const gatedReads = n.fields.filter((field) => field.access?.read);
+  lines.push(
+    '/** 字段级读权限：表里的字段只有拥有对应权限的账号能看到（列表、详情、导出都不给） */',
+  );
+  if (gatedReads.length === 0) {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> = {};`,
+    );
+  } else {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> = {`,
+    );
+    for (const field of gatedReads) {
+      lines.push(`  ${field.key}: ${q(field.access.read)},`);
+    }
+    lines.push('};');
+  }
+  lines.push('');
   lines.push('/**');
   lines.push(' * 列表状态机：筛选条件、页码、派生结果都在这里算。');
   lines.push(' * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。');
@@ -1606,6 +1624,11 @@ function domainTestSource(n) {
     gated.length === 0
       ? '{}'
       : `{ ${gated.map((field) => `${field.key}: ${q(field.access.write)}`).join(', ')} }`;
+  const gatedRead = fields.filter((field) => field.access?.read);
+  const fieldReadPermissionLiteral =
+    gatedRead.length === 0
+      ? '{}'
+      : `{ ${gatedRead.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} }`;
 
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
@@ -1632,6 +1655,7 @@ import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
   ${n.entity.toUpperCase()}_ALL,
   ${n.entity.toUpperCase()}_CATALOG,
+  ${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS,
   ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS,
   ${n.entity.toUpperCase()}_PAGE_SIZE,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
@@ -1658,9 +1682,13 @@ const first = ${n.entity.toUpperCase()}_CATALOG[0];
 const later = ${n.entity.toUpperCase()}_CATALOG[1] ?? first;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('${n.title}领域：字段级写权限', () => {
-  it('只有 spec 里声明 access.write 的字段才进权限表', () => {
+describe('${n.title}领域：字段级权限表', () => {
+  it('写表只含 access.write 的字段', () => {
     expect(${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS).toEqual(${fieldPermissionLiteral});
+  });
+
+  it('读表只含 access.read 的字段', () => {
+    expect(${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS).toEqual(${fieldReadPermissionLiteral});
   });
 });
 
@@ -2371,6 +2399,19 @@ function vuePageSource(n) {
   const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+  // 字段级读权限：有声明才生成「过滤读不到的列」这段，没声明保持原输出
+  const gatedReads = fields.filter((field) => field.access?.read);
+  const vueReadableColumns = gatedReads.length
+    ? `// 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
+const FIELD_READ_GATES: Readonly<Record<string, string>> = { ${gatedReads.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} };
+const readableColumns = computed(() =>
+  columns.filter((column) => {
+    const gate = FIELD_READ_GATES[column.key];
+    return gate === undefined || allows(auth.value, gate);
+  }),
+);
+`
+    : '';
 
   // 关联字段：额外的领域包导入 + 候选项加载（没有读权限就不发请求）
   const relationImports = relations
@@ -2601,8 +2642,8 @@ const props = defineProps<{
   extraActions?: ListAction<${entity}Item>[];
 }>();
 // 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
-const allColumns = computed(() =>
-  [...columns, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+${vueReadableColumns}const allColumns = computed(() =>
+  [...${gatedReads.length ? 'readableColumns.value' : 'columns'}, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
 );
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
@@ -3012,6 +3053,17 @@ function reactPageSource(n) {
   const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+  // 字段级读权限：有声明才过滤列，没声明保持原输出
+  const gatedReads = fields.filter((field) => field.access?.read);
+  const reactReadableColumns = gatedReads.length
+    ? `// 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
+  const FIELD_READ_GATES: Readonly<Record<string, string>> = { ${gatedReads.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} };
+  const readableColumns = columns.filter((column) => {
+    const gate = FIELD_READ_GATES[column.key];
+    return gate === undefined || allows(auth, gate);
+  });
+`
+    : '';
 
   const relationImports = relations
     .flatMap((field) => [
@@ -3260,10 +3312,10 @@ ${fields
     : [];
 
   // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
-  const allColumns = [...columns, ...extraColumns].map((column) => ({
-  ...column,
-  sortable: true,
-}));
+${reactReadableColumns}  const allColumns = [...${gatedReads.length > 0 ? 'readableColumns' : 'columns'}, ...extraColumns].map((column) => ({
+    ...column,
+    sortable: true,
+  }));
   const allActions = [...actions, ...extraActions];
 
   /*
@@ -3680,7 +3732,7 @@ ${enumFields
 /* -------------------------------- 详情页 -------------------------------- */
 
 /** 详情页里一行怎么取值：数字带千分位、枚举取文案、关联取名称、备注占整行 */
-function detailFieldEntries(n, receiver) {
+function detailFieldEntries(n, receiver, authExpr) {
   const { fields, statusField } = n;
   const rows = [{ key: 'id', label: '编号', value: `${receiver}.id` }];
   for (const field of fields) {
@@ -3690,9 +3742,16 @@ function detailFieldEntries(n, receiver) {
     else if (field.type === 'enum')
       entry.value = `${enumLabelFn(n, field)}(${receiver}.${field.key})`;
     else entry.value = `${receiver}.${field.key}`;
+    // 读权限：没权限的人看到的是「无权查看」，不是空白，也不是把原值摆在那儿
+    if (field.access?.read && authExpr) {
+      entry.value = `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${entry.value} : '无权查看')`;
+    }
     if (field.type === 'textarea') entry.wide = true;
     if (field.type === 'enum' && field.key === statusField) {
-      entry.tag = `{ text: ${enumLabelFn(n, field)}(${receiver}.${field.key}), theme: ${lowerFirst(n.entity)}${cap(field.key)}Theme(${receiver}.${field.key}) }`;
+      const tag = `{ text: ${enumLabelFn(n, field)}(${receiver}.${field.key}), theme: ${lowerFirst(n.entity)}${cap(field.key)}Theme(${receiver}.${field.key}) }`;
+      entry.tag = field.access?.read
+        ? `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${tag} : undefined)`
+        : tag;
     }
     rows.push(entry);
   }
@@ -3712,6 +3771,15 @@ function vueDetailSource(n) {
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  // 关联字段或字段级读权限都要 allows + 登录态：两处都不需要时才只引 safeBackTarget
+  const gatedReads = n.fields.filter((field) => field.access?.read);
+  const authNeeded = relations.length > 0 || gatedReads.length > 0;
+  const authImportLine = authNeeded
+    ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { safeBackTarget } from '@tdesignui/shared';\n";
+  // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
+  const authHook =
+    relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
   const relationImports = relations
     .flatMap((field) => [
       `  ${field.related.readPermission},`,
@@ -3763,7 +3831,7 @@ import {
   ${statusTheme},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
-${relations.length > 0 ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : "import { safeBackTarget } from '@tdesignui/shared';\n"}import { useRoute, useRouter } from 'vue-router';
+${authImportLine}import { useRoute, useRouter } from 'vue-router';
 
 // 详情按路由参数取一条：配了后端走 GET /${n.fileBase}/:id，没配就从样例里找
 const route = useRoute();
@@ -3785,12 +3853,11 @@ async function load() {
 }
 
 onMounted(load);
-${relationBlock}
-const fields = computed<DetailField[]>(() => {
+${relationBlock}${authHook}const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
-${detailFieldEntries(n, 'data')
+${detailFieldEntries(n, 'data', n.fields.some((field) => field.access?.read) ? 'auth.value' : '')
   .map((row) => detailFieldLiteral(row))
   .join('\n')}
   ];
@@ -4196,6 +4263,13 @@ function reactDetailSource(n) {
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  const gatedReads = n.fields.filter((field) => field.access?.read);
+  const authNeeded = relations.length > 0 || gatedReads.length > 0;
+  const authImportLine = authNeeded
+    ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { safeBackTarget } from '@tdesignui/shared';\n";
+  const authHook =
+    relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
   const relationImports = relations
     .flatMap((field) => [
       `  ${field.related.readPermission},`,
@@ -4260,8 +4334,7 @@ import {
   ${statusTheme},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
-${relations.length > 0 ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n" : "import { safeBackTarget } from '@tdesignui/shared';\n"}
-/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
+${authImportLine}/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
 export interface ${n.entity}DetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
   extraFields?: DetailField[];
@@ -4278,7 +4351,7 @@ export default function ${n.entity}DetailPage({
   const [error, setError] = useState('');
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
-${relationBlock}  useEffect(() => {
+${relationBlock}${authHook}  useEffect(() => {
     let alive = true;
     void get${entity}(id)
       .then((next) => {
@@ -4341,7 +4414,7 @@ ${relationBlock}  useEffect(() => {
 
   const fields: DetailField[] = item
     ? [
-${detailFieldEntries(n, 'item')
+${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
   .map((row) => detailFieldLiteral(row, '        '))
   .join('\n')}
       ]

@@ -5,6 +5,7 @@ import {
   DEFAULT_CUSTOMER_FILTER,
   CUSTOMER_ALL,
   CUSTOMER_CATALOG,
+  CUSTOMER_FIELD_READ_PERMISSIONS,
   CUSTOMER_FIELD_WRITE_PERMISSIONS,
   CUSTOMER_PAGE_SIZE,
   CUSTOMER_PAGE_SIZE_OPTIONS,
@@ -31,9 +32,13 @@ const first = CUSTOMER_CATALOG[0];
 const later = CUSTOMER_CATALOG[1] ?? first;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('客户中心领域：字段级写权限', () => {
-  it('只有 spec 里声明 access.write 的字段才进权限表', () => {
+describe('客户中心领域：字段级权限表', () => {
+  it('写表只含 access.write 的字段', () => {
     expect(CUSTOMER_FIELD_WRITE_PERMISSIONS).toEqual({});
+  });
+
+  it('读表只含 access.read 的字段', () => {
+    expect(CUSTOMER_FIELD_READ_PERMISSIONS).toEqual({ creditLimit: 'customers:credit' });
   });
 });
 

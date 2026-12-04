@@ -23,6 +23,7 @@ const accounts = {
       'tickets:note',
       'customers:read',
       'customers:write',
+      'customers:credit',
     ],
   },
   editor: {
@@ -190,6 +191,8 @@ const collections = {
     ],
     filters: ['level', 'status'],
     searchKeys: ['name', 'owner', 'note'],
+    // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
+    fieldReadPermissions: { creditLimit: 'customers:credit' },
     seed: customerSeed,
   },
 };
@@ -394,11 +397,21 @@ const server = createServer(async (req, res) => {
     return json(res, 403, { message: `没有 ${resource}:write 权限` });
   }
 
+  // 字段级读权限：没权限的字段不出现在回包里——前端就算想做也拿不到值
+  const hideUnreadable = (row) => {
+    const gates = config.fieldReadPermissions ?? {};
+    const hidden = Object.keys(gates).filter((key) => !user.permissions.includes(gates[key]));
+    if (hidden.length === 0) return row;
+    const copy = { ...row };
+    for (const key of hidden) delete copy[key];
+    return copy;
+  };
+
   // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行（前端仍用自己的列定义拼 CSV）
   if (req.method === 'GET' && id === 'export') {
     const filtered = filterRows(config, store.rows, url.searchParams);
     const sorted = sortRows(filtered, url.searchParams);
-    return json(res, 200, { rows: sorted, total: sorted.length });
+    return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
   }
 
   if (req.method === 'GET' && !id) {
@@ -411,7 +424,7 @@ const server = createServer(async (req, res) => {
     const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), totalPages);
     const start = (page - 1) * pageSize;
     return json(res, 200, {
-      rows: sorted.slice(start, start + pageSize),
+      rows: sorted.slice(start, start + pageSize).map(hideUnreadable),
       total: sorted.length,
       page,
       pageSize,
@@ -476,7 +489,9 @@ const server = createServer(async (req, res) => {
   if (index === -1) return json(res, 404, { message: `没有这条记录：${id}` });
 
   // 详情页：GET /<集合>/:id 回单条，找不到已经在上面回 404
-  if (req.method === 'GET') return json(res, 200, store.rows[index]);
+  if (req.method === 'GET') return json(res, 200, hideUnreadable(store.rows[index]));
+
+  // 写回同一条：只回写进去的字段，读不到的一律不返
 
   if (req.method === 'PUT' || req.method === 'PATCH') {
     const body = await readBody(req);
@@ -497,7 +512,7 @@ const server = createServer(async (req, res) => {
       updatedAt: new Date().toISOString().slice(0, 10),
     };
     store.rows = store.rows.map((row, i) => (i === index ? item : row));
-    return json(res, 200, item);
+    return json(res, 200, hideUnreadable(item));
   }
 
   if (req.method === 'DELETE') {

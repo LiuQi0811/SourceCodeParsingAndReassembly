@@ -63,6 +63,8 @@ export default {
       max: 5000000,
       placeholder: '0-5000000 之间，按元填',
       hint: '含税授信上限，超出需走审批',
+      // 读权限：额度是商业条款，没有 customers:credit 的人连列都看不到
+      access: { read: 'customers:credit' },
     },
     {
       key: 'signedAt',

@@ -219,7 +219,13 @@ export default function CustomersPage({
     : [];
 
   // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
-  const allColumns = [...columns, ...extraColumns].map((column) => ({
+  // 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
+  const FIELD_READ_GATES: Readonly<Record<string, string>> = { creditLimit: 'customers:credit' };
+  const readableColumns = columns.filter((column) => {
+    const gate = FIELD_READ_GATES[column.key];
+    return gate === undefined || allows(auth, gate);
+  });
+  const allColumns = [...readableColumns, ...extraColumns].map((column) => ({
     ...column,
     sortable: true,
   }));

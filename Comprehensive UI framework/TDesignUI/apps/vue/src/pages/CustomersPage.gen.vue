@@ -211,8 +211,19 @@ const props = defineProps<{
   extraActions?: ListAction<CustomerItem>[];
 }>();
 // 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
+// 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
+const FIELD_READ_GATES: Readonly<Record<string, string>> = { creditLimit: 'customers:credit' };
+const readableColumns = computed(() =>
+  columns.filter((column) => {
+    const gate = FIELD_READ_GATES[column.key];
+    return gate === undefined || allows(auth.value, gate);
+  }),
+);
 const allColumns = computed(() =>
-  [...columns, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+  [...readableColumns.value, ...(props.extraColumns ?? [])].map((column) => ({
+    ...column,
+    sortable: true,
+  })),
 );
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
