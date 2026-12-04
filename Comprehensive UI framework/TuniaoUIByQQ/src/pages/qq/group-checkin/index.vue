@@ -95,6 +95,46 @@
 			}))
 	)
 
+	/** 点榜单某一行，看这个人的签到小档案 */
+	const profile = ref<{
+		userId: string
+		rank: number
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		time: string
+		streak: number
+	} | null>(null)
+
+	function openProfile(row: { userId: string; rank: number; time: string; streak: number; user: { name: string; avatarFrom: string; avatarTo: string } }) {
+		profile.value = {
+			userId: row.userId,
+			rank: row.rank,
+			name: row.user.name,
+			avatarFrom: row.userId === 'me' ? '#12B7F5' : row.user.avatarFrom,
+			avatarTo: row.userId === 'me' ? '#4776E6' : row.user.avatarTo,
+			time: row.time,
+			streak: row.streak,
+		}
+	}
+
+	/** 近 7 天：连续天数是从今天往回数的，今天必为已签 */
+	const profileDays = computed(() => {
+		const streak = profile.value?.streak || 0
+		const now = new Date()
+		return ['一', '二', '三', '四', '五', '六', '日'].map((_, index) => {
+			const back = 6 - index
+			const date = new Date(now)
+			date.setDate(now.getDate() - back)
+			return {
+				label: '日一二三四五六'[date.getDay()],
+				date: date.getDate(),
+				today: back === 0,
+				done: back < streak,
+			}
+		})
+	})
+
 	/** 今日已签人数同步扣除已移出且原本在签到榜里的成员 */
 	const todayCount = computed(() => groupCheckinTodayCount(convId.value))
 
@@ -312,6 +352,7 @@
 					:key="row.userId + row.rank"
 					class="rank-row"
 					:class="{ 'rank-row--me': row.isMe }"
+					@tap="openProfile(row)"
 				>
 					<view class="rank-no" :class="'rank-no--' + row.rank">
 						<text>{{ row.rank }}</text>
@@ -330,12 +371,40 @@
 						<text class="rank-sub">连续签到 {{ row.streak }} 天</text>
 					</view>
 					<text class="rank-time">{{ row.time }}</text>
+					<text class="rank-go">›</text>
 				</view>
 			</view>
 			<text v-if="!state.checked" class="rank-tip">签到后你会出现在榜单里</text>
 		</view>
 
 		<text class="checkin-footer">群签到为本地演示数据 · 每天可签到一次</text>
+		<view v-if="profile" class="profile-mask" @tap="profile = null">
+			<view class="profile-sheet" @tap.stop>
+				<view class="profile-head">
+					<qq-avatar :name="profile.name" :from="profile.avatarFrom" :to="profile.avatarTo" :size="44" />
+					<view class="profile-main">
+						<text class="profile-name">{{ profile.name }}</text>
+						<text class="profile-sub">今日第 {{ profile.rank }} 名 · {{ profile.time }} 签到</text>
+					</view>
+					<text class="profile-close" @tap="profile = null">关闭</text>
+				</view>
+				<view class="profile-streak">
+					<text class="profile-streak__num">{{ profile.streak }}</text>
+					<text class="profile-streak__unit">天连续签到</text>
+				</view>
+				<text class="profile-label">最近 7 天</text>
+				<view class="profile-week">
+					<view v-for="day in profileDays" :key="day.date" class="profile-day">
+						<text class="profile-day__label">{{ day.label }}</text>
+						<view class="profile-day__dot" :class="{ 'profile-day__dot--done': day.done, 'profile-day__dot--today': day.today }">
+							<text class="profile-day__num" :class="{ 'profile-day__num--done': day.done }">{{ day.date }}</text>
+						</view>
+					</view>
+				</view>
+				<text class="profile-note">连续天数取自今日签到榜，历史格子按连续天数倒推</text>
+			</view>
+		</view>
+
 		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>
@@ -628,6 +697,141 @@
 	.week-day__label--today {
 		font-weight: 600;
 		color: #ff9f1c;
+	}
+
+	.rank-go {
+		margin-left: 6px;
+		font-size: 14px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 70;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		background-color: rgba(0, 0, 0, 0.45);
+	}
+
+	.profile-sheet {
+		width: 100%;
+		max-width: 430px;
+		padding: 18px 16px 20px;
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.profile-head {
+		display: flex;
+		align-items: center;
+	}
+
+	.profile-main {
+		flex: 1;
+		min-width: 0;
+		margin-left: 10px;
+	}
+
+	.profile-name {
+		display: block;
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.profile-sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-streak {
+		display: flex;
+		align-items: baseline;
+		margin: 16px 0 4px;
+	}
+
+	.profile-streak__num {
+		font-size: 26px;
+		font-weight: 700;
+		line-height: 1;
+		color: #ff9f1c;
+	}
+
+	.profile-streak__unit {
+		margin-left: 5px;
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.profile-label {
+		display: block;
+		margin-top: 12px;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-week {
+		display: flex;
+		justify-content: space-between;
+		margin-top: 8px;
+	}
+
+	.profile-day {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		width: 34px;
+	}
+
+	.profile-day__label {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-day__dot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		margin-top: 5px;
+		border-radius: 50%;
+		background-color: var(--qq-card-2);
+	}
+
+	.profile-day__dot--done {
+		background-color: rgba(255, 159, 28, 0.16);
+	}
+
+	.profile-day__dot--today {
+		box-shadow: 0 0 0 1px rgba(255, 159, 28, 0.6);
+	}
+
+	.profile-day__num {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-day__num--done {
+		font-weight: 600;
+		color: #ff9f1c;
+	}
+
+	.profile-note {
+		display: block;
+		margin-top: 14px;
+		font-size: 10px;
+		line-height: 1.4;
+		color: var(--qq-text-3);
 	}
 
 	.rank-list {
