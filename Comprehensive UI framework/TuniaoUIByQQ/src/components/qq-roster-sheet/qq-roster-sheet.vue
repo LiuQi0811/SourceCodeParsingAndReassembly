@@ -17,6 +17,8 @@
 			visible: boolean
 			title: string
 			subtitle?: string
+			/** 副标题下的一行小字，例如「已催 2 人 · 最近 10:57 @林嘉禾」 */
+			metaText?: string
 			/** 切页：key 用来回传，label 直接显示 */
 			tabs: { key: string; label: string }[]
 			activeTab: string
@@ -37,6 +39,7 @@
 		}>(),
 		{
 			subtitle: '',
+			metaText: '',
 			note: '',
 			emptyText: '暂无成员',
 			footerText: '',
@@ -75,6 +78,7 @@
 				<text class="roster-close" @tap="emit('close')">关闭</text>
 			</view>
 			<text v-if="subtitle" class="roster-sub">{{ subtitle }}</text>
+			<text v-if="metaText" class="roster-meta">{{ metaText }}</text>
 			<slot name="header" />
 
 			<view v-if="tabs.length" class="roster-tabs">
@@ -169,6 +173,12 @@
 	.roster-sub {
 		margin-top: 4px;
 		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.roster-meta {
+		margin-top: 2px;
+		font-size: 10px;
 		color: var(--qq-text-4);
 	}
 

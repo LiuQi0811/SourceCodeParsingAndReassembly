@@ -11,6 +11,8 @@
 		groupVotesOf,
 		remindVoteMembers,
 		remindOneMember,
+		markReminded,
+		remindSummary,
 		shareGroupVote,
 		voteGroupPoll,
 	} from '@/qq/store'
@@ -107,8 +109,17 @@
 	/** 只有「未完成/未投票/未上传/未签到」页的行才有催办按钮 */
 	function memberAction(user: { id: string }) {
 		if (partTab.value !== 'pending' || user.id === 'me') return ''
-		return '提醒'
+		const at = partVote.value?.remindMap?.[user.id]
+		return at ? `已提醒 ${at}` : '提醒'
 	}
+
+	/** 已经被催过的行，标签置灰 */
+	function memberDone(user: { id: string }) {
+		return !(partTab.value !== 'pending') && !!partVote.value?.remindMap?.[user.id]
+	}
+
+	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap))
+
 
 	function remindMember(user: { id: string; name: string }) {
 		const vote = partVote.value
@@ -122,6 +133,7 @@
 			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 			return
 		}
+		markReminded('vote', vote.id, user.id)
 		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
 	}
 
@@ -373,6 +385,8 @@
 			:empty-text="partTab === 'voted' ? '还没有成员投票' : '所有成员都已投票'"
 			footer-text="在群里提醒未投票成员"
 			:action-of="memberAction"
+			:action-done-of="memberDone"
+			:meta-text="remindMeta"
 			accent="#12B7F5"
 			@tab-change="partTab = $event === 'pending' ? 'pending' : 'voted'"
 			@footer="remindPendingVoters"

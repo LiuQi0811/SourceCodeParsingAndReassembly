@@ -9,6 +9,8 @@
 	groupRosterOf,
 	remindAlbumUploaders,
 	remindOneMember,
+	markReminded,
+	remindSummary,
 	shareGroupAlbum,
 } from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
@@ -107,8 +109,17 @@
 	/** 只有「未完成/未投票/未上传/未签到」页的行才有催办按钮 */
 	function memberAction(user: { id: string }) {
 		if (peopleTab.value !== 'pending' || user.id === 'me') return ''
-		return '提醒'
+		const at = active.value?.remindMap?.[user.id]
+		return at ? `已提醒 ${at}` : '提醒'
 	}
+
+	/** 已经被催过的行，标签置灰 */
+	function memberDone(user: { id: string }) {
+		return !(peopleTab.value !== 'pending') && !!active.value?.remindMap?.[user.id]
+	}
+
+	const remindMeta = computed(() => remindSummary(active.value?.remindMap))
+
 
 	function remindMember(user: { id: string; name: string }) {
 		const album = active.value
@@ -122,6 +133,7 @@
 			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 			return
 		}
+		markReminded('album', album.id, user.id)
 		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
 	}
 
@@ -272,6 +284,8 @@
 			:empty-text="peopleTab === 'uploaded' ? '还没有人上传' : '所有成员都传过了'"
 			footer-text="在群里提醒未上传成员"
 			:action-of="memberAction"
+			:action-done-of="memberDone"
+			:meta-text="remindMeta"
 			accent="#32C48D"
 			@tab-change="peopleTab = $event"
 			@close="peopleOpen = false"

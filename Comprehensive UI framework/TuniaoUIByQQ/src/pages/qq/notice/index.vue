@@ -11,6 +11,7 @@
 		remindAllNotice,
 		remindOneMember,
 		markNoticeReminded,
+		remindSummary,
 		toggleNoticeAck,
 		updateGroupNotice,
 	} from '@/qq/store'
@@ -112,6 +113,8 @@
 	function remindedAt(userId: string) {
 		return remindMap.value[userId] || ''
 	}
+	const remindMeta = computed(() => remindSummary(remindMap.value))
+
 	const unreadCount = computed(() => Math.max(0, total.value - readCount.value))
 
 	function openReader(tab: 'read' | 'unread' = 'read') {
@@ -374,6 +377,7 @@
 			"
 			:empty-text="readTab === 'read' ? '暂无成员确认已读' : '所有成员都已确认'"
 			:footer-text="remindPanelLabel"
+			:meta-text="remindMeta"
 			accent="#12B7F5"
 			@tab-change="readTab = $event === 'unread' ? 'unread' : 'read'"
 			@member-action="onReaderAction"

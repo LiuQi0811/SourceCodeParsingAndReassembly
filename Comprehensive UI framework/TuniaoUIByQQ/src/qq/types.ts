@@ -431,6 +431,8 @@ export interface QQGroupTodo {
 	doneIds?: string[]
 	/** 创建时的群人数，作为历史进度分母；缺省时回退到当前成员 + 已移出成员 */
 	memberBase?: number
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
 	createdAt: string
 	/** 最近一次发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
@@ -460,6 +462,8 @@ export interface QQGroupVote {
 	myVote?: string
 	/** 最近一次发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
 }
 
 /** 群相册 */
@@ -474,6 +478,8 @@ export interface QQGroupAlbum {
 	uploaders?: string[]
 	/** 最近一次把相册卡片发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
 }
 
 /** 群签到榜条目 */
@@ -496,6 +502,8 @@ export interface QQGroupCheckin {
 	week: string[]
 	/** 最近一次把签到卡片发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
 }
 
 /** 钱包账单类型 */

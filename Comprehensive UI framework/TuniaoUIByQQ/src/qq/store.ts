@@ -513,6 +513,32 @@ export function remindOneMember(
 	return 'sent'
 }
 
+/** 催办概况：`已催 2 人 · 最近 10:57 @林嘉禾`，没有人被催过时返回空串 */
+export function remindSummary(map?: Record<string, string>): string {
+	const entries = Object.entries(map || {})
+	if (!entries.length) return ''
+	const [lastId, lastTime] = entries.reduce((a, b) => (a[1] >= b[1] ? a : b))
+	const user = findUserOrNull(lastId)
+	return `已催 ${entries.length} 人 · 最近 ${lastTime} @${user ? user.name : '成员'}`
+}
+
+/** 记下「某件事里某位成员刚被催过」，五个面板统一用这个写各自的 remindMap */
+export function markReminded(
+	kind: 'todo' | 'vote' | 'album' | 'checkin',
+	itemId: string,
+	userId: string
+) {
+	if (userId === 'me') return false
+	let target: { remindMap?: Record<string, string> } | undefined
+	if (kind === 'todo') target = qqStore.groupTodos.find((t) => t.id === itemId)
+	else if (kind === 'vote') target = qqStore.groupVotes.find((v) => v.id === itemId)
+	else if (kind === 'album') target = qqStore.groupAlbums.find((a) => a.id === itemId)
+	else target = ensureGroupCheckin(itemId)
+	if (!target) return false
+	target.remindMap = { ...(target.remindMap || {}), [userId]: nowTime() }
+	return true
+}
+
 /** 记录「某位成员已被提醒看公告」，供已读面板展示「已提醒 HH:mm」 */
 export function markNoticeReminded(convId: string, userId: string) {
 	const conv = findConversation(convId)
