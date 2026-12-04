@@ -8,6 +8,7 @@
 		groupMetaOf,
 		groupRosterOf,
 		groupTodosOf,
+		coolingRemindIds,
 		remindTodoMembers,
 		remindOneMember,
 		markReminded,
@@ -116,6 +117,16 @@
 	/** 已经被催过的行，标签置灰 */
 	function memberDone(user: { id: string }) {
 		return !(detailTab.value !== 'pending') && !!detail.value?.remindMap?.[user.id]
+	}
+
+
+	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
+	function footerLabel() {
+		const cooling = coolingRemindIds(convId.value, 'todo', detail.value?.id || '')
+		const rest = detailPendingMembers.value.filter((user) => !cooling.includes(user.id)).length
+		if (!rest) return '这些人 10 分钟内都催过了'
+		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
+		return `在群里提醒 ${rest} 人`
 	}
 
 	const remindMeta = computed(() => remindSummary(detail.value?.remindMap))
@@ -349,7 +360,7 @@
 					: ''
 			"
 			:empty-text="detailTab === 'done' ? '还没有成员完成' : '所有成员都已完成'"
-			footer-text="在群里提醒未完成成员"
+			:footer-text="footerLabel()"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
 			:meta-text="remindMeta"

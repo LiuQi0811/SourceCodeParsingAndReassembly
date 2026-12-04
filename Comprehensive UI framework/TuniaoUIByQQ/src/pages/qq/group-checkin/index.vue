@@ -9,6 +9,7 @@
 		groupCheckinTodayCount,
 		groupMetaOf,
 		groupRosterOf,
+		coolingRemindIds,
 		remindCheckinMembers,
 		remindOneMember,
 		markReminded,
@@ -142,6 +143,16 @@
 		return !(boardTab.value !== 'pending') && !!state.value.remindMap?.[user.id]
 	}
 
+
+	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
+	function footerLabel() {
+		const cooling = coolingRemindIds(convId.value, 'checkin', '')
+		const rest = pendingMembers.value.filter((user) => !cooling.includes(user.id)).length
+		if (!rest) return '这些人 10 分钟内都催过了'
+		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
+		return `在群里提醒 ${rest} 人`
+	}
+
 	const remindMeta = computed(() => remindSummary(state.value.remindMap))
 
 
@@ -251,7 +262,7 @@
 					: ''
 			"
 			:empty-text="boardTab === 'checked' ? '今天还没有人签到' : '所有成员都已签到'"
-			footer-text="在群里提醒未签到成员"
+			:footer-text="footerLabel()"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
 			:meta-text="remindMeta"

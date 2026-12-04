@@ -874,6 +874,7 @@ src/
 335. 面板里能看到「谁被催过」：`QQGroupTodo / QQGroupVote / QQGroupAlbum / QQGroupCheckin` 各加 `remindMap?: Record<string, string>`（成员 id → 最近提醒时间），写入统一走 `markReminded(kind, itemId, userId)`；签到这一路因为 `groupCheckinOf` 只读不建缓存，`markReminded` 内部改调 `ensureGroupCheckin` 才能落盘。面板行尾标签随之升级为「已提醒 11:12」并置灰（和公告一致），`qq-roster-sheet` 新增 `metaText`，在副标题下显示 `remindSummary()` 生成的 `已催 2 人 · 最近 11:13 @许嘉树`，五处面板都传。
 336. 催办消息能点回去：`QQMessage` 新增 `remind?: { kind: 'notice'|'todo'|'vote'|'album'|'checkin'; itemId?: string }`，`atMembersInGroup` / `remindOneMember` 多收一个 `remind` 参数并写进消息，五条链路的批量与逐人调用点分别传 `{kind:'notice'}`、`{kind:'todo', itemId}`、`{kind:'vote', itemId}`、`{kind:'album', itemId}`、`{kind:'checkin'}`。聊天页 text 气泡加 `@tap="openRemindTarget(msg)"`，气泡底部出现一行「点击查看名单 ›」（自己发的用 82% 白，别人 @ 我用主色），点了按 kind 跳到对应页面并带上 `open` 查询：公告 `&open=unread`、签到 `&open=pending`、待办/投票/相册 `&open=<itemId>`。五个页面在 `onLoad` 读 `options.open` 自动开面板并切到「未读 / 未签到 / 未完成 / 未投票 / 未上传」那一页，不用再自己找入口。
 337. 批量催办也守冷却：`store.ts` 抽出 `isRemindCooling / stampRemind`（同一群 + 同一件事 + 同一人 10 分钟），`remindOneMember` 改走这两个函数，五个批量函数（公告按 id 列表、待办/投票/相册/签到按待办名单）先按 topic（`notice` / `todo:<id>` / `vote:<id>` / `album:<id>` / `checkin:<日期>`）过滤掉 10 分钟内已催过的人再取前 5 个，发出去后逐个打点；批量发成功时还会给每位被 @ 的人补一条 `markReminded`，所以面板行尾跟着变「已提醒 HH:mm」、概况行人数也一起涨。全部都在冷却时批量返回 0，页面的 toast 由「没有可提醒的成员」换成「这些成员 10 分钟内都催过了」。
+338. 底部批量按钮会报数：`store.ts` 新增 `RemindKind`、`remindTopicOf(kind, itemId)`（签到按自然日生成 topic）和 `coolingRemindIds(convId, kind, itemId)`，把某件事当前还在 10 分钟冷却里的成员 id 列出来。签到/待办/投票/相册四页据此算出「还有几个人没被催过」，把原来写死的 `footer-text` 换成 `footerLabel()`：剩余多于 5 人显示 `在群里提醒 5 人（还剩 12 人）`，5 人以内显示实际人数，全员都在冷却里则直接变 `这些人 10 分钟内都催过了`，不必点一下才知道没得催。
 
 
 
@@ -891,6 +892,12 @@ src/
 
 
 
+
+### 批量按钮报数回归（AE228）
+
+- 签到未签到页：刚打开按钮是 `在群里提醒 5 人（还剩 9 人）`；逐人催掉林嘉禾后变 `在群里提醒 5 人（还剩 8 人）`；再点一次批量变 `在群里提醒 3 人`；把这 3 人也催完，按钮变 `这些人 10 分钟内都催过了`，概况行同步到 `已催 9 人`。
+- 投票未投票页：`在群里提醒 5 人（还剩 12 人）`，与冷却表里 0 人相符（待投 15 人、其中 3 人已在头像行之外）。
+- 375 深色（投票参与面板）：按钮文案 `在群里提醒 5 人（还剩 12 人）` 单行 179×19，面板 0/375，`body.scrollWidth` 375。
 
 ### 批量催办避险与冷却回归（AE227）
 

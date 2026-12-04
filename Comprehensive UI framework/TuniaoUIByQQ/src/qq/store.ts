@@ -508,6 +508,28 @@ function stampRemind(convId: string, userId: string, topic: string) {
 	remindStamps.set(`${convId}:${userId}:${topic}`, Date.now())
 }
 
+export type RemindKind = 'notice' | 'todo' | 'vote' | 'album' | 'checkin'
+
+/** 冷却用的「同一件事」标识；签到按自然日重置 */
+export function remindTopicOf(kind: RemindKind, itemId?: string) {
+	if (kind === 'notice') return 'notice'
+	if (kind === 'checkin') return 'checkin:' + new Date().toDateString()
+	return `${kind}:${itemId || ''}`
+}
+
+/** 某件事还在 10 分钟冷却里的成员 id，面板按钮据此算「这次还能 @ 几个人」 */
+export function coolingRemindIds(convId: string, kind: RemindKind, itemId?: string) {
+	const topic = remindTopicOf(kind, itemId)
+	const ids: string[] = []
+	for (const key of remindStamps.keys()) {
+		const prefix = `${convId}:`
+		if (!key.startsWith(prefix) || !key.endsWith(`:${topic}`)) continue
+		const userId = key.slice(prefix.length, key.length - topic.length - 1)
+		if (isRemindCooling(convId, userId, topic)) ids.push(userId)
+	}
+	return ids
+}
+
 /**
  * 单独催一位成员：五个群活动面板共用这一条路径。
  * topic 用来区分「同一件事」，例如 notice / todo:td1 / vote:gv1 / album:al1 / checkin:2026-12-04。
