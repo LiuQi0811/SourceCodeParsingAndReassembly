@@ -23,6 +23,7 @@
 		removeMessages,
 		revokeMessage,
 		sendRedPacket,
+		rejoinGroup,
 		sendText,
 		sendTransfer,
 		sendLocationMessage,
@@ -63,6 +64,16 @@
 	)
 	/** 已退出该群：保留历史消息，输入与互动关闭 */
 	const leftGroup = computed(() => !!conv.value?.left)
+	function doRejoin() {
+		const id = conv.value?.id
+		if (!id) return
+		if (!rejoinGroup(id)) return
+		conv.value = findConversation(id)
+		messages.value = getMessages(id)
+		uni.showToast({ title: '已重新加入群聊', icon: 'none' })
+		scrollToBottom()
+	}
+
 	function blockedByLeft() {
 		if (!leftGroup.value) return false
 		uni.showToast({ title: '你已退出该群聊，不能发言', icon: 'none' })
@@ -1751,6 +1762,7 @@
 		<view v-else-if="leftGroup" class="chat-left">
 			<tn-icon name="notice-forbid" size="15px" color="#9AA0A8" />
 			<text class="chat-left__text">你已退出该群聊，仅可查看历史消息</text>
+			<text class="chat-left__action" @tap="doRejoin">重新加入</text>
 		</view>
 
 		<!-- 输入栏 -->
@@ -2325,6 +2337,13 @@
 	.chat-left__text {
 		font-size: 12px;
 		color: var(--qq-text-3);
+	}
+
+	.chat-left__action {
+		margin-left: 8px;
+		font-size: 12px;
+		font-weight: 500;
+		color: var(--qq-blue, #12b7f5);
 	}
 
 	.chat-notice {

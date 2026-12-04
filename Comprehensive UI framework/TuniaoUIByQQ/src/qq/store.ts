@@ -1875,6 +1875,8 @@ export function leaveGroup(convId: string) {
 	if (!conv || conv.type !== 'group' || conv.left) return false
 	conv.left = true
 	conv.unread = 0
+	// 自己不再是群成员，人数与名册补位同步减一
+	if (conv.members && conv.members > 1) conv.members -= 1
 	const time = nowTime()
 	ensureMessages(convId).push({
 		id: uid('msg'),
@@ -1885,6 +1887,26 @@ export function leaveGroup(convId: string) {
 		time,
 	})
 	conv.lastMessage = '你已退出该群聊，仅可查看历史消息'
+	conv.time = time
+	return true
+}
+
+/** 重新加入刚退出的群：人数补回，输入与互动恢复 */
+export function rejoinGroup(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group' || !conv.left) return false
+	conv.left = false
+	conv.members = (conv.members || 0) + 1
+	const time = nowTime()
+	ensureMessages(convId).push({
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你已重新加入该群聊',
+		time,
+	})
+	conv.lastMessage = '你已重新加入该群聊'
 	conv.time = time
 	return true
 }
