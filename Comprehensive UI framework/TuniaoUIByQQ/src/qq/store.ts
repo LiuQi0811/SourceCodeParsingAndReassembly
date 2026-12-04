@@ -851,9 +851,15 @@ export function assignGroupTodo(convId: string, todoId: string, userId: string) 
 	if (!todo || !conv || conv.left) return false
 	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
 	if (!target) return false
+	// 换个负责人算「转交」，文案和首次指派区分开
+	const prevName = todo.assigneeId && todo.assigneeId !== userId
+		? (todo.assigneeId === 'me' ? qqStore.user.name : findUserOrNull(todo.assigneeId)?.name || '')
+		: ''
 	todo.assigneeId = userId
 	todo.assigneeLog = [...(todo.assigneeLog || []), { userId, at: nowTime() }]
-	const text = userId === 'me' ? '你把这条待办指派给了自己' : `你把待办指派给了 ${target.name}`
+	const text = prevName
+		? (userId === 'me' ? `你把待办从 ${prevName} 转给了自己` : `你把待办从 ${prevName} 转交给了 ${target.name}`)
+		: (userId === 'me' ? '你把这条待办指派给了自己' : `你把待办指派给了 ${target.name}`)
 	appendMessage(convId, {
 		id: uid('msg'),
 		convId,
@@ -1127,9 +1133,14 @@ export function assignGroupVote(convId: string, voteId: string, userId: string) 
 	if (!vote || !conv || conv.left) return false
 	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
 	if (!target) return false
+	const prevName = vote.assigneeId && vote.assigneeId !== userId
+		? (vote.assigneeId === 'me' ? qqStore.user.name : findUserOrNull(vote.assigneeId)?.name || '')
+		: ''
 	vote.assigneeId = userId
 	vote.assigneeLog = [...(vote.assigneeLog || []), { userId, at: nowTime() }]
-	const text = userId === 'me' ? '你把这条投票指派给了自己' : `你把投票指派给了 ${target.name}`
+	const text = prevName
+		? (userId === 'me' ? `你把投票从 ${prevName} 转给了自己` : `你把投票从 ${prevName} 转交给了 ${target.name}`)
+		: (userId === 'me' ? '你把这条投票指派给了自己' : `你把投票指派给了 ${target.name}`)
 	appendMessage(convId, {
 		id: uid('msg'),
 		convId,
@@ -1242,9 +1253,14 @@ export function assignGroupAlbum(convId: string, albumId: string, userId: string
 	if (!album || !conv || conv.left) return false
 	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
 	if (!target) return false
+	const prevName = album.assigneeId && album.assigneeId !== userId
+		? (album.assigneeId === 'me' ? qqStore.user.name : findUserOrNull(album.assigneeId)?.name || '')
+		: ''
 	album.assigneeId = userId
 	album.assigneeLog = [...(album.assigneeLog || []), { userId, at: nowTime() }]
-	const text = userId === 'me' ? '你把相册盯进了自己的待办' : `你把相册指派给了 ${target.name}`
+	const text = prevName
+		? (userId === 'me' ? `你把相册从 ${prevName} 转给了自己` : `你把相册从 ${prevName} 转交给了 ${target.name}`)
+		: (userId === 'me' ? '你把相册盯进了自己的待办' : `你把相册指派给了 ${target.name}`)
 	appendMessage(convId, {
 		id: uid('msg'),
 		convId,
