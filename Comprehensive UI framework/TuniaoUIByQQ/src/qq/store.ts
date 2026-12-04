@@ -874,6 +874,33 @@ export function voteGroupPoll(voteId: string, optionId: string) {
 	return true
 }
 
+/** 在群里 @ 还没投票的成员（一次最多 5 人），返回实际 @ 到的人数 */
+export function remindVoteMembers(convId: string, voteId: string) {
+	const conv = findConversation(convId)
+	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
+	if (!conv || conv.type !== 'group' || !vote) return 0
+	const voted = new Set(vote.options.flatMap((option) => option.voters || []))
+	const names = groupRosterOf(convId)
+		.filter((user) => user.id !== 'me' && !voted.has(user.id))
+		.map((user) => user.name)
+		.slice(0, 5)
+	if (!names.length) return 0
+	ensureMessages(convId).push({
+		id: `m_vote_at_${Date.now()}`,
+		convId,
+		senderId: 'me',
+		senderName: '我',
+		type: 'text',
+		text: `${names.map((name) => `@${name}`).join(' ')} 记得来投一票：${vote.title}`,
+		mentionNames: names,
+		time: nowTime(),
+		status: 'sent',
+	})
+	conv.lastMessage = `你@了 ${names.length} 位成员`
+	conv.time = nowTime()
+	return names.length
+}
+
 export function closeGroupVote(voteId: string) {
 	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
 	if (!vote) return false
