@@ -522,6 +522,10 @@ export interface QQGroupCheckin {
 	sharedAt?: string
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 今日签到的负责人 */
+	assigneeId?: string
+	/** 负责人变更流水 */
+	assigneeLog?: { userId: string; at: string }[]
 }
 
 /** 钱包账单类型 */

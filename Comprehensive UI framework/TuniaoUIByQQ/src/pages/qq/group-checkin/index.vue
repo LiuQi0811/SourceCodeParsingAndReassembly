@@ -15,6 +15,9 @@
 		markReminded,
 		remindSummary,
 		shareGroupCheckin,
+		assignGroupCheckin,
+		clearGroupCheckinAssignee,
+		findUserOrNull,
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
@@ -191,7 +194,79 @@
 	const roster = computed(() => groupRosterOf(convId.value))
 	const checkedIds = computed(() => new Set(state.value.board.map((entry) => entry.userId)))
 	const checkedMembers = computed(() => roster.value.filter((user) => checkedIds.value.has(user.id)))
-	const pendingMembers = computed(() => roster.value.filter((user) => !checkedIds.value.has(user.id)))
+	const pendingMembers = computed(() => {
+		const pending = roster.value.filter((user) => !checkedIds.value.has(user.id))
+		const assigneeId = state.value.assigneeId
+		if (!assigneeId) return pending
+		// 负责人置顶，未签到名单里先看到他
+		return [
+			...pending.filter((user) => user.id === assigneeId),
+			...pending.filter((user) => user.id !== assigneeId),
+		]
+	})
+
+	/** 今日签到的负责人 */
+	const assignOpen = ref(false)
+	const assignMembers = computed(() => [
+		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
+		...roster.value.map((user) => ({
+			id: user.id,
+			name: user.name,
+			avatarFrom: user.avatarFrom,
+			avatarTo: user.avatarTo,
+		})),
+	])
+	const checkinAssignee = computed(() => {
+		const id = state.value.assigneeId
+		if (!id) return ''
+		return id === 'me' ? '我' : findUserOrNull(id)?.name || ''
+	})
+	const assignHistoryOf = computed(() => {
+		const log = state.value.assigneeLog || []
+		if (!log.length) return ''
+		const last = log[log.length - 1]
+		const who = last.userId
+			? last.userId === 'me'
+				? '我'
+				: findUserOrNull(last.userId)?.name || ''
+			: ''
+		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
+	})
+	function openAssign() {
+		if (blocked()) return
+		assignOpen.value = true
+	}
+	function clearAssignee() {
+		if (blocked()) return
+		const ok = clearGroupCheckinAssignee(convId.value)
+		assignOpen.value = false
+		uni.showToast({ title: ok ? '已取消指派' : '还没有指派', icon: 'none' })
+	}
+	function pickAssignee(member: { id: string; name: string }) {
+		if (blocked()) return
+		if (state.value.assigneeId === member.id) {
+			clearAssignee()
+			return
+		}
+		const ok = assignGroupCheckin(convId.value, member.id)
+		assignOpen.value = false
+		uni.showToast({
+			title: ok ? `已指派给 ${member.name}` : '已经指派给这位成员了',
+			icon: 'none',
+		})
+	}
+	function assignState(member: { id: string; name: string }) {
+		if (state.value.assigneeId === member.id) return '已指派'
+		return checkedIds.value.has(member.id) ? '已签到' : '选择'
+	}
+	function assignDone(member: { id: string; name: string }) {
+		return state.value.assigneeId === member.id || checkedIds.value.has(member.id)
+	}
+	/** 未签到名单里给负责人打标 */
+	function memberSub(user: { id: string }) {
+		if (boardTab.value !== 'pending') return ''
+		return state.value.assigneeId === user.id ? '负责人' : ''
+	}
 
 	function openBoard() {
 		boardTab.value = 'checked'
@@ -338,6 +413,7 @@
 			:footer-text="footerLabel()"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
+			:sub-of="memberSub"
 			:meta-text="remindMeta"
 			accent="#FF7A45"
 			@tab-change="boardTab = $event"
@@ -345,6 +421,44 @@
 			@footer="remindPendingCheckin"
 			@member-action="remindMember"
 			@row-tap="openMemberProfile"
+		>
+			<template #header>
+				<view class="checkin-part__assign" @tap="openAssign">
+					<tn-icon name="user" size="12px" color="#FF7A45" />
+					<text class="checkin-part__assign-text">
+						{{
+							checkinAssignee
+								? `${checkinAssignee === '我' ? '我负责' : `指派给 ${checkinAssignee}`}${
+										checkedIds.has(state.assigneeId || '') ? ' · 已签到' : ''
+									}`
+								: '指派给成员'
+						}}
+					</text>
+					<tn-icon name="right" size="10px" color="#FF7A45" />
+				</view>
+			</template>
+		</qq-roster-sheet>
+
+		<qq-roster-sheet
+			:visible="assignOpen"
+			title="指派给谁"
+			subtitle="指派后会在群里留一条系统消息，催办时也会先 @ 他"
+			:tabs="[]"
+			active-tab=""
+			:members="assignMembers"
+			state-text="选择"
+			:action-of="assignState"
+			:action-done-of="assignDone"
+			:sub-of="() => ''"
+			:note="
+				checkinAssignee
+					? `当前指派给 ${checkinAssignee} · 再点一次可取消｜${assignHistoryOf}`
+					: `还没指派，点一位成员即可指派${assignHistoryOf ? '｜' + assignHistoryOf : ''}`
+			"
+			accent="#FF7A45"
+			@row-tap="pickAssignee"
+			@member-action="pickAssignee"
+			@close="assignOpen = false"
 		/>
 
 		<!-- 本周 -->
@@ -628,6 +742,24 @@
 		width: 1px;
 		height: 22px;
 		background-color: rgba(255, 255, 255, 0.18);
+	}
+
+	.checkin-part__assign {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		height: 24px;
+		padding: 0 8px;
+		margin-bottom: 2px;
+		border-radius: 12px;
+		background-color: rgba(255, 122, 69, 0.12);
+	}
+
+	.checkin-part__assign-text {
+		font-size: 11px;
+		line-height: 24px;
+		color: #ff7a45;
+		white-space: nowrap;
 	}
 
 	.checkin-share {

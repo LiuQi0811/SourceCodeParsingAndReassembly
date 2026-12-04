@@ -1380,15 +1380,66 @@ export function remindCheckinMembers(convId: string) {
 	const state = groupCheckinOf(convId)
 	const checked = new Set(state.board.map((entry) => entry.userId))
 	const topic = 'checkin:' + new Date().toDateString()
-	const members = groupRosterOf(convId)
+	const pending = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !checked.has(user.id))
 		.filter((user) => !isRemindCooling(convId, user.id, topic))
-		.slice(0, 5)
+	// 负责人排最前，一次只能 @ 5 人时先 @ 到他
+	const members = state.assigneeId
+		? [
+				...pending.filter((user) => user.id === state.assigneeId),
+				...pending.filter((user) => user.id !== state.assigneeId),
+			].slice(0, 5)
+		: pending.slice(0, 5)
 	members.forEach((user) => stampRemind(convId, user.id, topic))
 	const names = members.map((user) => user.name)
 	const count = atMembersInGroup(convId, names, '今天还没打卡，记得来群里签到。', '群签到', { kind: 'checkin' })
 	if (count) members.forEach((user) => markReminded('checkin', convId, user.id))
 	return count
+}
+
+/** 把今日签到指派给某位成员盯着：记下对象并发系统消息 */
+export function assignGroupCheckin(convId: string, userId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.left) return false
+	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
+	if (!target) return false
+	const state = ensureGroupCheckin(convId)
+	const prevName = state.assigneeId && state.assigneeId !== userId
+		? (state.assigneeId === 'me' ? qqStore.user.name : findUserOrNull(state.assigneeId)?.name || '')
+		: ''
+	state.assigneeId = userId
+	state.assigneeLog = [...(state.assigneeLog || []), { userId, at: nowTime() }]
+	const text = prevName
+		? (userId === 'me' ? `你把签到从 ${prevName} 转给了自己` : `你把签到从 ${prevName} 转交给了 ${target.name}`)
+		: (userId === 'me' ? '你把今天的签到指派给了自己' : `你把今天的签到指派给了 ${target.name}`)
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text,
+		time: nowTime(),
+	})
+	return true
+}
+
+/** 取消今日签到的负责人 */
+export function clearGroupCheckinAssignee(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.left) return false
+	const state = ensureGroupCheckin(convId)
+	if (!state.assigneeId) return false
+	state.assigneeId = ''
+	state.assigneeLog = [...(state.assigneeLog || []), { userId: '', at: nowTime() }]
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你取消了今日签到的负责人',
+		time: nowTime(),
+	})
+	return true
 }
 
 /** 群签到：同一会话一天只能签一次（演示用内存状态） */
