@@ -193,7 +193,14 @@
 	})
 	const detailPendingMembers = computed(() => {
 		const ids = detail.value?.doneIds || []
-		return roster.value.filter((user) => !ids.includes(user.id))
+		const pending = roster.value.filter((user) => !ids.includes(user.id))
+		// 负责人置顶，方便一眼看到「这条到底谁在跟」
+		const assigneeId = detail.value?.assigneeId
+		if (!assigneeId) return pending
+		return [
+			...pending.filter((user) => user.id === assigneeId),
+			...pending.filter((user) => user.id !== assigneeId),
+		]
 	})
 
 	function openDetail(todo: QQGroupTodo) {
@@ -210,6 +217,12 @@
 		if (detailTab.value !== 'pending' || user.id === 'me') return ''
 		const at = detail.value?.remindMap?.[user.id]
 		return at ? `已提醒 ${at}` : '提醒'
+	}
+
+	/** 未完成名单里给负责人打个标，本人仍显示「我」 */
+	function memberSub(user: { id: string }) {
+		if (detailTab.value === 'pending' && detail.value?.assigneeId === user.id) return '负责人'
+		return user.id === 'me' ? '我' : ''
 	}
 
 	/** 已经被催过的行，标签置灰 */
@@ -474,6 +487,7 @@
 			:footer-text="footerLabel()"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
+			:sub-of="memberSub"
 			:meta-text="remindMeta"
 			accent="#12B7F5"
 			@tab-change="detailTab = $event === 'pending' ? 'pending' : 'done'"

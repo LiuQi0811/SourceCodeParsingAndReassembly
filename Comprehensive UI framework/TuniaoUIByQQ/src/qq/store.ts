@@ -933,10 +933,17 @@ export function remindTodoMembers(convId: string, todoId: string) {
 	if (!conv || conv.type !== 'group' || !todo) return 0
 	const doneIds = todo.doneIds || []
 	const topic = `todo:${todo.id}`
-	const members = groupRosterOf(convId)
+	const pending = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !doneIds.includes(user.id))
 		.filter((user) => !isRemindCooling(convId, user.id, topic))
-		.slice(0, 5)
+	// 负责人排在第一位，一次只有 5 个名额时先 @ 到他
+	const ordered = todo.assigneeId
+		? [
+				...pending.filter((user) => user.id === todo.assigneeId),
+				...pending.filter((user) => user.id !== todo.assigneeId),
+		  ]
+		: pending
+	const members = ordered.slice(0, 5)
 	members.forEach((user) => stampRemind(convId, user.id, topic))
 	const names = members.map((user) => user.name)
 	const count = atMembersInGroup(convId, names, `请尽快完成群待办：${todo.title}`, '群待办', { kind: 'todo', itemId: todo.id })
