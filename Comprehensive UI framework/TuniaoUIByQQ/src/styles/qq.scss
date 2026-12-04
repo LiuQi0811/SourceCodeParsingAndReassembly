@@ -142,7 +142,8 @@ html.qq-dark .uni-actionsheet__cancel {
 	background-color: var(--qq-bg);
 	overflow-x: hidden;
 	box-shadow: 0 0 28px rgba(20, 30, 40, 0.1);
-	animation: qq-page-enter 0.22s ease-out both;
+	/* 不用 both：真机上后台标签页会把动画停在第一帧，整页就一直是透明的 */
+	animation: qq-page-enter 0.22s ease-out;
 }
 
 @keyframes qq-page-enter {
@@ -151,6 +152,47 @@ html.qq-dark .uni-actionsheet__cancel {
 	}
 	to {
 		opacity: 1;
+	}
+}
+
+/* 底部弹层：遮罩淡入 + 面板上滑，v-if 打开时自动播一次 */
+.roster-mask,
+.member-mask {
+	animation: qq-mask-in 0.18s ease-out;
+}
+
+.roster-sheet,
+.member-sheet {
+	animation: qq-sheet-up 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@keyframes qq-mask-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes qq-sheet-up {
+	from {
+		transform: translateY(24px);
+		opacity: 0.6;
+	}
+	to {
+		transform: translateY(0);
+		opacity: 1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.qq-page,
+	.roster-mask,
+	.member-mask,
+	.roster-sheet,
+	.member-sheet {
+		animation: none;
 	}
 }
 

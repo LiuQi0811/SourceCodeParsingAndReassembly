@@ -900,6 +900,14 @@ src/
 344. 公告名单也接上同一个小档案：公告未读面板的 `qq-roster-sheet` 加 `@row-tap="openMemberCard"`，挂上 `qq-member-sheet`——已读页点人给 `已确认已读 + 公告已读 96 / 128 人 + 催办记录`，未读页给灰色 `还没确认` 同一套明细；点到本人时多一行「我的操作」（已点「我已知晓」/ 还没点），脚注也换成「本人的已读状态来自公告页底部『我已知晓』」。至此公告、待办、投票、签到、相册五处名单面板都能点人看档案。
 345. 档案里直接能催：`qq-member-sheet` 新增 `actionText` 与 `accent`，有文案时在明细下面渲染一颗 38px 高的主色胶囊按钮（底色跟名单面板主色对齐：公告/待办/投票蓝、相册绿），点它 emit `action`。公告（未读且非本人且没催过）、待办（未完成）、投票（未投票）、相册（未上传）四处页面的 `openMemberCard` 顺手算一个 `actionText`，值为 `在群里提醒他`；`remindFromCard` 先收起档案再调原有的逐人催办函数，所以 10 分钟冷却、群消息、会话预览、行尾「已提醒」、概况行人数全部沿用同一套逻辑，没有第二份实现。已完成 / 已投 / 已传 / 已读的人，以及本人和刚催过的人，档案里不出现按钮。
 346. 签到档案也换成共用组件：`qq-member-sheet` 开了个 `#body` 具名插槽（渲染在明细和按钮上方），签到页把「大号连续天数 + 最近 7 天格子」塞进去，头像/名字/副标/关闭/脚注全交给组件，页面里那套 `.profile-mask / .profile-sheet / .profile-head / .profile-main / .profile-name / .profile-sub / .profile-close` 一并删掉。好处是遮罩、圆角、头部排版只剩一份实现（六处弹层同源），签到页自己只管 7 格那点独有内容。踩坑：插槽一开始用单行 `<view v-if="actionText"` 当锚点，而组件里这段早被改成多行写法，替换静默失败，弹层只剩头像和脚注——先 `grep slot` 确认再收工。
+347. 弹层有了统一入场动效，页面入场也不再可能停在透明：`qq.scss` 里给 `.roster-mask / .member-mask` 加 0.18s 淡入、给 `.roster-sheet / .member-sheet` 加 0.24s 上滑 + 微淡入（`translateY(24px)` → 0），两处组件都是 `v-if` 挂载，所以每次打开自动播一次，关掉即销毁；同时给这几个类和 `.qq-page` 加 `prefers-reduced-motion` 的关闭分支。另外把 `.qq-page` 的 `animation` 从 `... both` 改成不填 `both`——原来 `both` 在后台标签页里会把动画冻在第一帧（`opacity: 0`），整页看起来就是空白，得手动 `getAnimations().finish()` 才恢复。
+
+### 弹层入场动效回归（AE237）
+
+- 投票页打开参与情况面板：50ms 时遮罩 `opacity 0.43`、面板 `translateY(11.2px)`；450ms 后遮罩 `1`、面板 `transform: none`、`opacity 1`，尺寸仍是 375×694。
+- 点行开成员档案同理：60ms 时 `translateY 8.5px / opacity 0.86`，450ms 后归位为 `none / 1`，档案 375×248，不再有跳一下的突兀感。
+- 页面入场：reload 后 1.6s 内不做任何 `getAnimations().finish()`，`.qq-page` 计算样式 `opacity` 已经是 `1`，此前会停在 `0`。
+- 深浅两色下动效一致，`vue-tsc` 对该项目 0 错误。
 
 ### 签到档案并入共用弹层回归（AE236）
 
