@@ -24,3 +24,15 @@ export function isOverdue(due: string): boolean {
 	const at = dueDate(due)
 	return !!at && at.getTime() < Date.now()
 }
+
+/** 截止时间是不是就在今天（还没过点）：用来提前给一枚橙色「今天到期」 */
+export function dueToday(due: string): boolean {
+	const at = dueDate(due)
+	if (!at || at.getTime() < Date.now()) return false
+	const now = new Date()
+	return (
+		at.getFullYear() === now.getFullYear() &&
+		at.getMonth() === now.getMonth() &&
+		at.getDate() === now.getDate()
+	)
+}
