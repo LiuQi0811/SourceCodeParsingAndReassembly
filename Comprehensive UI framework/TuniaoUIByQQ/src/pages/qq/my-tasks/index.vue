@@ -10,7 +10,7 @@
 		groupVotesOf,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
-	import { isOverdue } from '@/qq/group-due'
+	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
 
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -29,6 +29,8 @@
 		tag: string
 		tone: 'blue' | 'purple' | 'green' | 'orange'
 		overdue: boolean
+		/** 还没逾期但今天/明天就到点的，用橙/蓝标提前提醒 */
+		soon: 'today' | 'tomorrow' | null
 		/** 这条事里已经催过几个人（remindMap 的条目数） */
 		nudged: number
 		go: () => void
@@ -58,6 +60,7 @@
 						tag: '待办',
 						tone: 'blue' as const,
 						overdue: isOverdue(t.due),
+						soon: isOverdue(t.due) ? null : dueToday(t.due) ? 'today' : dueTomorrow(t.due) ? 'tomorrow' : null,
 						nudged: Object.keys(t.remindMap || {}).length,
 						go: () => openPage('group-todo', `&open=${t.id}`),
 					})),
@@ -79,6 +82,7 @@
 						tag: '投票',
 						tone: 'purple' as const,
 						overdue: false,
+						soon: null,
 						nudged: Object.keys(v.remindMap || {}).length,
 						go: () => openPage('group-vote', `&open=${v.id}`),
 					}
@@ -99,6 +103,7 @@
 					tag: '相册',
 					tone: 'green' as const,
 					overdue: false,
+					soon: null,
 					nudged: Object.keys(a.remindMap || {}).length,
 					go: () => openPage('group-album', `&open=${a.id}`),
 				})),
@@ -118,6 +123,7 @@
 						tag: '签到',
 						tone: 'orange' as const,
 						overdue: false,
+						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
@@ -138,9 +144,15 @@
 		groups.value.reduce((n, section) => n + urgentCount(section), 0)
 	)
 
+	/** 今天到期但还没逾期的件数：hero 用温和一点的口吻 */
+	const todayTotal = computed(() =>
+		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.soon === 'today').length, 0)
+	)
+
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'
 		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
+		if (todayTotal.value) return `${name} · 今天有 ${todayTotal.value} 件事到期，别拖到晚上`
 		return `${name} · 催办时你会排在 @ 列表第一位`
 	})
 </script>
@@ -176,7 +188,10 @@
 					<view class="tasks-row__title-row">
 						<text class="tasks-row__title">{{ row.title }}</text>
 						<text v-if="row.overdue" class="tasks-row__overdue">{{ row.nudged ? '已超时' : '超时未催' }}</text>
-						<text v-if="row.nudged" class="tasks-row__nudged">已催 {{ row.nudged }} 人</text>
+						<text v-if="row.nudged && !row.soon" class="tasks-row__nudged">已催 {{ row.nudged }} 人</text>
+						<text v-if="row.soon" class="tasks-row__soon" :class="`tasks-row__soon--${row.soon}`">
+							{{ row.soon === 'today' ? '今天到期' : '明天到期' }}
+						</text>
 					</view>
 					<text class="tasks-row__sub">{{ row.sub }}</text>
 				</view>
@@ -330,6 +345,25 @@
 		font-size: 9px;
 		line-height: 15px;
 		color: #fa5151;
+	}
+
+	.tasks-row__soon {
+		flex-shrink: 0;
+		padding: 0 5px;
+		height: 15px;
+		line-height: 15px;
+		border-radius: 4px;
+		font-size: 9px;
+	}
+
+	.tasks-row__soon--today {
+		color: rgb(255, 141, 26);
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.tasks-row__soon--tomorrow {
+		color: rgb(64, 128, 200);
+		background-color: rgba(64, 128, 200, 0.12);
 	}
 
 	.tasks-row__nudged {
