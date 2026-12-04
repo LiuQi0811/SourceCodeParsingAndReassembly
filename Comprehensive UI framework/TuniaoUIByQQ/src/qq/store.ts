@@ -1000,6 +1000,9 @@ export function checkInGroup(convId: string) {
 	state.total += 1
 	state.todayCount += 1
 	state.board.unshift({ userId: 'me', time: state.time, streak: state.streak })
+	const today = new Date()
+	const key = `${today.getFullYear()}-${`${today.getMonth() + 1}`.padStart(2, '0')}-${`${today.getDate()}`.padStart(2, '0')}`
+	if (!state.week.includes(key)) state.week.push(key)
 	syncCheckinChatCards(convId)
 	return true
 }

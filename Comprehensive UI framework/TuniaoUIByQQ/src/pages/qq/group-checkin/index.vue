@@ -34,14 +34,45 @@
 		return `${d.getMonth() + 1} 月 ${d.getDate()} 日 · ${week}`
 	})
 
+	/** 本地日期键，与 store 里写入 week 的格式保持一致 */
+	function dateKey(date: Date) {
+		const month = `${date.getMonth() + 1}`.padStart(2, '0')
+		const day = `${date.getDate()}`.padStart(2, '0')
+		return `${date.getFullYear()}-${month}-${day}`
+	}
+
+	/** 本周周历：过去几天读 state.week 的真实记录，今天看是否已签，未来置灰 */
 	const weekDays = computed(() => {
-		const today = (new Date().getDay() + 6) % 7
-		return ['一', '二', '三', '四', '五', '六', '日'].map((label, index) => ({
-			label,
-			today: index === today,
-			done: index < today || (index === today && state.value.checked),
-	}))
+		const now = new Date()
+		const todayIndex = (now.getDay() + 6) % 7
+		const monday = new Date(now)
+		monday.setDate(now.getDate() - todayIndex)
+		return ['一', '二', '三', '四', '五', '六', '日'].map((label, index) => {
+			const date = new Date(monday)
+			date.setDate(monday.getDate() + index)
+			const isToday = index === todayIndex
+			const future = index > todayIndex
+			return {
+				label,
+				date: date.getDate(),
+				key: dateKey(date),
+				today: isToday,
+				future,
+				done: isToday ? state.value.checked : !future && state.value.week.includes(dateKey(date)),
+			}
+		})
 	})
+
+	const weekDone = computed(() => weekDays.value.filter((day) => day.done).length)
+	const weekMissed = computed(() => weekDays.value.filter((day) => !day.done && !day.future).length)
+
+	function tapWeekDay(day: { date: number; done: boolean; future: boolean }) {
+		if (day.future) {
+			uni.showToast({ title: '还没到这一天', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `${day.date} 日 · ${day.done ? '已签到' : '未签到'}`, icon: 'none' })
+	}
 
 	const rankRows = computed(() =>
 		state.value.board
@@ -237,18 +268,25 @@
 		<view class="checkin-card">
 			<view class="checkin-card__head">
 				<text class="checkin-card__title">本周签到</text>
-				<text class="checkin-card__sub">坚持每天来群里打个卡</text>
+				<text class="checkin-card__sub">本周已签 {{ weekDone }} 天 · 缺签 {{ weekMissed }} 天</text>
 			</view>
 			<view class="week-row">
-				<view v-for="day in weekDays" :key="day.label" class="week-day">
+				<view
+					v-for="day in weekDays"
+					:key="day.key"
+					class="week-day"
+					:class="{ 'week-day--future': day.future }"
+					@tap="tapWeekDay(day)"
+				>
 					<view
 						class="week-day__dot"
 						:class="{ 'week-day__dot--done': day.done, 'week-day__dot--today': day.today }"
 					>
 						<tn-icon v-if="day.done" name="check" size="12px" color="#FFFFFF" />
-						<text v-else class="week-day__dot-text">{{ day.today ? '今' : '' }}</text>
+						<text v-else class="week-day__dot-text">{{ day.date }}</text>
 					</view>
 					<text class="week-day__label" :class="{ 'week-day__label--today': day.today }">周{{ day.label }}</text>
+					<text v-if="day.today" class="week-day__now">今天</text>
 				</view>
 			</view>
 		</view>
@@ -564,6 +602,18 @@
 		margin-top: 6px;
 		font-size: 9.5px;
 		color: var(--qq-text-3);
+	}
+
+	.week-day__now {
+		display: block;
+		margin-top: 2px;
+		font-size: 8.5px;
+		color: #ff7a45;
+	}
+
+	.week-day--future .week-day__dot-text,
+	.week-day--future .week-day__label {
+		opacity: 0.4;
 	}
 
 	.week-day__label--today {

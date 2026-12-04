@@ -477,6 +477,8 @@ export interface QQGroupCheckin {
 	total: number
 	todayCount: number
 	board: QQGroupCheckinEntry[]
+	/** 本周实际签到日期（YYYY-MM-DD），本周签到周历据此渲染 */
+	week: string[]
 	/** 最近一次把签到卡片发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
 }

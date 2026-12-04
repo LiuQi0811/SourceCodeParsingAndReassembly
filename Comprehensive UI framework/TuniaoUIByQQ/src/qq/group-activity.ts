@@ -159,6 +159,23 @@ export const groupAlbums: QQGroupAlbum[] = [
 ]
 
 /** 群签到初始状态，首次访问时拷贝进 store */
+/** 本地日期键，避免跨时区把「今天」算错 */
+function dayKey(offset = 0) {
+	const d = new Date()
+	d.setDate(d.getDate() + offset)
+	const month = `${d.getMonth() + 1}`.padStart(2, '0')
+	const day = `${d.getDate()}`.padStart(2, '0')
+	return `${d.getFullYear()}-${month}-${day}`
+}
+
+/** 连续 streak 天里落在本周（周一起算）的部分，今天单独由 checked 决定 */
+function thisWeekChecked(streak: number) {
+	const todayIndex = (new Date().getDay() + 6) % 7
+	const days: string[] = []
+	for (let i = 1; i <= Math.min(streak, todayIndex); i++) days.push(dayKey(-i))
+	return days
+}
+
 export function initialCheckin(convId: string): QQGroupCheckin {
 	if (convId === 'c5') {
 		return {
@@ -167,6 +184,7 @@ export function initialCheckin(convId: string): QQGroupCheckin {
 			streak: 3,
 			total: 9,
 			todayCount: 4,
+			week: thisWeekChecked(3),
 			board: [
 				{ userId: 'u_xujiashu', time: '08:40', streak: 5 },
 				{ userId: 'u_chenyu', time: '09:12', streak: 4 },
@@ -180,6 +198,7 @@ export function initialCheckin(convId: string): QQGroupCheckin {
 		streak: 6,
 		total: 23,
 		todayCount: 37,
+		week: thisWeekChecked(6),
 		board: [
 			{ userId: 'u_suwan', time: '08:12', streak: 12 },
 			{ userId: 'u_chenyu', time: '08:20', streak: 9 },
