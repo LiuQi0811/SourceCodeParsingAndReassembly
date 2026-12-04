@@ -622,6 +622,10 @@ function domainSource(n) {
   lines.push(`  status: ${entity}ListStatus;`);
   lines.push("  /** 仅 status === 'error' 时有值，直接可展示 */");
   lines.push('  error: string;');
+  lines.push(
+    '  /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */',
+  );
+  lines.push('  conflict: { id: string; message: string } | null;');
   lines.push('}');
 
   lines.push('');
@@ -770,6 +774,8 @@ function domainSource(n) {
   );
   lines.push(`  let status: ${entity}ListStatus = source ? 'loading' : 'ready';`);
   lines.push(`  let error = '';`);
+  lines.push('  // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错');
+  lines.push('  let conflict: { id: string; message: string } | null = null;');
   lines.push('  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃');
   lines.push('  let ticket = 0;');
   lines.push('  // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号');
@@ -798,6 +804,7 @@ function domainSource(n) {
   lines.push('        totalItems: total,');
   lines.push('        status,');
   lines.push('        error,');
+  lines.push('        conflict,');
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
@@ -814,6 +821,7 @@ function domainSource(n) {
   lines.push('      totalItems: list.length,');
   lines.push('      status,');
   lines.push('      error,');
+  lines.push('      conflict,');
   lines.push('    };');
   lines.push('  };');
   lines.push('');
@@ -879,14 +887,20 @@ function domainSource(n) {
   lines.push('    void load();');
   lines.push('  };');
   lines.push('');
-  lines.push('  // 远端写成功：清掉上一次的失败提示，界面回到可用状态');
+  lines.push('  // 远端写成功：清掉上一次的失败提示与冲突标记，界面回到可用状态');
   lines.push('  const okWrite = () => {');
   lines.push("    error = '';");
+  lines.push('    conflict = null;');
   lines.push("    if (status === 'error') status = 'ready';");
   lines.push('  };');
   lines.push('  // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）');
   lines.push(`  const failWrite = (cause: unknown): null => {`);
-  lines.push('    error = cause instanceof Error ? cause.message : String(cause);');
+  lines.push(
+    '    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话',
+  );
+  lines.push(
+    "    error = cause instanceof HttpError && cause.status === 409 ? '这条已被别人改过，请刷新后再改' : cause instanceof Error ? cause.message : String(cause);",
+  );
   lines.push("    status = 'error';");
   lines.push('    emit();');
   lines.push('    return null;');
@@ -1122,6 +1136,10 @@ function domainSource(n) {
   );
   lines.push('          remote = await writer.update(id, input, base.updatedAt);');
   lines.push('        } catch (cause) {');
+  lines.push('          // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错');
+  lines.push('          if (cause instanceof HttpError && cause.status === 409) {');
+  lines.push('            conflict = { id, message: cause.message };');
+  lines.push('          }');
   lines.push('          // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）');
   lines.push('          if (source) {');
   lines.push('            const undone = remoteRows.findIndex((item) => item.id === id);');
@@ -1983,6 +2001,16 @@ describe('${n.title}领域：列表状态机', () => {
     expect(store.get().result.rows[0].${n.nameField}).toBe(first.${n.nameField});
     expect(store.get().status).toBe('error');
     expect(store.get().error).toContain('别人改过');
+    // 冲突单独记一笔，页面据此刷新这一条；成功写一次就清掉
+    expect(store.get().conflict).toEqual({ id: first.id, message: '这条已被别人改过' });
+    const fine = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+    });
+    await fine.refresh();
+    expect(await fine.update${entity}(first.id, draft)).not.toBeNull();
+    expect(fine.get().conflict).toBeNull();
   });
 
   it('订阅能收到快照，取消后不再收到', () => {
@@ -3915,8 +3943,8 @@ function vueDetailSource(n) {
   const gatedReads = n.fields.filter((field) => field.access?.read);
   const authNeeded = relations.length > 0 || gatedReads.length > 0;
   const authImportLine = authNeeded
-    ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
-    : "import { safeBackTarget } from '@tdesignui/shared';\n";
+    ? "import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { isHttpError, safeBackTarget } from '@tdesignui/shared';\n";
   // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
@@ -4064,7 +4092,7 @@ async function save(input: ${entity}Input) {
   saving.value = true;
   saveError.value = '';
   try {
-    const updated = await update${entity}(current.id, input);
+    const updated = await update${entity}(current.id, input, current.updatedAt);
     if (!updated) {
       saveError.value = '保存失败，请稍后重试';
       return;
@@ -4072,6 +4100,12 @@ async function save(input: ${entity}Input) {
     closeDialog();
     await load();
   } catch (err) {
+    // 409：打开这一条之后别人先改了——别拿草稿盖别人，重读最新的再让人自己决定
+    if (isHttpError(err) && err.status === 409) {
+      saveError.value = '这条已被别人改过，已刷新为最新；请确认后再改';
+      await load();
+      return;
+    }
     saveError.value = err instanceof Error ? err.message : '保存失败，请稍后重试';
   } finally {
     saving.value = false;
@@ -4416,8 +4450,8 @@ function reactDetailSource(n) {
   const gatedReads = n.fields.filter((field) => field.access?.read);
   const authNeeded = relations.length > 0 || gatedReads.length > 0;
   const authImportLine = authNeeded
-    ? "import { allows, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
-    : "import { safeBackTarget } from '@tdesignui/shared';\n";
+    ? "import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { isHttpError, safeBackTarget } from '@tdesignui/shared';\n";
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
   const relationImports = relations
@@ -4554,7 +4588,7 @@ ${relationBlock}${authHook}${
     setSaving(true);
     setSaveError('');
     try {
-      const updated = await update${entity}(current.id, input);
+      const updated = await update${entity}(current.id, input, current.updatedAt);
       if (!updated) {
         setSaveError('保存失败，请稍后重试');
         return;
@@ -4562,6 +4596,12 @@ ${relationBlock}${authHook}${
       setDialogVisible(false);
       setReloadToken((token) => token + 1);
     } catch (err) {
+      // 409：打开这一条之后别人先改了——别拿草稿盖别人，重读最新的再让人自己决定
+      if (isHttpError(err) && err.status === 409) {
+        setSaveError('这条已被别人改过，已刷新为最新；请确认后再改');
+        setReloadToken((token) => token + 1);
+        return;
+      }
       setSaveError(err instanceof Error ? err.message : '保存失败，请稍后重试');
     } finally {
       setSaving(false);

@@ -17,7 +17,7 @@ import {
   fetchCustomers,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows, safeBackTarget } from '@tdesignui/shared';
+import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 /** 工单详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getTicket（后端或样例），404 落到「不存在」 */
 export interface TicketDetailPageProps {
@@ -96,7 +96,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     setSaving(true);
     setSaveError('');
     try {
-      const updated = await updateTicket(current.id, input);
+      const updated = await updateTicket(current.id, input, current.updatedAt);
       if (!updated) {
         setSaveError('保存失败，请稍后重试');
         return;
@@ -104,6 +104,12 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       setDialogVisible(false);
       setReloadToken((token) => token + 1);
     } catch (err) {
+      // 409：打开这一条之后别人先改了——别拿草稿盖别人，重读最新的再让人自己决定
+      if (isHttpError(err) && err.status === 409) {
+        setSaveError('这条已被别人改过，已刷新为最新；请确认后再改');
+        setReloadToken((token) => token + 1);
+        return;
+      }
       setSaveError(err instanceof Error ? err.message : '保存失败，请稍后重试');
     } finally {
       setSaving(false);

@@ -398,6 +398,8 @@ export interface TicketSnapshot {
   status: TicketListStatus;
   /** 仅 status === 'error' 时有值，直接可展示 */
   error: string;
+  /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */
+  conflict: { id: string; message: string } | null;
 }
 
 export interface TicketListStore {
@@ -497,6 +499,8 @@ export function createTicketListStore(
   const sortQuery = () => (sort.length > 0 ? { sorts: toTicketSortsParam(sort) } : {});
   let status: TicketListStatus = source ? 'loading' : 'ready';
   let error = '';
+  // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错
+  let conflict: { id: string; message: string } | null = null;
   // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
   let ticket = 0;
   // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号
@@ -523,6 +527,7 @@ export function createTicketListStore(
         totalItems: total,
         status,
         error,
+        conflict,
       };
     }
     const filtered = filterTickets(list, filter);
@@ -539,6 +544,7 @@ export function createTicketListStore(
       totalItems: list.length,
       status,
       error,
+      conflict,
     };
   };
 
@@ -604,14 +610,21 @@ export function createTicketListStore(
     void load();
   };
 
-  // 远端写成功：清掉上一次的失败提示，界面回到可用状态
+  // 远端写成功：清掉上一次的失败提示与冲突标记，界面回到可用状态
   const okWrite = () => {
     error = '';
+    conflict = null;
     if (status === 'error') status = 'ready';
   };
   // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）
   const failWrite = (cause: unknown): null => {
-    error = cause instanceof Error ? cause.message : String(cause);
+    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话
+    error =
+      cause instanceof HttpError && cause.status === 409
+        ? '这条已被别人改过，请刷新后再改'
+        : cause instanceof Error
+          ? cause.message
+          : String(cause);
     status = 'error';
     emit();
     return null;
@@ -834,6 +847,10 @@ export function createTicketListStore(
           // 带上打开这一行时的版本号：服务端发现被改过回 409，而不是悄悄覆盖别人的改动
           remote = await writer.update(id, input, base.updatedAt);
         } catch (cause) {
+          // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错
+          if (cause instanceof HttpError && cause.status === 409) {
+            conflict = { id, message: cause.message };
+          }
           // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）
           if (source) {
             const undone = remoteRows.findIndex((item) => item.id === id);

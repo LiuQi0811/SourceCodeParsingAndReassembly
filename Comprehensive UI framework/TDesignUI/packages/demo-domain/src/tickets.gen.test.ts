@@ -366,6 +366,16 @@ describe('工单中心领域：列表状态机', () => {
     expect(store.get().result.rows[0].title).toBe(first.title);
     expect(store.get().status).toBe('error');
     expect(store.get().error).toContain('别人改过');
+    // 冲突单独记一笔，页面据此刷新这一条；成功写一次就清掉
+    expect(store.get().conflict).toEqual({ id: first.id, message: '这条已被别人改过' });
+    const fine = createTicketListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+    });
+    await fine.refresh();
+    expect(await fine.updateTicket(first.id, draft)).not.toBeNull();
+    expect(fine.get().conflict).toBeNull();
   });
 
   it('订阅能收到快照，取消后不再收到', () => {

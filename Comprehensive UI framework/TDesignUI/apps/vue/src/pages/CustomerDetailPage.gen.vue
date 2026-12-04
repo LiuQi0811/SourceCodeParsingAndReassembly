@@ -13,7 +13,7 @@ import {
   customerStatusTheme,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { allows, safeBackTarget } from '@tdesignui/shared';
+import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -122,7 +122,7 @@ async function save(input: CustomerInput) {
   saving.value = true;
   saveError.value = '';
   try {
-    const updated = await updateCustomer(current.id, input);
+    const updated = await updateCustomer(current.id, input, current.updatedAt);
     if (!updated) {
       saveError.value = '保存失败，请稍后重试';
       return;
@@ -130,6 +130,12 @@ async function save(input: CustomerInput) {
     closeDialog();
     await load();
   } catch (err) {
+    // 409：打开这一条之后别人先改了——别拿草稿盖别人，重读最新的再让人自己决定
+    if (isHttpError(err) && err.status === 409) {
+      saveError.value = '这条已被别人改过，已刷新为最新；请确认后再改';
+      await load();
+      return;
+    }
     saveError.value = err instanceof Error ? err.message : '保存失败，请稍后重试';
   } finally {
     saving.value = false;
