@@ -21,6 +21,7 @@ import { virtualGroupMembers, virtualMemberById } from './group-roster-seed'
 
 /** 演示默认群主：林嘉禾 */
 const DEFAULT_GROUP_OWNER = 'u_linjiahe'
+import { isOverdue } from './group-due'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -820,6 +821,18 @@ export function restoreGroupMember(convId: string, userId: string) {
 
 export function groupTodosOf(convId: string): QQGroupTodo[] {
 	return qqStore.groupTodos.filter((t) => t.convId === convId)
+}
+
+/** 某群里「别人负责、已逾期、还没催过」的待办数：消息列表挂在群名后面报个数 */
+export function groupUrgentNudgeCount(convId: string): number {
+	return groupTodosOf(convId).filter(
+		(t) =>
+			!!t.assigneeId &&
+			t.assigneeId !== 'me' &&
+			!t.joined &&
+			isOverdue(t.due) &&
+			!(t.remindMap || {})[t.assigneeId]
+	).length
 }
 
 export function addGroupTodo(convId: string, title: string, due: string) {

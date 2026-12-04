@@ -4,6 +4,7 @@
 	import {
 		hasUnreadMention,
 		markConversationRead,
+		groupUrgentNudgeCount,
 		qqStore,
 		hideConversation,
 		removeConversation,
@@ -13,6 +14,10 @@
 	} from '@/qq/store'
 	import { goChatByConversation, goNewGroup, goScan, goSearch, goTab, takeMissingNotice } from '@/qq/router'
 	import type { QQConversation } from '@/qq/types'
+
+	/** 这个群有几件「别人负责、逾期、还没催」的事 */
+	const urgentOf = (conv: QQConversation) =>
+		conv.type === 'group' && !conv.left ? groupUrgentNudgeCount(conv.id) : 0
 
 	const statusBarHeight = ref(0)
 	const showActions = ref(false)
@@ -180,7 +185,8 @@
 									<text v-if="conv.type === 'group' && !conv.left" class="qq-chip">
 										{{ conv.members }}人
 									</text>
-									<text v-if="conv.left" class="conv__left-chip">已退出</text>
+									<text v-if="urgentOf(conv)" class="conv__urgent">超时未催 {{ urgentOf(conv) }}</text>
+					<text v-if="conv.left" class="conv__left-chip">已退出</text>
 									<tn-icon
 										v-if="conv.muted"
 										name="notice-no"
@@ -424,6 +430,18 @@
 		border-radius: 8px;
 		background-color: rgba(250, 81, 81, 0.1);
 		color: #e8706c;
+		font-size: 10px;
+	}
+
+	.conv__urgent {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		height: 16px;
+		padding: 0 6px;
+		border-radius: 8px;
+		background-color: rgba(250, 81, 81, 0.12);
+		color: rgb(250, 81, 81);
 		font-size: 10px;
 	}
 
