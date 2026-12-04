@@ -21,7 +21,7 @@
 			findUserOrNull,
 } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
-	import { dueToday, isOverdue } from '@/qq/group-due'
+	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupTodo } from '@/qq/types'
@@ -169,6 +169,9 @@
 	}
 	/** 还没过点、但今天就要到期的，给一枚橙标，和红标接成一条时间压力 */
 	const todayDueOf = (todo: QQGroupTodo) => !todo.joined && !isOverdue(todo.due) && dueToday(todo.due)
+	/** 明天才到点：比今天的浅一档，只提醒「快到日子了」 */
+	const tomorrowDueOf = (todo: QQGroupTodo) =>
+		!todo.joined && !isOverdue(todo.due) && !dueToday(todo.due) && dueTomorrow(todo.due)
 	/** 指派给我时说「我负责」，说「指派给 我」很别扭 */
 	const assigneeChipOf = (todo: QQGroupTodo | null) => {
 		if (!todo || !todo.assigneeId) return ''
@@ -523,6 +526,9 @@
 						<text v-if="overdueTagOf(todo)" class="todo-card__overdue">{{ overdueTagOf(todo) }}</text>
 						<text v-else-if="todayDueOf(todo)" class="todo-card__overdue todo-card__overdue--today"
 							>今天到期</text
+						>
+						<text v-else-if="tomorrowDueOf(todo)" class="todo-card__overdue todo-card__overdue--tomorrow"
+							>明天到期</text
 						>
 					</view>
 					<view class="todo-card__progress-row">
@@ -1008,6 +1014,11 @@
 		font-size: 9px;
 		color: rgb(250, 81, 81);
 		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.todo-card__overdue--tomorrow {
+		color: rgb(64, 128, 200);
+		background-color: rgba(64, 128, 200, 0.12);
 	}
 
 	.todo-card__overdue--today {

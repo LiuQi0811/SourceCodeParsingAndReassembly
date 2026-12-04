@@ -36,3 +36,13 @@ export function dueToday(due: string): boolean {
 		at.getDate() === now.getDate()
 	)
 }
+
+/** 截止时间是不是明天：今天橙、明天蓝，让压力条往前多看一天 */
+export function dueTomorrow(due: string): boolean {
+	const at = dueDate(due)
+	if (!at) return false
+	const t = new Date(Date.now() + 24 * 3600 * 1000)
+	return (
+		at.getFullYear() === t.getFullYear() && at.getMonth() === t.getMonth() && at.getDate() === t.getDate()
+	)
+}
