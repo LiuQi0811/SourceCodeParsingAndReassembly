@@ -32,14 +32,17 @@
 	const todos = computed(() => groupTodosOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
-	const filter = ref<'all' | 'todo' | 'done' | 'mine' | 'assigned'>('all')
+	const filter = ref<'all' | 'todo' | 'done' | 'mine' | 'assigned' | 'today'>('all')
 	const assignedCount = computed(() => todos.value.filter((t) => t.assigneeId === 'me').length)
+	/** 今天就要到点、还没完成的条数：顶部胶囊和橙标共用一套判定 */
+	const todayCount = computed(() => todos.value.filter((t) => !t.joined && dueToday(t.due)).length)
 	// 「我负责的」只在真的接手过事项时出现，避免空标签占位
 	const tabs = computed(() => [
 		{ key: 'all', label: '全部' },
 		{ key: 'todo', label: '待完成' },
 		{ key: 'done', label: '已完成' },
 		{ key: 'mine', label: '我发起的' },
+		...(todayCount.value ? [{ key: 'today', label: `今天到期 ${todayCount.value}` }] : []),
 		...(assignedCount.value ? [{ key: 'assigned', label: `我负责的 ${assignedCount.value}` }] : []),
 	])
 	const createShow = ref(false)
@@ -76,6 +79,7 @@
 		if (filter.value === 'done') return todos.value.filter((t) => t.joined)
 		if (filter.value === 'mine') return todos.value.filter((t) => t.creatorId === 'me')
 		if (filter.value === 'assigned') return todos.value.filter((t) => t.assigneeId === 'me')
+		if (filter.value === 'today') return todos.value.filter((t) => !t.joined && dueToday(t.due))
 		return todos.value
 	})
 
@@ -439,6 +443,7 @@
 		if (filter.value === 'done') return '还没有完成的待办'
 		if (filter.value === 'mine') return '我还没有发起过待办'
 		if (filter.value === 'todo') return '当前没有待完成的待办'
+		if (filter.value === 'today') return '今天没有要到点的待办'
 		return '群里还没有待办'
 	})
 </script>
