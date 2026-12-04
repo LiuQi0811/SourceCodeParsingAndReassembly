@@ -132,6 +132,17 @@
 	/** 分区里有几件事既超时又没催过，分部标题顺手点出来 */
 	const urgentCount = (section: { rows: TaskRow[] }) =>
 		section.rows.filter((row) => row.overdue && !row.nudged).length
+
+	/** 全页急件总数，hero 副标题按它换口吻 */
+	const urgentTotal = computed(() =>
+		groups.value.reduce((n, section) => n + urgentCount(section), 0)
+	)
+
+	const heroSub = computed(() => {
+		const name = conv.value ? conv.value.name : '当前群'
+		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
+		return `${name} · 催办时你会排在 @ 列表第一位`
+	})
 </script>
 
 <template>
@@ -143,7 +154,7 @@
 				<text class="tasks-hero__num">{{ total }}</text>
 				<text class="tasks-hero__label">项在你手上</text>
 			</view>
-			<text class="tasks-hero__sub">{{ conv ? conv.name : '当前群' }} · 催办时你会排在 @ 列表第一位</text>
+			<text class="tasks-hero__sub">{{ heroSub }}</text>
 		</view>
 
 		<view v-for="section in groups" :key="section.key" class="tasks-group">
