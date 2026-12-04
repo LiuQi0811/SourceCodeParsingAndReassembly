@@ -9,7 +9,8 @@
 		groupMetaOf,
 		knownUsersOf,
 		remindAllNotice,
-		remindNoticeMembers,
+		remindOneMember,
+		markNoticeReminded,
 		toggleNoticeAck,
 		updateGroupNotice,
 	} from '@/qq/store'
@@ -140,23 +141,30 @@
 		return readTab.value === 'unread' && !!remindedAt(user.id)
 	}
 
-	/** 面板里点行尾标签：已读页撤回自己的确认，未读页催办该成员 */
-	function onReaderAction(user: { id: string; name: string }) {
-		if (readTab.value === 'read') revealAck()
-		else remind(user)
-	}
-
-	function remind(user: { id: string; name: string }) {
+	/** 单独提醒某位成员看公告：10 分钟内同一个人不重复 @ */
+	function remindOneNotice(user: { id: string; name: string }) {
 		if (user.id === 'me') {
 			uni.showToast({ title: '自己确认一下就好', icon: 'none' })
 			return
 		}
-		if (!remindNoticeMembers(convId.value, [user.id])) {
+		const out = remindOneMember(convId.value, user.id, '请查看群公告并确认已读。', 'notice')
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
 			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 			return
 		}
+		markNoticeReminded(convId.value, user.id)
 		readOpen.value = false
-		uni.showToast({ title: `${remindedAt(user.id) ? '已再次提醒' : '已在群里 @'}${user.name}`, icon: 'none' })
+		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
+	}
+
+	/** 面板里点行尾标签：已读页撤回自己的确认，未读页催办该成员 */
+	function onReaderAction(user: { id: string; name: string }) {
+		if (readTab.value === 'read') revealAck()
+		else remindOneNotice(user)
 	}
 
 	/** 这版公告是否已经提醒过全体成员 */

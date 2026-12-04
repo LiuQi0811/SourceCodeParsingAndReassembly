@@ -479,6 +479,38 @@ function atMembersInGroup(convId: string, names: string[], sentence: string) {
 	return names.length
 }
 
+/** 单独催办的冷却表：同一群、同一件事、同一个人 10 分钟内只 @ 一次 */
+const remindStamps = new Map<string, number>()
+const REMIND_COOLDOWN_MS = 10 * 60 * 1000
+
+export type RemindOutcome = 'sent' | 'self' | 'repeat' | 'missing'
+
+/**
+ * 单独催一位成员：五个群活动面板共用这一条路径。
+ * topic 用来区分「同一件事」，例如 notice / todo:td1 / vote:gv1 / album:al1 / checkin:2026-12-04。
+ */
+export function remindOneMember(convId: string, userId: string, sentence: string, topic: string): RemindOutcome {
+	if (userId === 'me') return 'self'
+	const user = findUserOrNull(userId)
+	if (!user) return 'missing'
+	const key = `${convId}:${userId}:${topic}`
+	const last = remindStamps.get(key) || 0
+	if (Date.now() - last < REMIND_COOLDOWN_MS) return 'repeat'
+	remindStamps.set(key, Date.now())
+	atMembersInGroup(convId, [user.name], sentence)
+	return 'sent'
+}
+
+/** 记录「某位成员已被提醒看公告」，供已读面板展示「已提醒 HH:mm」 */
+export function markNoticeReminded(convId: string, userId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group' || userId === 'me') return false
+	const user = findUserOrNull(userId)
+	if (!user) return false
+	conv.noticeRemindMap = { ...(conv.noticeRemindMap || {}), [userId]: nowTime() }
+	return true
+}
+
 /** 在群里 @ 指定成员，催他们看群公告 */
 export function remindNoticeMembers(convId: string, userIds: string[]) {
 	const conv = findConversation(convId)

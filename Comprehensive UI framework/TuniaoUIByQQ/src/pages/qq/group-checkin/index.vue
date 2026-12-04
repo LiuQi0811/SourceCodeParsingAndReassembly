@@ -10,6 +10,7 @@
 		groupMetaOf,
 		groupRosterOf,
 		remindCheckinMembers,
+		remindOneMember,
 		shareGroupCheckin,
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
@@ -123,6 +124,25 @@
 		boardOpen.value = true
 	}
 
+	/** 只有「未完成/未投票/未上传/未签到」页的行才有催办按钮 */
+	function memberAction(user: { id: string }) {
+		if (boardTab.value !== 'pending' || user.id === 'me') return ''
+		return '提醒'
+	}
+
+	function remindMember(user: { id: string; name: string }) {
+		const out = remindOneMember(convId.value, user.id, '今天还没打卡，记得来群里签到。', 'checkin:' + new Date().toDateString())
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
+	}
+
 	function remindPendingCheckin() {
 		const count = remindCheckinMembers(convId.value)
 		if (!count) {
@@ -216,10 +236,12 @@
 			"
 			:empty-text="boardTab === 'checked' ? '今天还没有人签到' : '所有成员都已签到'"
 			footer-text="在群里提醒未签到成员"
+			:action-of="memberAction"
 			accent="#FF7A45"
 			@tab-change="boardTab = $event"
 			@close="boardOpen = false"
 			@footer="remindPendingCheckin"
+			@member-action="remindMember"
 		/>
 
 		<!-- 本周 -->
