@@ -95,6 +95,39 @@
 	/** 参与情况面板 */
 	const partOpen = ref(false)
 	const partVote = ref<QQGroupVote | null>(null)
+	/** 点名单里的某个人，看他投给了哪个选项 */
+	const memberCard = ref<{
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		subtitle: string
+		headline: string
+		tone: 'ok' | 'off'
+		lines: { label: string; value: string }[]
+		note: string
+	} | null>(null)
+
+	function openMemberCard(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const vote = partVote.value
+		if (!vote) return
+		const picked = vote.options.find((option) => (option.voters || []).includes(member.id))
+		const reminded = vote.remindMap?.[member.id]
+		const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
+		memberCard.value = {
+			name: member.name,
+			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
+			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
+			subtitle: vote.title,
+			headline: picked ? `投给「${picked.text}」` : '未投票',
+			tone: picked ? 'ok' : 'off',
+			lines: [
+				{ label: '所选项票数', value: picked ? `${picked.votes} 票` : '—' },
+				{ label: '总票数', value: `${total} 票` },
+				{ label: '催办记录', value: reminded ? `已提醒 ${reminded}` : '还没催过' },
+			],
+			note: '投票名单为演示数据，只覆盖名单里出现过的成员',
+		}
+	}
 	const partTab = ref<'voted' | 'pending'>('voted')
 	const roster = computed(() => groupRosterOf(convId.value))
 
@@ -413,12 +446,27 @@
 			@tab-change="partTab = $event === 'pending' ? 'pending' : 'voted'"
 			@footer="remindPendingVoters"
 			@member-action="remindMember"
+			@row-tap="openMemberCard"
 			@close="closePart"
 		>
 			<template #header>
 				<text v-if="partVote" class="vote-part__name">{{ partVote.title }}</text>
 			</template>
 		</qq-roster-sheet>
+
+		<qq-member-sheet
+			v-if="memberCard"
+			:visible="!!memberCard"
+			:name="memberCard.name"
+			:avatar-from="memberCard.avatarFrom"
+			:avatar-to="memberCard.avatarTo"
+			:subtitle="memberCard.subtitle"
+			:headline="memberCard.headline"
+			:tone="memberCard.tone"
+			:lines="memberCard.lines"
+			:note="memberCard.note"
+			@close="memberCard = null"
+		/>
 
 		<!-- 发起投票 -->
 		<view v-if="createShow" class="vote-mask" @tap="closeCreate">

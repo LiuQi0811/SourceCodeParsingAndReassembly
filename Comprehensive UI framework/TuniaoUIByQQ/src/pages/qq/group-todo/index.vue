@@ -76,6 +76,40 @@
 
 	const progressOf = (todo: QQGroupTodo) => Math.min(100, Math.round((todo.doneCount / baseOf(todo)) * 100))
 
+	/** 点名单里的某个人，看他在这条待办上的状态 */
+	const memberCard = ref<{
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		subtitle: string
+		headline: string
+		tone: 'ok' | 'off'
+		lines: { label: string; value: string }[]
+		note: string
+	} | null>(null)
+
+	function openMemberCard(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const todo = detail.value
+		if (!todo) return
+		const doneIds = todo.doneIds || []
+		const done = member.id === 'me' ? todo.joined : doneIds.includes(member.id)
+		const reminded = todo.remindMap?.[member.id]
+		memberCard.value = {
+			name: member.name,
+			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
+			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
+			subtitle: todo.title,
+			headline: done ? '已完成' : '未完成',
+			tone: done ? 'ok' : 'off',
+			lines: [
+				{ label: '截止时间', value: todo.due },
+				{ label: '群进度', value: `${todo.doneCount} / ${baseOf(todo)} 人（${progressOf(todo)}%）` },
+				{ label: '催办记录', value: reminded ? `已提醒 ${reminded}` : '还没催过' },
+			],
+			note: '完成名单为演示数据，只覆盖名单里出现过的成员',
+		}
+	}
+
 	/** 待办详情面板：完成 / 未完成名单 */
 	const detail = ref<QQGroupTodo | null>(null)
 	const detailTab = ref<'done' | 'pending'>('done')
@@ -372,6 +406,7 @@
 			@tab-change="detailTab = $event === 'pending' ? 'pending' : 'done'"
 			@footer="remindPending"
 			@member-action="remindMember"
+			@row-tap="openMemberCard"
 			@close="closeDetail"
 		>
 			<template #header>
@@ -387,6 +422,20 @@
 				</template>
 			</template>
 		</qq-roster-sheet>
+
+		<qq-member-sheet
+			v-if="memberCard"
+			:visible="!!memberCard"
+			:name="memberCard.name"
+			:avatar-from="memberCard.avatarFrom"
+			:avatar-to="memberCard.avatarTo"
+			:subtitle="memberCard.subtitle"
+			:headline="memberCard.headline"
+			:tone="memberCard.tone"
+			:lines="memberCard.lines"
+			:note="memberCard.note"
+			@close="memberCard = null"
+		/>
 
 		<!-- 新建待办 -->
 		<view v-if="createShow" class="todo-mask" @tap="closeCreate">

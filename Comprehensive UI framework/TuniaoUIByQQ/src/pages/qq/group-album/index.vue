@@ -101,6 +101,39 @@
 	const peopleOpen = ref(false)
 	const peopleTab = ref<'uploaded' | 'pending'>('uploaded')
 	const roster = computed(() => groupRosterOf(convId.value))
+	/** 点名单里的某个人，看他这本相册传没传 */
+	const memberCard = ref<{
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		subtitle: string
+		headline: string
+		tone: 'ok' | 'off'
+		lines: { label: string; value: string }[]
+		note: string
+	} | null>(null)
+
+	function openMemberCard(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const album = active.value
+		if (!album) return
+		const uploaded = (album.uploaders || []).includes(member.id)
+		const reminded = album.remindMap?.[member.id]
+		memberCard.value = {
+			name: member.name,
+			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
+			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
+			subtitle: `相册「${album.name}」`,
+			headline: uploaded ? '已上传' : '未上传',
+			tone: uploaded ? 'ok' : 'off',
+			lines: [
+				{ label: '相册照片', value: `${album.photos.length} 张` },
+				{ label: '上传人数', value: `${uploadedCount.value} 人` },
+				{ label: '催办记录', value: reminded ? `已提醒 ${reminded}` : '还没催过' },
+			],
+			note: '上传名单为演示数据，只覆盖名单里出现过的成员',
+		}
+	}
+
 	const uploadedIds = computed(() => new Set(active.value?.uploaders || []))
 	const uploadedMembers = computed(() => roster.value.filter((user) => uploadedIds.value.has(user.id)))
 	const pendingMembers = computed(() => roster.value.filter((user) => !uploadedIds.value.has(user.id)))
@@ -311,6 +344,21 @@
 			@close="peopleOpen = false"
 			@footer="remindUploaders"
 			@member-action="remindMember"
+			@row-tap="openMemberCard"
+		/>
+
+		<qq-member-sheet
+			v-if="memberCard"
+			:visible="!!memberCard"
+			:name="memberCard.name"
+			:avatar-from="memberCard.avatarFrom"
+			:avatar-to="memberCard.avatarTo"
+			:subtitle="memberCard.subtitle"
+			:headline="memberCard.headline"
+			:tone="memberCard.tone"
+			:lines="memberCard.lines"
+			:note="memberCard.note"
+			@close="memberCard = null"
 		/>
 
 		<!-- 新建相册 -->
