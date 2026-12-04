@@ -175,6 +175,43 @@
 		else remindOneNotice(user)
 	}
 
+	/** 面板里点某一行看小档案：已读的人看「什么时候确认的」，没读的人看催过几次 */
+	const memberCard = ref<{
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		subtitle: string
+		headline: string
+		tone: 'ok' | 'off'
+		lines: { label: string; value: string }[]
+		note: string
+	} | null>(null)
+
+	function openMemberCard(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const read = readMemberIds.value.includes(member.id)
+		const at = remindedAt(member.id)
+		const mine = member.id === 'me'
+		memberCard.value = {
+			name: member.name,
+			avatarFrom: mine ? '#12B7F5' : member.avatarFrom,
+			avatarTo: mine ? '#4776E6' : member.avatarTo,
+			subtitle: '群公告',
+			headline: read ? '已确认已读' : '还没确认',
+			tone: read ? 'ok' : 'off',
+			lines: [
+				{ label: '公告已读', value: `${readCount.value} / ${total.value} 人` },
+				...(mine
+					? [{ label: '我的操作', value: acknowledged.value ? '已点「我已知晓」' : '还没点「我已知晓」' }]
+					: []),
+				{ label: '催办记录', value: at ? `已提醒 ${at}` : '还没催过' },
+			],
+			note: mine
+				? '本人的已读状态来自公告页底部「我已知晓」，切页后不再可撤回'
+				: '已读名单为演示数据，只覆盖名单里出现过的成员',
+		}
+	}
+
+
 	/** 这版公告是否已经提醒过全体成员 */
 	const reminded = computed(() =>
 		conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
@@ -410,7 +447,22 @@
 			@member-action="onReaderAction"
 			@footer="remindUnreadInGroup"
 			@alt="remindAllInGroup"
+			@row-tap="openMemberCard"
 			@close="readOpen = false"
+		/>
+
+		<qq-member-sheet
+			v-if="memberCard"
+			:visible="!!memberCard"
+			:name="memberCard.name"
+			:avatar-from="memberCard.avatarFrom"
+			:avatar-to="memberCard.avatarTo"
+			:subtitle="memberCard.subtitle"
+			:headline="memberCard.headline"
+			:tone="memberCard.tone"
+			:lines="memberCard.lines"
+			:note="memberCard.note"
+			@close="memberCard = null"
 		/>
 
 		<view class="notice-footer">
