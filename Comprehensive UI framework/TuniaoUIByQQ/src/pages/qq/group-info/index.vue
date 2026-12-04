@@ -85,6 +85,52 @@
 	const checkedToday = computed(() => groupCheckinTodayCount(convId.value))
 	const checkin = computed(() => groupCheckinOf(convId.value))
 
+	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
+	const owners = computed(() => {
+		const nameOf = (id: string) => (id === 'me' ? '我' : findUserOrNull(id)?.name || '')
+		const rows: { key: string; label: string; names: string; go: () => void }[] = []
+		const todos = groupTodosOf(convId.value).filter((t) => t.assigneeId && !t.joined)
+		if (todos.length) {
+			const names = [...new Set(todos.map((t) => nameOf(t.assigneeId!)))]
+			rows.push({
+				key: 'todo',
+				label: '群待办',
+				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
+				go: () => goGroupTodo(convId.value),
+			})
+		}
+		const votes = groupVotesOf(convId.value).filter((v) => v.assigneeId && !v.closed)
+		if (votes.length) {
+			const names = [...new Set(votes.map((v) => nameOf(v.assigneeId!)))]
+			rows.push({
+				key: 'vote',
+				label: '群投票',
+				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
+				go: () => goGroupVote(convId.value),
+			})
+		}
+		const albums = groupAlbumsOf(convId.value).filter((a) => a.assigneeId)
+		if (albums.length) {
+			const names = [...new Set(albums.map((a) => nameOf(a.assigneeId!)))]
+			rows.push({
+				key: 'album',
+				label: '群相册',
+				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
+				go: () => goGroupAlbum(convId.value),
+			})
+		}
+		const checkinOwner = groupCheckinOf(convId.value).assigneeId
+		if (checkinOwner) {
+			rows.push({
+				key: 'checkin',
+				label: '今日签到',
+				names: `${nameOf(checkinOwner)} 负责`,
+				go: () => goGroupCheckin(convId.value),
+			})
+		}
+		return rows
+	})
+
 	function onTodo() {
 		goGroupTodo(convId.value)
 	}
@@ -321,6 +367,19 @@
 			</view>
 		</view>
 
+		<!-- 谁在负责 -->
+		<view v-if="owners.length" class="group-card">
+			<view class="group-card__head">
+				<text class="group-card__title">谁在负责</text>
+				<text class="group-card__hint">指派后催办先 @ 他</text>
+			</view>
+			<view v-for="row in owners" :key="row.key" class="group-cell" @tap="row.go">
+				<text class="group-cell__label">{{ row.label }}</text>
+				<text class="group-cell__value">{{ row.names }}</text>
+				<tn-icon name="right" size="13px" color="#C9CDD4" />
+			</view>
+		</view>
+
 		<!-- 群设置 -->
 		<view class="group-card">
 			<view class="group-cell" @tap="onGroupManage">
@@ -483,6 +542,12 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--qq-text);
+	}
+
+	.group-card__hint {
+		margin-left: auto;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
 	}
 
 	.group-card__extra {
