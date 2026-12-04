@@ -876,6 +876,7 @@ export function assignGroupTodo(convId: string, todoId: string, userId: string) 
 export function clearGroupTodoAssignee(convId: string, todoId: string) {
 	const todo = qqStore.groupTodos.find((item) => item.id === todoId)
 	if (!todo || !todo.assigneeId) return false
+	const prevName = todo.assigneeId === 'me' ? '' : findUserOrNull(todo.assigneeId)?.name || ''
 	delete todo.assigneeId
 	todo.assigneeLog = [...(todo.assigneeLog || []), { userId: '', at: nowTime() }]
 	appendMessage(convId, {
@@ -883,7 +884,7 @@ export function clearGroupTodoAssignee(convId: string, todoId: string) {
 		convId,
 		senderId: 'system',
 		type: 'system',
-		text: '你取消了这条待办的指派',
+		text: prevName ? `你解除了 ${prevName} 的待办负责人` : '你自己不再负责这条待办',
 		time: nowTime(),
 	})
 	return true
@@ -1158,6 +1159,7 @@ export function assignGroupVote(convId: string, voteId: string, userId: string) 
 export function clearGroupVoteAssignee(convId: string, voteId: string) {
 	const vote = qqStore.groupVotes.find((item) => item.id === voteId)
 	if (!vote || !vote.assigneeId) return false
+	const prevName = vote.assigneeId === 'me' ? '' : findUserOrNull(vote.assigneeId)?.name || ''
 	delete vote.assigneeId
 	vote.assigneeLog = [...(vote.assigneeLog || []), { userId: '', at: nowTime() }]
 	appendMessage(convId, {
@@ -1165,7 +1167,7 @@ export function clearGroupVoteAssignee(convId: string, voteId: string) {
 		convId,
 		senderId: 'system',
 		type: 'system',
-		text: '你取消了这条投票的指派',
+		text: prevName ? `你解除了 ${prevName} 的投票负责人` : '你自己不再负责这个投票',
 		time: nowTime(),
 	})
 	return true
@@ -1279,6 +1281,7 @@ export function assignGroupAlbum(convId: string, albumId: string, userId: string
 export function clearGroupAlbumAssignee(convId: string, albumId: string) {
 	const album = qqStore.groupAlbums.find((item) => item.id === albumId)
 	if (!album || !album.assigneeId) return false
+	const prevName = album.assigneeId === 'me' ? '' : findUserOrNull(album.assigneeId)?.name || ''
 	delete album.assigneeId
 	album.assigneeLog = [...(album.assigneeLog || []), { userId: '', at: nowTime() }]
 	appendMessage(convId, {
@@ -1286,7 +1289,7 @@ export function clearGroupAlbumAssignee(convId: string, albumId: string) {
 		convId,
 		senderId: 'system',
 		type: 'system',
-		text: '你取消了这本相册的指派',
+		text: prevName ? `你解除了 ${prevName} 的相册负责人` : '你自己不再负责这本相册',
 		time: nowTime(),
 	})
 	return true
@@ -1433,6 +1436,7 @@ export function clearGroupCheckinAssignee(convId: string) {
 	if (!conv || conv.left) return false
 	const state = ensureGroupCheckin(convId)
 	if (!state.assigneeId) return false
+	const prevName = state.assigneeId === 'me' ? '' : findUserOrNull(state.assigneeId)?.name || ''
 	state.assigneeId = ''
 	state.assigneeLog = [...(state.assigneeLog || []), { userId: '', at: nowTime() }]
 	appendMessage(convId, {
@@ -1440,7 +1444,7 @@ export function clearGroupCheckinAssignee(convId: string) {
 		convId,
 		senderId: 'system',
 		type: 'system',
-		text: '你取消了今日签到的负责人',
+		text: prevName ? `你解除了 ${prevName} 的签到负责人` : '你自己不再负责今天的签到',
 		time: nowTime(),
 	})
 	return true
