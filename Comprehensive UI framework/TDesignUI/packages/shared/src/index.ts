@@ -13,4 +13,5 @@ export * from './date';
 export * from './csv';
 export * from './nav';
 export * from './columnView';
+export * from './sort';
 export * from './preferences';

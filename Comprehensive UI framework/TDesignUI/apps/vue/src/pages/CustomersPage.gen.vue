@@ -46,6 +46,7 @@ import {
   readColumnView,
   readPersisted,
   readRemotePreference,
+  sanitizeSorts,
   toColumnView,
   toColumnViewQuery,
   toCsv,
@@ -251,6 +252,20 @@ const isWidthMap = (value: unknown): value is Record<string, number> =>
   !Array.isArray(value) &&
   Object.values(value).every((item) => isColumnWidth(item));
 const columnKeys = computed(() => allColumns.value.map((column) => column.key));
+// 读权限把整列摘掉之后，链接里遗留的排序也不能再认：列都看不见，按它排只是自欺
+// （immediate 一次，之后列集合随权限刷新变化时再收一次）
+watch(
+  () => columnKeys.value.join('|'),
+  () => {
+    const current = snapshot.value;
+    const kept = sanitizeSorts(current.sort, columnKeys.value);
+    if (kept.length !== current.sort.length) {
+      store.restore({ ...urlStateOf(current), sorts: kept });
+    }
+  },
+  { immediate: true },
+);
+
 // 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
 const storedView: ColumnView = {
   hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],

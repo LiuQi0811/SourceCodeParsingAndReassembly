@@ -47,6 +47,7 @@ import {
   readColumnView,
   readPersisted,
   readRemotePreference,
+  sanitizeSorts,
   toColumnView,
   toColumnViewQuery,
   toCsv,
@@ -258,6 +259,16 @@ export default function CustomersPage({
     !Array.isArray(value) &&
     Object.values(value).every((item) => isColumnWidth(item));
   const columnKeys = allColumns.map((column) => column.key);
+  // 读权限把整列摘掉之后，链接里遗留的排序也不能再认（列都看不见，按它排只是自欺）
+  const columnSignature = columnKeys.join('|');
+  useEffect(() => {
+    const current = store.get();
+    const allowed = columnSignature === '' ? [] : columnSignature.split('|');
+    const kept = sanitizeSorts(current.sort, allowed);
+    if (kept.length === current.sort.length) return;
+    store.restore({ ...urlStateOf(current), sorts: kept });
+  }, [columnSignature, store]);
+
   // 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
   const storedView: ColumnView = {
     hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],

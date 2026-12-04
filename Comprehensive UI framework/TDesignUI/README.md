@@ -343,7 +343,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 - 假后端：`GET /me/preferences/<key>` 有则 `200 { version, value }`、无则 `404`；`PUT` 同一路径存进按 `userId` 分开的 `Map`，`DELETE` 清掉。**只要求登录，不看集合写权限**——视图是「我的读偏好」，不是改业务数据，`viewer` 也该能存自己的列。
 - 远端偏好只在挂载时拉一次，不订阅、不轮询：它是「上次的视角」，不是实时数据。
 
-实测：Vue（admin）取消勾选「处理备注」→ URL 变 `?hide=note`、mock 落一条 `PUT /me/preferences/column-view%3Atickets`；把 `localStorage` 的 `tds-*` 全清掉、连 `tds-auth` 一起清、重新登录 admin → 列设置仍是 `10/11`，而本地已经**没有任何** `tds-columns` 记录，来源只剩服务端。`viewer` 登录看到默认 `11/11`（自己没存过），勾掉「负责人」也能保存（`PUT` 200，不带 `tickets:write` 权限），刷新后保持 `10/11`。React（admin）：清空本地存储后打开 `/tickets`，直接是 `9/11`（`note` + `owner`）——正是 Vue 那边存下的同一份账号偏好，跨框架、跨端一致；带 `?hide=...` 的链接依然链接优先。单测新增 7 条（偏好读写 4 条：有后端取值 / 版本不符·结构不对·404 都当没存过 / 写失败不抛 / 没后端零请求；列视图还原 3 条：未知列坏宽度、结构不对返 null、偏好键按业务分开）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（426 用例，23 个 test 文件），两端 dev 模块 `200`。
+实测：Vue（admin）取消勾选「处理备注」→ URL 变 `?hide=note`、mock 落一条 `PUT /me/preferences/column-view%3Atickets`；把 `localStorage` 的 `tds-*` 全清掉、连 `tds-auth` 一起清、重新登录 admin → 列设置仍是 `10/11`，而本地已经**没有任何** `tds-columns` 记录，来源只剩服务端。`viewer` 登录看到默认 `11/11`（自己没存过），勾掉「负责人」也能保存（`PUT` 200，不带 `tickets:write` 权限），刷新后保持 `10/11`。React（admin）：清空本地存储后打开 `/tickets`，直接是 `9/11`（`note` + `owner`）——正是 Vue 那边存下的同一份账号偏好，跨框架、跨端一致；带 `?hide=...` 的链接依然链接优先。单测新增 7 条（偏好读写 4 条：有后端取值 / 版本不符·结构不对·404 都当没存过 / 写失败不抛 / 没后端零请求；列视图还原 3 条：未知列坏宽度、结构不对返 null、偏好键按业务分开）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（426 用例，24 个 test 文件），两端 dev 模块 `200`。
 
 边界：偏好只跟账号，不跟角色也不跟设备——同一账号在两台机器上是同一份；改结构靠 `version` 丢弃旧值（不是迁移）；不做实时同步，另一台机器改了要刷新才拿到；后端不支持 `/me/preferences/:key` 时静默失败、退回本机，不会提示「同步未开启」；偏好体不做大小限制，真存大对象得在网关层限。「恢复默认」与同步状态见下一节。
 
@@ -356,7 +356,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 - 恢复默认做三件事：清本机三键（`tds-columns` / `tds-column-order` / `tds-col-widths`，用 `clearPersisted` 一次清三个）、`DELETE /me/preferences/<key>`（新增 `clearRemotePreference`，失败只返回 `false` 不抛）、把视图套回默认（`hidden: []` + spec 原序 + 无列宽）。因为「只写非默认值」，URL 上的 `hide` / `cols` / `widths` 会随这次写回自动消失，不必手动删参数。
 - 恢复默认只动列设置：筛选、排序、页码、勾选都保持原样——「把表摆回原样」和「重新筛一遍」是两件事。
 
-实测：Vue（viewer）勾掉「处理备注」→ 面板立刻出现「已同步到账号」、mock 落 `PUT`；点「恢复默认」→ 列数回到 `11/11`、URL 从 `?hide=owner,note` 变回干净、提示「恢复默认 · 账号已同步」，mock 收到 `DELETE`，随后 `GET /me/preferences/column-view%3Atickets` 回 `404`。React（admin）同样：勾掉「工时档」→「已同步到账号」，点恢复默认 → `11/11`、URL 干净、「恢复默认 · 账号已同步」。单测新增 5 条（shared：`DELETE` 发出且 204 算成功、404 返 `false`、没后端零请求；ui-kit 两端各 2 条：只回传一次 reset、hint 文案与按钮渲染、不传 hint 时不渲染空 span），四道门禁与 `build:all` 全绿（431 用例，23 个 test 文件）。
+实测：Vue（viewer）勾掉「处理备注」→ 面板立刻出现「已同步到账号」、mock 落 `PUT`；点「恢复默认」→ 列数回到 `11/11`、URL 从 `?hide=owner,note` 变回干净、提示「恢复默认 · 账号已同步」，mock 收到 `DELETE`，随后 `GET /me/preferences/column-view%3Atickets` 回 `404`。React（admin）同样：勾掉「工时档」→「已同步到账号」，点恢复默认 → `11/11`、URL 干净、「恢复默认 · 账号已同步」。单测新增 5 条（shared：`DELETE` 发出且 204 算成功、404 返 `false`、没后端零请求；ui-kit 两端各 2 条：只回传一次 reset、hint 文案与按钮渲染、不传 hint 时不渲染空 span），四道门禁与 `build:all` 全绿（431 用例，24 个 test 文件）。
 
 边界：`DELETE` 失败时本机已经回到默认，但远端旧值还在，下次登录会盖回来（下次拖列又会覆盖它，属于可接受的取舍）；「账号已同步」只代表这一次请求成功，不保证另一台机器的页面已经刷新；恢复默认不碰筛选/排序/页码/勾选，也不重置每页条数；按钮点了没有二次确认——它只是视图，业务数据一条没动。
 
@@ -370,7 +370,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 - 表单弹层自己判权限：`const auth = useAuth()` + `readonly: !allows(auth, 'tickets:note')`。**值为 `undefined` 的字段不生成这一行**，所以没设门槛的业务，生成物里连 `allows` / `useAuth` 的 import 都不会出现（否则 lint 直接报未使用）。
 - 假后端兜第二层：`collections.tickets.fieldPermissions = { note: 'tickets:note' }`，更新（`PUT` / `PATCH /:id`）时**只拦真的改了值的字段**——表单会把只读字段原样一起提交，值没变就不算改，这样「改标题」不会被「备注没权限」误伤。新增 `editor / editor` 账号（`tickets:read` + `tickets:write` + `customers:read`，独缺 `tickets:note`）专门用来演示这一档。
 
-实测：`editor` 登录 Vue，打开工单详情 →「编辑工单」，「处理备注」的 `textarea.disabled === true`、其余五个控件可编辑；改标题保存 → 详情页标题立即更新、`note` 原样保留、mock 只收一次请求。React 同一操作 `textarea.disabled === true`，`admin` 登录则是 `false`（权限差一档，同一份生成代码两种行为）。API 直连：`editor` 的 `PATCH /tickets/T-1 { note }` → `403 { message: '没有改「处理备注」的权限（需要 tickets:note）' }`；`PUT` 带原值 `note` + 新 `title` → `200`；`admin` 改 `note` → `200`；`viewer` 改 `title` → `403`（还是按钮级那道门）。单测新增 4 条（两端 ui-kit 各 1 条 readonly 渲染 + 标签点击不发事件；两个业务各 1 条权限表只含声明字段），四道门禁与 `build:all` 全绿（435 用例，23 个 test 文件）。
+实测：`editor` 登录 Vue，打开工单详情 →「编辑工单」，「处理备注」的 `textarea.disabled === true`、其余五个控件可编辑；改标题保存 → 详情页标题立即更新、`note` 原样保留、mock 只收一次请求。React 同一操作 `textarea.disabled === true`，`admin` 登录则是 `false`（权限差一档，同一份生成代码两种行为）。API 直连：`editor` 的 `PATCH /tickets/T-1 { note }` → `403 { message: '没有改「处理备注」的权限（需要 tickets:note）' }`；`PUT` 带原值 `note` + 新 `title` → `200`；`admin` 改 `note` → `200`；`viewer` 改 `title` → `403`（还是按钮级那道门）。单测新增 4 条（两端 ui-kit 各 1 条 readonly 渲染 + 标签点击不发事件；两个业务各 1 条权限表只含声明字段），四道门禁与 `build:all` 全绿（435 用例，24 个 test 文件）。
 
 边界：这里只管「可见但不可改」；字段级**读**权限是另一档，见下一节；`readonly` 只是界面约束，能绕过 UI 说明不了什么，真正的门在服务端（`note` 一改就 403）；新建路径不校验字段权限（空值提交等于没写，`editor` 新建时 `note` 留空即可）；批次 `PATCH` 只开放枚举字段，`note` 是文本字段，天然不在那条路径上。
 
@@ -384,9 +384,21 @@ const extraColumns: ListColumn<TicketItem>[] = [
 - 假后端：`collections.customers.fieldReadPermissions = { creditLimit: 'customers:credit' }`，列表、详情、导出、写回四条出参路径统一按 `permissions` 剥字段。`admin` 补了 `customers:credit`，`editor` / `viewer` 拿到的 JSON 里根本没有这个键。
 - 没声明读权限的业务，生成物**一个字都不变**（不生成过滤段、不多引 `allows` / `useAuth`），避免为了一个还没人用的能力把两份代码都写脏。
 
-实测：`editor` 登录，Vue / React 客户列表列设置都是 `8/8`（客户名、负责人、等级、状态、签约日期、备注、更新 + 编号），表头没有「授信额度（元）」；详情页该行显示「无权查看」，其余字段照旧。`admin` 同一页面是 9 列、详情显示 `2,000,000`。API 直连：`editor` 的 `GET /customers/C-1001`、`GET /customers`、`GET /customers/export` 三处回包都没有 `creditLimit` 键，`admin` 三处都有。单测新增 2 条（两个业务各 1 条：读权限表只含声明 `access.read` 的字段），四道门禁与 `build:all` 全绿（437 用例，23 个 test 文件）。
+实测：`editor` 登录，Vue / React 客户列表列设置都是 `8/8`（客户名、负责人、等级、状态、签约日期、备注、更新 + 编号），表头没有「授信额度（元）」；详情页该行显示「无权查看」，其余字段照旧。`admin` 同一页面是 9 列、详情显示 `2,000,000`。API 直连：`editor` 的 `GET /customers/C-1001`、`GET /customers`、`GET /customers/export` 三处回包都没有 `creditLimit` 键，`admin` 三处都有。单测新增 2 条（两个业务各 1 条：读权限表只含声明 `access.read` 的字段），四道门禁与 `build:all` 全绿（437 用例，24 个 test 文件）。
 
-边界：权限是**登录时就定下来的**（`permissions` 随会话落盘），后台改了角色不会自己变——怎么在会话里重新拿一次，见下一节；读权限只影响展示与出参，**排序 / 筛选仍能按这个字段的 key 发请求**（服务端照做，只是回包不带值），真要连「能不能按它排」都管，得在校验 URL 那一层再挡一道；读权限不参与表单校验（`editor` 本来就没有 `customers:write`，连弹层都打不开；将来若有「能写不能读」的账号，表单里的必填项会拿不到初值，需要在 spec 里禁止这种组合，目前靠人守）；导出仍是服务端出 JSON、前端拼 CSV，所以「没权限就不给这一列」只在前端生效一次，服务端并不生成文件。
+边界：权限是**登录时就定下来的**（`permissions` 随会话落盘），后台改了角色不会自己变——怎么在会话里重新拿一次，见下面几节；读权限只影响展示与出参，排序这一层后来也补了（见下一小节）；读权限不参与表单校验（`editor` 本来就没有 `customers:write`，连弹层都打不开；将来若有「能写不能读」的账号，表单里的必填项会拿不到初值，需要在 spec 里禁止这种组合，目前靠人守）；导出仍是服务端出 JSON、前端拼 CSV，所以「没权限就不给这一列」只在前端生效一次，服务端并不生成文件。
+
+### 列都看不见了，就别拿它排
+
+上面那节只解决了「列被摘掉」，但列表状态还活在 URL 里：`?sort=creditLimit` 这种链接照样能被打开，store 会老老实实带着它发请求、再写回链接——列根本不显示，排序却一直挂着，既自欺也给服务端递了个没意义的参数。
+
+- shared 加一个纯函数 `sanitizeSorts(sorts, allowedKeys)`：只留 key 还在可见列里的排序项，订单不变、不认识业务。三条单测（过滤 / 空 list / 全可见原样）。
+- 生成的两端列表页：`columnKeys` 一变（挂载、权限刷新）就把 store 里不在可见列上的排序摘掉并重新 `restore`，链接里的 `sort` 随之被清掉；没有读权限声明的业务（tickets）不生成这段。
+- 假后端：列表与导出的排序参数都先过一遍 `sortableParams()`，按 `fieldReadPermissions` 剔掉无权字段——自己拼链接也排不了。这一层是兼容后端：就算前端漏了，排序结果也不会被看不见的字段左右。
+
+实测：`editor` 打开 `/customers?sort=creditLimit`，首帧发出 `GET /customers?...&sorts=creditLimit:asc`（服务端已忽略），随后 URL 被清成 `/customers`、重新发一次不带 `sorts` 的请求，列设置仍是 `8/8`、没有授信额度；`admin` 同一个链接正常按额度升序（`C-1003:120000、C-1005:300000、C-1006:450000`）。
+
+边界：进页首帧仍会先按链接发一次（带着隐藏排序），服务端已经不认，随后状态被清；UI 里本来就点不到这种排序（列不存在），这挡的是手拼链接与旧收藏夹里的历史链接；`hide` / `cols` / `widths` 这些列参数在更早的列设置里已经按 `columnKeys` 过滤过，不在这里重复。
 
 ### 权限刷新：改角色不用重登
 
@@ -398,7 +410,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 - **值也得重拉**：刚拿到读权限时，旧回包里没有那个字段（服务端按老权限剥过），只放开列只会得到一排空白。生成的列表页监听 `permissions` 签名，一变就 `store.refresh()`；详情页把签名放进加载 effect 的依赖里，重新 `GET` 这一条。没声明读权限的业务（tickets）不生成这段，生成物零变化。
 - 假后端：`POST /auth/demo-role { role }`，只换自己的角色与权限、token 不变。真实系统里角色是后台改的，这里只是给「刷新」一个变化来源；角色权限单独一份 `rolePermissions` 常量，否则「改成 admin 再改回 editor」会读到已经被改脏的自己。
 
-实测：Vue 端 `editor` 进客户列表是 8 列 → 点「刷新权限」得到「权限已更新 · 3 项」→ 后台改成 admin 再点，9 列出现，且 C-1001 的授信显示 `2,000,000`（不是空列，说明数据确实重拉过）→ 详情页从「无权查看」变成 `2,000,000`；再改回 editor 点一次，列与「无权查看」立刻回来。React 端反向走一遍：admin 9 列 → 降成 editor 刷新落到 8 列 → 提回 admin 刷新回到 9 列，详情里 `0` 变回 `2,000,000`。两端全程没退出登录、没刷新页面。单测新增 4 条（shared 刷新会话 2 条 + 两端壳按钮各 1 条），四道门禁与 `build:all` 全绿（441 用例，23 个 test 文件）。
+实测：Vue 端 `editor` 进客户列表是 8 列 → 点「刷新权限」得到「权限已更新 · 3 项」→ 后台改成 admin 再点，9 列出现，且 C-1001 的授信显示 `2,000,000`（不是空列，说明数据确实重拉过）→ 详情页从「无权查看」变成 `2,000,000`；再改回 editor 点一次，列与「无权查看」立刻回来。React 端反向走一遍：admin 9 列 → 降成 editor 刷新落到 8 列 → 提回 admin 刷新回到 9 列，详情里 `0` 变回 `2,000,000`。两端全程没退出登录、没刷新页面。单测新增 4 条（shared 刷新会话 2 条 + 两端壳按钮各 1 条），四道门禁与 `build:all` 全绿（441 用例，24 个 test 文件）。
 
 边界：刷新只解决「本地快照过期」，服务端到底改没改仍然是后台的事；网络断了就保持旧值，按钮的失败提示会写明原因；刷新不重排列表状态（筛选、排序、分页都还在），只重拉当前一页；**本地权限过期、服务端已经剥了字段时，数字字段会被客户端映射成 `0`**（`asNumber(undefined)` 的既有行为，列/详情会显示 `0` 而不是「无权查看」）——点一次「刷新权限」让本地与服务端对齐，列直接消失、详情回到「无权查看」，这也是这个按钮存在的意义。
 
@@ -857,18 +869,18 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1079 | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1091 | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2899 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2118 | props 契约单一来源，渲染各写一份 |
-| 单测（23 个 test 文件，441 个用例：领域 + 两端组件 + 生成物）                                                                                       | 5010 | 只测 packages，两端共用          |
+| 单测（24 个 test 文件，444 个用例：领域 + 两端组件 + 生成物）                                                                                       | 5035 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 760  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2499 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2538 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2513 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2548 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5442 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）7091 行 + 5010 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5466 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）7103 行 + 5010 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 106 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 88 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 

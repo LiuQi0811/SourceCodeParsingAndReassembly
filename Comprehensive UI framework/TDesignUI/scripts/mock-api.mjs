@@ -429,10 +429,28 @@ const server = createServer(async (req, res) => {
     return copy;
   };
 
+  // 读权限字段不参与排序：前端会先把这种排序从状态里摘掉，这里再兜一层——
+  // 就算有人自己拼链接，排序的次序本身也不该由看不见的字段决定
+  const sortableParams = () => {
+    const hidden = Object.keys(config.fieldReadPermissions ?? {}).filter(
+      (key) => !user.permissions.includes(config.fieldReadPermissions[key]),
+    );
+    if (hidden.length === 0) return url.searchParams;
+    const copy = new URLSearchParams(url.searchParams);
+    const kept = (copy.get('sorts') ?? '')
+      .split(',')
+      .filter((part) => part && !hidden.includes(part.split(':')[0]));
+    if (kept.length > 0) copy.set('sorts', kept.join(','));
+    else copy.delete('sorts');
+    const single = copy.get('sort') ?? '';
+    if (single && hidden.includes(single)) copy.delete('sort');
+    return copy;
+  };
+
   // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行（前端仍用自己的列定义拼 CSV）
   if (req.method === 'GET' && id === 'export') {
     const filtered = filterRows(config, store.rows, url.searchParams);
-    const sorted = sortRows(filtered, url.searchParams);
+    const sorted = sortRows(filtered, sortableParams());
     return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
   }
 
@@ -440,7 +458,7 @@ const server = createServer(async (req, res) => {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
     const filtered = filterRows(config, store.rows, url.searchParams);
     // 排序在分页之前：客户端翻到第 2 页看到的仍是全局升序，而不是「每页内部排一下」
-    const sorted = sortRows(filtered, url.searchParams);
+    const sorted = sortRows(filtered, sortableParams());
     const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || sorted.length || 10);
     const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
     const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), totalPages);

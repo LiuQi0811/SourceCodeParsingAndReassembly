@@ -253,6 +253,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     !Array.isArray(value) &&
     Object.values(value).every((item) => isColumnWidth(item));
   const columnKeys = allColumns.map((column) => column.key);
+
   // 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
   const storedView: ColumnView = {
     hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
