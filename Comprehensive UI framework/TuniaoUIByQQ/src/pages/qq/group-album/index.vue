@@ -3,8 +3,11 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 	addPhotoToAlbum,
+	assignGroupAlbum,
+	clearGroupAlbumAssignee,
 	createGroupAlbum,
 	findConversation,
+	findUserOrNull,
 	groupAlbumsOf,
 	groupRosterOf,
 	coolingRemindIds,
@@ -144,7 +147,85 @@
 
 	const uploadedIds = computed(() => new Set(active.value?.uploaders || []))
 	const uploadedMembers = computed(() => roster.value.filter((user) => uploadedIds.value.has(user.id)))
-	const pendingMembers = computed(() => roster.value.filter((user) => !uploadedIds.value.has(user.id)))
+	const pendingMembers = computed(() => {
+		const pending = roster.value.filter((user) => !uploadedIds.value.has(user.id))
+		const assigneeId = active.value?.assigneeId
+		if (!assigneeId) return pending
+		// 负责人置顶，未上传名单里先看到他
+		return [
+			...pending.filter((user) => user.id === assigneeId),
+			...pending.filter((user) => user.id !== assigneeId),
+		]
+	})
+
+	/** 相册指派：候选人是「我」+ 当前名册 */
+	const assignOpen = ref(false)
+	const assignMembers = computed(() => [
+		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
+		...roster.value.map((user) => ({
+			id: user.id,
+			name: user.name,
+			avatarFrom: user.avatarFrom,
+			avatarTo: user.avatarTo,
+		})),
+	])
+	const albumAssignee = computed(() => {
+		const album = active.value
+		if (!album || !album.assigneeId) return ''
+		return album.assigneeId === 'me' ? '我' : findUserOrNull(album.assigneeId)?.name || ''
+	})
+	const assignHistoryOf = (album: QQGroupAlbum | null) => {
+		const log = album?.assigneeLog || []
+		if (!log.length) return ''
+		const last = log[log.length - 1]
+		const who = last.userId
+			? last.userId === 'me'
+				? '我'
+				: findUserOrNull(last.userId)?.name || ''
+			: ''
+		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
+	}
+	const openAssign = () => {
+		if (blocked() || !active.value) return
+		assignOpen.value = true
+	}
+	const clearAssignee = () => {
+		if (blocked() || !active.value) return
+		const ok = clearGroupAlbumAssignee(convId.value, active.value.id)
+		assignOpen.value = false
+		uni.showToast({ title: ok ? '已取消指派' : '还没有指派', icon: 'none' })
+	}
+	const pickAssignee = (member: { id: string; name: string }) => {
+		if (blocked() || !active.value) return
+		const album = active.value
+		if (album.assigneeId === member.id) {
+			clearAssignee()
+			return
+		}
+		const ok = assignGroupAlbum(convId.value, album.id, member.id)
+		assignOpen.value = false
+		uni.showToast({
+			title: ok ? `已指派给 ${member.name}` : '已经指派给这位成员了',
+			icon: 'none',
+		})
+	}
+	const assignState = (member: { id: string; name: string }) => {
+		const album = active.value
+		if (!album) return '选择'
+		if (album.assigneeId === member.id) return '已指派'
+		return uploadedIds.value.has(member.id) ? '已上传' : '选择'
+	}
+	const assignDone = (member: { id: string; name: string }) => {
+		const album = active.value
+		if (!album) return false
+		return album.assigneeId === member.id || uploadedIds.value.has(member.id)
+	}
+
+	/** 未上传名单里给负责人打标 */
+	function memberSub(user: { id: string }) {
+		if (peopleTab.value === 'pending' && active.value?.assigneeId === user.id) return '负责人'
+		return user.id === 'me' ? '我' : ''
+	}
 	const uploadedCount = computed(() => uploadedMembers.value.length)
 	const albumBase = computed(() => conv.value?.members || roster.value.length)
 	const pendingCount = computed(() => Math.max(0, albumBase.value - uploadedCount.value))
@@ -360,6 +441,7 @@
 			:footer-text="footerLabel()"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
+			:sub-of="memberSub"
 			:meta-text="remindMeta"
 			accent="#32C48D"
 			@tab-change="peopleTab = $event"
@@ -367,6 +449,44 @@
 			@footer="remindUploaders"
 			@member-action="remindMember"
 			@row-tap="openMemberCard"
+		>
+			<template #header>
+				<view v-if="active" class="album-part__assign" @tap="openAssign">
+					<tn-icon name="user" size="12px" color="#32C48D" />
+					<text class="album-part__assign-text">
+						{{
+							albumAssignee
+								? `${albumAssignee === '我' ? '我负责' : `指派给 ${albumAssignee}`}${
+										uploadedIds.has(active.assigneeId || '') ? ' · 已上传' : ''
+									}`
+								: '指派给成员'
+						}}
+					</text>
+					<tn-icon name="right" size="10px" color="#32C48D" />
+				</view>
+			</template>
+		</qq-roster-sheet>
+
+		<qq-roster-sheet
+			:visible="assignOpen"
+			title="指派给谁"
+			subtitle="指派后会在群里留一条系统消息，催办时也会先 @ 他"
+			:tabs="[]"
+			active-tab=""
+			:members="assignMembers"
+			state-text="选择"
+			:action-of="assignState"
+			:action-done-of="assignDone"
+			:sub-of="() => ''"
+			:note="
+				albumAssignee
+					? `当前指派给 ${albumAssignee} · 再点一次可取消｜${assignHistoryOf(active)}`
+					: `还没指派，点一位成员即可指派${assignHistoryOf(active) ? '｜' + assignHistoryOf(active) : ''}`
+			"
+			accent="#32C48D"
+			@row-tap="pickAssignee"
+			@member-action="pickAssignee"
+			@close="assignOpen = false"
 		/>
 
 		<qq-member-sheet
@@ -780,6 +900,23 @@
 
 	.album-gallery__people-text {
 		font-size: 9.5px;
+		color: #32c48d;
+	}
+
+	.album-part__assign {
+		display: flex;
+		width: fit-content;
+		align-items: center;
+		gap: 4px;
+		height: 24px;
+		margin-top: 8px;
+		padding: 0 8px;
+		border-radius: 12px;
+		background: rgba(50, 196, 141, 0.12);
+	}
+
+	.album-part__assign-text {
+		font-size: 10.5px;
 		color: #32c48d;
 	}
 

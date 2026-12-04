@@ -1235,15 +1235,60 @@ export function addPhotoToAlbum(albumId: string, photo: string) {
 }
 
 /** 在群里 @ 还没给这本相册传过照片的成员（一次最多 5 人） */
+/** 把相册指派给某位成员盯进度：记下对象并发系统消息 */
+export function assignGroupAlbum(convId: string, albumId: string, userId: string) {
+	const album = qqStore.groupAlbums.find((item) => item.id === albumId)
+	const conv = findConversation(convId)
+	if (!album || !conv || conv.left) return false
+	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
+	if (!target) return false
+	album.assigneeId = userId
+	album.assigneeLog = [...(album.assigneeLog || []), { userId, at: nowTime() }]
+	const text = userId === 'me' ? '你把相册盯进了自己的待办' : `你把相册指派给了 ${target.name}`
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text,
+		time: nowTime(),
+	})
+	return true
+}
+
+/** 取消相册指派 */
+export function clearGroupAlbumAssignee(convId: string, albumId: string) {
+	const album = qqStore.groupAlbums.find((item) => item.id === albumId)
+	if (!album || !album.assigneeId) return false
+	delete album.assigneeId
+	album.assigneeLog = [...(album.assigneeLog || []), { userId: '', at: nowTime() }]
+	appendMessage(convId, {
+		id: uid('msg'),
+		convId,
+		senderId: 'system',
+		type: 'system',
+		text: '你取消了这本相册的指派',
+		time: nowTime(),
+	})
+	return true
+}
+
 export function remindAlbumUploaders(convId: string, albumId: string) {
 	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
 	if (!album) return 0
 	const uploaded = new Set(album.uploaders || [])
 	const topic = `album:${album.id}`
-	const members = groupRosterOf(convId)
+	const pending = groupRosterOf(convId)
 		.filter((user) => user.id !== 'me' && !uploaded.has(user.id))
 		.filter((user) => !isRemindCooling(convId, user.id, topic))
-		.slice(0, 5)
+	// 负责人先 @，5 个名额时不会被挤掉
+	const ordered = album.assigneeId
+		? [
+				...pending.filter((user) => user.id === album.assigneeId),
+				...pending.filter((user) => user.id !== album.assigneeId),
+		  ]
+		: pending
+	const members = ordered.slice(0, 5)
 	members.forEach((user) => stampRemind(convId, user.id, topic))
 	const names = members.map((user) => user.name)
 	const count = atMembersInGroup(convId, names, `相册「${album.name}」还没收到你的照片，来补几张吧。`, '群相册', { kind: 'album', itemId: album.id })

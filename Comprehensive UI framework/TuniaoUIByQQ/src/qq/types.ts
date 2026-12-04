@@ -494,6 +494,10 @@ export interface QQGroupAlbum {
 	sharedAt?: string
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 被指派盯这本相册的人；为空表示还没指派 */
+	assigneeId?: string
+	/** 指派变更记录：userId 为空表示取消指派 */
+	assigneeLog?: { userId: string; at: string }[]
 }
 
 /** 群签到榜条目 */
