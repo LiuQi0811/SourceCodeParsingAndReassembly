@@ -866,6 +866,7 @@ src/
 327. 群相册「新建即落群聊」+ 张数联动：`createGroupAlbum` 建完立刻调新的 `shareGroupAlbum` 把相册卡片推进消息流，卡片用新的 `kind: 'group-album'`（不复用空间相册的 `album`，避免点卡片被带去好友空间相册），带 `albumId` 与「群相册」badge，会话预览 `[群相册] 相册名`。`QQGroupAlbum` 加 `sharedAt`，相册页标题行右侧多一个「发到群聊 / 再发一次 · 09:44」小按钮。添加照片时 `addPhotoToAlbum` 调 `syncGroupAlbumChatCards`，群里已发出的卡片副文案就地变成 `N 张照片 · 更新于 HH:mm`，不用重发。聊天页补了 `group-album` 的点击跳转（回群相册）与 `gc-icon--group-album` 渐变图标，`groupCardLabel` 补「群相册」标签。
 328. 群相册上传情况：`QQGroupAlbum` 加 `uploaders?: string[]`（至少传过一张照片的成员，旧快照缺字段按空数组处理），种子给四本相册补了上传人，`addPhotoToAlbum` 会把 `me` 记进去、新建相册默认就是 `['me']`。相册页标题下的元信息行左侧仍是「创建于 X」，右侧多一个绿色胶囊「已传 3 / 128 ›」，点开 `.album-board` 底部面板：`已上传 3 人 · 未上传 125 人`、已上传 / 未上传两切页（名单走 `groupRosterOf` 与 `uploaders` 求交/差），已上传页脚注「列表仅展示有资料的成员，其余 N 人还没传，按模拟计数」。底部「在群里提醒未上传成员」调 `remindAlbumUploaders`，复用 `atMembersInGroup` 拼 `@A @B 相册「团建合影」还没收到你的照片，来补几张吧。`（最多 5 人），预览变「你@了 N 位成员」。
 329. 群文件「上传即落群聊」：`QQGroupFile` 加 `sharedAt`，`addGroupFile` 插完列表就调新的 `shareGroupFile` 往消息流发一条文件消息，上传成功提示改成「已上传并发到群聊」。文件行 meta 里多一个淡蓝胶囊「已发群聊」，文件菜单的「发送到聊天」在发过之后变「再发一次 · 10:06」，点了再发一条并刷新时间（菜单里点完仍会跳到聊天页）。种子文件跟聊天记录里的文件名不同，不需要补 `sharedAt`。
+330. 名单面板抽成共用组件：新增 `src/components/qq-roster-sheet/qq-roster-sheet.vue`（easycom 直接可用），把「遮罩 + 底部面板 + 标题/关闭 + 副标题 + 两个切页 + 成员行 + 脚注 + 底部催办」收进一个组件，成员行仍用 `qq-avatar`，`accent` 控制主色（签到用橙 `#FF7A45`、相册用绿 `#32C48D`），透明底由主色算成 `rgba(...,0.12)`，不依赖 `color-mix`。签到页与相册页先接过去，各自删掉约 245 行模板与样式，只剩触发入口、名单口径与催办回调；净减约 233 行。切页事件用 `tab-change`（不用 `update:activeTab`，避免模板里 kebab 事件名不匹配）。
 
 
 
@@ -883,6 +884,13 @@ src/
 
 
 
+
+### 名单面板抽组件回归（AE220）
+
+- 群签到：点「37 今日已签 ›」面板 430×590.5，切页「已签到 37 / 未签到」可切，未签到页 9 行，底部按钮文字为橙色 `rgb(255,122,69)`，点催办面板关闭且群聊新增 `@林嘉禾 @王砚 @杨蔓 @周予宁 @张可 今天还没打卡，记得来群里签到。`（5 个 `mentionNames`）。
+- 群相册：面板 430×345.5，副标题 `已上传 3 人 · 未上传 125 人`，主色绿 `#32C48D`，已上传 3 行 + 脚注不变。
+- 375 深色（注入 `.roster-mask`）：面板 0/375、高 590.5，`body.scrollWidth` 375。
+- 旧的 `.checkin-board*` / `.album-board*` 样式已删除，页面里只剩 `<qq-roster-sheet>` 一处调用。
 
 ### 群文件入群验收（AE219）
 

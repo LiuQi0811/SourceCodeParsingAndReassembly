@@ -1,0 +1,262 @@
+<script lang="ts" setup>
+	import { computed } from 'vue'
+
+	/**
+	 * 群活动名单底部面板：公告已读、待办、投票、签到、相册五处共用。
+	 * 只负责「标题 / 两切页 / 成员行 / 脚注 / 底部催办按钮」，名单口径仍由调用方算好传进来。
+	 */
+	interface RosterMember {
+		id: string
+		name: string
+		avatarFrom: string
+		avatarTo: string
+	}
+
+	const props = withDefaults(
+		defineProps<{
+			visible: boolean
+			title: string
+			subtitle?: string
+			/** 切页：key 用来回传，label 直接显示 */
+			tabs: { key: string; label: string }[]
+			activeTab: string
+			members: RosterMember[]
+			/** 每行右侧的状态文案，例如「已签到」「未上传」 */
+			stateText: string
+			note?: string
+			emptyText?: string
+			footerText?: string
+			accent?: string
+			zIndex?: number
+		}>(),
+		{
+			subtitle: '',
+			note: '',
+			emptyText: '暂无成员',
+			footerText: '',
+			accent: '#12B7F5',
+			zIndex: 12110,
+		}
+	)
+
+	const emit = defineEmits<{
+		(e: 'close'): void
+		(e: 'tab-change', key: string): void
+		(e: 'footer'): void
+	}>()
+
+	/** 主色转成 12% 透明底，避免依赖 color-mix */
+	const tint = computed(() => {
+		const hex = props.accent.replace('#', '')
+		const full = hex.length === 3 ? hex.split('').map((c) => c + c).join('') : hex
+		const r = parseInt(full.slice(0, 2), 16) || 0
+		const g = parseInt(full.slice(2, 4), 16) || 0
+		const b = parseInt(full.slice(4, 6), 16) || 0
+		return `rgba(${r}, ${g}, ${b}, 0.12)`
+	})
+	const accentStyle = computed(() => ({ '--roster-accent': props.accent, '--roster-tint': tint.value }))
+</script>
+
+<template>
+	<view v-if="visible" class="roster-mask" :style="{ zIndex }" @tap="emit('close')">
+		<view class="roster-sheet" :style="accentStyle" @tap.stop>
+			<view class="roster-head">
+				<text class="roster-title">{{ title }}</text>
+				<text class="roster-close" @tap="emit('close')">关闭</text>
+			</view>
+			<text v-if="subtitle" class="roster-sub">{{ subtitle }}</text>
+
+			<view v-if="tabs.length" class="roster-tabs">
+				<view
+					v-for="tab in tabs"
+					:key="tab.key"
+					class="roster-tab"
+					:class="{ 'roster-tab--on': activeTab === tab.key }"
+					@tap="emit('tab-change', tab.key)"
+				>
+					<text class="roster-tab__text">{{ tab.label }}</text>
+				</view>
+			</view>
+
+			<scroll-view scroll-y class="roster-list">
+				<view v-for="member in members" :key="member.id" class="roster-row">
+					<qq-avatar :name="member.name" :from="member.avatarFrom" :to="member.avatarTo" :size="30" />
+					<view class="roster-info">
+						<text class="roster-user">{{ member.name }}</text>
+						<text v-if="member.id === 'me'" class="roster-hint">我</text>
+					</view>
+					<text class="roster-state">{{ stateText }}</text>
+				</view>
+				<view v-if="!members.length" class="roster-empty">
+					<text class="roster-empty__text">{{ emptyText }}</text>
+				</view>
+				<text v-if="note" class="roster-note">{{ note }}</text>
+			</scroll-view>
+
+			<view v-if="footerText" class="roster-foot">
+				<view class="roster-btn" @tap="emit('footer')">
+					<text class="roster-btn__text">{{ footerText }}</text>
+				</view>
+			</view>
+		</view>
+	</view>
+</template>
+
+<style lang="scss" scoped>
+	.roster-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.roster-sheet {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-height: 74vh;
+		overflow: hidden;
+		box-sizing: border-box;
+		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.roster-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.roster-title {
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.roster-close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.roster-sub {
+		margin-top: 4px;
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.roster-tabs {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+
+	.roster-tab {
+		padding: 5px 12px;
+		border-radius: 13px;
+		background-color: var(--qq-card-2);
+	}
+
+	.roster-tab--on {
+		background-color: var(--roster-tint);
+	}
+
+	.roster-tab__text {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.roster-tab--on .roster-tab__text {
+		font-weight: 600;
+		color: var(--roster-accent);
+	}
+
+	.roster-list {
+		flex: 1;
+		height: 0;
+		min-height: 80px;
+		margin-top: 8px;
+		overflow: hidden;
+	}
+
+	.roster-row {
+		display: flex;
+		align-items: center;
+		padding: 9px 0;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.roster-row:last-child {
+		border-bottom: none;
+	}
+
+	.roster-info {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		margin-left: 10px;
+		min-width: 0;
+	}
+
+	.roster-user {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.roster-hint {
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.roster-state {
+		flex-shrink: 0;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.roster-empty {
+		padding: 26px 0;
+		text-align: center;
+	}
+
+	.roster-empty__text {
+		font-size: 11px;
+		color: var(--qq-text-4);
+	}
+
+	.roster-note {
+		display: block;
+		padding: 10px 0 4px;
+		font-size: 10px;
+		line-height: 1.6;
+		color: var(--qq-text-4);
+	}
+
+	.roster-foot {
+		flex: none;
+		margin-top: 10px;
+	}
+
+	.roster-btn {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 40px;
+		border-radius: 20px;
+		background-color: var(--roster-tint);
+	}
+
+	.roster-btn__text {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--roster-accent);
+	}
+</style>

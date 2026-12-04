@@ -231,69 +231,29 @@
 		<text class="album-footer">群相册为本地演示数据</text>
 
 		<!-- 上传情况 -->
-		<view v-if="peopleOpen && active" class="album-board-mask" @tap="peopleOpen = false">
-			<view class="album-board" @tap.stop>
-				<view class="album-board__head">
-					<text class="album-board__title">{{ active.name }}</text>
-					<text class="album-board__close" @tap="peopleOpen = false">关闭</text>
-				</view>
-				<text class="album-board__sub">已上传 {{ uploadedCount }} 人 · 未上传 {{ pendingCount }} 人</text>
-				<view class="album-board__tabs">
-					<view
-						class="album-board__tab"
-						:class="{ 'album-board__tab--on': peopleTab === 'uploaded' }"
-						@tap="peopleTab = 'uploaded'"
-					>
-						<text class="album-board__tab-text">已上传 {{ uploadedCount }}</text>
-					</view>
-					<view
-						class="album-board__tab"
-						:class="{ 'album-board__tab--on': peopleTab === 'pending' }"
-						@tap="peopleTab = 'pending'"
-					>
-						<text class="album-board__tab-text">未上传</text>
-					</view>
-				</view>
-				<scroll-view scroll-y class="album-board__list">
-					<template v-if="peopleTab === 'uploaded'">
-						<view v-for="user in uploadedMembers" :key="user.id" class="album-board__row">
-							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
-							<view class="album-board__info">
-								<text class="album-board__user">{{ user.name }}</text>
-								<text v-if="user.id === 'me'" class="album-board__hint">我</text>
-							</view>
-							<text class="album-board__state">已上传</text>
-						</view>
-						<view v-if="!uploadedMembers.length" class="album-board__empty">
-							<text class="album-board__empty-text">还没有人上传</text>
-						</view>
-						<view v-if="pendingCount > 0" class="album-board__note">
-							<text class="album-board__note-text">
-								列表仅展示有资料的成员，其余 {{ pendingCount }} 人还没传，按模拟计数
-							</text>
-						</view>
-					</template>
-					<template v-else>
-						<view v-for="user in pendingMembers" :key="user.id" class="album-board__row">
-							<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="30" />
-							<view class="album-board__info">
-								<text class="album-board__user">{{ user.name }}</text>
-								<text v-if="user.id === 'me'" class="album-board__hint">我</text>
-							</view>
-							<text class="album-board__state">未上传</text>
-						</view>
-						<view v-if="!pendingMembers.length" class="album-board__empty">
-							<text class="album-board__empty-text">所有成员都传过了</text>
-						</view>
-					</template>
-				</scroll-view>
-				<view class="album-board__foot">
-					<view class="album-board__btn" @tap="remindUploaders">
-						<text class="album-board__btn-text">在群里提醒未上传成员</text>
-					</view>
-				</view>
-			</view>
-		</view>
+		<qq-roster-sheet
+			:visible="peopleOpen && !!active"
+			:title="active ? active.name : ''"
+			:subtitle="`已上传 ${uploadedCount} 人 · 未上传 ${pendingCount} 人`"
+			:tabs="[
+				{ key: 'uploaded', label: `已上传 ${uploadedCount}` },
+				{ key: 'pending', label: '未上传' },
+			]"
+			:active-tab="peopleTab"
+			:members="peopleTab === 'uploaded' ? uploadedMembers : pendingMembers"
+			:state-text="peopleTab === 'uploaded' ? '已上传' : '未上传'"
+			:note="
+				peopleTab === 'uploaded' && pendingCount > 0
+					? `列表仅展示有资料的成员，其余 ${pendingCount} 人还没传，按模拟计数`
+					: ''
+			"
+			:empty-text="peopleTab === 'uploaded' ? '还没有人上传' : '所有成员都传过了'"
+			footer-text="在群里提醒未上传成员"
+			accent="#32C48D"
+			@tab-change="peopleTab = $event"
+			@close="peopleOpen = false"
+			@footer="remindUploaders"
+		/>
 
 		<!-- 新建相册 -->
 		<view v-if="createShow" class="album-mask" @tap="closeCreate">
@@ -689,165 +649,6 @@
 
 	.album-gallery__people-text {
 		font-size: 9.5px;
-		color: #32c48d;
-	}
-
-	.album-board-mask {
-		position: fixed;
-		left: 50%;
-		top: 0;
-		bottom: 0;
-		z-index: 12140;
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		width: 100%;
-		max-width: 430px;
-		transform: translateX(-50%);
-		background-color: rgba(0, 0, 0, 0.42);
-	}
-
-	.album-board {
-		display: flex;
-		flex-direction: column;
-		width: 100%;
-		max-height: 72vh;
-		overflow: hidden;
-		box-sizing: border-box;
-		padding: 16px 16px calc(14px + env(safe-area-inset-bottom));
-		border-radius: 16px 16px 0 0;
-		background-color: var(--qq-card);
-	}
-
-	.album-board__head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.album-board__title {
-		font-size: 16px;
-		font-weight: 600;
-		color: var(--qq-text);
-	}
-
-	.album-board__close {
-		font-size: 12px;
-		color: var(--qq-text-3);
-	}
-
-	.album-board__sub {
-		margin-top: 4px;
-		font-size: 11px;
-		color: var(--qq-text-4);
-	}
-
-	.album-board__tabs {
-		display: flex;
-		gap: 8px;
-		margin-top: 12px;
-	}
-
-	.album-board__tab {
-		padding: 5px 12px;
-		border-radius: 13px;
-		background-color: var(--qq-card-2);
-	}
-
-	.album-board__tab--on {
-		background-color: rgba(50, 196, 141, 0.14);
-	}
-
-	.album-board__tab-text {
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
-
-	.album-board__tab--on .album-board__tab-text {
-		font-weight: 600;
-		color: #32c48d;
-	}
-
-	.album-board__list {
-		flex: 1;
-		height: 0;
-		min-height: 80px;
-		margin-top: 8px;
-		overflow: hidden;
-	}
-
-	.album-board__row {
-		display: flex;
-		align-items: center;
-		padding: 9px 0;
-		border-bottom: 1px solid var(--qq-line);
-	}
-
-	.album-board__row:last-child {
-		border-bottom: none;
-	}
-
-	.album-board__info {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 2px;
-		margin-left: 10px;
-		min-width: 0;
-	}
-
-	.album-board__user {
-		font-size: 13px;
-		color: var(--qq-text);
-	}
-
-	.album-board__hint {
-		font-size: 10px;
-		color: var(--qq-text-4);
-	}
-
-	.album-board__state {
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
-
-	.album-board__empty {
-		padding: 26px 0;
-		text-align: center;
-	}
-
-	.album-board__empty-text {
-		font-size: 11px;
-		color: var(--qq-text-4);
-	}
-
-	.album-board__note {
-		padding: 10px 0 4px;
-	}
-
-	.album-board__note-text {
-		font-size: 10px;
-		line-height: 1.6;
-		color: var(--qq-text-4);
-	}
-
-	.album-board__foot {
-		flex: none;
-		margin-top: 10px;
-	}
-
-	.album-board__btn {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 40px;
-		border-radius: 20px;
-		background-color: rgba(50, 196, 141, 0.12);
-	}
-
-	.album-board__btn-text {
-		font-size: 13px;
-		font-weight: 600;
 		color: #32c48d;
 	}
 
