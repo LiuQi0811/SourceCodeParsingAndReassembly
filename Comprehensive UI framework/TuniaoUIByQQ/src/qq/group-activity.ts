@@ -19,6 +19,7 @@ export const groupTodos: QQGroupTodo[] = [
 		doneIds: ['u_linjiahe', 'u_suwan', 'u_xujiashu', 'u_chenyu', 'u_zhengyinuo', 'u_yansiyuan', 'u_songqinghe'],
 		memberBase: 128,
 		createdAt: '今天 09:32',
+		sharedAt: '12:43',
 	},
 	{
 		id: 'gt2',

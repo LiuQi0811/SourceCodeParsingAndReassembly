@@ -8,7 +8,7 @@
 		groupMetaOf,
 		groupTodosOf,
 		removeGroupTodo,
-		sendGroupCard,
+		shareGroupTodo,
 		toggleGroupTodo,
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
@@ -30,7 +30,7 @@
 	const todoAction = ref<QQGroupTodo | null>(null)
 	const deleteTodoTarget = ref<QQGroupTodo | null>(null)
 	const shareTipOpen = ref(false)
-	const shareTipContent = '现在去群聊看看这张待办卡片吗？'
+	const shareTipContent = ref('现在去群聊看看这张待办卡片吗？')
 	const loading = ref(true)
 	const title = ref('')
 	const dueOptions = ['今天 18:00', '明天 12:00', '周五 17:00']
@@ -73,14 +73,10 @@
 	}
 
 	function shareToChat(todo: QQGroupTodo) {
-		sendGroupCard(convId.value, {
-			kind: 'todo',
-			refId: todo.id,
-			title: todo.title,
-			sub: `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`,
-			badge: '群待办',
-		})
+		const again = !!todo.sharedAt
+		shareGroupTodo(convId.value, todo.id)
 		shareTipOpen.value = true
+		shareTipContent.value = again ? '已经再发一次，去群聊看看卡片吧' : '待办卡片已发到群聊，去看看吗？'
 	}
 
 	function goShareChat() {
@@ -106,7 +102,7 @@
 		addGroupTodo(convId.value, title.value, due.value)
 		createShow.value = false
 		filter.value = 'all'
-		uni.showToast({ title: '待办已发布', icon: 'none' })
+		uni.showToast({ title: '待办已发布到群聊', icon: 'none' })
 	}
 
 	function onMore(todo: QQGroupTodo) {
@@ -223,7 +219,7 @@
 
 					<view class="todo-card__share" @tap.stop="shareToChat(todo)">
 						<tn-icon name="share-triangle" size="12px" color="#12B7F5" />
-						<text>发到群聊</text>
+						<text>{{ todo.sharedAt ? `再发一次 · ${todo.sharedAt}` : '发到群聊' }}</text>
 					</view>
 				</view>
 			</view>
@@ -274,7 +270,7 @@
 				<view class="todo-sheet__submit" @tap="saveTodo">
 					<text>发布待办</text>
 				</view>
-				<text class="todo-sheet__tip">发布后会提醒群成员，可在列表中标记完成</text>
+				<text class="todo-sheet__tip">发布后会立刻在群里发出待办卡片，成员可直接勾选完成</text>
 			</view>
 		</view>
 		<qq-action-menu

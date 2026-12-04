@@ -421,6 +421,8 @@ export interface QQGroupTodo {
 	/** 创建时的群人数，作为历史进度分母；缺省时回退到当前成员 + 已移出成员 */
 	memberBase?: number
 	createdAt: string
+	/** 最近一次发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
 }
 
 /** 群投票选项 */

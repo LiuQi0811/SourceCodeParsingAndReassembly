@@ -671,7 +671,24 @@ export function addGroupTodo(convId: string, title: string, due: string) {
 		createdAt: '刚刚',
 	}
 	qqStore.groupTodos.unshift(todo)
+	// 发起即落群聊：群卡片随发布一起进消息流，预览也从这里刷新
+	shareGroupTodo(convId, todo.id)
 	return todo
+}
+
+/** 把一条待办发到群聊（发起时自动调用，也支持手动再发一次） */
+export function shareGroupTodo(convId: string, todoId: string) {
+	const todo = qqStore.groupTodos.find((t) => t.id === todoId)
+	if (!todo) return false
+	sendGroupCard(convId, {
+		kind: 'todo',
+		refId: todo.id,
+		title: todo.title,
+		sub: `截止 ${todo.due} · 累计 ${todo.doneCount} 人完成`,
+		badge: '群待办',
+	})
+	todo.sharedAt = nowTime()
+	return true
 }
 
 /** 我完成 / 取消完成某条待办 */
