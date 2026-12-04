@@ -2395,6 +2395,8 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
 } from '@tdesignui/demo-domain';
 import {
   allows,
+  clearPersisted,
+  clearRemotePreference,
   columnViewPreferenceKey,
   csvStamp,
   defaultStorage,
@@ -2627,6 +2629,9 @@ async function loadRemoteView() {
   if (view && !viewTouched) applyColumnView(view);
 }
 
+// 面板底部的同步状态：只在真正动作之后出现，进页面就挂一句话是噪音
+const columnHint = ref('');
+
 // 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
 function rememberView() {
   viewTouched = true;
@@ -2634,7 +2639,21 @@ function rememberView() {
     hidden: hiddenColumns.value,
     order: columnOrder.value,
     widths: columnWidths.value,
+  }).then((synced) => {
+    // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
+    columnHint.value = synced ? '已同步到账号' : '仅保存在本机';
   });
+}
+
+// 恢复默认：本机三键与远端一起清，再套回默认视图（URL 上的 hide / cols / widths 随之消失）
+async function resetColumnView() {
+  viewTouched = true;
+  clearPersisted(columnStorage, COLUMN_STORAGE_KEY);
+  clearPersisted(columnStorage, COLUMN_ORDER_KEY);
+  clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
+  const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
+  columnHint.value = remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机';
+  applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys.value), widths: {} });
 }
 
 // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
@@ -2886,10 +2905,12 @@ async function save(input: ${entity}Input) {
     :hidden-columns="hiddenColumns"
     :column-order="columnOrder"
     :column-widths="columnWidths"
+    :column-hint="columnHint"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
     @column-move="moveColumn"
     @column-resize="resizeColumn"
+    @column-reset="resetColumnView"
     @selection-change="(keys) => (selectedKeys = keys)"
     @batch-action="onBatchAction"
     @row-click="(row) => router.push({ path: '/${n.fileBase}/' + row.id, query: { from: route.fullPath } })"
@@ -3027,6 +3048,8 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
 } from '@tdesignui/demo-domain';
 import {
   allows,
+  clearPersisted,
+  clearRemotePreference,
   columnViewPreferenceKey,
   csvStamp,
   defaultStorage,
@@ -3254,6 +3277,8 @@ ${fields
   const COLUMN_VIEW_KEY = columnViewPreferenceKey('${n.fileBase}');
   // 用户手动改过就别让晚到的远端值盖掉（网络慢时也以手上这次为准）
   const viewTouched = useRef(false);
+  // 面板底部的同步状态：只在真正动作之后出现
+  const [columnHint, setColumnHint] = useState('');
 
   // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
   useEffect(() => {
@@ -3274,7 +3299,21 @@ ${fields
   // 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
   const rememberView = (view: ColumnView) => {
     viewTouched.current = true;
-    void writeRemotePreference(COLUMN_VIEW_KEY, 1, view);
+    void writeRemotePreference(COLUMN_VIEW_KEY, 1, view).then((synced) => {
+      // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
+      setColumnHint(synced ? '已同步到账号' : '仅保存在本机');
+    });
+  };
+
+  // 恢复默认：本机三键与远端一起清，再套回默认视图（URL 上的 hide / cols / widths 随之消失）
+  const resetColumnView = async () => {
+    viewTouched.current = true;
+    clearPersisted(columnStorage, COLUMN_STORAGE_KEY);
+    clearPersisted(columnStorage, COLUMN_ORDER_KEY);
+    clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
+    const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
+    setColumnHint(remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机');
+    applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys), widths: {} });
   };
 
   // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
@@ -3526,10 +3565,12 @@ ${enumFields
         hiddenColumns={hiddenColumns}
         columnOrder={columnOrder}
         columnWidths={columnWidths}
+        columnHint={columnHint}
         onSortChange={(key, additive) => store.setSort(key as ${entity}SortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
         onColumnResize={resizeColumn}
+        onColumnReset={resetColumnView}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/${n.fileBase}/' + row.id + backTo('/${n.fileBase}'))}

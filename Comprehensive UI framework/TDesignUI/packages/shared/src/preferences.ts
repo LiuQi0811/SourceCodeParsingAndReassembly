@@ -46,3 +46,14 @@ export async function writeRemotePreference(
     return false;
   }
 }
+
+/** 删掉一份账号偏好（「恢复默认」用）。同样失败只返回 false，不抛 */
+export async function clearRemotePreference(key: string): Promise<boolean> {
+  if (!hasApiBackend()) return false;
+  try {
+    await api.del<unknown>(`${PREFERENCE_PATH}/${encodeURIComponent(key)}`);
+    return true;
+  } catch {
+    return false;
+  }
+}

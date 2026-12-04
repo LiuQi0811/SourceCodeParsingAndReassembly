@@ -52,6 +52,7 @@ export function ListPage<T>({
   hiddenColumns = [],
   columnOrder = [],
   columnWidths = {},
+  columnHint,
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -67,6 +68,7 @@ export function ListPage<T>({
   onColumnToggle,
   onColumnMove,
   onColumnResize,
+  onColumnReset,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   // 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
@@ -237,6 +239,13 @@ export function ListPage<T>({
                     </div>
                   );
                 })}
+                {/* 底部：恢复默认 + 同步状态（不传 columnHint 就只显示按钮） */}
+                <div className="tds-column-footer">
+                  <Button variant="text" size="small" onClick={() => onColumnReset?.()}>
+                    恢复默认
+                  </Button>
+                  {columnHint ? <span className="tds-column-hint">{columnHint}</span> : null}
+                </div>
               </div>
             </details>
           ) : null}

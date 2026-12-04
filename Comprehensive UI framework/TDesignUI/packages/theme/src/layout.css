@@ -594,6 +594,23 @@
   gap: 12px;
 }
 
+/* 面板底部：恢复默认（左）+ 同步状态（右）；状态不换行，免得把面板撑宽 */
+.tds-column-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--tds-color-border);
+}
+
+.tds-column-hint {
+  color: var(--tds-color-text-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .tds-column-move {
   display: inline-flex;
   gap: 2px;

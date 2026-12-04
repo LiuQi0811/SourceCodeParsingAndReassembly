@@ -607,6 +607,25 @@ describe('ListPage', () => {
     fireEvent.pointerUp(window, { clientX: 300 });
     expect(onColumnResize).toHaveBeenCalledWith('title', 200);
   });
+
+  it('列设置底部：恢复默认只回传意向，状态说明按 columnHint 显示', () => {
+    const onColumnReset = vi.fn();
+    const { container } = render(
+      <ListPage {...baseProps} columnHint="已同步到账号" onColumnReset={onColumnReset} />,
+    );
+    expect(container.querySelector('.tds-column-hint')!.textContent).toBe('已同步到账号');
+
+    const reset = container.querySelector('.tds-column-footer button') as HTMLElement;
+    expect(reset.textContent).toBe('恢复默认');
+    fireEvent.click(reset);
+    expect(onColumnReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('列设置底部：不传 columnHint 只留按钮，不留空节点', () => {
+    const { container } = render(<ListPage {...baseProps} />);
+    expect(container.querySelector('.tds-column-footer')).not.toBeNull();
+    expect(container.querySelector('.tds-column-hint')).toBeNull();
+  });
 });
 
 describe('FormSection', () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureApi } from './api';
-import { readRemotePreference, writeRemotePreference } from './preferences';
+import { clearRemotePreference, readRemotePreference, writeRemotePreference } from './preferences';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -63,5 +63,23 @@ describe('账号偏好', () => {
     const failing = vi.fn(async () => jsonResponse({ message: '没有 tickets:write 权限' }, 403));
     configureApi({ baseUrl: 'https://api.test', fetchImpl: failing });
     expect(await writeRemotePreference('k', 1, { hidden: [] })).toBe(false);
+  });
+
+  it('恢复默认发 DELETE；失败不抛只返回 false，没后端零请求', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+
+    expect(await clearRemotePreference('column-view:tickets')).toBe(true);
+    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('DELETE');
+
+    const failing = vi.fn(async () => jsonResponse({ message: '没有这个接口' }, 404));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl: failing });
+    expect(await clearRemotePreference('k')).toBe(false);
+
+    const noBackend = vi.fn();
+    configureApi({ baseUrl: '', fetchImpl: noBackend });
+    expect(await clearRemotePreference('k')).toBe(false);
+    expect(noBackend).not.toHaveBeenCalled();
   });
 });

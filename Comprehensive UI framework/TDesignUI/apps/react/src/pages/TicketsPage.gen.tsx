@@ -39,6 +39,8 @@ import {
 } from '@tdesignui/demo-domain';
 import {
   allows,
+  clearPersisted,
+  clearRemotePreference,
   columnViewPreferenceKey,
   csvStamp,
   defaultStorage,
@@ -288,6 +290,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   const COLUMN_VIEW_KEY = columnViewPreferenceKey('tickets');
   // 用户手动改过就别让晚到的远端值盖掉（网络慢时也以手上这次为准）
   const viewTouched = useRef(false);
+  // 面板底部的同步状态：只在真正动作之后出现
+  const [columnHint, setColumnHint] = useState('');
 
   // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
   useEffect(() => {
@@ -308,7 +312,21 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   // 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
   const rememberView = (view: ColumnView) => {
     viewTouched.current = true;
-    void writeRemotePreference(COLUMN_VIEW_KEY, 1, view);
+    void writeRemotePreference(COLUMN_VIEW_KEY, 1, view).then((synced) => {
+      // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
+      setColumnHint(synced ? '已同步到账号' : '仅保存在本机');
+    });
+  };
+
+  // 恢复默认：本机三键与远端一起清，再套回默认视图（URL 上的 hide / cols / widths 随之消失）
+  const resetColumnView = async () => {
+    viewTouched.current = true;
+    clearPersisted(columnStorage, COLUMN_STORAGE_KEY);
+    clearPersisted(columnStorage, COLUMN_ORDER_KEY);
+    clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
+    const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
+    setColumnHint(remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机');
+    applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys), widths: {} });
   };
 
   // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
@@ -552,10 +570,12 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         hiddenColumns={hiddenColumns}
         columnOrder={columnOrder}
         columnWidths={columnWidths}
+        columnHint={columnHint}
         onSortChange={(key, additive) => store.setSort(key as TicketSortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
         onColumnResize={resizeColumn}
+        onColumnReset={resetColumnView}
         onSelectionChange={(keys) => setSelectedKeys(keys)}
         onBatchAction={onBatchAction}
         onRowClick={(row) => navigate('/tickets/' + row.id + backTo('/tickets'))}

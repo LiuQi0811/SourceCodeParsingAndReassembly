@@ -531,6 +531,22 @@ describe('ListPage', () => {
     // 只在松手时回传一次：拖动过程中页面不需要跟着存盘
     expect(wrapper.emitted('columnResize')).toEqual([['title', 200]]);
   });
+
+  it('列设置底部：恢复默认只回传意向，状态说明按 columnHint 显示', async () => {
+    const wrapper = mount(ListPage, { props: { ...baseProps, columnHint: '已同步到账号' } });
+    expect(wrapper.find('.tds-column-hint').text()).toBe('已同步到账号');
+
+    const reset = wrapper.find('.tds-column-footer button');
+    expect(reset.text()).toBe('恢复默认');
+    await reset.trigger('click');
+    expect(wrapper.emitted('columnReset')).toHaveLength(1);
+  });
+
+  it('列设置底部：不传 columnHint 只留按钮，不留空 span', () => {
+    const wrapper = mount(ListPage, { props: baseProps });
+    expect(wrapper.find('.tds-column-footer').exists()).toBe(true);
+    expect(wrapper.find('.tds-column-hint').exists()).toBe(false);
+  });
 });
 
 describe('FormSection', () => {

@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，426 个用例）
+npm test                          # 跑全部单测（三个 project，431 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -345,7 +345,20 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 实测：Vue（admin）取消勾选「处理备注」→ URL 变 `?hide=note`、mock 落一条 `PUT /me/preferences/column-view%3Atickets`；把 `localStorage` 的 `tds-*` 全清掉、连 `tds-auth` 一起清、重新登录 admin → 列设置仍是 `10/11`，而本地已经**没有任何** `tds-columns` 记录，来源只剩服务端。`viewer` 登录看到默认 `11/11`（自己没存过），勾掉「负责人」也能保存（`PUT` 200，不带 `tickets:write` 权限），刷新后保持 `10/11`。React（admin）：清空本地存储后打开 `/tickets`，直接是 `9/11`（`note` + `owner`）——正是 Vue 那边存下的同一份账号偏好，跨框架、跨端一致；带 `?hide=...` 的链接依然链接优先。单测新增 7 条（偏好读写 4 条：有后端取值 / 版本不符·结构不对·404 都当没存过 / 写失败不抛 / 没后端零请求；列视图还原 3 条：未知列坏宽度、结构不对返 null、偏好键按业务分开）；`tickets` / `customers` 各重生成一遍，四道门禁与 `build:all` 全绿（426 用例，23 个 test 文件），两端 dev 模块 `200`。
 
-边界：偏好只跟账号，不跟角色也不跟设备——同一账号在两台机器上是同一份；改结构靠 `version` 丢弃旧值（不是迁移）；不做实时同步，另一台机器改了要刷新才拿到；界面没有「恢复默认」入口（现在只能调接口 `DELETE` 或换账号）；后端不支持 `/me/preferences/:key` 时静默失败、退回本机，不会提示「同步未开启」；偏好体不做大小限制，真存大对象得在网关层限。
+边界：偏好只跟账号，不跟角色也不跟设备——同一账号在两台机器上是同一份；改结构靠 `version` 丢弃旧值（不是迁移）；不做实时同步，另一台机器改了要刷新才拿到；后端不支持 `/me/preferences/:key` 时静默失败、退回本机，不会提示「同步未开启」；偏好体不做大小限制，真存大对象得在网关层限。「恢复默认」与同步状态见下一节。
+
+### 恢复默认与同步状态：把「我改了哪儿、跟没跟到账号」说清楚
+
+上一轮有个明摆着的尴尬：偏好存在服务端了，可界面上既没有「回到默认」的入口，也看不出这次拖动到底同步没同步。同步是静默的，用户无从判断「我这份设置换台机器还在不在」：
+
+- ui-kit 的列设置面板底部加一行：左边「恢复默认」、右边一句状态。契约新增 `columnHint?: string` 与 `onColumnReset?: () => void`——**不传 hint 就只有按钮**，老业务不改接线也不会出现空壳。
+- 状态的文案由页面给：正常改列后是「已同步到账号」或「仅保存在本机」（写远端返回 `true/false` 决定），点完恢复默认是「恢复默认 · 账号已同步」或「恢复默认 · 仅本机」。没配后端、没登录、接口 404，对用户都是同一件事——这份设置只活在这台机器上，所以合成一句话，不摆技术细节。
+- 恢复默认做三件事：清本机三键（`tds-columns` / `tds-column-order` / `tds-col-widths`，用 `clearPersisted` 一次清三个）、`DELETE /me/preferences/<key>`（新增 `clearRemotePreference`，失败只返回 `false` 不抛）、把视图套回默认（`hidden: []` + spec 原序 + 无列宽）。因为「只写非默认值」，URL 上的 `hide` / `cols` / `widths` 会随这次写回自动消失，不必手动删参数。
+- 恢复默认只动列设置：筛选、排序、页码、勾选都保持原样——「把表摆回原样」和「重新筛一遍」是两件事。
+
+实测：Vue（viewer）勾掉「处理备注」→ 面板立刻出现「已同步到账号」、mock 落 `PUT`；点「恢复默认」→ 列数回到 `11/11`、URL 从 `?hide=owner,note` 变回干净、提示「恢复默认 · 账号已同步」，mock 收到 `DELETE`，随后 `GET /me/preferences/column-view%3Atickets` 回 `404`。React（admin）同样：勾掉「工时档」→「已同步到账号」，点恢复默认 → `11/11`、URL 干净、「恢复默认 · 账号已同步」。单测新增 5 条（shared：`DELETE` 发出且 204 算成功、404 返 `false`、没后端零请求；ui-kit 两端各 2 条：只回传一次 reset、hint 文案与按钮渲染、不传 hint 时不渲染空 span），四道门禁与 `build:all` 全绿（431 用例，23 个 test 文件）。
+
+边界：`DELETE` 失败时本机已经回到默认，但远端旧值还在，下次登录会盖回来（下次拖列又会覆盖它，属于可接受的取舍）；「账号已同步」只代表这一次请求成功，不保证另一台机器的页面已经刷新；恢复默认不碰筛选/排序/页码/勾选，也不重置每页条数；按钮点了没有二次确认——它只是视图，业务数据一条没动。
 
 ## 第一个用脚手架长出来的业务应用：账单中心
 
@@ -802,20 +815,20 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1051 | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1061 | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 2887 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2033 | props 契约单一来源，渲染各写一份 |
-| 单测（23 个 test 文件，426 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4810 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 731  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2408 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2454 | 同上                             |
+| ui-kit（11 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2053 | props 契约单一来源，渲染各写一份 |
+| 单测（23 个 test 文件，431 个用例：领域 + 两端组件 + 生成物）                                                                                       | 4853 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                    | 746  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2446 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2492 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5267 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6937 行 + 4810 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 5343 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）6982 行 + 4853 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 98 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 84 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 102 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 84 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照，用 `Get-Content | Measure-Object -Line` 只统计非测试文件，空行不计。）
 

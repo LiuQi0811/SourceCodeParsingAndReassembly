@@ -37,6 +37,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   hiddenColumns: () => [],
   columnOrder: () => [],
   columnWidths: () => ({}),
+  columnHint: '',
 });
 
 const emit = defineEmits<{
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   columnToggle: [key: string];
   columnMove: [key: string, offset: -1 | 1];
   columnResize: [key: string, width: number];
+  columnReset: [];
 }>();
 
 /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
@@ -309,6 +311,11 @@ function visibleActions(row: T) {
                   ↓
                 </Button>
               </span>
+            </div>
+            <!-- 底部：恢复默认 + 同步状态（页面不传 hint 就只显示按钮） -->
+            <div class="tds-column-footer">
+              <Button variant="text" size="small" @click="emit('columnReset')">恢复默认</Button>
+              <span v-if="props.columnHint" class="tds-column-hint">{{ props.columnHint }}</span>
             </div>
           </div>
         </details>

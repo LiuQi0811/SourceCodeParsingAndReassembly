@@ -149,6 +149,8 @@ export interface ListPageProps<T> {
   columnOrder?: readonly string[];
   /** 拖过之后的列宽（px，按列 key）；没记过的列仍用 column.width，再没有就自适应 */
   columnWidths?: Readonly<Record<string, number>>;
+  /** 列设置面板底部的状态说明（「已同步到账号」/「仅保存在本机」）；不传就不显示 */
+  columnHint?: string;
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -173,6 +175,8 @@ export interface ListPageHandlers<T> {
   onColumnMove?: (key: string, offset: -1 | 1) => void;
   /** 拖完列宽：回传列 key 与像素宽度，记不记住由页面决定 */
   onColumnResize?: (key: string, width: number) => void;
+  /** 点了「恢复默认」：清显隐、顺序、列宽（本机与远端），组件只回传意图 */
+  onColumnReset?: () => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */
