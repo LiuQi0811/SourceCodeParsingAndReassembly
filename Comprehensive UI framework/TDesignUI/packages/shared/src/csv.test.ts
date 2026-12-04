@@ -19,6 +19,20 @@ describe('toCsv', () => {
     expect(toCsv([])).toBe('');
     expect(toCsv([['a', '', 'c']])).toBe('a,,c');
   });
+
+  it('公式样子的格子补前导单引号，Excel 不会把它当公式跑', () => {
+    expect(toCsv([['=1+1', '+86', '-3', '@SUM(A1)']])).toBe("'=1+1,'+86,'-3,'@SUM(A1)");
+  });
+
+  it('带逗号的公式先补引号再包双引号，两件事不互相打架', () => {
+    expect(toCsv([['=HYPERLINK("http://x","点我")']])).toBe(
+      '"\'=HYPERLINK(""http://x"",""点我"")"',
+    );
+  });
+
+  it('普通文本不动，空格开头也不算公式', () => {
+    expect(toCsv([['a=b', '=/api', '  =']])).toBe("a=b,'=/api,  =");
+  });
 });
 
 describe('csvStamp', () => {

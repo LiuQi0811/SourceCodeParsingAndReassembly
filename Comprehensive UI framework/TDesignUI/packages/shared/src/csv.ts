@@ -7,7 +7,17 @@ function needsQuote(cell: string): boolean {
 }
 
 /**
+ * Excel / WPS 会把 = + - @ 开头的格子当公式执行（`=1+1`、`=HYPERLINK(...)` 甚至能外连）。
+ * 导出的是用户填的内容，不该被当成代码：前面补一个制表符标记成文本。
+ * 只处理以这几个字符开头的格子，正常的数字（`-3` 这种）也会被当文本，代价可以接受。
+ */
+function askText(cell: string): string {
+  return /^[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell;
+}
+
+/**
  * 二维数组转 CSV 文本。
+ * - 以 = + - @ 开头的格子补前导单引号，避免 Excel 当公式执行
  * - 含逗号 / 引号 / 换行的格子用双引号包住，内部双引号翻倍（RFC 4180）
  * - 行尾统一用 \r\n，Excel 与 WPS 都认
  * - 末尾不补多余空行
@@ -17,7 +27,7 @@ export function toCsv(rows: ReadonlyArray<ReadonlyArray<string>>): string {
     .map((row) =>
       row
         .map((cell) => {
-          const value = cell ?? '';
+          const value = askText(cell ?? '');
           return needsQuote(value) ? `"${value.replace(/"/g, '""')}"` : value;
         })
         .join(','),
