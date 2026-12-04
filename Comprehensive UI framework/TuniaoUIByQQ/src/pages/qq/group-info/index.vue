@@ -105,6 +105,8 @@
 		mine: boolean
 		go: () => void
 		nudge?: OwnerNudge
+		/** 这条线刚催过负责人时记下的时刻，行尾顺手回显 */
+		nudgedAt?: string
 	}
 
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
@@ -132,6 +134,7 @@
 								markId: single.id,
 							}
 						: undefined,
+				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 			})
 		}
 		const votes = groupVotesOf(convId.value).filter((v) => v.assigneeId && !v.closed)
@@ -155,6 +158,7 @@
 								markId: single.id,
 							}
 						: undefined,
+				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 			})
 		}
 		const albums = groupAlbumsOf(convId.value).filter((a) => a.assigneeId)
@@ -178,6 +182,7 @@
 								markId: single.id,
 							}
 						: undefined,
+				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 			})
 		}
 		const checkinOwner = groupCheckinOf(convId.value).assigneeId
@@ -199,6 +204,7 @@
 								markId: convId.value,
 							}
 						: undefined,
+				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
 			})
 		}
 		return rows
@@ -495,6 +501,7 @@
 				<text class="group-cell__value" :class="{ 'group-cell__value--mine': row.mine }">
 					{{ row.names }}
 				</text>
+				<text v-if="row.nudgedAt" class="group-cell__nudged">已催 {{ row.nudgedAt }}</text>
 				<view v-if="row.nudge" class="group-cell__nudge" @tap.stop="nudgeOwner(row)">
 					<text class="group-cell__nudge-text">催他</text>
 				</view>
@@ -972,6 +979,12 @@
 		padding: 0 7px;
 		border-radius: 8px;
 		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.group-cell__nudged {
+		flex-shrink: 0;
+		font-size: 10px;
+		color: var(--qq-text-3);
 	}
 
 	.group-cell__nudge-text {
