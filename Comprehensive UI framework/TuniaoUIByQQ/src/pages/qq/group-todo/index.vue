@@ -170,6 +170,15 @@
 		const who = last.userId ? (last.userId === 'me' ? '我' : findUser(last.userId).name) : '（取消）'
 		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
 	}
+	/** 完整变更流水：谁在几点接手 / 取消 */
+	const assignLogRows = (todo: QQGroupTodo | null) =>
+		(todo?.assigneeLog || []).map((entry) => ({
+			at: entry.at,
+			text: entry.userId
+				? `转给 ${entry.userId === 'me' ? '我' : findUser(entry.userId).name}`
+				: '取消指派',
+		}))
+	const logOpen = ref(false)
 	const assigneeDoneOf = (todo: QQGroupTodo) =>
 		!!todo.assigneeId && (todo.doneIds || []).includes(todo.assigneeId)
 	const openAssign = () => {
@@ -237,11 +246,13 @@
 
 	function openDetail(todo: QQGroupTodo) {
 		detail.value = todo
+		logOpen.value = false
 		detailTab.value = todo.joined ? 'pending' : 'done'
 	}
 
 	function closeDetail() {
 		detail.value = null
+		logOpen.value = false
 	}
 
 	/** 只有「未完成/未投票/未上传/未签到」页的行才有催办按钮 */
@@ -545,9 +556,24 @@
 						</text>
 						<tn-icon name="right" size="10px" color="#12B7F5" />
 					</view>
-					<text v-if="(detail.assigneeLog || []).length > 1" class="todo-detail__log">
-						负责人{{ assignHistoryOf(detail) }}
-					</text>
+					<view
+						v-if="(detail.assigneeLog || []).length > 1"
+						class="todo-detail__log"
+						@tap="logOpen = !logOpen"
+					>
+						<text class="todo-detail__log-text">负责人{{ assignHistoryOf(detail) }}</text>
+						<tn-icon
+							:name="logOpen ? 'up' : 'down'"
+							size="10px"
+							color="#9AA0A8"
+						/>
+					</view>
+					<view v-if="logOpen && (detail.assigneeLog || []).length > 1" class="todo-log">
+						<view v-for="(row, i) in assignLogRows(detail)" :key="i" class="todo-log__row">
+							<text class="todo-log__at">{{ row.at }}</text>
+							<text class="todo-log__text">{{ row.text }}</text>
+						</view>
+					</view>
 					<view class="todo-detail__progress">
 						<view class="todo-detail__track">
 							<view class="todo-detail__bar" :style="{ width: `${progressOf(detail)}%` }" />
@@ -1233,11 +1259,44 @@
 	}
 
 	.todo-detail__log {
-		display: block;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		width: fit-content;
 		margin-top: 6px;
+	}
+
+	.todo-detail__log-text {
 		font-size: 10px;
 		line-height: 1.4;
 		color: var(--qq-text-3);
+	}
+
+	.todo-log {
+		margin-top: 6px;
+		padding: 6px 8px;
+		border-radius: 8px;
+		background: var(--qq-card-2);
+	}
+
+	.todo-log__row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+
+		& + & {
+			margin-top: 4px;
+		}
+	}
+
+	.todo-log__at {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.todo-log__text {
+		font-size: 10px;
+		color: var(--qq-text-2);
 	}
 
 	.todo-detail__progress {

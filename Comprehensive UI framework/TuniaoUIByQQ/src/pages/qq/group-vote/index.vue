@@ -200,6 +200,14 @@
 		const who = last.userId ? (last.userId === 'me' ? '我' : findUser(last.userId).name) : ''
 		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
 	}
+	const assignLogRows = (vote: QQGroupVote | null) =>
+		(vote?.assigneeLog || []).map((entry) => ({
+			at: entry.at,
+			text: entry.userId
+				? `转给 ${entry.userId === 'me' ? '我' : findUser(entry.userId).name}`
+				: '取消指派',
+		}))
+	const logOpen = ref(false)
 	const partAssigneeVoted = computed(() => {
 		const vote = partVote.value
 		if (!vote || !vote.assigneeId) return false
@@ -249,12 +257,14 @@
 
 	function openPart(vote: QQGroupVote) {
 		partVote.value = vote
+		logOpen.value = false
 		partTab.value = 'voted'
 		partOpen.value = true
 	}
 
 	function closePart() {
 		partOpen.value = false
+		logOpen.value = false
 	}
 
 	/** 只有「未完成/未投票/未上传/未签到」页的行才有催办按钮 */
@@ -581,9 +591,20 @@
 					</text>
 					<tn-icon name="right" size="10px" color="#12B7F5" />
 				</view>
-				<text v-if="partVote && (partVote.assigneeLog || []).length > 1" class="vote-part__log">
-					负责人{{ assignHistoryOf(partVote) }}
-				</text>
+				<view
+					v-if="partVote && (partVote.assigneeLog || []).length > 1"
+					class="vote-part__log"
+					@tap="logOpen = !logOpen"
+				>
+					<text class="vote-part__log-text">负责人{{ assignHistoryOf(partVote) }}</text>
+					<tn-icon :name="logOpen ? 'up' : 'down'" size="10px" color="#9AA0A8" />
+				</view>
+				<view v-if="logOpen && partVote && (partVote.assigneeLog || []).length > 1" class="vote-log">
+					<view v-for="(row, i) in assignLogRows(partVote)" :key="i" class="vote-log__row">
+						<text class="vote-log__at">{{ row.at }}</text>
+						<text class="vote-log__text">{{ row.text }}</text>
+					</view>
+				</view>
 			</template>
 		</qq-roster-sheet>
 
@@ -1356,11 +1377,44 @@
 	}
 
 	.vote-part__log {
-		display: block;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		width: fit-content;
 		margin-top: 6px;
+	}
+
+	.vote-part__log-text {
 		font-size: 10px;
 		line-height: 1.4;
 		color: var(--qq-text-3);
+	}
+
+	.vote-log {
+		margin-top: 6px;
+		padding: 6px 8px;
+		border-radius: 8px;
+		background: var(--qq-card-2);
+	}
+
+	.vote-log__row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+
+		& + & {
+			margin-top: 4px;
+		}
+	}
+
+	.vote-log__at {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.vote-log__text {
+		font-size: 10px;
+		color: var(--qq-text-2);
 	}
 
 	.vote-part__assign {
