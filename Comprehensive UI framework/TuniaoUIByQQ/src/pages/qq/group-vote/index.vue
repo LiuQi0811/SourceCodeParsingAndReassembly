@@ -193,6 +193,13 @@
 		if (!vote || !vote.assigneeId) return ''
 		return vote.assigneeId === 'me' ? '我负责' : `指派给 ${partAssignee.value}`
 	})
+	const assignHistoryOf = (vote: QQGroupVote | null) => {
+		const log = vote?.assigneeLog || []
+		if (!log.length) return ''
+		const last = log[log.length - 1]
+		const who = last.userId ? (last.userId === 'me' ? '我' : findUser(last.userId).name) : ''
+		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
+	}
 	const partAssigneeVoted = computed(() => {
 		const vote = partVote.value
 		if (!vote || !vote.assigneeId) return false
@@ -574,6 +581,9 @@
 					</text>
 					<tn-icon name="right" size="10px" color="#12B7F5" />
 				</view>
+				<text v-if="partVote && (partVote.assigneeLog || []).length > 1" class="vote-part__log">
+					负责人{{ assignHistoryOf(partVote) }}
+				</text>
 			</template>
 		</qq-roster-sheet>
 
@@ -589,7 +599,9 @@
 			:action-done-of="assignDone"
 			:sub-of="() => ''"
 			:note="
-				partAssignee ? `当前指派给 ${partAssignee} · 再点一次可取消` : '还没指派，点一位成员即可指派'
+				partAssignee
+					? `当前指派给 ${partAssignee} · 再点一次可取消｜${assignHistoryOf(partVote)}`
+					: `还没指派，点一位成员即可指派${assignHistoryOf(partVote) ? '｜' + assignHistoryOf(partVote) : ''}`
 			"
 			accent="#12B7F5"
 			@row-tap="pickAssignee"
@@ -1341,6 +1353,14 @@
 		font-weight: 500;
 		line-height: 1.45;
 		color: var(--qq-text);
+	}
+
+	.vote-part__log {
+		display: block;
+		margin-top: 6px;
+		font-size: 10px;
+		line-height: 1.4;
+		color: var(--qq-text-3);
 	}
 
 	.vote-part__assign {

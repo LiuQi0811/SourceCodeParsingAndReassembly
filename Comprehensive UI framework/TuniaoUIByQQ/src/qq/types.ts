@@ -441,6 +441,8 @@ export interface QQGroupTodo {
 	remindMap?: Record<string, string>
 	/** 被指派的人；为空表示还没指派 */
 	assigneeId?: string
+	/** 指派变更记录：userId 为空表示取消指派 */
+	assigneeLog?: { userId: string; at: string }[]
 	createdAt: string
 	/** 最近一次发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
@@ -474,6 +476,8 @@ export interface QQGroupVote {
 	remindMap?: Record<string, string>
 	/** 被指派跟进的人；为空表示还没指派 */
 	assigneeId?: string
+	/** 指派变更记录：userId 为空表示取消指派 */
+	assigneeLog?: { userId: string; at: string }[]
 }
 
 /** 群相册 */

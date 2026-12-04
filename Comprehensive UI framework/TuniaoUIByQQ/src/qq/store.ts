@@ -852,6 +852,7 @@ export function assignGroupTodo(convId: string, todoId: string, userId: string) 
 	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
 	if (!target) return false
 	todo.assigneeId = userId
+	todo.assigneeLog = [...(todo.assigneeLog || []), { userId, at: nowTime() }]
 	const text = userId === 'me' ? '你把这条待办指派给了自己' : `你把待办指派给了 ${target.name}`
 	appendMessage(convId, {
 		id: uid('msg'),
@@ -869,6 +870,7 @@ export function clearGroupTodoAssignee(convId: string, todoId: string) {
 	const todo = qqStore.groupTodos.find((item) => item.id === todoId)
 	if (!todo || !todo.assigneeId) return false
 	delete todo.assigneeId
+	todo.assigneeLog = [...(todo.assigneeLog || []), { userId: '', at: nowTime() }]
 	appendMessage(convId, {
 		id: uid('msg'),
 		convId,
@@ -1126,6 +1128,7 @@ export function assignGroupVote(convId: string, voteId: string, userId: string) 
 	const target = userId === 'me' ? qqStore.user : findUserOrNull(userId)
 	if (!target) return false
 	vote.assigneeId = userId
+	vote.assigneeLog = [...(vote.assigneeLog || []), { userId, at: nowTime() }]
 	const text = userId === 'me' ? '你把这条投票指派给了自己' : `你把投票指派给了 ${target.name}`
 	appendMessage(convId, {
 		id: uid('msg'),
@@ -1143,6 +1146,7 @@ export function clearGroupVoteAssignee(convId: string, voteId: string) {
 	const vote = qqStore.groupVotes.find((item) => item.id === voteId)
 	if (!vote || !vote.assigneeId) return false
 	delete vote.assigneeId
+	vote.assigneeLog = [...(vote.assigneeLog || []), { userId: '', at: nowTime() }]
 	appendMessage(convId, {
 		id: uid('msg'),
 		convId,

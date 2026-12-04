@@ -162,6 +162,14 @@
 		if (!todo || !todo.assigneeId) return false
 		return (todo.doneIds || []).includes(todo.assigneeId)
 	})
+	/** 指派变更记录：面板脚注与详情里的一行小字共用同一口径 */
+	const assignHistoryOf = (todo: QQGroupTodo | null) => {
+		const log = todo?.assigneeLog || []
+		if (!log.length) return ''
+		const last = log[log.length - 1]
+		const who = last.userId ? (last.userId === 'me' ? '我' : findUser(last.userId).name) : '（取消）'
+		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
+	}
 	const assigneeDoneOf = (todo: QQGroupTodo) =>
 		!!todo.assigneeId && (todo.doneIds || []).includes(todo.assigneeId)
 	const openAssign = () => {
@@ -537,6 +545,9 @@
 						</text>
 						<tn-icon name="right" size="10px" color="#12B7F5" />
 					</view>
+					<text v-if="(detail.assigneeLog || []).length > 1" class="todo-detail__log">
+						负责人{{ assignHistoryOf(detail) }}
+					</text>
 					<view class="todo-detail__progress">
 						<view class="todo-detail__track">
 							<view class="todo-detail__bar" :style="{ width: `${progressOf(detail)}%` }" />
@@ -559,7 +570,9 @@
 			:action-done-of="assignDone"
 			:sub-of="() => ''"
 			:note="
-				detailAssignee ? `当前指派给 ${detailAssignee} · 再点一次可取消` : '还没指派，点一位成员即可指派'
+				detailAssignee
+					? `当前指派给 ${detailAssignee} · 再点一次可取消｜${assignHistoryOf(detail)}`
+					: `还没指派，点一位成员即可指派${assignHistoryOf(detail) ? '｜' + assignHistoryOf(detail) : ''}`
 			"
 			accent="#12B7F5"
 			@row-tap="pickAssignee"
@@ -1217,6 +1230,14 @@
 			font-size: 10.5px;
 			color: #12b7f5;
 		}
+	}
+
+	.todo-detail__log {
+		display: block;
+		margin-top: 6px;
+		font-size: 10px;
+		line-height: 1.4;
+		color: var(--qq-text-3);
 	}
 
 	.todo-detail__progress {
