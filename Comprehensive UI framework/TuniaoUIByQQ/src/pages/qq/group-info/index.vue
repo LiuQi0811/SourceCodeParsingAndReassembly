@@ -27,6 +27,7 @@
 		goGroupTodo,
 		goGroupVote,
 		goMembers,
+		goMyGroupTasks,
 		goNotice,
 		goUserDetail,
 	} from '@/qq/router'
@@ -386,9 +387,15 @@
 		<view v-if="owners.length" class="group-card">
 			<view class="group-card__head">
 				<text class="group-card__title">谁在负责</text>
-				<text class="group-card__hint" :class="{ 'group-card__hint--mine': myOwnerCount > 0 }">
-					{{ myOwnerCount ? `你负责 ${myOwnerCount} 项` : '指派后催办先 @ 他' }}
-				</text>
+				<view
+					v-if="myOwnerCount"
+					class="group-card__hint group-card__hint--mine"
+					@tap="goMyGroupTasks(convId)"
+				>
+					<text>你负责 {{ myOwnerCount }} 项</text>
+					<tn-icon name="right" size="10px" color="#32c48d" />
+				</view>
+				<text v-else class="group-card__hint">指派后催办先 @ 他</text>
 			</view>
 			<view v-for="row in owners" :key="row.key" class="group-cell" @tap="row.go">
 				<text class="group-cell__label">{{ row.label }}</text>
@@ -570,6 +577,9 @@
 	}
 
 	.group-card__hint--mine {
+		display: flex;
+		align-items: center;
+		gap: 1px;
 		font-weight: 600;
 		color: #32c48d;
 	}

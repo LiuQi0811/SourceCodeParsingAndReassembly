@@ -1,0 +1,293 @@
+<script lang="ts" setup>
+	import { computed, ref } from 'vue'
+	import { onLoad } from '@dcloudio/uni-app'
+	import {
+		findConversation,
+		groupAlbumsOf,
+		groupCheckinOf,
+		groupCheckinTodayCount,
+		groupTodosOf,
+		groupVotesOf,
+	} from '@/qq/store'
+	import { useGroupPageGuard } from '@/qq/group-page-guard'
+
+	const convId = ref('')
+	const ensureGroup = useGroupPageGuard(() => convId.value)
+
+	onLoad((options: any) => {
+		convId.value = options?.id || 'c3'
+		if (!ensureGroup()) return
+	})
+
+	const conv = computed(() => findConversation(convId.value))
+
+	interface TaskRow {
+		key: string
+		title: string
+		sub: string
+		tag: string
+		tone: 'blue' | 'purple' | 'green' | 'orange'
+		go: () => void
+	}
+
+	function openPage(path: string, extra = '') {
+		uni.navigateTo({ url: `/pages/qq/${path}/index?id=${convId.value}${extra}` })
+	}
+
+	/** 四条线里自己负责的项，按待办 → 投票 → 相册 → 签到排 */
+	const groups = computed(() => {
+		const sections: { key: string; label: string; tone: TaskRow['tone']; rows: TaskRow[] }[] = []
+
+		const todos = groupTodosOf(convId.value).filter((t) => t.assigneeId === 'me' && !t.joined)
+		if (todos.length) {
+			sections.push({
+				key: 'todo',
+				label: '群待办',
+				tone: 'blue',
+				rows: todos.map((t) => ({
+					key: t.id,
+					title: t.title,
+					sub: `${t.doneCount}/${t.memberBase || conv.value?.members || 0} 已完成 · ${t.due}`,
+					tag: '待办',
+					tone: 'blue',
+					go: () => openPage('group-todo', `&open=${t.id}`),
+				})),
+			})
+		}
+
+		const votes = groupVotesOf(convId.value).filter((v) => v.assigneeId === 'me' && !v.closed)
+		if (votes.length) {
+			sections.push({
+				key: 'vote',
+				label: '群投票',
+				tone: 'purple',
+				rows: votes.map((v) => {
+					const total = v.options.reduce((n, o) => n + o.votes, 0)
+					return {
+						key: v.id,
+						title: v.title,
+						sub: `${total} 人已投 · ${v.deadline}`,
+						tag: '投票',
+						tone: 'purple' as const,
+						go: () => openPage('group-vote', `&open=${v.id}`),
+					}
+				}),
+			})
+		}
+
+		const albums = groupAlbumsOf(convId.value).filter((a) => a.assigneeId === 'me')
+		if (albums.length) {
+			sections.push({
+				key: 'album',
+				label: '群相册',
+				tone: 'green',
+				rows: albums.map((a) => ({
+					key: a.id,
+					title: a.name,
+					sub: `${a.photos.length} 张照片 · ${(a.uploaders || []).length} 人已传`,
+					tag: '相册',
+					tone: 'green',
+					go: () => openPage('group-album', `&open=${a.id}`),
+				})),
+			})
+		}
+
+		if (groupCheckinOf(convId.value).assigneeId === 'me') {
+			sections.push({
+				key: 'checkin',
+				label: '今日签到',
+				tone: 'orange',
+				rows: [
+					{
+						key: 'checkin',
+						title: '今天还没来签到的人',
+						sub: `今日 ${groupCheckinTodayCount(convId.value)} 人已签`,
+						tag: '签到',
+						tone: 'orange',
+						go: () => openPage('group-checkin', '&open=pending'),
+					},
+				],
+			})
+		}
+
+		return sections
+	})
+
+	const total = computed(() => groups.value.reduce((n, s) => n + s.rows.length, 0))
+</script>
+
+<template>
+	<view class="qq-page tasks-page">
+		<qq-navbar title="我负责的事" bg="#F7F8FA" />
+
+		<view class="tasks-hero">
+			<view class="tasks-hero__main">
+				<text class="tasks-hero__num">{{ total }}</text>
+				<text class="tasks-hero__label">项在你手上</text>
+			</view>
+			<text class="tasks-hero__sub">{{ conv ? conv.name : '当前群' }} · 催办时你会排在 @ 列表第一位</text>
+		</view>
+
+		<view v-for="section in groups" :key="section.key" class="tasks-group">
+			<view class="tasks-group__head">
+				<text class="tasks-group__label">{{ section.label }}</text>
+				<text class="tasks-group__count">{{ section.rows.length }} 项</text>
+			</view>
+			<view
+				v-for="row in section.rows"
+				:key="row.key"
+				class="tasks-row"
+				@tap="row.go"
+			>
+				<view class="tasks-row__tag" :class="'tasks-row__tag--' + row.tone">
+					<text class="tasks-row__tag-text">{{ row.tag }}</text>
+				</view>
+				<view class="tasks-row__main">
+					<text class="tasks-row__title">{{ row.title }}</text>
+					<text class="tasks-row__sub">{{ row.sub }}</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#C9CDD4" />
+			</view>
+		</view>
+
+		<qq-empty
+			v-if="!total"
+			icon="check"
+			title="暂时没有你负责的事"
+			sub="在待办、投票、相册、签到里指派给自己，就会出现在这里"
+		/>
+
+		<text class="tasks-footer">指派给自己后，这里和群信息页的「你负责 N 项」同步</text>
+	</view>
+</template>
+
+<style lang="scss" scoped>
+	.tasks-page {
+		padding-bottom: 28px;
+	}
+
+	.tasks-hero {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		margin: 10px 12px 0;
+		padding: 16px;
+		border-radius: 14px;
+		background: linear-gradient(120deg, #4776e6, #12b7f5);
+	}
+
+	.tasks-hero__main {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+	}
+
+	.tasks-hero__num {
+		font-size: 26px;
+		font-weight: 700;
+		line-height: 30px;
+		color: #ffffff;
+	}
+
+	.tasks-hero__label {
+		font-size: 13px;
+		color: rgba(255, 255, 255, 0.92);
+	}
+
+	.tasks-hero__sub {
+		font-size: 10.5px;
+		color: rgba(255, 255, 255, 0.78);
+	}
+
+	.tasks-group {
+		margin: 12px 12px 0;
+		padding: 4px 14px;
+		border-radius: 14px;
+		background-color: var(--qq-card);
+	}
+
+	.tasks-group__head {
+		display: flex;
+		align-items: center;
+		padding: 10px 0 6px;
+	}
+
+	.tasks-group__label {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.tasks-group__count {
+		margin-left: auto;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.tasks-row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 10px 0;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.tasks-row__tag {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 20px;
+		border-radius: 6px;
+	}
+
+	.tasks-row__tag-text {
+		font-size: 10px;
+		color: #ffffff;
+	}
+
+	.tasks-row__tag--blue {
+		background-color: rgba(71, 118, 230, 0.9);
+	}
+
+	.tasks-row__tag--purple {
+		background-color: rgba(142, 84, 233, 0.9);
+	}
+
+	.tasks-row__tag--green {
+		background-color: rgba(50, 196, 141, 0.9);
+	}
+
+	.tasks-row__tag--orange {
+		background-color: rgba(255, 159, 28, 0.9);
+	}
+
+	.tasks-row__main {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	.tasks-row__title {
+		font-size: 13px;
+		color: var(--qq-text);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.tasks-row__sub {
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.tasks-footer {
+		display: block;
+		margin-top: 16px;
+		text-align: center;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+</style>

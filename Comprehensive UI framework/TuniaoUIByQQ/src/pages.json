@@ -219,6 +219,13 @@
 			}
 		},
 		{
+			"path": "pages/qq/my-tasks/index",
+			"style": {
+				"navigationBarTitleText": "我负责的事",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/call/index",
 			"style": {
 				"navigationBarTitleText": "通话",
