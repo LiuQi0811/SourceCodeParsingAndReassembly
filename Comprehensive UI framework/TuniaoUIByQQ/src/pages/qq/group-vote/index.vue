@@ -7,7 +7,7 @@
 		findConversation,
 		findUser,
 		groupVotesOf,
-		sendGroupCard,
+		shareGroupVote,
 		voteGroupPoll,
 	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
@@ -27,7 +27,7 @@
 	const createShow = ref(false)
 	const endTarget = ref<QQGroupVote | null>(null)
 	const shareTipOpen = ref(false)
-	const shareTipContent = '现在去群聊看看这张投票卡片吗？'
+	const shareTipContent = ref('现在去群聊看看这张投票卡片吗？')
 	const loading = ref(true)
 	const title = ref('')
 	const optionTexts = ref<string[]>(['', ''])
@@ -118,7 +118,7 @@
 		createGroupVote(convId.value, title.value, optionTexts.value, deadline.value)
 		createShow.value = false
 		tab.value = 'active'
-		uni.showToast({ title: '投票已发起', icon: 'none' })
+		uni.showToast({ title: '投票已发起到群聊', icon: 'none' })
 	}
 
 	function endVote(vote: QQGroupVote) {
@@ -135,14 +135,10 @@
 	}
 
 	function shareToChat(vote: QQGroupVote) {
-		sendGroupCard(convId.value, {
-			kind: 'vote',
-			refId: vote.id,
-			title: vote.title,
-			sub: `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · 累计 ${totalOf(vote)} 票`,
-			badge: '群投票',
-		})
+		const again = !!vote.sharedAt
+		shareGroupVote(convId.value, vote.id)
 		shareTipOpen.value = true
+		shareTipContent.value = again ? '已经再发一次，去群聊看看卡片吧' : '投票卡片已发到群聊，去看看吗？'
 	}
 
 	function goShareChat() {
@@ -254,7 +250,7 @@
 					<view class="vote-card__actions">
 						<view class="vote-card__share" @tap.stop="shareToChat(vote)">
 							<tn-icon name="share-triangle" size="11px" color="#12B7F5" />
-							<text>发到群聊</text>
+							<text>{{ vote.sharedAt ? `再发一次 · ${vote.sharedAt}` : '发到群聊' }}</text>
 						</view>
 						<view
 							v-if="!vote.closed && vote.creatorId === 'me'"
@@ -333,7 +329,7 @@
 				<view class="vote-sheet__submit" @tap="saveVote">
 					<text>发布投票</text>
 				</view>
-				<text class="vote-sheet__tip">演示为单选投票，发布后可实时看到票数变化</text>
+				<text class="vote-sheet__tip">发布后会立刻在群里发出投票卡片，票数实时同步</text>
 			</view>
 		</view>
 		<!-- 结束投票确认：页面内面板，避免系统弹窗在切换页签后残留 -->

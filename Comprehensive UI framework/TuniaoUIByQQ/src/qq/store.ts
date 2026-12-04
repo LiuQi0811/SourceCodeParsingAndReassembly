@@ -818,7 +818,25 @@ export function createGroupVote(
 		closed: false,
 	}
 	qqStore.groupVotes.unshift(vote)
+	// 发起即落群聊，预览与卡片票数从这里开始联动
+	shareGroupVote(convId, vote.id)
 	return vote
+}
+
+/** 把一条投票发到群聊（发起时自动调用，也支持手动再发一次） */
+export function shareGroupVote(convId: string, voteId: string) {
+	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
+	if (!vote) return false
+	const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
+	sendGroupCard(convId, {
+		kind: 'vote',
+		refId: vote.id,
+		title: vote.title,
+		sub: `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · 累计 ${total} 票`,
+		badge: vote.closed ? '群投票 · 已结束' : '群投票',
+	})
+	vote.sharedAt = nowTime()
+	return true
 }
 
 /** 投一票：每人只能投一次，已结束不可投 */

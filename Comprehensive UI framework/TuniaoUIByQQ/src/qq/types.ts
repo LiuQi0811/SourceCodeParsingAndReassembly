@@ -447,6 +447,8 @@ export interface QQGroupVote {
 	closed: boolean
 	/** 我投的选项 id */
 	myVote?: string
+	/** 最近一次发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
 }
 
 /** 群相册 */
