@@ -8,6 +8,7 @@
 		groupCheckinTodayCount,
 		groupTodosOf,
 		groupVotesOf,
+		remindTodoMembers,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import { dueToday, dueTomorrow, isOverdue, remainingText } from '@/qq/group-due'
@@ -35,6 +36,8 @@
 		nudged: number
 		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
 		left: string
+		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
+		canNudge: boolean
 		go: () => void
 	}
 
@@ -65,6 +68,7 @@
 						soon: isOverdue(t.due) ? null : dueToday(t.due) ? 'today' : dueTomorrow(t.due) ? 'tomorrow' : null,
 						nudged: Object.keys(t.remindMap || {}).length,
 						left: remainingText(t.due),
+						canNudge: isOverdue(t.due) || dueToday(t.due),
 						go: () => openPage('group-todo', `&open=${t.id}`),
 					})),
 			})
@@ -96,6 +100,7 @@
 										: null,
 							nudged: Object.keys(v.remindMap || {}).length,
 							left: remainingText(v.deadline),
+							canNudge: false,
 							go: () => openPage('group-vote', `&open=${v.id}`),
 						}
 					}),
@@ -118,6 +123,7 @@
 					soon: null,
 					nudged: Object.keys(a.remindMap || {}).length,
 					left: '',
+					canNudge: false,
 					go: () => openPage('group-album', `&open=${a.id}`),
 				})),
 			})
@@ -139,6 +145,7 @@
 						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
 						left: '',
+						canNudge: false,
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
 				],
@@ -147,6 +154,16 @@
 
 		return sections
 	})
+
+	/** 我负责的件超时 / 今天到期时，就地 @ 还没完成的成员（一次最多 5 人） */
+	function nudgeRow(row: TaskRow) {
+		if (row.tag !== '待办') return
+		const count = remindTodoMembers(convId.value, row.key)
+		uni.showToast({
+			title: count ? `已在群里 @${count} 位未完成成员` : '这些成员 10 分钟内都催过了',
+			icon: 'none',
+		})
+	}
 
 	const total = computed(() => groups.value.reduce((n, s) => n + s.rows.length, 0))
 	/** 分区里有几件事既超时又没催过，分部标题顺手点出来 */
@@ -228,7 +245,15 @@
 						>
 					</view>
 				</view>
-				<tn-icon name="right" size="12px" color="#C9CDD4" />
+				<view
+					v-if="row.canNudge"
+					class="tasks-row__nudge"
+					:class="{ 'tasks-row__nudge--late': row.overdue }"
+					@tap.stop="nudgeRow(row)"
+				>
+					<text class="tasks-row__nudge-text">催一下</text>
+				</view>
+				<tn-icon v-else name="right" size="12px" color="#C9CDD4" />
 			</view>
 		</view>
 
@@ -289,11 +314,16 @@
 	}
 
 	.tasks-row__sub-text {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
 	}
 
 	.tasks-row__left {
+		flex: none;
 		font-size: 10.5px;
 		font-weight: 600;
 	}
@@ -308,6 +338,28 @@
 
 	.tasks-row__left--tomorrow {
 		color: #4080c8;
+	}
+
+	.tasks-row__nudge {
+		flex: none;
+		height: 24px;
+		padding: 0 10px;
+		border-radius: 12px;
+		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.tasks-row__nudge--late {
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.tasks-row__nudge-text {
+		font-size: 11px;
+		line-height: 24px;
+		color: #ff8d1a;
+	}
+
+	.tasks-row__nudge--late .tasks-row__nudge-text {
+		color: #fa5151;
 	}
 
 	.tasks-group {
