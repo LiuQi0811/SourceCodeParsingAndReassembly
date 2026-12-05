@@ -18,6 +18,7 @@
 	shareGroupAlbum,
 } from '@/qq/store'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
+	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupAlbum } from '@/qq/types'
 
@@ -25,6 +26,24 @@
 	const remindTick = useRemindTick()
 	const conv = computed(() => findConversation(convId.value))
 	const albums = computed(() => groupAlbumsOf(convId.value))
+
+	/** 相册封面右上角那枚截止标：超时红、今天橙、明天蓝，没填截止就不出 */
+	const albumDueTagOf = (album: QQGroupAlbum) => {
+		const due = album.due || ''
+		if (!due) return ''
+		if (isOverdue(due)) return 'late'
+		if (dueToday(due)) return 'today'
+		if (dueTomorrow(due)) return 'tomorrow'
+		return ''
+	}
+
+	const albumDueText = (album: QQGroupAlbum) => {
+		const tag = albumDueTagOf(album)
+		if (tag === 'late') return '超时'
+		if (tag === 'today') return '今天'
+		if (tag === 'tomorrow') return '明天'
+		return ''
+	}
 	const activeId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
@@ -423,6 +442,12 @@
 						<tn-icon name="image" size="19px" color="#9AA0A8" />
 					</view>
 					<view class="album-card__mask" />
+					<text
+						v-if="albumDueTagOf(album)"
+						class="album-card__due"
+						:class="`album-card__due--${albumDueTagOf(album)}`"
+						>{{ albumDueText(album) }}</text
+					>
 					<view v-if="album.assigneeId" class="album-card__owner">
 						<text class="album-card__owner-text">{{ albumOwnerOf(album) }}</text>
 					</view>
@@ -797,6 +822,34 @@
 		font-size: 9px;
 		line-height: 16px;
 		color: #ffffff;
+	}
+
+	.album-card__due {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		height: 16px;
+		padding: 0 6px;
+		border-radius: 8px;
+		font-size: 9px;
+		font-weight: 600;
+		line-height: 16px;
+		color: #ffffff;
+	}
+
+	.album-card__due--late {
+		background-color: rgba(250, 81, 81, 0.92);
+	}
+
+	.album-card__due--today {
+		background-color: rgba(255, 141, 26, 0.94);
+	}
+
+	.album-card__due--tomorrow {
+		background-color: rgba(64, 128, 200, 0.92);
 	}
 
 	.album-card {

@@ -157,6 +157,8 @@ export const groupAlbums: QQGroupAlbum[] = [
 		creatorId: 'u_linjiahe',
 		createdAt: '10 月 26 日',
 		uploaders: ['u_linjiahe', 'u_suwan', 'u_chenyu'],
+		// 周五 18:00 早过点了：演示「收照片已经超时」这一档
+		due: '周五 18:00',
 	},
 	{
 		id: 'ga2',
@@ -166,6 +168,7 @@ export const groupAlbums: QQGroupAlbum[] = [
 		creatorId: 'u_suwan',
 		createdAt: '11 月 08 日',
 		uploaders: ['u_suwan', 'u_zhengyinuo'],
+		due: '今天 23:00',
 	},
 	{
 		id: 'ga3',
@@ -175,6 +178,7 @@ export const groupAlbums: QQGroupAlbum[] = [
 		creatorId: 'u_zhengyinuo',
 		createdAt: '11 月 20 日',
 		uploaders: ['u_zhengyinuo', 'me'],
+		due: '明天 20:00',
 	},
 	{
 		id: 'ga4',

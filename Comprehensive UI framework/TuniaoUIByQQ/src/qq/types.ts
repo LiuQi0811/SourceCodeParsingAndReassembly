@@ -492,6 +492,8 @@ export interface QQGroupAlbum {
 	uploaders?: string[]
 	/** 最近一次把相册卡片发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
+	/** 这本相册收照片的截止文案，和待办/投票共用「今天 18:00 / 周五 17:00」这套写法 */
+	due?: string
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
 	/** 被指派盯这本相册的人；为空表示还没指派 */
