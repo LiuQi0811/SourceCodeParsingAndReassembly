@@ -10,6 +10,7 @@
 		groupRosterOf,
 		groupVotesOf,
 		remindTodoMembers,
+		remindTodoPendingCount,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import { dueToday, dueTomorrow, isOverdue, remainingText } from '@/qq/group-due'
@@ -41,6 +42,8 @@
 		left: string
 		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
 		canNudge: boolean
+		/** 这条事还能催多少人（没完成、也不在冷却里），面板按钮上顺手报数 */
+		pending: number
 		go: () => void
 	}
 
@@ -89,6 +92,7 @@
 						nudges: nudgesOf(t.remindMap),
 						left: remainingText(t.due),
 						canNudge: isOverdue(t.due) || dueToday(t.due),
+						pending: remindTodoPendingCount(convId.value, t.id),
 						go: () => openPage('group-todo', `&open=${t.id}`),
 					})),
 			})
@@ -122,6 +126,7 @@
 							nudges: nudgesOf(v.remindMap),
 							left: remainingText(v.deadline),
 							canNudge: false,
+							pending: 0,
 							go: () => openPage('group-vote', `&open=${v.id}`),
 						}
 					}),
@@ -146,6 +151,7 @@
 					nudges: nudgesOf(a.remindMap),
 					left: '',
 					canNudge: false,
+					pending: 0,
 					go: () => openPage('group-album', `&open=${a.id}`),
 				})),
 			})
@@ -169,6 +175,7 @@
 						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap),
 						left: '',
 						canNudge: false,
+						pending: 0,
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
 				],
@@ -374,10 +381,12 @@
 				<view
 					v-if="panelRow.canNudge"
 					class="tasks-sheet__act"
-					:class="{ 'tasks-sheet__act--late': panelRow.overdue }"
+					:class="{ 'tasks-sheet__act--late': panelRow.overdue, 'tasks-sheet__act--done': !panelRow.pending }"
 					@tap="nudgeAgain"
 				>
-					<text class="tasks-sheet__act-text">再催一轮</text>
+					<text class="tasks-sheet__act-text">{{
+						panelRow.pending ? `再催一轮 · 还有 ${panelRow.pending} 人没催` : '未完成成员都催过了'
+					}}</text>
 				</view>
 				<text class="tasks-sheet__tip">10 分钟内不会重复 @ 同一个人</text>
 			</view>
@@ -765,6 +774,14 @@
 
 	.tasks-sheet__act--late .tasks-sheet__act-text {
 		color: #fa5151;
+	}
+
+	.tasks-sheet__act--done {
+		background-color: var(--qq-card-2);
+	}
+
+	.tasks-sheet__act--done .tasks-sheet__act-text {
+		color: var(--qq-text-3);
 	}
 
 	.tasks-sheet__tip {

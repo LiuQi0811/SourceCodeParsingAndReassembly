@@ -981,6 +981,18 @@ export function remindTodoMembers(convId: string, todoId: string) {
 	return count
 }
 
+/** 这条待办里还有多少人「没完成、也不在冷却里」，面板用来提示还能催几个 */
+export function remindTodoPendingCount(convId: string, todoId: string) {
+	const conv = findConversation(convId)
+	const todo = qqStore.groupTodos.find((t) => t.id === todoId)
+	if (!conv || conv.type !== 'group' || !todo) return 0
+	const doneIds = todo.doneIds || []
+	const topic = `todo:${todo.id}`
+	return groupRosterOf(convId).filter(
+		(user) => user.id !== 'me' && !doneIds.includes(user.id) && !isRemindCooling(convId, user.id, topic)
+	).length
+}
+
 /** 我完成 / 取消完成某条待办 */
 function syncTodoChatCards(todo: QQGroupTodo) {
 	const touched = new Set<string>()
