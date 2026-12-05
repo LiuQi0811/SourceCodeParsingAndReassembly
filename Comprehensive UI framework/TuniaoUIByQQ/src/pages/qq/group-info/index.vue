@@ -117,6 +117,10 @@
 	const albumPhotos = computed(() => groupAlbumsOf(convId.value).reduce((n, a) => n + a.photos.length, 0))
 	const checkedToday = computed(() => groupCheckinTodayCount(convId.value))
 	const checkin = computed(() => groupCheckinOf(convId.value))
+	/** 今天还没签就把格子染成「今天」档的橙，签完回到人数 */
+	const checkinSub = computed(() =>
+		checkin.value.checked ? `今日 ${checkedToday.value} 人已签` : '今天还没签'
+	)
 
 	/** 一行里只有一件、且负责人不是自己时，才在行尾给一个直接催办的口子 */
 	type OwnerNudge = {
@@ -562,7 +566,9 @@
 						<text v-if="!checkin.checked" class="group-inter__badge group-inter__badge--orange group-inter__badge--dot" />
 					</view>
 					<text class="group-inter__label">群签到</text>
-					<text class="group-inter__sub">今日 {{ checkedToday }} 人已签</text>
+					<text class="group-inter__sub" :class="{ 'group-inter__sub--today': !checkin.checked }">{{
+						checkinSub
+					}}</text>
 				</view>
 			</view>
 		</view>
