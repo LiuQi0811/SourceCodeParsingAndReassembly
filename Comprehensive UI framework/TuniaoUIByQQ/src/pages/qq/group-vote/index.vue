@@ -45,7 +45,7 @@
 	const votes = computed(() => groupVotesOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
-	const tab = ref<'active' | 'closed' | 'assigned'>('active')
+	const tab = ref<'active' | 'closed' | 'assigned' | 'late' | 'today'>('active')
 
 	const createShow = ref(false)
 	const endTarget = ref<QQGroupVote | null>(null)
@@ -75,15 +75,28 @@
 	const activeVotes = computed(() => votes.value.filter((v) => !v.closed))
 	const closedVotes = computed(() => votes.value.filter((v) => v.closed))
 	const assignedVotes = computed(() => votes.value.filter((v) => v.assigneeId === 'me'))
-	// 「我负责的」只有接手过投票才出现，避免空标签
+	/** 进行中的投票里已经过点的、今天截止的，各成一档压力胶囊 */
+	const lateVotes = computed(() => activeVotes.value.filter((v) => isOverdue(v.deadline)))
+	const todayVotes = computed(() =>
+		activeVotes.value.filter((v) => !isOverdue(v.deadline) && dueToday(v.deadline))
+	)
+	// 「我负责的」只有接手过投票才出现，避免空标签；超时 / 今天截止只在有货时出现
 	const tabs = computed(() => [
 		{ key: 'active', label: '进行中' },
+		...(lateVotes.value.length ? [{ key: 'late', label: '已超时' }] : []),
+		...(todayVotes.value.length ? [{ key: 'today', label: '今天截止' }] : []),
 		{ key: 'closed', label: '已结束' },
 		...(assignedVotes.value.length ? [{ key: 'assigned', label: '我负责的' }] : []),
 	])
-	const countOf = (key: string) =>
-		key === 'active' ? activeVotes.value.length : key === 'closed' ? closedVotes.value.length : assignedVotes.value.length
+	const countOf = (key: string) => {
+		if (key === 'late') return lateVotes.value.length
+		if (key === 'today') return todayVotes.value.length
+		if (key === 'assigned') return assignedVotes.value.length
+		return key === 'active' ? activeVotes.value.length : closedVotes.value.length
+	}
 	const shown = computed(() => {
+		if (tab.value === 'late') return lateVotes.value
+		if (tab.value === 'today') return todayVotes.value
 		if (tab.value === 'assigned') return assignedVotes.value
 		return tab.value === 'active' ? activeVotes.value : closedVotes.value
 	})
@@ -488,7 +501,11 @@
 				v-for="item in tabs"
 				:key="item.key"
 				class="vote-tab"
-				:class="{ 'vote-tab--active': tab === item.key }"
+				:class="{
+					'vote-tab--active': tab === item.key,
+					'vote-tab--late': item.key === 'late',
+					'vote-tab--today': item.key === 'today',
+				}"
 				@tap="selectTab(item.key)"
 			>
 				<text class="vote-tab__text">{{ item.label }}</text>
@@ -885,6 +902,13 @@
 		align-items: center;
 		gap: 8px;
 		margin: 12px 12px 0;
+		overflow-x: auto;
+		white-space: nowrap;
+		scrollbar-width: none;
+	}
+
+	.vote-tabs::-webkit-scrollbar {
+		display: none;
 	}
 
 	.vote-tab {
@@ -927,6 +951,32 @@
 	.vote-tab--active .vote-tab__count {
 		background-color: rgba(18, 183, 245, 0.14);
 		color: #12b7f5;
+	}
+
+	.vote-tab--late .vote-tab__text,
+	.vote-tab--late .vote-tab__count {
+		color: #fa5151;
+	}
+
+	.vote-tab--late .vote-tab__count {
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.vote-tab--late.vote-tab--active {
+		background-color: rgba(250, 81, 81, 0.1);
+	}
+
+	.vote-tab--today .vote-tab__text,
+	.vote-tab--today .vote-tab__count {
+		color: #ff8d1a;
+	}
+
+	.vote-tab--today .vote-tab__count {
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.vote-tab--today.vote-tab--active {
+		background-color: rgba(255, 141, 26, 0.12);
 	}
 
 	.vote-list {
