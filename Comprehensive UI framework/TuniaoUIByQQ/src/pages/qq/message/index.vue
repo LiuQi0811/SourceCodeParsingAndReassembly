@@ -4,6 +4,7 @@
 	import {
 		hasUnreadMention,
 		markConversationRead,
+		groupTodayDueCount,
 		groupUrgentNudgeCount,
 		qqStore,
 		hideConversation,
@@ -18,6 +19,9 @@
 	/** 这个群有几件「别人负责、逾期、还没催」的事 */
 	const urgentOf = (conv: QQConversation) =>
 		conv.type === 'group' && !conv.left ? groupUrgentNudgeCount(conv.id) : 0
+	/** 没有急件、但今天有件要收尾的群：换成橙标，位置和急件红标同一个 */
+	const todayOf = (conv: QQConversation) =>
+		conv.type === 'group' && !conv.left ? groupTodayDueCount(conv.id) : 0
 
 	const statusBarHeight = ref(0)
 	const showActions = ref(false)
@@ -186,6 +190,11 @@
 										{{ conv.members }}人
 									</text>
 									<text v-if="urgentOf(conv)" class="conv__urgent">超时未催 {{ urgentOf(conv) }}</text>
+									<text
+										v-else-if="todayOf(conv)"
+										class="conv__urgent conv__urgent--today"
+										>今天 {{ todayOf(conv) }}</text
+									>
 					<text v-if="conv.left" class="conv__left-chip">已退出</text>
 									<tn-icon
 										v-if="conv.muted"
@@ -443,6 +452,11 @@
 		background-color: rgba(250, 81, 81, 0.12);
 		color: rgb(250, 81, 81);
 		font-size: 10px;
+	}
+
+	.conv__urgent--today {
+		background-color: rgba(255, 141, 26, 0.14);
+		color: rgb(255, 141, 26);
 	}
 
 	.conv__preview--unread {

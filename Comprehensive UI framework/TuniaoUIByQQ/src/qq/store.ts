@@ -21,7 +21,7 @@ import { virtualGroupMembers, virtualMemberById } from './group-roster-seed'
 
 /** 演示默认群主：林嘉禾 */
 const DEFAULT_GROUP_OWNER = 'u_linjiahe'
-import { isOverdue } from './group-due'
+import { dueToday, isOverdue } from './group-due'
 import type {
 	QQChannel,
 	QQChannelPost,
@@ -821,6 +821,13 @@ export function restoreGroupMember(convId: string, userId: string) {
 
 export function groupTodosOf(convId: string): QQGroupTodo[] {
 	return qqStore.groupTodos.filter((t) => t.convId === convId)
+}
+
+/** 某群今天要收尾的件数：还没完成的今天到期待办 + 今天截止的进行中投票（签到单独算，不混进来） */
+export function groupTodayDueCount(convId: string): number {
+	const todos = groupTodosOf(convId).filter((t) => !t.joined && dueToday(t.due)).length
+	const votes = groupVotesOf(convId).filter((v) => !v.closed && dueToday(v.deadline)).length
+	return todos + votes
 }
 
 /** 某群里「别人负责、已逾期、还没催过」的待办数：消息列表挂在群名后面报个数 */
