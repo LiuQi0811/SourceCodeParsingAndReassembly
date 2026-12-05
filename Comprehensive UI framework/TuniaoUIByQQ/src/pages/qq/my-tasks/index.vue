@@ -7,6 +7,7 @@
 		groupCheckinOf,
 		groupCheckinTodayCount,
 		groupTodosOf,
+		groupRosterOf,
 		groupVotesOf,
 		remindTodoMembers,
 	} from '@/qq/store'
@@ -34,11 +35,29 @@
 		soon: 'today' | 'tomorrow' | null
 		/** 这条事里已经催过几个人（remindMap 的条目数） */
 		nudged: number
+		/** 催过谁、什么时候催的，按时间倒序，点「已催 N 人」时铺开看 */
+		nudges: { id: string; name: string; at: string }[]
 		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
 		left: string
 		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
 		canNudge: boolean
 		go: () => void
+	}
+
+	/** 群成员 id → 昵称，用来把 remindMap 里的 id 翻成人名 */
+	const rosterName = computed(() => {
+		const map: Record<string, string> = {}
+		groupRosterOf(convId.value).forEach((user) => {
+			map[user.id] = user.name
+		})
+		return map
+	})
+
+	/** remindMap（id → 催的时间）翻成可读列表，最近催的排前面 */
+	function nudgesOf(map?: Record<string, string>) {
+		return Object.entries(map || {})
+			.map(([id, at]) => ({ id, name: rosterName.value[id] || '群成员', at }))
+			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
 	}
 
 	function openPage(path: string, extra = '') {
@@ -67,6 +86,7 @@
 						overdue: isOverdue(t.due),
 						soon: isOverdue(t.due) ? null : dueToday(t.due) ? 'today' : dueTomorrow(t.due) ? 'tomorrow' : null,
 						nudged: Object.keys(t.remindMap || {}).length,
+						nudges: nudgesOf(t.remindMap),
 						left: remainingText(t.due),
 						canNudge: isOverdue(t.due) || dueToday(t.due),
 						go: () => openPage('group-todo', `&open=${t.id}`),
@@ -99,6 +119,7 @@
 										? 'tomorrow'
 										: null,
 							nudged: Object.keys(v.remindMap || {}).length,
+							nudges: nudgesOf(v.remindMap),
 							left: remainingText(v.deadline),
 							canNudge: false,
 							go: () => openPage('group-vote', `&open=${v.id}`),
@@ -122,6 +143,7 @@
 					overdue: false,
 					soon: null,
 					nudged: Object.keys(a.remindMap || {}).length,
+					nudges: nudgesOf(a.remindMap),
 					left: '',
 					canNudge: false,
 					go: () => openPage('group-album', `&open=${a.id}`),
@@ -144,6 +166,7 @@
 						overdue: false,
 						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
+						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap),
 						left: '',
 						canNudge: false,
 						go: () => openPage('group-checkin', '&open=pending'),
@@ -163,6 +186,18 @@
 			title: count ? `已在群里 @${count} 位未完成成员` : '这些成员 10 分钟内都催过了',
 			icon: 'none',
 		})
+	}
+
+	/** 点「已催 N 人」铺开的面板：催了谁、几点催的 */
+	const nudgePanel = ref<{ title: string; tag: string; entries: TaskRow['nudges'] } | null>(null)
+
+	function openNudges(row: TaskRow) {
+		if (!row.nudged) return
+		nudgePanel.value = { title: row.title, tag: row.tag, entries: row.nudges }
+	}
+
+	function closeNudges() {
+		nudgePanel.value = null
 	}
 
 	const total = computed(() => groups.value.reduce((n, s) => n + s.rows.length, 0))
@@ -269,7 +304,9 @@
 					<view class="tasks-row__title-row">
 						<text class="tasks-row__title">{{ row.title }}</text>
 						<text v-if="row.overdue" class="tasks-row__overdue">{{ row.nudged ? '已超时' : '超时未催' }}</text>
-						<text v-if="row.nudged && !row.soon" class="tasks-row__nudged">已催 {{ row.nudged }} 人</text>
+						<text v-if="row.nudged" class="tasks-row__nudged" @tap.stop="openNudges(row)"
+							>已催 {{ row.nudged }} 人</text
+						>
 						<text v-if="row.soon" class="tasks-row__soon" :class="`tasks-row__soon--${row.soon}`">
 							{{ row.soon === 'today' ? '今天到期' : '明天到期' }}
 						</text>
@@ -306,6 +343,22 @@
 			title="暂时没有你负责的事"
 			sub="在待办、投票、相册、签到里指派给自己，就会出现在这里"
 		/>
+
+		<view v-if="nudgePanel" class="tasks-mask" @tap="closeNudges">
+			<view class="tasks-sheet" @tap.stop>
+				<view class="tasks-sheet__head">
+					<text class="tasks-sheet__title">已催 {{ nudgePanel.entries.length }} 人</text>
+					<text class="tasks-sheet__sub">{{ nudgePanel.tag }} · {{ nudgePanel.title }}</text>
+				</view>
+				<scroll-view scroll-y class="tasks-sheet__body">
+					<view v-for="entry in nudgePanel.entries" :key="entry.id" class="tasks-sheet__row">
+						<text class="tasks-sheet__name">{{ entry.name }}</text>
+						<text class="tasks-sheet__at">{{ entry.at }}</text>
+					</view>
+				</scroll-view>
+				<text class="tasks-sheet__tip">10 分钟内不会重复 @ 同一个人</text>
+			</view>
+		</view>
 
 		<text class="tasks-footer">指派给自己后，这里和群信息页的「你负责 N 项」同步</text>
 	</view>
@@ -601,6 +654,77 @@
 
 	.tasks-row__sub {
 		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.tasks-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		background-color: rgba(0, 0, 0, 0.4);
+	}
+
+	.tasks-sheet {
+		width: 430px;
+		max-width: 100%;
+		max-height: 60vh;
+		padding: 14px 14px 8px;
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.tasks-sheet__head {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		padding-bottom: 8px;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.tasks-sheet__title {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.tasks-sheet__sub {
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.tasks-sheet__body {
+		max-height: 38vh;
+	}
+
+	.tasks-sheet__row {
+		display: flex;
+		align-items: center;
+		height: 38px;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.tasks-sheet__name {
+		font-size: 12.5px;
+		color: var(--qq-text);
+	}
+
+	.tasks-sheet__at {
+		margin-left: auto;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.tasks-sheet__tip {
+		display: block;
+		padding: 8px 0 4px;
+		text-align: center;
+		font-size: 10px;
 		color: var(--qq-text-3);
 	}
 
