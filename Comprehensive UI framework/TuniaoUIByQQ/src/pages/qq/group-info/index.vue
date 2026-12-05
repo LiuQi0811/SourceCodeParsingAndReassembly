@@ -84,6 +84,20 @@
 
 	const todoPending = computed(() => groupTodosOf(convId.value).filter((t) => !t.joined).length)
 	const voteActive = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed).length)
+	const activeVotes = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed))
+	const voteLate = computed(() => activeVotes.value.filter((v) => isOverdue(v.deadline)).length)
+	const voteToday = computed(
+		() => activeVotes.value.filter((v) => !isOverdue(v.deadline) && dueToday(v.deadline)).length
+	)
+	/** 群互动格子只有一行位置：还没关掉的投票里，先说过点的，再说今天截止的，都没有才报总数 */
+	const voteAlert = computed<'late' | 'today' | ''>(() =>
+		voteLate.value ? 'late' : voteToday.value ? 'today' : ''
+	)
+	const voteSub = computed(() => {
+		if (voteAlert.value === 'late') return `${voteLate.value} 个已超时`
+		if (voteAlert.value === 'today') return `${voteToday.value} 个今天截止`
+		return `${voteActive.value} 个进行中`
+	})
 	const albumCount = computed(() => groupAlbumsOf(convId.value).length)
 	const albumPhotos = computed(() => groupAlbumsOf(convId.value).reduce((n, a) => n + a.photos.length, 0))
 	const checkedToday = computed(() => groupCheckinTodayCount(convId.value))
@@ -504,7 +518,14 @@
 						<text v-if="voteActive" class="group-inter__badge group-inter__badge--purple">{{ voteActive }}</text>
 					</view>
 					<text class="group-inter__label">群投票</text>
-					<text class="group-inter__sub">{{ voteActive }} 个进行中</text>
+					<text
+						class="group-inter__sub"
+						:class="{
+							'group-inter__sub--late': voteAlert === 'late',
+							'group-inter__sub--today': voteAlert === 'today',
+						}"
+						>{{ voteSub }}</text
+					>
 				</view>
 				<view class="group-inter__item" :class="{ 'is-ro': conv.left }" @tap="onAlbum">
 					<view class="group-inter__icon group-inter__icon--green">
@@ -1016,6 +1037,14 @@
 		margin-top: 2px;
 		font-size: 9px;
 		color: var(--qq-text-3);
+	}
+
+	.group-inter__sub--late {
+		color: #fa5151;
+	}
+
+	.group-inter__sub--today {
+		color: #ff8d1a;
 	}
 
 	.group-cell {
