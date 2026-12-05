@@ -604,6 +604,22 @@ describe('FormSection', () => {
     expect(wrapper.find('.tds-form-actions button').classes()).toContain('t-is-loading');
   });
 
+  it('备用动作：给了才渲染，点了 emit secondary，说明跟着按钮走', async () => {
+    const wrapper = mount(FormSection, {
+      props: { fields, secondary: { label: '仍然保存我的', note: '会覆盖对方的改动' } },
+    });
+    expect(wrapper.text()).toContain('会覆盖对方的改动');
+    const force = wrapper
+      .findAll('.tds-form-actions button')
+      .find((button) => button.text() === '仍然保存我的');
+    await force!.trigger('click');
+    expect(wrapper.emitted('secondary')).toHaveLength(1);
+
+    // 没给 secondary 的弹层（普通新建）不渲染这个按钮
+    const plain = mount(FormSection, { props: { fields } });
+    expect(plain.text()).not.toContain('仍然保存我的');
+  });
+
   it('标签选择回传字段 key 与值，保存与取消各自 emit', async () => {
     const wrapper = mount(FormSection, { props: { fields, hint: '编号不变' } });
     await wrapper.findAll('.tds-pickable')[1]!.trigger('click');

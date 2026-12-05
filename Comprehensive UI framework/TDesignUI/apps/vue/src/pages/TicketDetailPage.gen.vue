@@ -93,11 +93,19 @@ function back() {
 const dialogVisible = ref(false);
 const saving = ref(false);
 const saveError = ref('');
+// 撞过 409 的那份草稿：弹层刷新成服务端的值之后，覆盖保存仍然用这一份
+const pendingInput = ref<TicketInput | null>(null);
+// 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
+const editBase = ref<TicketItem | null>(null);
+const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
 // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
 const dialogNames = ref<readonly string[]>([]);
 
 async function openEdit() {
   saveError.value = '';
+  pendingInput.value = null;
+  editBase.value = item.value;
   dialogVisible.value = true;
   const current = item.value;
   try {
@@ -116,15 +124,22 @@ async function openEdit() {
 function closeDialog() {
   dialogVisible.value = false;
   saveError.value = '';
+  pendingInput.value = null;
 }
 
-async function save(input: TicketInput) {
+async function save(input: TicketInput, force = false) {
   const current = item.value;
   if (!current || saving.value) return;
   saving.value = true;
   saveError.value = '';
   try {
-    const updated = await updateTicket(current.id, input, current.updatedAt);
+    // force 时不要版本号：这是人已经看过冲突、明确要覆盖对方的改动
+    const updated = await updateTicket(
+      current.id,
+      input,
+      force ? undefined : current.updatedAt,
+      force,
+    );
     if (!updated) {
       saveError.value = '保存失败，请稍后重试';
       return;
@@ -132,9 +147,10 @@ async function save(input: TicketInput) {
     closeDialog();
     await load();
   } catch (err) {
-    // 409：打开这一条之后别人先改了——别拿草稿盖别人，重读最新的再让人自己决定
-    if (isHttpError(err) && err.status === 409) {
-      saveError.value = '这条已被别人改过，已刷新为最新；请确认后再改';
+    // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
+    if (isHttpError(err) && err.status === 409 && !force) {
+      pendingInput.value = input;
+      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
       await load();
       return;
     }
@@ -142,6 +158,11 @@ async function save(input: TicketInput) {
   } finally {
     saving.value = false;
   }
+}
+
+// 「仍然保存我的」：用的是撞冲突时的草稿，不是刷新后弹层里看到的那份
+function saveAnyway(input: TicketInput) {
+  void save(pendingInput.value ?? input, true);
 }
 </script>
 
@@ -160,12 +181,14 @@ async function save(input: TicketInput) {
 
   <TicketFormDialog
     :visible="dialogVisible"
-    :item="item"
+    :item="editBase"
     :names="dialogNames"
     :submitting="saving"
     :error="saveError"
+    :secondary="forceAction"
     hint="保存后会重新读取这一条"
     @submit="save"
+    @secondary="saveAnyway"
     @cancel="closeDialog"
   />
 </template>

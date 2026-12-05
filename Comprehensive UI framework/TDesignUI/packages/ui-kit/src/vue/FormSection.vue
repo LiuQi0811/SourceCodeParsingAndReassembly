@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-vue-next';
-import type { FormField, FormInputField } from '../contract';
+import type { FormField, FormInputField, FormSecondaryAction } from '../contract';
 import TagPicker from './TagPicker.vue';
 
 /*
@@ -16,11 +16,24 @@ const props = withDefaults(
     hint?: string;
     error?: string;
     submitting?: boolean;
+    secondary?: FormSecondaryAction;
   }>(),
-  { submitLabel: '保存', cancelLabel: '取消', hint: '', error: '', submitting: false },
+  {
+    submitLabel: '保存',
+    cancelLabel: '取消',
+    hint: '',
+    error: '',
+    submitting: false,
+    secondary: undefined,
+  },
 );
 
-const emit = defineEmits<{ change: [key: string, value: string]; submit: []; cancel: [] }>();
+const emit = defineEmits<{
+  change: [key: string, value: string];
+  submit: [];
+  cancel: [];
+  secondary: [];
+}>();
 
 /** textarea 走 TDesign 的多行组件，它没有 label / tips 属性，自己补一层 */
 const isTextarea = (field: FormField): field is FormInputField & { inputType: 'textarea' } =>
@@ -113,6 +126,16 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
       <Button v-if="props.cancelLabel" theme="default" variant="outline" @click="emit('cancel')">
         {{ props.cancelLabel }}
       </Button>
+      <Button
+        v-if="props.secondary"
+        theme="warning"
+        variant="outline"
+        :disabled="props.submitting"
+        @click="emit('secondary')"
+      >
+        {{ props.secondary.label }}
+      </Button>
+      <span v-if="props.secondary?.note" class="tds-hint">{{ props.secondary.note }}</span>
       <span v-if="props.hint" class="tds-hint">{{ props.hint }}</span>
     </div>
   </div>

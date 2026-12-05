@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'tdesign-react';
 import { FormSection } from '@tdesignui/ui-kit/react';
-import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import type { FormField, FormSecondaryAction, FormSelectOption } from '@tdesignui/ui-kit/contract';
 import {
   CUSTOMER_LEVEL_OPTIONS,
   CUSTOMER_STATUS_OPTIONS,
@@ -31,8 +31,11 @@ export interface CustomerFormDialogProps {
   submitting?: boolean;
   error?: string;
   hint?: string;
+  /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
+  secondary?: FormSecondaryAction;
   onSubmit: (input: CustomerInput) => void;
   onCancel: () => void;
+  onSecondary?: (input: CustomerInput) => void;
 }
 
 /*
@@ -46,8 +49,10 @@ export function CustomerFormDialog({
   submitting = false,
   error = '',
   hint = '',
+  secondary,
   onSubmit,
   onCancel,
+  onSecondary,
 }: CustomerFormDialogProps) {
   const [draft, setDraft] = useState<CustomerDraft>(createEmptyCustomerDraft);
   const [errors, setErrors] = useState<CustomerDraftErrors>({});
@@ -150,6 +155,15 @@ export function CustomerFormDialog({
     onSubmit(toCustomerInput(draft));
   };
 
+  // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
+  const submitSecondary = () => {
+    setAttempted(true);
+    const nextErrors = validateCustomerDraft(draft, names);
+    setErrors(nextErrors);
+    if (!isCustomerDraftValid(nextErrors)) return;
+    onSecondary?.(toCustomerInput(draft));
+  };
+
   if (!visible) return null;
 
   return (
@@ -165,8 +179,10 @@ export function CustomerFormDialog({
         error={error}
         submitting={submitting}
         hint={hint}
+        secondary={secondary}
         onChange={onFieldChange}
         onSubmit={submit}
+        onSecondary={submitSecondary}
         onCancel={onCancel}
       />
     </Dialog>

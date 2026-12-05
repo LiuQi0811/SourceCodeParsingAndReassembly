@@ -716,6 +716,26 @@ describe('FormSection', () => {
     expect(submit?.className).toContain('t-is-loading');
   });
 
+  it('备用动作：给了才渲染，点了回调，说明跟着按钮走', () => {
+    const onSecondary = vi.fn();
+    const { container, unmount } = render(
+      <FormSection
+        fields={fields}
+        onChange={() => undefined}
+        secondary={{ label: '仍然保存我的', note: '会覆盖对方的改动' }}
+        onSecondary={onSecondary}
+      />,
+    );
+    expect(container.textContent).toContain('会覆盖对方的改动');
+    fireEvent.click(screen.getByText('仍然保存我的'));
+    expect(onSecondary).toHaveBeenCalledTimes(1);
+
+    // 没给 secondary 的弹层（普通新建）不渲染这个按钮
+    unmount();
+    const plain = render(<FormSection fields={fields} onChange={() => undefined} />);
+    expect(plain.container.textContent).not.toContain('仍然保存我的');
+  });
+
   it('inputType=password 时渲染密码框，默认仍是文本框', () => {
     const { container } = render(
       <FormSection

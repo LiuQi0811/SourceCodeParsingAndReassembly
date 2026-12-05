@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { Dialog } from 'tdesign-vue-next';
 import { FormSection } from '@tdesignui/ui-kit/vue';
-import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import type { FormField, FormSecondaryAction, FormSelectOption } from '@tdesignui/ui-kit/contract';
 import {
   CUSTOMER_LEVEL_OPTIONS,
   CUSTOMER_STATUS_OPTIONS,
@@ -38,6 +38,8 @@ const props = withDefaults(
     submitting?: boolean;
     error?: string;
     hint?: string;
+    /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
+    secondary?: FormSecondaryAction;
   }>(),
   {
     item: null,
@@ -46,10 +48,15 @@ const props = withDefaults(
     submitting: false,
     error: '',
     hint: '',
+    secondary: undefined,
   },
 );
 
-const emit = defineEmits<{ submit: [input: CustomerInput]; cancel: [] }>();
+const emit = defineEmits<{
+  submit: [input: CustomerInput];
+  cancel: [];
+  secondary: [input: CustomerInput];
+}>();
 
 const draft = ref<CustomerDraft>(createEmptyCustomerDraft());
 const errors = ref<CustomerDraftErrors>({});
@@ -153,6 +160,14 @@ function submit() {
   if (!isCustomerDraftValid(errors.value)) return;
   emit('submit', toCustomerInput(draft.value));
 }
+
+// 备用动作与保存走同一套校验：草稿不合法就别往服务端送
+function submitSecondary() {
+  attempted.value = true;
+  errors.value = validateCustomerDraft(draft.value, props.names);
+  if (!isCustomerDraftValid(errors.value)) return;
+  emit('secondary', toCustomerInput(draft.value));
+}
 </script>
 
 <template>
@@ -169,8 +184,10 @@ function submit() {
       :error="props.error"
       :submitting="props.submitting"
       :hint="props.hint"
+      :secondary="props.secondary"
       @change="onFieldChange"
       @submit="submit"
+      @secondary="submitSecondary"
       @cancel="emit('cancel')"
     />
   </Dialog>

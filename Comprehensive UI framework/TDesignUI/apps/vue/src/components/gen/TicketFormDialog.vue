@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { Dialog } from 'tdesign-vue-next';
 import { FormSection } from '@tdesignui/ui-kit/vue';
-import type { FormField, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import type { FormField, FormSecondaryAction, FormSelectOption } from '@tdesignui/ui-kit/contract';
 import {
   TICKET_PRIORITY_OPTIONS,
   TICKET_STATUS_OPTIONS,
@@ -41,6 +41,8 @@ const props = withDefaults(
     submitting?: boolean;
     error?: string;
     hint?: string;
+    /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
+    secondary?: FormSecondaryAction;
   }>(),
   {
     item: null,
@@ -49,10 +51,15 @@ const props = withDefaults(
     submitting: false,
     error: '',
     hint: '',
+    secondary: undefined,
   },
 );
 
-const emit = defineEmits<{ submit: [input: TicketInput]; cancel: [] }>();
+const emit = defineEmits<{
+  submit: [input: TicketInput];
+  cancel: [];
+  secondary: [input: TicketInput];
+}>();
 
 const draft = ref<TicketDraft>(createEmptyTicketDraft());
 const errors = ref<TicketDraftErrors>({});
@@ -167,6 +174,14 @@ function submit() {
   if (!isTicketDraftValid(errors.value)) return;
   emit('submit', toTicketInput(draft.value));
 }
+
+// 备用动作与保存走同一套校验：草稿不合法就别往服务端送
+function submitSecondary() {
+  attempted.value = true;
+  errors.value = validateTicketDraft(draft.value, props.names);
+  if (!isTicketDraftValid(errors.value)) return;
+  emit('secondary', toTicketInput(draft.value));
+}
 </script>
 
 <template>
@@ -183,8 +198,10 @@ function submit() {
       :error="props.error"
       :submitting="props.submitting"
       :hint="props.hint"
+      :secondary="props.secondary"
       @change="onFieldChange"
       @submit="submit"
+      @secondary="submitSecondary"
       @cancel="emit('cancel')"
     />
   </Dialog>

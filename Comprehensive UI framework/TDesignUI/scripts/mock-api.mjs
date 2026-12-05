@@ -545,6 +545,7 @@ const server = createServer(async (req, res) => {
     const current = store.rows[index];
     // 乐观更新带的版本号：跟服务端当前值不一致就 409，让前端回滚，而不是悄悄覆盖别人的改动
     if (
+      body.force !== true &&
       typeof body.expectedUpdatedAt === 'string' &&
       body.expectedUpdatedAt !== current.updatedAt
     ) {
@@ -554,6 +555,8 @@ const server = createServer(async (req, res) => {
       });
     }
     delete body.expectedUpdatedAt;
+    // force 是「我用我的版本覆盖」的开关，不是字段，别写进记录
+    delete body.force;
     // 字段级权限：值真的变了才拦，原样带回不算「改」（表单会把只读字段一起提交）
     const fieldPermissions = config.fieldPermissions ?? {};
     for (const [key, permission] of Object.entries(fieldPermissions)) {

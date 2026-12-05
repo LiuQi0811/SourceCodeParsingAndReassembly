@@ -32,9 +32,11 @@ export function FormSection({
   hint,
   error,
   submitting = false,
+  secondary,
   onChange,
   onSubmit,
   onCancel,
+  onSecondary,
 }: FormSectionProps & FormSectionHandlers): ReactNode {
   return (
     <div className="tds-form">
@@ -127,6 +129,17 @@ export function FormSection({
             {cancelLabel}
           </Button>
         ) : null}
+        {secondary ? (
+          <Button
+            theme="warning"
+            variant="outline"
+            disabled={submitting}
+            onClick={() => onSecondary?.()}
+          >
+            {secondary.label}
+          </Button>
+        ) : null}
+        {secondary?.note ? <span className="tds-hint">{secondary.note}</span> : null}
         {hint ? <span className="tds-hint">{hint}</span> : null}
       </div>
     </div>

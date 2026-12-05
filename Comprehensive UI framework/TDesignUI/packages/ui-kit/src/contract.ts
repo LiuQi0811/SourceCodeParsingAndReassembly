@@ -259,13 +259,22 @@ export interface FormSectionProps {
   error?: string;
   /** 提交中：按钮转圈，用于挡住重复点击 */
   submitting?: boolean;
+  /** 备用动作：只在需要时出现（如 409 之后「仍然保存我的」），不传就不渲染 */
+  secondary?: FormSecondaryAction;
 }
 
-/** Vue 端 emit 名为 change / submit / cancel */
+/** 备用动作：按钮文案 + 一句后果说明（比如「会覆盖对方的改动」） */
+export interface FormSecondaryAction {
+  label: string;
+  note?: string;
+}
+
+/** Vue 端 emit 名为 change / submit / cancel / secondary */
 export interface FormSectionHandlers {
   onChange: (key: string, value: string) => void;
   onSubmit?: () => void;
   onCancel?: () => void;
+  onSecondary?: () => void;
 }
 
 /** 详情页的交互回调：Vue 端 emit 名为 back / action */

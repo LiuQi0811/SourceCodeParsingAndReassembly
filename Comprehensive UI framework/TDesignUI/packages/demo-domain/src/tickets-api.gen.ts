@@ -120,11 +120,13 @@ export async function updateTicket(
   id: string,
   input: TicketInput,
   expectedUpdatedAt?: string,
+  force = false,
 ): Promise<TicketItem | null> {
   // 带上打开这行时的 updatedAt：后端发现被别人改过会回 409，前端据此回滚
+  // force 是「我用我的版本覆盖」：显式要求不看版本号，409 之后由人再点一次
   const payload = await api.put<unknown>(
     `${TICKET_API_PATH}/${encodeURIComponent(id)}`,
-    expectedUpdatedAt ? { ...input, expectedUpdatedAt } : input,
+    force ? { ...input, force: true } : expectedUpdatedAt ? { ...input, expectedUpdatedAt } : input,
   );
   return payload ? toTicketItem(payload) : null;
 }
