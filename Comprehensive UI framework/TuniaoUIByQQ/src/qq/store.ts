@@ -1348,6 +1348,18 @@ export function clearGroupAlbumAssignee(convId: string, albumId: string) {
 	return true
 }
 
+/** 这本相册还能催多少人：没传过图、也不在 10 分钟冷却里的成员数 */
+export function remindAlbumPendingCount(convId: string, albumId: string): number {
+	const conv = findConversation(convId)
+	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
+	if (!conv || conv.type !== 'group' || !album) return 0
+	const uploaded = new Set(album.uploaders || [])
+	const topic = `album:${album.id}`
+	return groupRosterOf(convId).filter(
+		(user) => user.id !== 'me' && !uploaded.has(user.id) && !isRemindCooling(convId, user.id, topic)
+	).length
+}
+
 export function remindAlbumUploaders(convId: string, albumId: string) {
 	const album = qqStore.groupAlbums.find((a) => a.id === albumId)
 	if (!album) return 0

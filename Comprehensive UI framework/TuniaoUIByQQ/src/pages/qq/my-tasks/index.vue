@@ -9,6 +9,8 @@
 		groupTodosOf,
 		groupRosterOf,
 		groupVotesOf,
+		remindAlbumPendingCount,
+		remindAlbumUploaders,
 		remindTodoMembers,
 		remindTodoPendingCount,
 	} from '@/qq/store'
@@ -156,8 +158,8 @@
 							nudged: Object.keys(a.remindMap || {}).length,
 							nudges: nudgesOf(a.remindMap),
 							left: due ? remainingText(due) : '',
-							canNudge: false,
-							pending: 0,
+							canNudge: late || (!!due && dueToday(due)),
+							pending: remindAlbumPendingCount(convId.value, a.id),
 							go: () => openPage('group-album', `&open=${a.id}`),
 						}
 					}),
@@ -194,6 +196,14 @@
 
 	/** 我负责的件超时 / 今天到期时，就地 @ 还没完成的成员（一次最多 5 人） */
 	function nudgeRow(row: TaskRow) {
+		if (row.tag === '相册') {
+			const count = remindAlbumUploaders(convId.value, row.key)
+			uni.showToast({
+				title: count ? `已在群里 @${count} 位还没交图的成员` : '这些成员 10 分钟内都催过了',
+				icon: 'none',
+			})
+			return
+		}
 		if (row.tag !== '待办') return
 		const count = remindTodoMembers(convId.value, row.key)
 		uni.showToast({
@@ -218,10 +228,19 @@
 		nudgeKey.value = ''
 	}
 
-	/** 面板里直接补催下一批还没被催过的未完成成员 */
+	/** 面板里直接补催下一批还没被催过的成员 */
 	function nudgeAgain() {
 		const row = panelRow.value
-		if (!row || row.tag !== '待办') return
+		if (!row) return
+		if (row.tag === '相册') {
+			const count = remindAlbumUploaders(convId.value, row.key)
+			uni.showToast({
+				title: count ? `又催了 ${count} 位还没交图的成员` : '这些成员 10 分钟内都催过了',
+				icon: 'none',
+			})
+			return
+		}
+		if (row.tag !== '待办') return
 		const count = remindTodoMembers(convId.value, row.key)
 		uni.showToast({
 			title: count ? `又催了 ${count} 位没催过的成员` : '这些成员 10 分钟内都催过了',
