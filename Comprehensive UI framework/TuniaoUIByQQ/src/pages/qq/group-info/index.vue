@@ -89,6 +89,26 @@
 		() =>
 			groupTodosOf(convId.value).filter((t) => !t.joined && !isOverdue(t.due) && dueToday(t.due)).length
 	)
+	/** 顶部汇总条：同一套口径里真正需要动手的三件事，最多三条 */
+	type AlertChip = { key: string; kind: 'late' | 'today'; text: string; go: () => void }
+	const alertChips = computed<AlertChip[]>(() => {
+		if (conv.value?.left) return []
+		const chips: AlertChip[] = []
+		if (todoLate.value) {
+			chips.push({ key: 'todo-late', kind: 'late', text: `待办 ${todoLate.value} 项超时`, go: onTodo })
+		} else if (todoToday.value) {
+			chips.push({ key: 'todo-today', kind: 'today', text: `待办 ${todoToday.value} 项今天到期`, go: onTodo })
+		}
+		if (voteLate.value) {
+			chips.push({ key: 'vote-late', kind: 'late', text: `投票 ${voteLate.value} 个过点`, go: onVote })
+		} else if (voteToday.value) {
+			chips.push({ key: 'vote-today', kind: 'today', text: `投票 ${voteToday.value} 个今天截止`, go: onVote })
+		}
+		if (!checkin.value.checked) {
+			chips.push({ key: 'checkin', kind: 'today', text: '今天还没签', go: onCheckin })
+		}
+		return chips
+	})
 	/** 和群投票格子一个口径：过点优先于今天，都没有才报总数 */
 	const todoAlert = computed<'late' | 'today' | ''>(() =>
 		todoLate.value ? 'late' : todoToday.value ? 'today' : ''
@@ -429,6 +449,20 @@
 			</view>
 		</view>
 
+		<!-- 今日未收尾汇总 -->
+		<view v-if="alertChips.length" class="group-alert">
+			<view
+				v-for="chip in alertChips"
+				:key="chip.key"
+				class="group-alert__chip"
+				:class="`group-alert__chip--${chip.kind}`"
+				@tap="chip.go()"
+			>
+				<text class="group-alert__dot" />
+				<text class="group-alert__text">{{ chip.text }}</text>
+			</view>
+		</view>
+
 		<!-- 群公告 -->
 		<view class="group-card group-notice-card" @tap="onNotice">
 			<view class="group-card__head">
@@ -753,6 +787,48 @@
 	.group-head__invite-text {
 		font-size: 11.5px;
 		color: #12b7f5;
+	}
+
+	.group-alert {
+		margin: 10px 12px 0;
+		display: flex;
+		gap: 6px;
+		overflow-x: auto;
+	}
+
+	.group-alert__chip {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 26px;
+		padding: 0 10px;
+		border-radius: 13px;
+		background-color: rgba(250, 81, 81, 0.1);
+	}
+
+	.group-alert__chip--today {
+		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.group-alert__dot {
+		width: 5px;
+		height: 5px;
+		border-radius: 3px;
+		background-color: #fa5151;
+	}
+
+	.group-alert__chip--today .group-alert__dot {
+		background-color: #ff8d1a;
+	}
+
+	.group-alert__text {
+		font-size: 11px;
+		color: #fa5151;
+	}
+
+	.group-alert__chip--today .group-alert__text {
+		color: #ff8d1a;
 	}
 
 	.group-card {
