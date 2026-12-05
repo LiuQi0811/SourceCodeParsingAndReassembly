@@ -114,9 +114,8 @@
 		return todos.value
 	})
 
-	/** 「待催」档里这一条还等着催：别人负责 + 没过完 + 已过点 + 还没催过，与顶部胶囊同一套判定 */
-	const urgentOf = (todo: QQGroupTodo) =>
-		filter.value === 'urgent' &&
+	/** 别人负责 + 没过完 + 已过点 + 还没催过：任何一个档里这一条都该给「催一下」，与顶部「待催 N」同一套判定 */
+	const canNudgeOf = (todo: QQGroupTodo) =>
 		!!todo.assigneeId &&
 		todo.assigneeId !== 'me' &&
 		!todo.joined &&
@@ -615,7 +614,7 @@
 					</view>
 
 					<view class="todo-card__acts">
-						<view v-if="urgentOf(todo)" class="todo-card__nudge" @tap.stop="nudgeUrgent(todo)">
+						<view v-if="canNudgeOf(todo)" class="todo-card__nudge" @tap.stop="nudgeUrgent(todo)">
 							<text>催一下</text>
 						</view>
 						<view class="todo-card__share" @tap.stop="shareToChat(todo)">
