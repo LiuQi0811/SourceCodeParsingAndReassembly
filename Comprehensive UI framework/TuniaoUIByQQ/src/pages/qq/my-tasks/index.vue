@@ -188,6 +188,23 @@
 		return rows.length ? rows[0].left : ''
 	})
 
+	/** 顶部压力筛选：全部 / 已超时 / 今天到期，有超时或今天件时才出这行 */
+	const tab = ref<'all' | 'late' | 'today'>('all')
+
+	const lateTotal = computed(() =>
+		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.overdue).length, 0)
+	)
+
+	const shownGroups = computed(() => {
+		if (tab.value === 'all') return groups.value
+		const hit = (row: TaskRow) => (tab.value === 'late' ? row.overdue : row.soon === 'today')
+		return groups.value
+			.map((section) => ({ ...section, rows: section.rows.filter(hit) }))
+			.filter((section) => section.rows.length)
+	})
+
+	const shownTotal = computed(() => shownGroups.value.reduce((n, section) => n + section.rows.length, 0))
+
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'
 		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
@@ -211,7 +228,29 @@
 			<text class="tasks-hero__sub">{{ heroSub }}</text>
 		</view>
 
-		<view v-for="section in groups" :key="section.key" class="tasks-group">
+		<view v-if="lateTotal || todayTotal" class="tasks-tabs">
+			<view class="tasks-tab" :class="{ 'tasks-tab--on': tab === 'all' }" @tap="tab = 'all'">
+				<text class="tasks-tab__text">全部 {{ total }}</text>
+			</view>
+			<view
+				v-if="lateTotal"
+				class="tasks-tab tasks-tab--late"
+				:class="{ 'tasks-tab--on': tab === 'late' }"
+				@tap="tab = 'late'"
+			>
+				<text class="tasks-tab__text">已超时 {{ lateTotal }}</text>
+			</view>
+			<view
+				v-if="todayTotal"
+				class="tasks-tab tasks-tab--today"
+				:class="{ 'tasks-tab--on': tab === 'today' }"
+				@tap="tab = 'today'"
+			>
+				<text class="tasks-tab__text">今天到期 {{ todayTotal }}</text>
+			</view>
+		</view>
+
+		<view v-for="section in shownGroups" :key="section.key" class="tasks-group">
 			<view class="tasks-group__head">
 				<text class="tasks-group__label">{{ section.label }}</text>
 				<text v-if="urgentCount(section)" class="tasks-group__urgent">{{ urgentCount(section) }} 项超时未催</text>
@@ -255,6 +294,10 @@
 				</view>
 				<tn-icon v-else name="right" size="12px" color="#C9CDD4" />
 			</view>
+		</view>
+
+		<view v-if="total && !shownTotal" class="tasks-blank" @tap="tab = 'all'">
+			<text class="tasks-blank__text">这一档暂时没有事，点一下回到全部</text>
 		</view>
 
 		<qq-empty
@@ -304,6 +347,63 @@
 	.tasks-hero__sub {
 		font-size: 10.5px;
 		color: rgba(255, 255, 255, 0.78);
+	}
+
+	.tasks-tabs {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 10px 12px 0;
+	}
+
+	.tasks-tab {
+		height: 24px;
+		padding: 0 10px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+	}
+
+	.tasks-tab__text {
+		font-size: 11px;
+		line-height: 24px;
+		color: var(--qq-text-3);
+	}
+
+	.tasks-tab--on {
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.tasks-tab--on .tasks-tab__text {
+		color: #12b7f5;
+	}
+
+	.tasks-tab--late .tasks-tab__text {
+		color: #fa5151;
+	}
+
+	.tasks-tab--late.tasks-tab--on {
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.tasks-tab--today .tasks-tab__text {
+		color: #ff8d1a;
+	}
+
+	.tasks-tab--today.tasks-tab--on {
+		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.tasks-blank {
+		margin: 10px 12px 0;
+		padding: 16px;
+		border-radius: 14px;
+		text-align: center;
+		background-color: var(--qq-card);
+	}
+
+	.tasks-blank__text {
+		font-size: 11px;
+		color: var(--qq-text-3);
 	}
 
 	.tasks-row__sub {
