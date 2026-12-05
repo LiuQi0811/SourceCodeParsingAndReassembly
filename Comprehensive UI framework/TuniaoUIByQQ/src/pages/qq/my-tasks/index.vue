@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		findConversation,
@@ -271,8 +271,14 @@
 		return rows.length ? rows[0].left : ''
 	})
 
-	/** 顶部压力筛选：全部 / 已超时 / 今天到期，有超时或今天件时才出这行 */
-	const tab = ref<'all' | 'late' | 'today'>('all')
+	/** 顶部压力筛选：全部 / 待我催办 / 已超时 / 今天到期，有对应件时才出这一档 */
+	const tab = ref<'all' | 'late' | 'today' | 'nudge'>('all')
+
+	/** 该催还没催的件：行内能催（待办、相册）、到点（过点或今天），但一次都没催过 */
+	const canNudgeNow = (row: TaskRow) => row.canNudge && !row.nudged
+	const nudgeTotal = computed(() =>
+		groups.value.reduce((n, section) => n + section.rows.filter(canNudgeNow).length, 0)
+	)
 
 	const lateTotal = computed(() =>
 		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.overdue).length, 0)
@@ -280,13 +286,27 @@
 
 	const shownGroups = computed(() => {
 		if (tab.value === 'all') return groups.value
-		const hit = (row: TaskRow) => (tab.value === 'late' ? row.overdue : row.soon === 'today')
+		const hit = (row: TaskRow) =>
+			tab.value === 'late'
+				? row.overdue
+				: tab.value === 'today'
+					? row.soon === 'today'
+					: tab.value === 'nudge'
+						? canNudgeNow(row)
+						: true
 		return groups.value
 			.map((section) => ({ ...section, rows: section.rows.filter(hit) }))
 			.filter((section) => section.rows.length)
 	})
 
 	const shownTotal = computed(() => shownGroups.value.reduce((n, section) => n + section.rows.length, 0))
+
+	// 当前这档被催空 / 被清空时，自动回到「全部」，避免停在一个消失了 tab 的空列表上
+	watch([lateTotal, todayTotal, nudgeTotal], () => {
+		if (tab.value === 'nudge' && !nudgeTotal.value) tab.value = 'all'
+		else if (tab.value === 'late' && !lateTotal.value) tab.value = 'all'
+		else if (tab.value === 'today' && !todayTotal.value) tab.value = 'all'
+	})
 
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'
@@ -311,9 +331,17 @@
 			<text class="tasks-hero__sub">{{ heroSub }}</text>
 		</view>
 
-		<view v-if="lateTotal || todayTotal" class="tasks-tabs">
+		<view v-if="lateTotal || todayTotal || nudgeTotal" class="tasks-tabs">
 			<view class="tasks-tab" :class="{ 'tasks-tab--on': tab === 'all' }" @tap="tab = 'all'">
 				<text class="tasks-tab__text">全部 {{ total }}</text>
+			</view>
+			<view
+				v-if="nudgeTotal"
+				class="tasks-tab tasks-tab--nudge"
+				:class="{ 'tasks-tab--on': tab === 'nudge' }"
+				@tap="tab = 'nudge'"
+			>
+				<text class="tasks-tab__text">待我催办 {{ nudgeTotal }}</text>
 			</view>
 			<view
 				v-if="lateTotal"
@@ -493,6 +521,19 @@
 
 	.tasks-tab--today.tasks-tab--on {
 		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.tasks-tab--nudge .tasks-tab__text {
+		color: #fa5151;
+		font-weight: 600;
+	}
+
+	.tasks-tab--nudge.tasks-tab--on {
+		background-color: #fa5151;
+	}
+
+	.tasks-tab--nudge.tasks-tab--on .tasks-tab__text {
+		color: #ffffff;
 	}
 
 	.tasks-blank {
