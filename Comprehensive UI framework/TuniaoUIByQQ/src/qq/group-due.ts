@@ -46,3 +46,19 @@ export function dueTomorrow(due: string): boolean {
 		at.getFullYear() === t.getFullYear() && at.getMonth() === t.getMonth() && at.getDate() === t.getDate()
 	)
 }
+
+/** 还剩多久：给「今天 N 件」面板补一句人话，超时就直说已超时 */
+export function remainingText(due: string): string {
+	const at = dueDate(due)
+	if (!at) return ''
+	const left = at.getTime() - Date.now()
+	if (left < 0) return '已超时'
+	const minutes = Math.floor(left / 60000)
+	if (minutes < 60) return `还剩 ${Math.max(1, minutes)} 分钟`
+	const hours = Math.floor(minutes / 60)
+	if (hours < 24) {
+		const rest = minutes % 60
+		return rest ? `还剩 ${hours} 小时 ${rest} 分` : `还剩 ${hours} 小时`
+	}
+	return `还剩 ${Math.round(hours / 24)} 天`
+}

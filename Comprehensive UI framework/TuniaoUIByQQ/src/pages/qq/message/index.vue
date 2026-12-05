@@ -25,7 +25,7 @@
 		goTab,
 		takeMissingNotice,
 	} from '@/qq/router'
-	import { dueToday } from '@/qq/group-due'
+	import { dueToday, remainingText } from '@/qq/group-due'
 	import type { QQConversation } from '@/qq/types'
 
 	/** 这个群有几件「别人负责、逾期、还没催」的事 */
@@ -315,7 +315,10 @@
 					<view class="due-sheet__main">
 						<text class="due-sheet__name">{{ item.title }}</text>
 						<text class="due-sheet__sub"
-							>{{ item.kind === 'todo' ? '群待办' : '群投票' }} · 截止 {{ item.due }}</text
+							>{{ item.kind === 'todo' ? '群待办' : '群投票' }} · 截止 {{ item.due
+							}}<text v-if="remainingText(item.due)" class="due-sheet__left"
+								> · {{ remainingText(item.due) }}</text
+							></text
 						>
 					</view>
 					<tn-icon name="right" size="13px" color="#C9CDD4" />
@@ -600,6 +603,10 @@
 	.due-sheet__sub {
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.due-sheet__left {
+		color: #ff8d1a;
 	}
 
 	.conv__preview--unread {
