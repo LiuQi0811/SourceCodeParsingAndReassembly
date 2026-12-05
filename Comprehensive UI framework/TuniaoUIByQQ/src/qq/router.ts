@@ -101,12 +101,15 @@ export function goGroupFiles(convId: string) {
 	uni.navigateTo({ url: `/pages/qq/group-files/index?id=${convId}` })
 }
 
-export function goGroupTodo(convId: string) {
-	uni.navigateTo({ url: `/pages/qq/group-todo/index?id=${convId}` })
+/** filter：落地就停在某一档压力筛选上（群信息页提示条直达用） */
+export function goGroupTodo(convId: string, filter?: string) {
+	const tail = filter ? `&filter=${filter}` : ''
+	uni.navigateTo({ url: `/pages/qq/group-todo/index?id=${convId}${tail}` })
 }
 
-export function goGroupVote(convId: string) {
-	uni.navigateTo({ url: `/pages/qq/group-vote/index?id=${convId}` })
+export function goGroupVote(convId: string, tab?: string) {
+	const tail = tab ? `&tab=${tab}` : ''
+	uni.navigateTo({ url: `/pages/qq/group-vote/index?id=${convId}${tail}` })
 }
 
 export function goGroupAlbum(convId: string) {

@@ -57,7 +57,9 @@
 		...(urgentCount.value
 			? [{ key: 'urgent', label: `待催 ${urgentCount.value}`, tone: 'urgent' as const }]
 			: []),
-		...(todayCount.value ? [{ key: 'today', label: `今天到期 ${todayCount.value}` }] : []),
+		...(todayCount.value
+			? [{ key: 'today', label: `今天到期 ${todayCount.value}`, tone: 'today' as const }]
+			: []),
 		...(assignedCount.value ? [{ key: 'assigned', label: `我负责的 ${assignedCount.value}` }] : []),
 	])
 	const createShow = ref(false)
@@ -73,6 +75,11 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		// 群信息页的橙色/红色提示条带 filter 进来，落地就是那一档，不用再手点
+		const want = options?.filter
+		if (want === 'urgent' || want === 'today' || want === 'assigned' || want === 'todo') {
+			filter.value = want
+		}
 		if (options?.open) {
 			const target = groupTodosOf(convId.value).find((t) => t.id === options.open)
 			if (target) {
@@ -515,6 +522,7 @@
 				:class="{
 					'todo-tab--active': filter === tab.key,
 					'todo-tab--urgent': tab.tone === 'urgent',
+					'todo-tab--today': tab.tone === 'today',
 				}"
 				@tap="selectFilter(tab.key)"
 			>
@@ -936,6 +944,23 @@
 	.todo-tab--active .todo-tab__text {
 		font-weight: 600;
 		color: #12b7f5;
+	}
+
+	/* 压力档激活时文字跟着档位走，别被统一蓝盖掉 */
+	.todo-tab--urgent.todo-tab--active .todo-tab__text {
+		color: #fa5151;
+	}
+
+	.todo-tab--today .todo-tab__text {
+		color: #ff8d1a;
+	}
+
+	.todo-tab--today.todo-tab--active {
+		background-color: rgba(255, 141, 26, 0.1);
+	}
+
+	.todo-tab--today.todo-tab--active .todo-tab__text {
+		color: #ff8d1a;
 	}
 
 	.todo-list {

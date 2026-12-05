@@ -60,6 +60,11 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		// 群信息页提示条带 tab 进来，直接停在「已超时 / 今天截止」那一档
+		const want = options?.tab
+		if (want === 'late' || want === 'today' || want === 'closed' || want === 'assigned') {
+			tab.value = want
+		}
 		if (options?.open) {
 			const target = groupVotesOf(convId.value).find((v) => v.id === options.open)
 			if (target) {

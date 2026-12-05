@@ -96,14 +96,34 @@
 		if (conv.value?.left) return []
 		const chips: AlertChip[] = []
 		if (todoLate.value) {
-			chips.push({ key: 'todo-late', kind: 'late', text: `待办 ${todoLate.value} 项超时`, go: onTodo })
+			chips.push({
+				key: 'todo-late',
+				kind: 'late',
+				text: `待办 ${todoLate.value} 项超时`,
+				go: () => goGroupTodo(convId.value, 'urgent')
+			})
 		} else if (todoToday.value) {
-			chips.push({ key: 'todo-today', kind: 'today', text: `待办 ${todoToday.value} 项今天到期`, go: onTodo })
+			chips.push({
+				key: 'todo-today',
+				kind: 'today',
+				text: `待办 ${todoToday.value} 项今天到期`,
+				go: () => goGroupTodo(convId.value, 'today')
+			})
 		}
 		if (voteLate.value) {
-			chips.push({ key: 'vote-late', kind: 'late', text: `投票 ${voteLate.value} 个过点`, go: onVote })
+			chips.push({
+				key: 'vote-late',
+				kind: 'late',
+				text: `投票 ${voteLate.value} 个过点`,
+				go: () => goGroupVote(convId.value, 'late')
+			})
 		} else if (voteToday.value) {
-			chips.push({ key: 'vote-today', kind: 'today', text: `投票 ${voteToday.value} 个今天截止`, go: onVote })
+			chips.push({
+				key: 'vote-today',
+				kind: 'today',
+				text: `投票 ${voteToday.value} 个今天截止`,
+				go: () => goGroupVote(convId.value, 'today')
+			})
 		}
 		if (!checkin.value.checked) {
 			chips.push({ key: 'checkin', kind: 'today', text: '今天还没签', go: onCheckin })
