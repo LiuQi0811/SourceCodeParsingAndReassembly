@@ -587,6 +587,10 @@ function domainSource(n) {
   lines.push(
     `export type ${entity}BatchPatch = Partial<Pick<${entity}Input, ${enumFields.map((field) => q(field.key)).join(' | ')}>>;`,
   );
+  lines.push(`/** 写一条的选项：force = 人已经看过 409，明确要用自己这版覆盖对方的改动 */`);
+  lines.push(`export interface ${entity}WriteOptions {`);
+  lines.push('  force?: boolean;');
+  lines.push('}');
   lines.push(
     `/** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */`,
   );
@@ -596,7 +600,7 @@ function domainSource(n) {
   );
   lines.push(`  create: (input: ${entity}Input) => Promise<${entity}Item | null>;`);
   lines.push(
-    `  update: (id: string, input: ${entity}Input, expectedUpdatedAt?: string) => Promise<${entity}Item | null>;`,
+    `  update: (id: string, input: ${entity}Input, expectedUpdatedAt?: string, force?: boolean) => Promise<${entity}Item | null>;`,
   );
   lines.push(`  remove: (id: string) => Promise<unknown>;`);
   lines.push(`  /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */`);
@@ -653,7 +657,7 @@ function domainSource(n) {
     `  /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */`,
   );
   lines.push(
-    `  update${entity}: (id: string, input: ${entity}Input, today?: Date) => Promise<${entity}Item | null>;`,
+    `  update${entity}: (id: string, input: ${entity}Input, options?: ${entity}WriteOptions) => Promise<${entity}Item | null>;`,
   );
   lines.push(`  /** 删一条：远端写失败返回 false，本地数据保持原样 */`);
   lines.push(`  remove${entity}: (id: string) => Promise<boolean>;`);
@@ -899,7 +903,7 @@ function domainSource(n) {
     '    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话',
   );
   lines.push(
-    "    error = cause instanceof HttpError && cause.status === 409 ? '这条已被别人改过，请刷新后再改' : cause instanceof Error ? cause.message : String(cause);",
+    "    error = cause instanceof HttpError && cause.status === 409 ? '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改' : cause instanceof Error ? cause.message : String(cause);",
   );
   lines.push("    status = 'error';");
   lines.push('    emit();');
@@ -1101,7 +1105,9 @@ function domainSource(n) {
   lines.push('      emit();');
   lines.push('      return item;');
   lines.push('    },');
-  lines.push(`    update${entity}: async (id, input, today = new Date()) => {`);
+  lines.push(`    update${entity}: async (id, input, options: ${entity}WriteOptions = {}) => {`);
+  lines.push('      // force：人已经看过 409，明确要用自己这版覆盖对方先提交的改动');
+  lines.push('      const force = options?.force === true;');
   lines.push('      const rows = source ? remoteRows : list;');
   lines.push('      const index = rows.findIndex((item) => item.id === id);');
   lines.push('      if (index === -1) {');
@@ -1118,7 +1124,7 @@ function domainSource(n) {
         : `input.${field.key}`;
     lines.push(`        ${field.key}: ${value},`);
   }
-  lines.push('        updatedAt: formatDate(today),');
+  lines.push('        updatedAt: formatDate(new Date()),');
   lines.push('      };');
   lines.push('      if (source) {');
   lines.push('        remoteRows = [');
@@ -1134,7 +1140,10 @@ function domainSource(n) {
   lines.push(
     '          // 带上打开这一行时的版本号：服务端发现被改过回 409，而不是悄悄覆盖别人的改动',
   );
-  lines.push('          remote = await writer.update(id, input, base.updatedAt);');
+  lines.push('          // force 就不要版本号：人已经看过冲突，明确要用自己这版覆盖对方');
+  lines.push(
+    '          remote = await writer.update(id, input, force ? undefined : base.updatedAt, force);',
+  );
   lines.push('        } catch (cause) {');
   lines.push('          // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错');
   lines.push('          if (cause instanceof HttpError && cause.status === 409) {');
@@ -1637,8 +1646,10 @@ const source = hasApiBackend() ? fetch${n.entity}s : undefined;
 // 写操作每次调用重新判断：退出登录后不用重建 store 也能回到本地演示
 const writer: ${n.entity}Writer = {
   create: (input) => (hasApiBackend() ? create${n.entity}(input) : Promise.resolve(null)),
-  update: (id, input, expectedUpdatedAt) =>
-    hasApiBackend() ? update${n.entity}(id, input, expectedUpdatedAt) : Promise.resolve(null),
+  update: (id, input, expectedUpdatedAt, force) =>
+    hasApiBackend()
+      ? update${n.entity}(id, input, expectedUpdatedAt, force)
+      : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? remove${n.entity}(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? remove${n.entity}s(ids) : Promise.resolve()),
   patchMany: (ids, patch) => (hasApiBackend() ? patch${n.entity}s(ids, patch) : Promise.resolve()),
@@ -1803,9 +1814,10 @@ describe('${n.title}领域：列表状态机', () => {
   it('修改不换编号、刷新日期', async () => {
     const store = create${entity}ListStore();
     const target = ${n.entity.toUpperCase()}_CATALOG[0];
-    const updated = await store.update${entity}(target.id, ${entity === '' ? '' : `to${entity}Input(${draftOk.join('\n    ')})`}, new Date(2026, 1, 3));
+    const updated = await store.update${entity}(target.id, ${entity === '' ? '' : `to${entity}Input(${draftOk.join('\n    ')})`});
     expect(updated?.id).toBe(target.id);
-    expect(updated?.updatedAt).toBe('2026-02-03');
+    // 本地演示没后端：改完就把「更新」刷成今天（用到秒的接口时以服务端返回为准）
+    expect(updated?.updatedAt).toMatch(/^\\d{4}-\\d{2}-\\d{2}$/);
   });
 
   it('删除后总数减一，找不到返回 false', async () => {
@@ -1973,7 +1985,7 @@ describe('${n.title}领域：列表状态机', () => {
     });
     await store.refresh();
     const draft = to${entity}Input(${draftOk.join('\n      ')});
-    const saving = store.update${entity}(first.id, draft, new Date(2026, 1, 3));
+    const saving = store.update${entity}(first.id, draft);
 
     // 还没等后端回来，这一行已经把草稿摆上屏幕；带上的版本号就是打开这行时的 updatedAt
     expect(store.get().result.rows[0].${n.nameField}).toBe(draft.${n.nameField});
@@ -2013,6 +2025,34 @@ describe('${n.title}领域：列表状态机', () => {
     await fine.refresh();
     expect(await fine.update${entity}(first.id, draft)).not.toBeNull();
     expect(fine.get().conflict).toBeNull();
+  });
+
+  it('409 之后可以覆盖：带 force 重写一次就成功，冲突标记清掉', async () => {
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
+      Promise.resolve({ rows: [first], total: 1 });
+    const calls: Array<{ expectedUpdatedAt: string | undefined; force: boolean | undefined }> = [];
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt, force) => {
+        calls.push({ expectedUpdatedAt, force });
+        return force
+          ? Promise.resolve({ ...first, ${n.nameField}: '我覆盖的版本' })
+          : Promise.reject(
+              new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+            );
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n    ')});
+    expect(await store.update${entity}(first.id, draft)).toBeNull();
+
+    // 覆盖：不带版本号，force 交出去；成功之后冲突标记与错误一起清掉
+    const forced = await store.update${entity}(first.id, draft, { force: true });
+    expect(calls[1]).toEqual({ expectedUpdatedAt: undefined, force: true });
+    expect(forced?.${n.nameField}).toBe('我覆盖的版本');
+    expect(store.get().conflict).toBeNull();
+    expect(store.get().error).toBe('');
   });
 
   it('订阅能收到快照，取消后不再收到', () => {
@@ -3068,16 +3108,22 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);
 const saveError = ref('');
+// 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+const pendingInput = ref<${entity}Input | null>(null);
+const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
 
 function openCreate() {
   if (!canWrite.value) return;
   editing.value = null;
+  pendingInput.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function openEdit(row: ${entity}Item) {
   editing.value = row;
+  pendingInput.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
@@ -3085,23 +3131,39 @@ function openEdit(row: ${entity}Item) {
 function closeDialog() {
   dialogVisible.value = false;
   editing.value = null;
+  pendingInput.value = null;
   saveError.value = '';
 }
 
-async function save(input: ${entity}Input) {
+async function save(input: ${entity}Input, force = false) {
   if (saving.value) return;
   saving.value = true;
   saveError.value = '';
-  const result = editing.value
-    ? await store.update${entity}(editing.value.id, input)
+  const target = editing.value;
+  const result = target
+    ? force
+      ? await store.update${entity}(target.id, pendingInput.value ?? input, { force: true })
+      : await store.update${entity}(target.id, input)
     : await store.add${entity}(input);
   saving.value = false;
 
   if (!result) {
+    // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+    const conflict = store.get().conflict;
+    if (target && conflict && conflict.id === target.id) {
+      pendingInput.value = force ? (pendingInput.value ?? input) : input;
+      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      return;
+    }
     saveError.value = store.get().error || '保存失败，请稍后重试';
     return;
   }
   closeDialog();
+}
+
+// 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+function saveAnyway(input: ${entity}Input) {
+  void save(pendingInput.value ?? input, true);
 }
 </script>
 
@@ -3162,8 +3224,10 @@ async function save(input: ${entity}Input) {
     :relation-options="relationOptions"
     :submitting="saving"
     :error="saveError"
+    :secondary="forceAction"
     hint=${JSON.stringify(hintText)}
     @submit="save"
+    @secondary="saveAnyway"
     @cancel="closeDialog"
   />
 
@@ -3739,16 +3803,20 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
   // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+  const [pendingInput, setPendingInput] = useState<${entity}Input | null>(null);
 
   const openCreate = () => {
     if (!canWrite) return;
     setEditing(null);
+    setPendingInput(null);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const openEdit = (row: ${entity}Item) => {
     setEditing(row);
+    setPendingInput(null);
     setSaveError('');
     setDialogVisible(true);
   };
@@ -3756,6 +3824,7 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
   const closeDialog = () => {
     setDialogVisible(false);
     setEditing(null);
+    setPendingInput(null);
     setSaveError('');
   };
 
@@ -3786,21 +3855,36 @@ ${enumFields
     }
   };
 
-  const save = async (input: ${entity}Input) => {
+  const save = async (input: ${entity}Input, force = false) => {
     if (saving) return;
 
     setSaving(true);
     setSaveError('');
-    const result = editing
-      ? await store.update${entity}(editing.id, input)
+    const target = editing;
+    const result = target
+      ? force
+        ? await store.update${entity}(target.id, pendingInput ?? input, { force: true })
+        : await store.update${entity}(target.id, input)
       : await store.add${entity}(input);
     setSaving(false);
 
     if (!result) {
+      // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+      const conflict = store.get().conflict;
+      if (target && conflict && conflict.id === target.id) {
+        setPendingInput(force ? (pendingInput ?? input) : input);
+        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        return;
+      }
       setSaveError(store.get().error || '保存失败，请稍后重试');
       return;
     }
     closeDialog();
+  };
+
+  // 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+  const saveAnyway = (input: ${entity}Input) => {
+    void save(pendingInput ?? input, true);
   };
 
   return (
@@ -3868,8 +3952,10 @@ ${enumFields
         relationOptions={relationOptions}
         submitting={saving}
         error={saveError}
+        secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
         hint=${JSON.stringify(hintText)}
         onSubmit={save}
+        onSecondary={saveAnyway}
         onCancel={closeDialog}
       />
 

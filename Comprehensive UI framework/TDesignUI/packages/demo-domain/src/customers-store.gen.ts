@@ -24,8 +24,8 @@ const source = hasApiBackend() ? fetchCustomers : undefined;
 // 写操作每次调用重新判断：退出登录后不用重建 store 也能回到本地演示
 const writer: CustomerWriter = {
   create: (input) => (hasApiBackend() ? createCustomer(input) : Promise.resolve(null)),
-  update: (id, input, expectedUpdatedAt) =>
-    hasApiBackend() ? updateCustomer(id, input, expectedUpdatedAt) : Promise.resolve(null),
+  update: (id, input, expectedUpdatedAt, force) =>
+    hasApiBackend() ? updateCustomer(id, input, expectedUpdatedAt, force) : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? removeCustomer(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? removeCustomers(ids) : Promise.resolve()),
   patchMany: (ids, patch) => (hasApiBackend() ? patchCustomers(ids, patch) : Promise.resolve()),

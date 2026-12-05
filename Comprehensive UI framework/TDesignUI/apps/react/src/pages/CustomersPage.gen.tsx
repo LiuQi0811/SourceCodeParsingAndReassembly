@@ -496,16 +496,20 @@ export default function CustomersPage({
   // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+  const [pendingInput, setPendingInput] = useState<CustomerInput | null>(null);
 
   const openCreate = () => {
     if (!canWrite) return;
     setEditing(null);
+    setPendingInput(null);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const openEdit = (row: CustomerItem) => {
     setEditing(row);
+    setPendingInput(null);
     setSaveError('');
     setDialogVisible(true);
   };
@@ -513,6 +517,7 @@ export default function CustomersPage({
   const closeDialog = () => {
     setDialogVisible(false);
     setEditing(null);
+    setPendingInput(null);
     setSaveError('');
   };
 
@@ -539,21 +544,36 @@ export default function CustomersPage({
     }
   };
 
-  const save = async (input: CustomerInput) => {
+  const save = async (input: CustomerInput, force = false) => {
     if (saving) return;
 
     setSaving(true);
     setSaveError('');
-    const result = editing
-      ? await store.updateCustomer(editing.id, input)
+    const target = editing;
+    const result = target
+      ? force
+        ? await store.updateCustomer(target.id, pendingInput ?? input, { force: true })
+        : await store.updateCustomer(target.id, input)
       : await store.addCustomer(input);
     setSaving(false);
 
     if (!result) {
+      // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+      const conflict = store.get().conflict;
+      if (target && conflict && conflict.id === target.id) {
+        setPendingInput(force ? (pendingInput ?? input) : input);
+        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        return;
+      }
       setSaveError(store.get().error || '保存失败，请稍后重试');
       return;
     }
     closeDialog();
+  };
+
+  // 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+  const saveAnyway = (input: CustomerInput) => {
+    void save(pendingInput ?? input, true);
   };
 
   return (
@@ -621,8 +641,12 @@ export default function CustomersPage({
         relationOptions={relationOptions}
         submitting={saving}
         error={saveError}
+        secondary={
+          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+        }
         hint="编号与列表顺序不变，保存后更新日期刷新为今天"
         onSubmit={save}
+        onSecondary={saveAnyway}
         onCancel={closeDialog}
       />
 

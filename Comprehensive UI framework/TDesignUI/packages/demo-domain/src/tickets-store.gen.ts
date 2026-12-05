@@ -24,8 +24,8 @@ const source = hasApiBackend() ? fetchTickets : undefined;
 // 写操作每次调用重新判断：退出登录后不用重建 store 也能回到本地演示
 const writer: TicketWriter = {
   create: (input) => (hasApiBackend() ? createTicket(input) : Promise.resolve(null)),
-  update: (id, input, expectedUpdatedAt) =>
-    hasApiBackend() ? updateTicket(id, input, expectedUpdatedAt) : Promise.resolve(null),
+  update: (id, input, expectedUpdatedAt, force) =>
+    hasApiBackend() ? updateTicket(id, input, expectedUpdatedAt, force) : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? removeTicket(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? removeTickets(ids) : Promise.resolve()),
   patchMany: (ids, patch) => (hasApiBackend() ? patchTickets(ids, patch) : Promise.resolve()),

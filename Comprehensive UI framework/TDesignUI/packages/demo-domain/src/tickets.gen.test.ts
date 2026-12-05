@@ -123,10 +123,10 @@ describe('工单中心领域：列表状态机', () => {
         customerId: '客户样例',
         note: '处理备注样例',
       }),
-      new Date(2026, 1, 3),
     );
     expect(updated?.id).toBe(target.id);
-    expect(updated?.updatedAt).toBe('2026-02-03');
+    // 本地演示没后端：改完就把「更新」刷成今天（用到秒的接口时以服务端返回为准）
+    expect(updated?.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   it('删除后总数减一，找不到返回 false', async () => {
@@ -327,7 +327,7 @@ describe('工单中心领域：列表状态机', () => {
       customerId: '客户样例',
       note: '处理备注样例',
     });
-    const saving = store.updateTicket(first.id, draft, new Date(2026, 1, 3));
+    const saving = store.updateTicket(first.id, draft);
 
     // 还没等后端回来，这一行已经把草稿摆上屏幕；带上的版本号就是打开这行时的 updatedAt
     expect(store.get().result.rows[0].title).toBe(draft.title);
@@ -376,6 +376,43 @@ describe('工单中心领域：列表状态机', () => {
     await fine.refresh();
     expect(await fine.updateTicket(first.id, draft)).not.toBeNull();
     expect(fine.get().conflict).toBeNull();
+  });
+
+  it('409 之后可以覆盖：带 force 重写一次就成功，冲突标记清掉', async () => {
+    const source: (query: TicketQuery) => Promise<TicketPage> = () =>
+      Promise.resolve({ rows: [first], total: 1 });
+    const calls: Array<{ expectedUpdatedAt: string | undefined; force: boolean | undefined }> = [];
+    const store = createTicketListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt, force) => {
+        calls.push({ expectedUpdatedAt, force });
+        return force
+          ? Promise.resolve({ ...first, title: '我覆盖的版本' })
+          : Promise.reject(
+              new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+            );
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = toTicketInput({
+      title: '工单标题样例',
+      owner: '负责人样例',
+      priority: 'p0',
+      status: 'open',
+      hours: '499.75',
+      dueAt: '2026-12-01',
+      customerId: '客户样例',
+      note: '处理备注样例',
+    });
+    expect(await store.updateTicket(first.id, draft)).toBeNull();
+
+    // 覆盖：不带版本号，force 交出去；成功之后冲突标记与错误一起清掉
+    const forced = await store.updateTicket(first.id, draft, { force: true });
+    expect(calls[1]).toEqual({ expectedUpdatedAt: undefined, force: true });
+    expect(forced?.title).toBe('我覆盖的版本');
+    expect(store.get().conflict).toBeNull();
+    expect(store.get().error).toBe('');
   });
 
   it('订阅能收到快照，取消后不再收到', () => {

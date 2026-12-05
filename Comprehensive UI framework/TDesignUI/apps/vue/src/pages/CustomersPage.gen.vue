@@ -519,16 +519,22 @@ const relationOptions = computed(() => ({}));
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);
 const saveError = ref('');
+// 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+const pendingInput = ref<CustomerInput | null>(null);
+const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
 
 function openCreate() {
   if (!canWrite.value) return;
   editing.value = null;
+  pendingInput.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function openEdit(row: CustomerItem) {
   editing.value = row;
+  pendingInput.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
@@ -536,23 +542,39 @@ function openEdit(row: CustomerItem) {
 function closeDialog() {
   dialogVisible.value = false;
   editing.value = null;
+  pendingInput.value = null;
   saveError.value = '';
 }
 
-async function save(input: CustomerInput) {
+async function save(input: CustomerInput, force = false) {
   if (saving.value) return;
   saving.value = true;
   saveError.value = '';
-  const result = editing.value
-    ? await store.updateCustomer(editing.value.id, input)
+  const target = editing.value;
+  const result = target
+    ? force
+      ? await store.updateCustomer(target.id, pendingInput.value ?? input, { force: true })
+      : await store.updateCustomer(target.id, input)
     : await store.addCustomer(input);
   saving.value = false;
 
   if (!result) {
+    // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+    const conflict = store.get().conflict;
+    if (target && conflict && conflict.id === target.id) {
+      pendingInput.value = force ? (pendingInput.value ?? input) : input;
+      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      return;
+    }
     saveError.value = store.get().error || '保存失败，请稍后重试';
     return;
   }
   closeDialog();
+}
+
+// 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+function saveAnyway(input: CustomerInput) {
+  void save(pendingInput.value ?? input, true);
 }
 </script>
 
@@ -615,8 +637,10 @@ async function save(input: CustomerInput) {
     :relation-options="relationOptions"
     :submitting="saving"
     :error="saveError"
+    :secondary="forceAction"
     hint="编号与列表顺序不变，保存后更新日期刷新为今天"
     @submit="save"
+    @secondary="saveAnyway"
     @cancel="closeDialog"
   />
 

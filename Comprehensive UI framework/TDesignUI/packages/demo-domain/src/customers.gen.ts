@@ -360,6 +360,10 @@ export type CustomerExportQuery = Omit<CustomerQuery, 'page' | 'pageSize'>;
 export type CustomerExportSource = (query: CustomerExportQuery) => Promise<CustomerItem[]>;
 /** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */
 export type CustomerBatchPatch = Partial<Pick<CustomerInput, 'level' | 'status'>>;
+/** 写一条的选项：force = 人已经看过 409，明确要用自己这版覆盖对方的改动 */
+export interface CustomerWriteOptions {
+  force?: boolean;
+}
 /** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */
 export type CustomerWriter = {
   /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */
@@ -368,6 +372,7 @@ export type CustomerWriter = {
     id: string,
     input: CustomerInput,
     expectedUpdatedAt?: string,
+    force?: boolean,
   ) => Promise<CustomerItem | null>;
   remove: (id: string) => Promise<unknown>;
   /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */
@@ -413,7 +418,11 @@ export interface CustomerListStore {
   restore: (state: CustomerUrlState) => void;
   addCustomer: (input: CustomerInput, today?: Date) => Promise<CustomerItem | null>;
   /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */
-  updateCustomer: (id: string, input: CustomerInput, today?: Date) => Promise<CustomerItem | null>;
+  updateCustomer: (
+    id: string,
+    input: CustomerInput,
+    options?: CustomerWriteOptions,
+  ) => Promise<CustomerItem | null>;
   /** 删一条：远端写失败返回 false，本地数据保持原样 */
   removeCustomer: (id: string) => Promise<boolean>;
   /**
@@ -616,7 +625,7 @@ export function createCustomerListStore(
     // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话
     error =
       cause instanceof HttpError && cause.status === 409
-        ? '这条已被别人改过，请刷新后再改'
+        ? '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改'
         : cause instanceof Error
           ? cause.message
           : String(cause);
@@ -809,7 +818,9 @@ export function createCustomerListStore(
       emit();
       return item;
     },
-    updateCustomer: async (id, input, today = new Date()) => {
+    updateCustomer: async (id, input, options: CustomerWriteOptions = {}) => {
+      // force：人已经看过 409，明确要用自己这版覆盖对方先提交的改动
+      const force = options?.force === true;
       const rows = source ? remoteRows : list;
       const index = rows.findIndex((item) => item.id === id);
       if (index === -1) {
@@ -826,7 +837,7 @@ export function createCustomerListStore(
         creditLimit: input.creditLimit,
         signedAt: input.signedAt,
         note: input.note.trim(),
-        updatedAt: formatDate(today),
+        updatedAt: formatDate(new Date()),
       };
       if (source) {
         remoteRows = [...remoteRows.slice(0, index), optimistic, ...remoteRows.slice(index + 1)];
@@ -836,7 +847,8 @@ export function createCustomerListStore(
       if (writer) {
         try {
           // 带上打开这一行时的版本号：服务端发现被改过回 409，而不是悄悄覆盖别人的改动
-          remote = await writer.update(id, input, base.updatedAt);
+          // force 就不要版本号：人已经看过冲突，明确要用自己这版覆盖对方
+          remote = await writer.update(id, input, force ? undefined : base.updatedAt, force);
         } catch (cause) {
           // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错
           if (cause instanceof HttpError && cause.status === 409) {
