@@ -1293,7 +1293,15 @@ export function addPhotoToAlbum(albumId: string, photo: string) {
 	syncGroupAlbumChatCards(album)
 }
 
-/** 在群里 @ 还没给这本相册传过照片的成员（一次最多 5 人） */
+/** 改一本相册收照片的截止：写空串就是清掉，和待办/投票共用同一套「今天 18:00」写法 */
+export function setGroupAlbumDue(convId: string, albumId: string, due: string) {
+	const album = qqStore.groupAlbums.find((item) => item.id === albumId)
+	const conv = findConversation(convId)
+	if (!album || !conv || conv.left) return false
+	album.due = due || undefined
+	return true
+}
+
 /** 把相册指派给某位成员盯进度：记下对象并发系统消息 */
 export function assignGroupAlbum(convId: string, albumId: string, userId: string) {
 	const album = qqStore.groupAlbums.find((item) => item.id === albumId)

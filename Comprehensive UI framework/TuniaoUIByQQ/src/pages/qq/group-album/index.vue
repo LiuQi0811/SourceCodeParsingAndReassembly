@@ -15,6 +15,7 @@
 	remindOneMember,
 	markReminded,
 	remindSummary,
+	setGroupAlbumDue,
 	shareGroupAlbum,
 } from '@/qq/store'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
@@ -27,15 +28,18 @@
 	const conv = computed(() => findConversation(convId.value))
 	const albums = computed(() => groupAlbumsOf(convId.value))
 
-	/** 相册封面右上角那枚截止标：超时红、今天橙、明天蓝，没填截止就不出 */
-	const albumDueTagOf = (album: QQGroupAlbum) => {
-		const due = album.due || ''
-		if (!due) return ''
-		if (isOverdue(due)) return 'late'
-		if (dueToday(due)) return 'today'
-		if (dueTomorrow(due)) return 'tomorrow'
+	/** 截止文案落在哪一档：超时红、今天橙、明天蓝，解析不出就不出标 */
+	const dueToneOf = (due?: string) => {
+		const text = due || ''
+		if (!text) return ''
+		if (isOverdue(text)) return 'late'
+		if (dueToday(text)) return 'today'
+		if (dueTomorrow(text)) return 'tomorrow'
 		return ''
 	}
+
+	/** 相册封面右上角那枚截止标：超时红、今天橙、明天蓝，没填截止就不出 */
+	const albumDueTagOf = (album: QQGroupAlbum) => dueToneOf(album.due)
 
 	const albumDueText = (album: QQGroupAlbum) => {
 		const tag = albumDueTagOf(album)
@@ -52,6 +56,24 @@
 	const albumName = ref('')
 	const coverOptions = ['/static/qq/m1.jpg', '/static/qq/m4.jpg', '/static/qq/m5.jpg', '/static/qq/m6.jpg']
 	const selectedCover = ref(coverOptions[0])
+
+	/** 收图截止面板：三档现成文案 + 清除，选完封面色标和压力档立刻跟着变 */
+	const dueShow = ref(false)
+	const dueOptions = ['今天 23:00', '明天 20:00', '周五 18:00']
+
+	function openDue() {
+		if (readOnly.value) return
+		dueShow.value = true
+	}
+
+	function pickDue(due: string) {
+		if (blocked()) return
+		const album = active.value
+		if (!album) return
+		setGroupAlbumDue(convId.value, album.id, due)
+		dueShow.value = false
+		uni.showToast({ title: due ? `截止改成 ${due}` : '已清除截止', icon: 'none' })
+	}
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
@@ -498,6 +520,15 @@
 				<view class="album-gallery__title-row">
 					<text class="album-gallery__title">{{ active.name }}</text>
 					<text class="album-gallery__count">{{ active.photos.length }} 张照片</text>
+					<view
+						class="album-gallery__due"
+						:class="`album-gallery__due--${dueToneOf(active.due) || 'none'}`"
+						@tap.stop="openDue"
+					>
+						<text class="album-gallery__due-text">{{
+							active.due ? `截止 ${active.due}` : '设收图截止'
+						}}</text>
+					</view>
 					<view class="album-gallery__share" @tap.stop="shareAlbum">
 						<tn-icon name="share-triangle" size="12px" color="#12B7F5" />
 						<text class="album-gallery__share-text">
@@ -636,6 +667,39 @@
 			@action="remindFromCard"
 			@close="memberCard = null"
 		/>
+
+		<!-- 收图截止 -->
+		<view v-if="dueShow" class="album-mask" @tap="dueShow = false">
+			<view class="album-sheet" @tap.stop>
+				<view class="album-sheet__head">
+					<text class="album-sheet__title">设置收图截止</text>
+					<view class="album-sheet__close" @tap="dueShow = false">
+						<tn-icon name="close" size="15px" color="#9AA0A8" />
+					</view>
+				</view>
+				<text class="album-sheet__label">过点后封面标和群信息格子会一起变红</text>
+				<view class="album-due__list">
+					<view
+						v-for="opt in dueOptions"
+						:key="opt"
+						class="album-due__opt"
+						:class="{ 'album-due__opt--on': active && active.due === opt }"
+						@tap="pickDue(opt)"
+					>
+						<view class="album-due__tone" :class="`album-due__tone--${dueToneOf(opt)}`" />
+						<text class="album-due__text">{{ opt }}</text>
+						<text class="album-due__hint">{{
+							dueToneOf(opt) === 'late' ? '已过点' : dueToneOf(opt) === 'today' ? '今天' : '明天'
+						}}</text>
+						<tn-icon v-if="active && active.due === opt" name="check" size="13px" color="#32C48D" />
+					</view>
+					<view class="album-due__opt" @tap="pickDue('')">
+						<text class="album-due__text">清除截止</text>
+					</view>
+				</view>
+				<text class="album-sheet__tip">和待办、投票用的是同一套截止写法，改完立刻生效</text>
+			</view>
+		</view>
 
 		<!-- 新建相册 -->
 		<view v-if="createShow" class="album-mask" @tap="closeCreate">
@@ -991,10 +1055,12 @@
 		margin: 14px 12px 0;
 	}
 
+	/* 标题行塞进截止胶囊后一行放不下两列，改成上下两行：标题在上，创建/已传在下 */
 	.album-gallery__head {
 		display: flex;
-		align-items: flex-end;
-		justify-content: space-between;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 3px;
 	}
 
 	.album-gallery__title-row {
@@ -1126,13 +1192,109 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 6px;
 		margin-top: 3px;
+	}
+
+	/* 三枚都别被 flex 压窄，否则「截止 周五 18:00」会被折成两行 */
+	.album-gallery__meta,
+	.album-gallery__due,
+	.album-gallery__people {
+		flex-shrink: 0;
+		white-space: nowrap;
 	}
 
 	.album-gallery__people {
 		padding: 2px 7px;
 		border-radius: 10px;
 		background-color: rgba(50, 196, 141, 0.12);
+	}
+
+	/* meta 行中间那枚截止胶囊：没设是灰底灰字，设了按档染色 */
+	.album-gallery__due {
+		padding: 2px 7px;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-gallery__due-text {
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.album-gallery__due--late {
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.album-gallery__due--late .album-gallery__due-text {
+		color: #fa5151;
+	}
+
+	.album-gallery__due--today {
+		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.album-gallery__due--today .album-gallery__due-text {
+		color: #ff8d1a;
+	}
+
+	.album-gallery__due--tomorrow {
+		background-color: rgba(64, 128, 200, 0.12);
+	}
+
+	.album-gallery__due--tomorrow .album-gallery__due-text {
+		color: #4080c8;
+	}
+
+	.album-due__list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		margin-top: 10px;
+	}
+
+	.album-due__opt {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		height: 44px;
+		padding: 0 12px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-due__opt--on {
+		background-color: rgba(50, 196, 141, 0.12);
+	}
+
+	.album-due__tone {
+		width: 8px;
+		height: 8px;
+		border-radius: 4px;
+		background-color: var(--qq-text-3);
+	}
+
+	.album-due__tone--late {
+		background-color: #fa5151;
+	}
+
+	.album-due__tone--today {
+		background-color: #ff8d1a;
+	}
+
+	.album-due__tone--tomorrow {
+		background-color: #4080c8;
+	}
+
+	.album-due__text {
+		flex: 1;
+		font-size: 12.5px;
+		color: var(--qq-text-1);
+	}
+
+	.album-due__hint {
+		font-size: 10px;
+		color: var(--qq-text-3);
 	}
 
 	.album-gallery__people-text {
