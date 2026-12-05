@@ -188,16 +188,31 @@
 		})
 	}
 
-	/** 点「已催 N 人」铺开的面板：催了谁、几点催的 */
-	const nudgePanel = ref<{ title: string; tag: string; entries: TaskRow['nudges'] } | null>(null)
+	/** 点「已催 N 人」铺开的面板：只记事的 key，明细实时从 store 派生，补催后自动长出来 */
+	const nudgeKey = ref('')
+
+	const panelRow = computed(() =>
+		nudgeKey.value ? groups.value.flatMap((section) => section.rows).find((row) => row.key === nudgeKey.value) : undefined
+	)
 
 	function openNudges(row: TaskRow) {
 		if (!row.nudged) return
-		nudgePanel.value = { title: row.title, tag: row.tag, entries: row.nudges }
+		nudgeKey.value = row.key
 	}
 
 	function closeNudges() {
-		nudgePanel.value = null
+		nudgeKey.value = ''
+	}
+
+	/** 面板里直接补催下一批还没被催过的未完成成员 */
+	function nudgeAgain() {
+		const row = panelRow.value
+		if (!row || row.tag !== '待办') return
+		const count = remindTodoMembers(convId.value, row.key)
+		uni.showToast({
+			title: count ? `又催了 ${count} 位没催过的成员` : '这些成员 10 分钟内都催过了',
+			icon: 'none',
+		})
 	}
 
 	const total = computed(() => groups.value.reduce((n, s) => n + s.rows.length, 0))
@@ -344,18 +359,26 @@
 			sub="在待办、投票、相册、签到里指派给自己，就会出现在这里"
 		/>
 
-		<view v-if="nudgePanel" class="tasks-mask" @tap="closeNudges">
+		<view v-if="panelRow" class="tasks-mask" @tap="closeNudges">
 			<view class="tasks-sheet" @tap.stop>
 				<view class="tasks-sheet__head">
-					<text class="tasks-sheet__title">已催 {{ nudgePanel.entries.length }} 人</text>
-					<text class="tasks-sheet__sub">{{ nudgePanel.tag }} · {{ nudgePanel.title }}</text>
+					<text class="tasks-sheet__title">已催 {{ panelRow.nudged }} 人</text>
+					<text class="tasks-sheet__sub">{{ panelRow.tag }} · {{ panelRow.title }}</text>
 				</view>
 				<scroll-view scroll-y class="tasks-sheet__body">
-					<view v-for="entry in nudgePanel.entries" :key="entry.id" class="tasks-sheet__row">
+					<view v-for="entry in panelRow.nudges" :key="entry.id" class="tasks-sheet__row">
 						<text class="tasks-sheet__name">{{ entry.name }}</text>
 						<text class="tasks-sheet__at">{{ entry.at }}</text>
 					</view>
 				</scroll-view>
+				<view
+					v-if="panelRow.canNudge"
+					class="tasks-sheet__act"
+					:class="{ 'tasks-sheet__act--late': panelRow.overdue }"
+					@tap="nudgeAgain"
+				>
+					<text class="tasks-sheet__act-text">再催一轮</text>
+				</view>
 				<text class="tasks-sheet__tip">10 分钟内不会重复 @ 同一个人</text>
 			</view>
 		</view>
@@ -718,6 +741,30 @@
 		margin-left: auto;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.tasks-sheet__act {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 36px;
+		margin-top: 10px;
+		border-radius: 18px;
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.tasks-sheet__act--late {
+		background-color: rgba(250, 81, 81, 0.14);
+	}
+
+	.tasks-sheet__act-text {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: #ff8d1a;
+	}
+
+	.tasks-sheet__act--late .tasks-sheet__act-text {
+		color: #fa5151;
 	}
 
 	.tasks-sheet__tip {
