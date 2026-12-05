@@ -366,31 +366,22 @@
 			sub="在待办、投票、相册、签到里指派给自己，就会出现在这里"
 		/>
 
-		<view v-if="panelRow" class="tasks-mask" @tap="closeNudges">
-			<view class="tasks-sheet" @tap.stop>
-				<view class="tasks-sheet__head">
-					<text class="tasks-sheet__title">已催 {{ panelRow.nudged }} 人</text>
-					<text class="tasks-sheet__sub">{{ panelRow.tag }} · {{ panelRow.title }}</text>
-				</view>
-				<scroll-view scroll-y class="tasks-sheet__body">
-					<view v-for="entry in panelRow.nudges" :key="entry.id" class="tasks-sheet__row">
-						<text class="tasks-sheet__name">{{ entry.name }}</text>
-						<text class="tasks-sheet__at">{{ entry.at }}</text>
-					</view>
-				</scroll-view>
-				<view
-					v-if="panelRow.canNudge"
-					class="tasks-sheet__act"
-					:class="{ 'tasks-sheet__act--late': panelRow.overdue, 'tasks-sheet__act--done': !panelRow.pending }"
-					@tap="nudgeAgain"
-				>
-					<text class="tasks-sheet__act-text">{{
-						panelRow.pending ? `再催一轮 · 还有 ${panelRow.pending} 人没催` : '未完成成员都催过了'
-					}}</text>
-				</view>
-				<text class="tasks-sheet__tip">10 分钟内不会重复 @ 同一个人</text>
-			</view>
-		</view>
+		<qq-nudge-sheet
+			v-if="panelRow"
+			:sub="`${panelRow.tag} · ${panelRow.title}`"
+			:entries="panelRow.nudges"
+			:act-text="
+				panelRow.canNudge
+					? panelRow.pending
+						? `再催一轮 · 还有 ${panelRow.pending} 人没催`
+						: '未完成成员都催过了'
+					: ''
+			"
+			:act-done="!panelRow.pending"
+			:late="panelRow.overdue"
+			@close="closeNudges"
+			@act="nudgeAgain"
+		/>
 
 		<text class="tasks-footer">指派给自己后，这里和群信息页的「你负责 N 项」同步</text>
 	</view>
@@ -686,109 +677,6 @@
 
 	.tasks-row__sub {
 		font-size: 10.5px;
-		color: var(--qq-text-3);
-	}
-
-	.tasks-mask {
-		position: fixed;
-		inset: 0;
-		z-index: 60;
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		background-color: rgba(0, 0, 0, 0.4);
-	}
-
-	.tasks-sheet {
-		width: 430px;
-		max-width: 100%;
-		max-height: 60vh;
-		padding: 14px 14px 8px;
-		border-radius: 16px 16px 0 0;
-		background-color: var(--qq-card);
-	}
-
-	.tasks-sheet__head {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-		padding-bottom: 8px;
-		border-bottom: 1px solid var(--qq-line);
-	}
-
-	.tasks-sheet__title {
-		font-size: 14px;
-		font-weight: 600;
-		color: var(--qq-text);
-	}
-
-	.tasks-sheet__sub {
-		font-size: 10.5px;
-		color: var(--qq-text-3);
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-
-	.tasks-sheet__body {
-		max-height: 38vh;
-	}
-
-	.tasks-sheet__row {
-		display: flex;
-		align-items: center;
-		height: 38px;
-		border-bottom: 1px solid var(--qq-line);
-	}
-
-	.tasks-sheet__name {
-		font-size: 12.5px;
-		color: var(--qq-text);
-	}
-
-	.tasks-sheet__at {
-		margin-left: auto;
-		font-size: 10.5px;
-		color: var(--qq-text-3);
-	}
-
-	.tasks-sheet__act {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 36px;
-		margin-top: 10px;
-		border-radius: 18px;
-		background-color: rgba(255, 141, 26, 0.14);
-	}
-
-	.tasks-sheet__act--late {
-		background-color: rgba(250, 81, 81, 0.14);
-	}
-
-	.tasks-sheet__act-text {
-		font-size: 12.5px;
-		font-weight: 600;
-		color: #ff8d1a;
-	}
-
-	.tasks-sheet__act--late .tasks-sheet__act-text {
-		color: #fa5151;
-	}
-
-	.tasks-sheet__act--done {
-		background-color: var(--qq-card-2);
-	}
-
-	.tasks-sheet__act--done .tasks-sheet__act-text {
-		color: var(--qq-text-3);
-	}
-
-	.tasks-sheet__tip {
-		display: block;
-		padding: 8px 0 4px;
-		text-align: center;
-		font-size: 10px;
 		color: var(--qq-text-3);
 	}
 

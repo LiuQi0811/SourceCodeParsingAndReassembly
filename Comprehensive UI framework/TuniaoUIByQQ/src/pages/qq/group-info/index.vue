@@ -162,6 +162,8 @@
 		nudge?: OwnerNudge
 		/** 这条线刚催过负责人时记下的时刻，行尾顺手回显 */
 		nudgedAt?: string
+		/** 这条线对应那件事的催办台账（整件事催过谁），点行尾时刻铺开看 */
+		trail?: { map?: Record<string, string>; title: string }
 		/** 只有一件事、已过截止、又还没催过：行首点个红点并置顶 */
 		urgent?: boolean
 		/** 没人逾期，但有今天到点的事：橙点，比红点轻一档 */
@@ -211,6 +213,9 @@
 							}
 						: undefined,
 				nudgedAt: todoNudgedAt,
+				trail: (target || lateNudged)?.remindMap
+					? { map: (target || lateNudged)!.remindMap, title: (target || lateNudged)!.title }
+					: undefined,
 				urgent: todoUrgent,
 				soon: todoSoon,
 			})
@@ -238,6 +243,7 @@
 							}
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
+				trail: single?.remindMap ? { map: single.remindMap, title: single.title } : undefined,
 			})
 		}
 		const albums = groupAlbumsOf(convId.value).filter((a) => a.assigneeId)
@@ -263,6 +269,7 @@
 							}
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
+				trail: single?.remindMap ? { map: single.remindMap, title: single.name } : undefined,
 			})
 		}
 		const checkinOwner = groupCheckinOf(convId.value).assigneeId
@@ -286,11 +293,26 @@
 							}
 						: undefined,
 				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
+				trail: groupCheckinOf(convId.value).remindMap
+					? { map: groupCheckinOf(convId.value).remindMap, title: '今日签到' }
+					: undefined,
 			})
 		}
 		// 逾期又没人催的那行排到最前，卡里第一眼就是该动手的
 		return rows.sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent))
 	})
+
+	/** 点行尾「已催 HH:mm」铺开这件事的催办台账 */
+	const trailPanel = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(null)
+
+	function openTrail(row: OwnerRow) {
+		if (!row.trail) return
+		const entries = Object.entries(row.trail.map || {})
+			.map(([id, at]) => ({ id, name: id === 'me' ? '我' : findUserOrNull(id)?.name || '群成员', at }))
+			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+		if (!entries.length) return
+		trailPanel.value = { sub: `${row.label} · ${row.trail.title}`, entries }
+	}
 
 	/** 卡片行尾的「催他」：只催这一行的负责人，冷却与各详情页共用同一套 topic */
 	function nudgeOwner(row: OwnerRow) {
@@ -636,7 +658,9 @@
 				>
 					{{ row.names }}
 				</text>
-				<text v-if="row.nudgedAt" class="group-cell__nudged">已催 {{ row.nudgedAt }}</text>
+				<text v-if="row.nudgedAt" class="group-cell__nudged" @tap.stop="openTrail(row)"
+					>已催 {{ row.nudgedAt }}</text
+				>
 				<view v-if="row.nudge" class="group-cell__nudge" @tap.stop="nudgeOwner(row)">
 					<text class="group-cell__nudge-text">催他</text>
 				</view>
@@ -679,6 +703,13 @@
 		<view class="group-tip">
 			群资料为演示数据 · 退出后历史消息仍可查看，也能在聊天页重新加入
 		</view>
+
+		<qq-nudge-sheet
+			v-if="trailPanel"
+			:sub="trailPanel.sub"
+			:entries="trailPanel.entries"
+			@close="trailPanel = null"
+		/>
 
 		<!-- 退出群聊确认 -->
 		<view v-if="quitOpen" class="group-mask" @tap="quitOpen = false">
