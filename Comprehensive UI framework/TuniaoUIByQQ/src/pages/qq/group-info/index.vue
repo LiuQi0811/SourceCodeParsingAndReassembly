@@ -407,6 +407,26 @@
 				.length
 	)
 
+	/** 我负责、到点（过点或今天）且一次都没催过的条数：一共几条催办欠着 */
+	const myNudgeCount = computed(() => {
+		const nudgedOf = (item: { remindMap?: Record<string, string> }) => Object.keys(item.remindMap || {}).length
+		const todos = groupTodosOf(convId.value).filter(
+			(t) =>
+				t.assigneeId === 'me' &&
+				!t.joined &&
+				(isOverdue(t.due) || dueToday(t.due)) &&
+				!nudgedOf(t)
+		).length
+		const albums = groupAlbumsOf(convId.value).filter(
+			(a) =>
+				a.assigneeId === 'me' &&
+				!!a.due &&
+				(isOverdue(a.due) || dueToday(a.due)) &&
+				!nudgedOf(a)
+		).length
+		return todos + albums
+	})
+
 	/** 四条线里自己负责了几项，卡片右上角直接报数 */
 	const myOwnerCount = computed(() => {
 		const count = (list: { assigneeId?: string }[]) => list.filter((item) => item.assigneeId === 'me').length
@@ -708,8 +728,13 @@
 		<view v-if="owners.length" class="group-card">
 			<view class="group-card__head">
 				<text class="group-card__title">谁在负责</text>
-				<view v-if="myOwnerCount" class="group-card__hint-wrap" @tap="goMyGroupTasks(convId)">
-					<text v-if="myOverdueCount" class="group-card__overdue">{{ myOverdueCount }} 项超时</text>
+				<view
+					v-if="myOwnerCount"
+					class="group-card__hint-wrap"
+					@tap="goMyGroupTasks(convId, myNudgeCount ? 'nudge' : undefined)"
+				>
+					<text v-if="myNudgeCount" class="group-card__overdue">{{ myNudgeCount }} 项待催</text>
+					<text v-else-if="myOverdueCount" class="group-card__overdue">{{ myOverdueCount }} 项超时</text>
 					<view class="group-card__hint group-card__hint--mine">
 						<text>你负责 {{ myOwnerCount }} 项</text>
 						<tn-icon name="right" size="10px" color="#32c48d" />

@@ -19,9 +19,14 @@
 
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
+	/** 从群信息「N 项待催」进来时带上的档位，落到顶部 tab 上 */
+	const wantedTab = ref<'all' | 'late' | 'today' | 'nudge'>('all')
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
+		if (options?.filter === 'nudge' || options?.filter === 'late' || options?.filter === 'today') {
+			wantedTab.value = options.filter
+		}
 		if (!ensureGroup()) return
 	})
 
@@ -273,6 +278,15 @@
 
 	/** 顶部压力筛选：全部 / 待我催办 / 已超时 / 今天到期，有对应件时才出这一档 */
 	const tab = ref<'all' | 'late' | 'today' | 'nudge'>('all')
+
+	// 深链进来时按 URL 的 filter 落档；这一档恰好为空就留在「全部」
+	watch(
+		wantedTab,
+		(value) => {
+			tab.value = value
+		},
+		{ immediate: true }
+	)
 
 	/** 该催还没催的件：行内能催（待办、相册）、到点（过点或今天），但一次都没催过 */
 	const canNudgeNow = (row: TaskRow) => row.canNudge && !row.nudged
