@@ -325,6 +325,21 @@ describe('ListPage', () => {
     expect(wrapper.emitted('action')?.[0]).toEqual(['markPaid', rows[1]]);
   });
 
+  it('冲突行：只有 conflictKey 命中的那一行标出来，操作列挂一句说明', () => {
+    const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, actions, conflictKey: 'B-2' },
+    });
+    const trs = wrapper.findAll('tbody tr');
+    expect(trs.map((tr) => tr.classes().includes('is-conflict'))).toEqual([false, true]);
+    expect(wrapper.findAll('.tds-row-flag').map((flag) => flag.text())).toEqual(['已被别人改过']);
+
+    // 不传就不标，列表与之前一模一样
+    const plain = mount(ListPage, { props: { ...baseProps, actions } });
+    expect(plain.findAll('.tds-row-flag')).toHaveLength(0);
+    expect(plain.findAll('tr.is-conflict')).toHaveLength(0);
+  });
+
   it('空数据显示空态，加载中只显示提示不显示空态', () => {
     const empty = mount(ListPage, { props: { ...baseProps, rows: [] } });
     expect(empty.find('.tds-empty').exists()).toBe(true);

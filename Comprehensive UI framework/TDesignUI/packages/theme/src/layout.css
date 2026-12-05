@@ -651,6 +651,21 @@
   background: var(--tds-color-brand-surface);
 }
 
+/* 冲突行：服务端说这条被别人改过，左边给一条警示色，行内挂一句说明 */
+.tds-table tbody tr.is-conflict td {
+  background: var(--tds-color-warning-weak);
+}
+
+.tds-row-flag {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--tds-color-warning);
+  background: var(--tds-color-warning-weak);
+}
+
 /* 详情页：标题与返回同一行，字段两列网格，长文本占满 */
 .tds-detail-head {
   display: flex;

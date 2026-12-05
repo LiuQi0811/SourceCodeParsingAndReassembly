@@ -378,9 +378,16 @@ describe('工单中心领域：列表状态机', () => {
     expect(fine.get().conflict).toBeNull();
   });
 
-  it('409 之后可以覆盖：带 force 重写一次就成功，冲突标记清掉', async () => {
-    const source: (query: TicketQuery) => Promise<TicketPage> = () =>
-      Promise.resolve({ rows: [first], total: 1 });
+  it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {
+    // 第二次取（冲突后的重取）给的是「别人改完」那份，行里该显示它
+    let reads = 0;
+    const source: (query: TicketQuery) => Promise<TicketPage> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: [reads === 1 ? first : { ...first, title: '别人改完的' }],
+        total: 1,
+      });
+    };
     const calls: Array<{ expectedUpdatedAt: string | undefined; force: boolean | undefined }> = [];
     const store = createTicketListStore([], 10, source, {
       create: () => Promise.resolve(null),
@@ -406,6 +413,11 @@ describe('工单中心领域：列表状态机', () => {
       note: '处理备注样例',
     });
     expect(await store.updateTicket(first.id, draft)).toBeNull();
+
+    // 撞了版本不只回滚：还重取当前页，列表里那条变服务端最新那份，冲突行留给页面标出来
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[0]?.title).toBe('别人改完的');
+    expect(store.get().conflict?.id).toBe(first.id);
 
     // 覆盖：不带版本号，force 交出去；成功之后冲突标记与错误一起清掉
     const forced = await store.updateTicket(first.id, draft, { force: true });

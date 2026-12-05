@@ -860,6 +860,10 @@ export function createCustomerListStore(
             if (undone !== -1) {
               remoteRows = [...remoteRows.slice(0, undone), base, ...remoteRows.slice(undone + 1)];
             }
+            // 撞过版本再看一眼：这条现在该显示服务端那份，而不是停在请求前
+            if (conflict && conflict.id === id) {
+              await load();
+            }
           }
           return failWrite(cause);
         }

@@ -1159,6 +1159,10 @@ function domainSource(n) {
   lines.push('                ...remoteRows.slice(undone + 1),');
   lines.push('              ];');
   lines.push('            }');
+  lines.push('            // 撞过版本再看一眼：这条现在该显示服务端那份，而不是停在请求前');
+  lines.push('            if (conflict && conflict.id === id) {');
+  lines.push('              await load();');
+  lines.push('            }');
   lines.push('          }');
   lines.push('          return failWrite(cause);');
   lines.push('        }');
@@ -2027,9 +2031,16 @@ describe('${n.title}领域：列表状态机', () => {
     expect(fine.get().conflict).toBeNull();
   });
 
-  it('409 之后可以覆盖：带 force 重写一次就成功，冲突标记清掉', async () => {
-    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
-      Promise.resolve({ rows: [first], total: 1 });
+  it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {
+    // 第二次取（冲突后的重取）给的是「别人改完」那份，行里该显示它
+    let reads = 0;
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: [reads === 1 ? first : { ...first, ${n.nameField}: '别人改完的' }],
+        total: 1,
+      });
+    };
     const calls: Array<{ expectedUpdatedAt: string | undefined; force: boolean | undefined }> = [];
     const store = create${entity}ListStore([], 10, source, {
       create: () => Promise.resolve(null),
@@ -2046,6 +2057,11 @@ describe('${n.title}领域：列表状态机', () => {
     await store.refresh();
     const draft = to${entity}Input(${draftOk.join('\n    ')});
     expect(await store.update${entity}(first.id, draft)).toBeNull();
+
+    // 撞了版本不只回滚：还重取当前页，列表里那条变服务端最新那份，冲突行留给页面标出来
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[0]?.${n.nameField}).toBe('别人改完的');
+    expect(store.get().conflict?.id).toBe(first.id);
 
     // 覆盖：不带版本号，force 交出去；成功之后冲突标记与错误一起清掉
     const forced = await store.update${entity}(first.id, draft, { force: true });
@@ -3187,6 +3203,7 @@ function saveAnyway(input: ${entity}Input) {
     :error="snapshot.error"
     empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
     row-clickable
+    :conflict-key="snapshot.conflict?.id ?? null"
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"
@@ -3908,6 +3925,7 @@ ${enumFields
         error={snapshot.error}
         emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
         rowClickable
+        conflictKey={snapshot.conflict?.id ?? null}
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}

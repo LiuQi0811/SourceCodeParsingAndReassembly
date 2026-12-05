@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   note: '',
   noteAction: '',
   rowClickable: false,
+  conflictKey: null,
   selectable: false,
   selectedKeys: () => [],
   batchActions: () => [],
@@ -381,7 +382,10 @@ function visibleActions(row: T) {
               <tr
                 v-for="row in props.rows"
                 :key="props.rowKey(row)"
-                :class="{ 'is-clickable': props.rowClickable }"
+                :class="{
+                  'is-clickable': props.rowClickable,
+                  'is-conflict': props.conflictKey === props.rowKey(row),
+                }"
                 @click="props.rowClickable && emit('rowClick', row)"
               >
                 <td v-if="props.selectable" class="tds-table-check" @click.stop>
@@ -403,6 +407,12 @@ function visibleActions(row: T) {
                 </td>
                 <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
                   <div class="tds-row-actions">
+                    <span
+                      v-if="props.conflictKey === props.rowKey(row)"
+                      class="tds-row-flag"
+                      title="服务端说这条已被别人改过，列表已刷新成最新"
+                      >已被别人改过</span
+                    >
                     <template v-for="action in visibleActions(row)" :key="action.key">
                       <Popconfirm
                         v-if="action.confirm"

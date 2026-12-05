@@ -349,6 +349,23 @@ describe('ListPage', () => {
     expect(calls).toEqual(['markPaid']);
   });
 
+  it('冲突行：只有 conflictKey 命中的那一行标出来，操作列挂一句说明', () => {
+    const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
+    const { container, unmount } = render(
+      <ListPage {...baseProps} actions={actions} conflictKey="B-2" />,
+    );
+    const trs = Array.from(container.querySelectorAll('tbody tr'));
+    expect(trs.map((tr) => tr.classList.contains('is-conflict'))).toEqual([false, true]);
+    expect(container.querySelectorAll('.tds-row-flag')).toHaveLength(1);
+    expect(container.querySelector('.tds-row-flag')!.textContent).toBe('已被别人改过');
+    unmount();
+
+    // 不传就不标，列表与之前一模一样
+    const plain = render(<ListPage {...baseProps} actions={actions} />);
+    expect(plain.container.querySelectorAll('.tds-row-flag')).toHaveLength(0);
+    expect(plain.container.querySelectorAll('tr.is-conflict')).toHaveLength(0);
+  });
+
   it('空数据显示空态，加载中只显示提示不显示空态', () => {
     const empty = render(<ListPage {...baseProps} rows={[]} />);
     expect(empty.container.querySelector('.tds-empty')).not.toBeNull();

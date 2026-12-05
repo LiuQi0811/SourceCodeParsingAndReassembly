@@ -45,6 +45,7 @@ export function ListPage<T>({
   note,
   noteAction,
   rowClickable = false,
+  conflictKey = null,
   selectable = false,
   selectedKeys = [],
   batchActions = [],
@@ -356,7 +357,14 @@ export function ListPage<T>({
                   {rows.map((row) => (
                     <tr
                       key={rowKey(row)}
-                      className={rowClickable ? 'is-clickable' : undefined}
+                      className={
+                        [
+                          rowClickable ? 'is-clickable' : '',
+                          conflictKey === rowKey(row) ? 'is-conflict' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined
+                      }
                       onClick={rowClickable ? () => onRowClick?.(row) : undefined}
                     >
                       {selectable ? (
@@ -390,6 +398,14 @@ export function ListPage<T>({
                           onClick={(event) => event.stopPropagation()}
                         >
                           <div className="tds-row-actions">
+                            {conflictKey === rowKey(row) ? (
+                              <span
+                                className="tds-row-flag"
+                                title="服务端说这条已被别人改过，列表已刷新成最新"
+                              >
+                                已被别人改过
+                              </span>
+                            ) : null}
                             {actions
                               .filter((action) => !action.when || action.when(row))
                               .map((action) =>
