@@ -156,6 +156,23 @@
 	})
 	const albumCount = computed(() => groupAlbumsOf(convId.value).length)
 	const albumPhotos = computed(() => groupAlbumsOf(convId.value).reduce((n, a) => n + a.photos.length, 0))
+	/** 相册也有了截止文案，格子跟着待办/投票一起说压力：过点优先，其次今天 */
+	const albumLate = computed(
+		() => groupAlbumsOf(convId.value).filter((a) => !!a.due && isOverdue(a.due)).length
+	)
+	const albumToday = computed(
+		() =>
+			groupAlbumsOf(convId.value).filter((a) => !!a.due && !isOverdue(a.due) && dueToday(a.due))
+				.length
+	)
+	const albumAlert = computed<'late' | 'today' | ''>(() =>
+		albumLate.value ? 'late' : albumToday.value ? 'today' : ''
+	)
+	const albumSub = computed(() => {
+		if (albumAlert.value === 'late') return `${albumLate.value} 本已超时`
+		if (albumAlert.value === 'today') return `${albumToday.value} 本今天截止`
+		return `${albumCount.value} 本 · ${albumPhotos.value} 张`
+	})
 	const checkedToday = computed(() => groupCheckinTodayCount(convId.value))
 	const checkin = computed(() => groupCheckinOf(convId.value))
 	/** 今天还没签就把格子染成「今天」档的橙，签完回到人数 */
@@ -648,7 +665,14 @@
 						<tn-icon name="image" size="17px" color="#32C48D" />
 					</view>
 					<text class="group-inter__label">群相册</text>
-					<text class="group-inter__sub">{{ albumCount }} 本 · {{ albumPhotos }} 张</text>
+					<text
+						class="group-inter__sub"
+						:class="{
+							'group-inter__sub--late': albumAlert === 'late',
+							'group-inter__sub--today': albumAlert === 'today',
+						}"
+						>{{ albumSub }}</text
+					>
 				</view>
 				<view class="group-inter__item" :class="{ 'is-ro': conv.left }" @tap="onCheckin">
 					<view class="group-inter__icon group-inter__icon--orange">

@@ -201,16 +201,25 @@
 	})
 	/** 只看我负责的相册：和待办、投票的「我负责的」同一口径 */
 	const mineAlbums = computed(() => albums.value.filter((a) => a.assigneeId === 'me'))
-	const albumFilter = ref<'all' | 'mine'>('all')
-	const visibleAlbums = computed(() =>
-		albumFilter.value === 'mine' ? mineAlbums.value : albums.value
+	/** 收照片已经过点的相册、今天要收的相册：和群信息格子、封面标同一套判定 */
+	const lateAlbums = computed(() => albums.value.filter((a) => !!a.due && isOverdue(a.due)))
+	const todayAlbums = computed(
+		() => albums.value.filter((a) => !!a.due && !isOverdue(a.due) && dueToday(a.due))
 	)
-	function selectAlbumFilter(key: 'all' | 'mine') {
+	type AlbumFilter = 'all' | 'mine' | 'late' | 'today'
+	const albumFilter = ref<AlbumFilter>('all')
+	const visibleAlbums = computed(() => {
+		if (albumFilter.value === 'mine') return mineAlbums.value
+		if (albumFilter.value === 'late') return lateAlbums.value
+		if (albumFilter.value === 'today') return todayAlbums.value
+		return albums.value
+	})
+	function selectAlbumFilter(key: AlbumFilter) {
 		albumFilter.value = key
-		// 切到「我负责的」时若当前相册不在范围内，顺手切到第一本自己负责的
-		if (key === 'mine' && active.value?.assigneeId !== 'me' && mineAlbums.value.length) {
-			activeId.value = mineAlbums.value[0].id
-		}
+		// 切档时若当前相册不在范围内，顺手切到该档第一本，不然下面照片区还停在别的相册
+		const pool = visibleAlbums.value
+		if (!pool.length) return
+		if (!pool.some((a) => a.id === activeId.value)) activeId.value = pool[0].id
 	}
 	const albumOwnerOf = (album: QQGroupAlbum) => {
 		if (!album.assigneeId) return ''
@@ -410,7 +419,10 @@
 			</view>
 		</view>
 
-		<view v-if="mineAlbums.length" class="album-filter">
+		<view
+			v-if="mineAlbums.length || lateAlbums.length || todayAlbums.length"
+			class="album-filter"
+		>
 			<view
 				class="album-filter__item"
 				:class="{ 'album-filter__item--on': albumFilter === 'all' }"
@@ -419,11 +431,28 @@
 				<text class="album-filter__text">全部 {{ albums.length }}</text>
 			</view>
 			<view
+				v-if="mineAlbums.length"
 				class="album-filter__item"
 				:class="{ 'album-filter__item--on': albumFilter === 'mine' }"
 				@tap="selectAlbumFilter('mine')"
 			>
 				<text class="album-filter__text">我负责的 {{ mineAlbums.length }}</text>
+			</view>
+			<view
+				v-if="lateAlbums.length"
+				class="album-filter__item album-filter__item--late"
+				:class="{ 'album-filter__item--on': albumFilter === 'late' }"
+				@tap="selectAlbumFilter('late')"
+			>
+				<text class="album-filter__text">已超时 {{ lateAlbums.length }}</text>
+			</view>
+			<view
+				v-if="todayAlbums.length"
+				class="album-filter__item album-filter__item--today"
+				:class="{ 'album-filter__item--on': albumFilter === 'today' }"
+				@tap="selectAlbumFilter('today')"
+			>
+				<text class="album-filter__text">今天截止 {{ todayAlbums.length }}</text>
 			</view>
 		</view>
 
@@ -779,10 +808,12 @@
 		align-items: center;
 		gap: 8px;
 		margin: 12px 12px 0;
+		overflow-x: auto;
 	}
 
 	.album-filter__item {
 		display: flex;
+		flex-shrink: 0;
 		align-items: center;
 		height: 26px;
 		padding: 0 12px;
@@ -794,6 +825,23 @@
 		background-color: rgba(50, 196, 141, 0.14);
 	}
 
+	/* 两枚压力胶囊不激活时只染字色，激活才铺底，和群待办/投票的胶囊同一做法 */
+	.album-filter__item--late .album-filter__text {
+		color: #fa5151;
+	}
+
+	.album-filter__item--today .album-filter__text {
+		color: #ff8d1a;
+	}
+
+	.album-filter__item--late.album-filter__item--on {
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.album-filter__item--today.album-filter__item--on {
+		background-color: rgba(255, 141, 26, 0.12);
+	}
+
 	.album-filter__text {
 		font-size: 11px;
 		color: var(--qq-text-3);
@@ -803,6 +851,15 @@
 	.album-filter__item--on .album-filter__text {
 		font-weight: 600;
 		color: #32c48d;
+	}
+
+	/* 压力档激活时保留自己的红/橙，只借「全部」那套加粗，不和绿色状态混在一起 */
+	.album-filter__item--late.album-filter__item--on .album-filter__text {
+		color: #fa5151;
+	}
+
+	.album-filter__item--today.album-filter__item--on .album-filter__text {
+		color: #ff8d1a;
 	}
 
 	.album-card__owner {
