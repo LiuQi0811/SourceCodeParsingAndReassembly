@@ -2,11 +2,14 @@
 	import { computed, ref } from 'vue'
 	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import {
+		findUserOrNull,
 		hasUnreadMention,
 		markConversationRead,
 		groupTodayDueCount,
 		groupTodosOf,
 		groupVotesOf,
+		markReminded,
+		remindOneMember,
 		groupUrgentNudgeCount,
 		qqStore,
 		hideConversation,
@@ -25,7 +28,7 @@
 		goTab,
 		takeMissingNotice,
 	} from '@/qq/router'
-	import { dueToday, remainingText } from '@/qq/group-due'
+	import { dueToday, isOverdue, remainingText } from '@/qq/group-due'
 	import type { QQConversation } from '@/qq/types'
 
 	/** 这个群有几件「别人负责、逾期、还没催」的事 */
@@ -47,6 +50,67 @@
 			.filter((v) => !v.closed && dueToday(v.deadline))
 			.map((v) => ({ key: `v-${v.id}`, kind: 'vote' as const, title: v.title, due: v.deadline }))
 		dueSheet.value = { conv, items: [...todos, ...votes] }
+	}
+
+	type UrgentItem = {
+		key: string
+		todoId: string
+		title: string
+		due: string
+		assigneeId: string
+		assigneeName: string
+	}
+	const urgentSheet = ref<{ conv: QQConversation; items: UrgentItem[] } | null>(null)
+
+	/** 红标就地摊开「谁负责、哪一件、还剩多久」，行内一步催掉 */
+	function urgentItemsOf(conv: QQConversation): UrgentItem[] {
+		return groupTodosOf(conv.id)
+			.filter(
+				(t) =>
+					!!t.assigneeId &&
+					t.assigneeId !== 'me' &&
+					!t.joined &&
+					isOverdue(t.due) &&
+					!((t.remindMap || {})[t.assigneeId as string] || '')
+			)
+			.map((t) => ({
+				key: `u-${t.id}`,
+				todoId: t.id,
+				title: t.title,
+				due: t.due,
+				assigneeId: t.assigneeId as string,
+				assigneeName: findUserOrNull(t.assigneeId as string)?.name || '成员',
+			}))
+	}
+
+	function openUrgentSheet(conv: QQConversation) {
+		urgentSheet.value = { conv, items: urgentItemsOf(conv) }
+	}
+
+	function nudgeUrgent(item: UrgentItem) {
+		const conv = urgentSheet.value?.conv
+		if (!conv) return
+		const out = remindOneMember(
+			conv.id,
+			item.assigneeId,
+			`请尽快完成群待办：${item.title}`,
+			'群待办',
+			'群待办',
+			{ kind: 'todo', itemId: item.todoId }
+		)
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('todo', item.todoId, item.assigneeId)
+		uni.showToast({ title: `已在群里催 @${item.assigneeName}`, icon: 'none' })
+		const left = urgentItemsOf(conv)
+		if (!left.length) urgentSheet.value = null
+		else urgentSheet.value = { conv, items: left }
 	}
 
 	function goDueItem(item: DueItem) {
@@ -223,7 +287,12 @@
 									<text v-if="conv.type === 'group' && !conv.left" class="qq-chip">
 										{{ conv.members }}人
 									</text>
-									<text v-if="urgentOf(conv)" class="conv__urgent">超时未催 {{ urgentOf(conv) }}</text>
+									<text
+										v-if="urgentOf(conv)"
+										class="conv__urgent"
+										@tap.stop="openUrgentSheet(conv)"
+										>超时未催 {{ urgentOf(conv) }}</text
+									>
 									<text
 										v-else-if="todayOf(conv)"
 										class="conv__urgent conv__urgent--today"
@@ -295,6 +364,31 @@
 					</view>
 				</view>
 				<view class="action-sheet__cancel" @tap="showActions = false">取消</view>
+			</view>
+		</view>
+
+		<!-- 急件：点红标就地摊开，行内直接催 -->
+		<view v-if="urgentSheet" class="due-mask" @tap="urgentSheet = null">
+			<view class="due-sheet" @tap.stop>
+				<view class="due-sheet__hd">
+					<text class="due-sheet__title"
+						>{{ urgentSheet.conv.name }} · {{ urgentSheet.items.length }} 件超时没催</text
+					>
+					<text class="due-sheet__close" @tap="urgentSheet = null">关闭</text>
+				</view>
+				<view v-for="item in urgentSheet.items" :key="item.key" class="due-sheet__row">
+					<text class="due-sheet__dot due-sheet__dot--late" />
+					<view class="due-sheet__main">
+						<text class="due-sheet__name">{{ item.title }}</text>
+						<text class="due-sheet__sub"
+							>{{ item.assigneeName }} 负责 · 截止 {{ item.due
+							}}<text class="due-sheet__left due-sheet__left--late"> · 已超时</text></text
+						>
+					</view>
+					<view class="due-sheet__act" @tap.stop="nudgeUrgent(item)">
+						<text class="due-sheet__act-text">催他</text>
+					</view>
+				</view>
 			</view>
 		</view>
 
@@ -607,6 +701,28 @@
 
 	.due-sheet__left {
 		color: #ff8d1a;
+	}
+
+	.due-sheet__left--late {
+		color: #fa5151;
+	}
+
+	.due-sheet__dot--late {
+		background-color: #fa5151;
+	}
+
+	.due-sheet__act {
+		flex: none;
+		height: 24px;
+		padding: 0 10px;
+		border-radius: 12px;
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.due-sheet__act-text {
+		font-size: 11px;
+		line-height: 24px;
+		color: #fa5151;
 	}
 
 	.conv__preview--unread {
