@@ -5,6 +5,7 @@
 		findUserOrNull,
 		hasUnreadMention,
 		markConversationRead,
+		groupAlbumsOf,
 		groupTodayDueCount,
 		groupAlbumUrgentItems,
 		groupTodosOf,
@@ -21,6 +22,7 @@
 	} from '@/qq/store'
 	import {
 		goChatByConversation,
+		goGroupAlbum,
 		goGroupTodo,
 		goGroupVote,
 		goNewGroup,
@@ -146,15 +148,15 @@
 		key: string
 		convId: string
 		convName: string
-		kind: 'todo' | 'vote'
+		kind: 'todo' | 'vote' | 'album'
 		title: string
 		due: string
 		/** 别人负责、已过点、还没催过：行尾给一枚「催他」 */
-		urgent?: { todoId: string; assigneeId: string; assigneeName: string }
+		urgent?: { todoId?: string; albumId?: string; assigneeId: string; assigneeName: string }
 	}
 	const overviewOpen = ref(false)
 
-	/** 跨群要收尾的件：今天到期的 + 已经过点的，都算今天得处理 */
+	/** 跨群要收尾的件：今天到期的 + 已经过点的，都算今天得处理；待办 / 投票 / 相册一起收 */
 	function overviewItemsOf(conv: QQConversation): OverviewItem[] {
 		const todos = groupTodosOf(conv.id)
 			.filter((t) => !t.joined && (dueToday(t.due) || isOverdue(t.due)))
@@ -187,8 +189,29 @@
 				title: v.title,
 				due: v.deadline,
 			}))
+		const albums = groupAlbumsOf(conv.id)
+			.filter((a) => !!a.due && (dueToday(a.due) || isOverdue(a.due)))
+			.map((a) => ({
+				key: `o-a-${a.id}`,
+				convId: conv.id,
+				convName: conv.name,
+				kind: 'album' as const,
+				title: a.name,
+				due: a.due as string,
+				urgent:
+					!!a.assigneeId &&
+					a.assigneeId !== 'me' &&
+					isOverdue(a.due as string) &&
+					!((a.remindMap || {})[a.assigneeId] || '')
+						? {
+								albumId: a.id,
+								assigneeId: a.assigneeId,
+								assigneeName: findUserOrNull(a.assigneeId)?.name || '成员',
+							}
+						: undefined,
+			}))
 		// 已过点的排前面，同一群先说最急的
-		return [...todos, ...votes].sort(
+		return [...todos, ...votes, ...albums].sort(
 			(a, b) => Number(isOverdue(b.due)) - Number(isOverdue(a.due))
 		)
 	}
@@ -219,13 +242,16 @@
 	function nudgeOverview(item: OverviewItem) {
 		const urgent = item.urgent
 		if (!urgent) return
+		const isAlbum = item.kind === 'album'
 		const out = remindOneMember(
 			item.convId,
 			urgent.assigneeId,
-			`请尽快完成群待办：${item.title}`,
-			'群待办',
-			'群待办',
-			{ kind: 'todo', itemId: urgent.todoId }
+			isAlbum
+				? `相册「${item.title}」今天要收尾了，等你补几张`
+				: `请尽快完成群待办：${item.title}`,
+			isAlbum ? `album:${urgent.albumId}` : '群待办',
+			isAlbum ? '群相册' : '群待办',
+			isAlbum ? { kind: 'album', itemId: urgent.albumId } : { kind: 'todo', itemId: urgent.todoId }
 		)
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
@@ -235,7 +261,8 @@
 			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 			return
 		}
-		markReminded('todo', urgent.todoId, urgent.assigneeId)
+		if (isAlbum && urgent.albumId) markReminded('album', urgent.albumId, urgent.assigneeId)
+		else if (urgent.todoId) markReminded('todo', urgent.todoId, urgent.assigneeId)
 		uni.showToast({ title: `已在群里催 @${urgent.assigneeName}`, icon: 'none' })
 	}
 
@@ -248,7 +275,8 @@
 	function goOverviewItem(item: OverviewItem) {
 		overviewOpen.value = false
 		overviewLateOnly.value = false
-		if (item.kind === 'todo') goGroupTodo(item.convId)
+		if (item.kind === 'album') goGroupAlbum(item.convId)
+		else if (item.kind === 'todo') goGroupTodo(item.convId)
 		else goGroupVote(item.convId)
 	}
 
@@ -568,13 +596,13 @@
 						:class="
 							item.urgent
 								? 'due-sheet__dot--late'
-								: `due-sheet__dot--${item.kind === 'todo' ? 'todo' : 'vote'}`
+								: `due-sheet__dot--${item.kind === 'album' ? 'album' : item.kind === 'todo' ? 'todo' : 'vote'}`
 						"
 					/>
 					<view class="due-sheet__main">
 						<text class="due-sheet__name">{{ item.title }}</text>
 						<text class="due-sheet__sub"
-							>{{ item.convName }} · {{ item.kind === 'todo' ? '群待办' : '群投票' }} · 截止
+							>{{ item.convName }} · {{ item.kind === 'album' ? '群相册' : item.kind === 'todo' ? '群待办' : '群投票' }} · 截止
 							{{ item.due }}<text v-if="remainingText(item.due)" class="due-sheet__left"
 								> · {{ remainingText(item.due) }}</text
 							></text
@@ -880,6 +908,10 @@
 
 	.due-sheet__dot--todo {
 		background-color: #ff8d1a;
+	}
+
+	.due-sheet__dot--album {
+		background-color: #32c48d;
 	}
 
 	.due-mask {
