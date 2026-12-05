@@ -128,42 +128,85 @@
 		kind: 'todo' | 'vote'
 		title: string
 		due: string
+		/** 别人负责、已过点、还没催过：行尾给一枚「催他」 */
+		urgent?: { todoId: string; assigneeId: string; assigneeName: string }
 	}
 	const overviewOpen = ref(false)
 
-	/** 跨群今日总览：把所有群的今天到期待办 / 今天截止投票汇到一起 */
+	/** 跨群要收尾的件：今天到期的 + 已经过点的，都算今天得处理 */
+	function overviewItemsOf(conv: QQConversation): OverviewItem[] {
+		const todos = groupTodosOf(conv.id)
+			.filter((t) => !t.joined && (dueToday(t.due) || isOverdue(t.due)))
+			.map((t) => ({
+				key: `o-t-${t.id}`,
+				convId: conv.id,
+				convName: conv.name,
+				kind: 'todo' as const,
+				title: t.title,
+				due: t.due,
+				urgent:
+					!!t.assigneeId &&
+					t.assigneeId !== 'me' &&
+					isOverdue(t.due) &&
+					!((t.remindMap || {})[t.assigneeId as string] || '')
+						? {
+								todoId: t.id,
+								assigneeId: t.assigneeId as string,
+								assigneeName: findUserOrNull(t.assigneeId as string)?.name || '成员',
+							}
+						: undefined,
+			}))
+		const votes = groupVotesOf(conv.id)
+			.filter((v) => !v.closed && (dueToday(v.deadline) || isOverdue(v.deadline)))
+			.map((v) => ({
+				key: `o-v-${v.id}`,
+				convId: conv.id,
+				convName: conv.name,
+				kind: 'vote' as const,
+				title: v.title,
+				due: v.deadline,
+			}))
+		// 已过点的排前面，同一群先说最急的
+		return [...todos, ...votes].sort(
+			(a, b) => Number(isOverdue(b.due)) - Number(isOverdue(a.due))
+		)
+	}
+
 	const todayGroupList = computed(() =>
 		sortedConversations.value.filter(
-			(conv) => conv.type === 'group' && !conv.left && groupTodayDueCount(conv.id) > 0
+			(conv) => conv.type === 'group' && !conv.left && overviewItemsOf(conv).length > 0
 		)
 	)
 	const todayTotal = computed(() =>
-		todayGroupList.value.reduce((sum, conv) => sum + groupTodayDueCount(conv.id), 0)
+		todayGroupList.value.reduce((sum, conv) => sum + overviewItemsOf(conv).length, 0)
 	)
 	const overviewItems = computed<OverviewItem[]>(() =>
-		todayGroupList.value.flatMap((conv) => [
-			...groupTodosOf(conv.id)
-				.filter((t) => !t.joined && dueToday(t.due))
-				.map((t) => ({
-					key: `o-t-${t.id}`,
-					convId: conv.id,
-					convName: conv.name,
-					kind: 'todo' as const,
-					title: t.title,
-					due: t.due,
-				})),
-			...groupVotesOf(conv.id)
-				.filter((v) => !v.closed && dueToday(v.deadline))
-				.map((v) => ({
-					key: `o-v-${v.id}`,
-					convId: conv.id,
-					convName: conv.name,
-					kind: 'vote' as const,
-					title: v.title,
-					due: v.deadline,
-				})),
-		])
+		todayGroupList.value.flatMap((conv) => overviewItemsOf(conv))
 	)
+
+	/** 跨群清单里就地催办：和急件面板同一套提醒口径 */
+	function nudgeOverview(item: OverviewItem) {
+		const urgent = item.urgent
+		if (!urgent) return
+		const out = remindOneMember(
+			item.convId,
+			urgent.assigneeId,
+			`请尽快完成群待办：${item.title}`,
+			'群待办',
+			'群待办',
+			{ kind: 'todo', itemId: urgent.todoId }
+		)
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('todo', urgent.todoId, urgent.assigneeId)
+		uni.showToast({ title: `已在群里催 @${urgent.assigneeName}`, icon: 'none' })
+	}
 
 	function goOverviewItem(item: OverviewItem) {
 		overviewOpen.value = false
@@ -468,7 +511,11 @@
 				>
 					<text
 						class="due-sheet__dot"
-						:class="`due-sheet__dot--${item.kind === 'todo' ? 'todo' : 'vote'}`"
+						:class="
+							item.urgent
+								? 'due-sheet__dot--late'
+								: `due-sheet__dot--${item.kind === 'todo' ? 'todo' : 'vote'}`
+						"
 					/>
 					<view class="due-sheet__main">
 						<text class="due-sheet__name">{{ item.title }}</text>
@@ -479,7 +526,10 @@
 							></text
 						>
 					</view>
-					<tn-icon name="right" size="13px" color="#C9CDD4" />
+					<view v-if="item.urgent" class="due-sheet__act" @tap.stop="nudgeOverview(item)">
+						<text class="due-sheet__act-text">催他</text>
+					</view>
+					<tn-icon v-else name="right" size="13px" color="#C9CDD4" />
 				</view>
 			</view>
 		</view>
