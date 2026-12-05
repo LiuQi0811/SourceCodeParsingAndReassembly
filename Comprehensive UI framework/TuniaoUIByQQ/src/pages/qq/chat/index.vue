@@ -12,6 +12,7 @@
 		forwardMessages,
 		forwardMergedMessages,
 		getMessages,
+		groupAlbumsOf,
 		groupMetaOf,
 		groupTodosOf,
 		groupVotesOf,
@@ -141,6 +142,15 @@
 			if (isOverdue(vote.deadline)) return 'm-late'
 			if (dueToday(vote.deadline)) return 'm-today'
 			if (dueTomorrow(vote.deadline)) return 'm-tomorrow'
+			return ''
+		}
+		if (card.kind === 'group-album') {
+			const album = groupAlbumsOf(convIdNow).find((a) => a.id === card.albumId)
+			if (!album || !album.due) return ''
+			if ((album.uploaders || []).includes('me')) return ''
+			if (isOverdue(album.due)) return 'm-late'
+			if (dueToday(album.due)) return 'm-today'
+			if (dueTomorrow(album.due)) return 'm-tomorrow'
 			return ''
 		}
 		return ''
