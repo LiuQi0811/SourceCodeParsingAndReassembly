@@ -121,6 +121,56 @@
 		else goGroupVote(conv.id)
 	}
 
+	type OverviewItem = {
+		key: string
+		convId: string
+		convName: string
+		kind: 'todo' | 'vote'
+		title: string
+		due: string
+	}
+	const overviewOpen = ref(false)
+
+	/** 跨群今日总览：把所有群的今天到期待办 / 今天截止投票汇到一起 */
+	const todayGroupList = computed(() =>
+		sortedConversations.value.filter(
+			(conv) => conv.type === 'group' && !conv.left && groupTodayDueCount(conv.id) > 0
+		)
+	)
+	const todayTotal = computed(() =>
+		todayGroupList.value.reduce((sum, conv) => sum + groupTodayDueCount(conv.id), 0)
+	)
+	const overviewItems = computed<OverviewItem[]>(() =>
+		todayGroupList.value.flatMap((conv) => [
+			...groupTodosOf(conv.id)
+				.filter((t) => !t.joined && dueToday(t.due))
+				.map((t) => ({
+					key: `o-t-${t.id}`,
+					convId: conv.id,
+					convName: conv.name,
+					kind: 'todo' as const,
+					title: t.title,
+					due: t.due,
+				})),
+			...groupVotesOf(conv.id)
+				.filter((v) => !v.closed && dueToday(v.deadline))
+				.map((v) => ({
+					key: `o-v-${v.id}`,
+					convId: conv.id,
+					convName: conv.name,
+					kind: 'vote' as const,
+					title: v.title,
+					due: v.deadline,
+				})),
+		])
+	)
+
+	function goOverviewItem(item: OverviewItem) {
+		overviewOpen.value = false
+		if (item.kind === 'todo') goGroupTodo(item.convId)
+		else goGroupVote(item.convId)
+	}
+
 	const statusBarHeight = ref(0)
 	const showActions = ref(false)
 	const swipeOpenId = ref('')
@@ -257,6 +307,15 @@
 			</view>
 		</view>
 
+		<!-- 跨群今日总览 -->
+		<view v-if="todayTotal" class="msg-today" @tap="overviewOpen = true">
+			<text class="msg-today__dot" />
+			<text class="msg-today__text"
+				>今天 {{ todayGroupList.length }} 个群 · {{ todayTotal }} 件要收尾</text
+			>
+			<tn-icon name="right" size="12px" color="#C9CDD4" />
+		</view>
+
 		<!-- 会话列表 -->
 		<view class="msg-list">
 			<view v-for="conv in list" :key="conv.id" class="msg-list__item">
@@ -388,6 +447,39 @@
 					<view class="due-sheet__act" @tap.stop="nudgeUrgent(item)">
 						<text class="due-sheet__act-text">催他</text>
 					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 跨群今日清单 -->
+		<view v-if="overviewOpen" class="due-mask" @tap="overviewOpen = false">
+			<view class="due-sheet" @tap.stop>
+				<view class="due-sheet__hd">
+					<text class="due-sheet__title"
+						>今天 {{ todayGroupList.length }} 个群 · {{ todayTotal }} 件</text
+					>
+					<text class="due-sheet__close" @tap="overviewOpen = false">关闭</text>
+				</view>
+				<view
+					v-for="item in overviewItems"
+					:key="item.key"
+					class="due-sheet__row"
+					@tap="goOverviewItem(item)"
+				>
+					<text
+						class="due-sheet__dot"
+						:class="`due-sheet__dot--${item.kind === 'todo' ? 'todo' : 'vote'}`"
+					/>
+					<view class="due-sheet__main">
+						<text class="due-sheet__name">{{ item.title }}</text>
+						<text class="due-sheet__sub"
+							>{{ item.convName }} · {{ item.kind === 'todo' ? '群待办' : '群投票' }} · 截止
+							{{ item.due }}<text v-if="remainingText(item.due)" class="due-sheet__left"
+								> · {{ remainingText(item.due) }}</text
+							></text
+						>
+					</view>
+					<tn-icon name="right" size="13px" color="#C9CDD4" />
 				</view>
 			</view>
 		</view>
@@ -614,6 +706,35 @@
 	.conv__urgent--today {
 		background-color: rgba(255, 141, 26, 0.14);
 		color: rgb(255, 141, 26);
+	}
+
+	.msg-today {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin: 8px 12px 0;
+		padding: 0 12px;
+		height: 34px;
+		border-radius: 10px;
+		background-color: var(--qq-card);
+	}
+
+	.msg-today__dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 3px;
+		background-color: #ff8d1a;
+	}
+
+	.msg-today__text {
+		flex: 1;
+		min-width: 0;
+		font-size: 11.5px;
+		color: var(--qq-text-2);
+	}
+
+	.due-sheet__dot--todo {
+		background-color: #ff8d1a;
 	}
 
 	.due-mask {
