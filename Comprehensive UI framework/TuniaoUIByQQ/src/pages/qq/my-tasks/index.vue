@@ -10,7 +10,7 @@
 		groupVotesOf,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
-	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
+	import { dueToday, dueTomorrow, isOverdue, remainingText } from '@/qq/group-due'
 
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -33,6 +33,8 @@
 		soon: 'today' | 'tomorrow' | null
 		/** 这条事里已经催过几个人（remindMap 的条目数） */
 		nudged: number
+		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
+		left: string
 		go: () => void
 	}
 
@@ -62,6 +64,7 @@
 						overdue: isOverdue(t.due),
 						soon: isOverdue(t.due) ? null : dueToday(t.due) ? 'today' : dueTomorrow(t.due) ? 'tomorrow' : null,
 						nudged: Object.keys(t.remindMap || {}).length,
+						left: remainingText(t.due),
 						go: () => openPage('group-todo', `&open=${t.id}`),
 					})),
 			})
@@ -73,20 +76,29 @@
 				key: 'vote',
 				label: '群投票',
 				tone: 'purple',
-				rows: votes.map((v) => {
-					const total = v.options.reduce((n, o) => n + o.votes, 0)
-					return {
-						key: v.id,
-						title: v.title,
-						sub: `${total} 人已投 · ${v.deadline}`,
-						tag: '投票',
-						tone: 'purple' as const,
-						overdue: false,
-						soon: null,
-						nudged: Object.keys(v.remindMap || {}).length,
-						go: () => openPage('group-vote', `&open=${v.id}`),
-					}
-				}),
+				rows: [...votes]
+					.sort((a, b) => Number(isOverdue(b.deadline)) - Number(isOverdue(a.deadline)))
+					.map((v) => {
+						const total = v.options.reduce((n, o) => n + o.votes, 0)
+						return {
+							key: v.id,
+							title: v.title,
+							sub: `${total} 人已投 · ${v.deadline}`,
+							tag: '投票',
+							tone: 'purple' as const,
+							overdue: isOverdue(v.deadline),
+							soon: isOverdue(v.deadline)
+								? null
+								: dueToday(v.deadline)
+									? 'today'
+									: dueTomorrow(v.deadline)
+										? 'tomorrow'
+										: null,
+							nudged: Object.keys(v.remindMap || {}).length,
+							left: remainingText(v.deadline),
+							go: () => openPage('group-vote', `&open=${v.id}`),
+						}
+					}),
 			})
 		}
 
@@ -105,6 +117,7 @@
 					overdue: false,
 					soon: null,
 					nudged: Object.keys(a.remindMap || {}).length,
+					left: '',
 					go: () => openPage('group-album', `&open=${a.id}`),
 				})),
 			})
@@ -125,6 +138,7 @@
 						overdue: false,
 						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
+						left: '',
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
 				],
@@ -149,10 +163,21 @@
 		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.soon === 'today').length, 0)
 	)
 
+	/** 今天到期里最紧的那件，hero 顺带把它的倒计时报出来 */
+	const nearestLeft = computed(() => {
+		const rows = groups.value.flatMap((section) =>
+			section.rows.filter((row) => row.soon === 'today' && row.left)
+		)
+		return rows.length ? rows[0].left : ''
+	})
+
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'
 		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
-		if (todayTotal.value) return `${name} · 今天有 ${todayTotal.value} 件事到期，别拖到晚上`
+		if (todayTotal.value) {
+			const tail = nearestLeft.value ? `，最近一件${nearestLeft.value}` : '，别拖到晚上'
+			return `${name} · 今天有 ${todayTotal.value} 件事到期${tail}`
+		}
 		return `${name} · 催办时你会排在 @ 列表第一位`
 	})
 </script>
@@ -193,7 +218,15 @@
 							{{ row.soon === 'today' ? '今天到期' : '明天到期' }}
 						</text>
 					</view>
-					<text class="tasks-row__sub">{{ row.sub }}</text>
+					<view class="tasks-row__sub">
+						<text class="tasks-row__sub-text">{{ row.sub }}</text>
+						<text
+							v-if="row.left"
+							class="tasks-row__left"
+							:class="row.overdue ? 'tasks-row__left--late' : `tasks-row__left--${row.soon || 'today'}`"
+							>{{ row.left }}</text
+						>
+					</view>
 				</view>
 				<tn-icon name="right" size="12px" color="#C9CDD4" />
 			</view>
@@ -246,6 +279,35 @@
 	.tasks-hero__sub {
 		font-size: 10.5px;
 		color: rgba(255, 255, 255, 0.78);
+	}
+
+	.tasks-row__sub {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-top: 2px;
+	}
+
+	.tasks-row__sub-text {
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.tasks-row__left {
+		font-size: 10.5px;
+		font-weight: 600;
+	}
+
+	.tasks-row__left--late {
+		color: #fa5151;
+	}
+
+	.tasks-row__left--today {
+		color: #ff8d1a;
+	}
+
+	.tasks-row__left--tomorrow {
+		color: #4080c8;
 	}
 
 	.tasks-group {
