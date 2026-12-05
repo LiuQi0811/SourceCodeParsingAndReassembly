@@ -330,6 +330,25 @@
 		return `在群里提醒 ${rest} 人`
 	}
 
+	/** 卡片行尾「催一下」：过点或今天截止、又一个人都还没催过的投票，顺手就能 @ 未投票的人 */
+	const canNudgeVote = (vote: QQGroupVote) =>
+		!vote.closed &&
+		(isOverdue(vote.deadline) || dueToday(vote.deadline)) &&
+		!Object.keys(vote.remindMap || {}).length
+
+	/** 过点红、今天橙，跟卡片右上那枚截止标同一档 */
+	const nudgeToneOf = (vote: QQGroupVote) => (isOverdue(vote.deadline) ? 'late' : 'today')
+
+	function nudgeVote(vote: QQGroupVote) {
+		if (blocked()) return
+		const n = remindVoteMembers(convId.value, vote.id)
+		if (!n) {
+			uni.showToast({ title: '未投票的成员 10 分钟内都催过了', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `已在群里 @${n} 位未投票成员`, icon: 'none' })
+	}
+
 	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap))
 
 
@@ -587,6 +606,14 @@
 						{{ vote.closed ? '投票已结束，结果仅供查看' : '点击选项投票，每人仅限一票' }}
 					</text>
 					<view class="vote-card__actions">
+						<view
+							v-if="canNudgeVote(vote)"
+							class="vote-card__nudge"
+							:class="`vote-card__nudge--${nudgeToneOf(vote)}`"
+							@tap.stop="nudgeVote(vote)"
+						>
+							<text>催一下</text>
+						</view>
 						<view class="vote-card__share" @tap.stop="shareToChat(vote)">
 							<tn-icon name="share-triangle" size="11px" color="#12B7F5" />
 							<text>{{ vote.sharedAt ? `再发一次 · ${vote.sharedAt}` : '发到群聊' }}</text>
@@ -1208,6 +1235,26 @@
 		font-size: 10px;
 		font-weight: 500;
 		color: #12b7f5;
+	}
+
+	.vote-card__nudge {
+		display: flex;
+		align-items: center;
+		height: 24px;
+		padding: 0 9px;
+		border-radius: 12px;
+		font-size: 10px;
+		font-weight: 600;
+	}
+
+	.vote-card__nudge--late {
+		background-color: rgba(250, 81, 81, 0.12);
+		color: #fa5151;
+	}
+
+	.vote-card__nudge--today {
+		background-color: rgba(255, 141, 26, 0.12);
+		color: #ff8d1a;
 	}
 
 	.vote-card__end {
