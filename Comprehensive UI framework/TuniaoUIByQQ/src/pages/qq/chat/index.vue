@@ -13,6 +13,8 @@
 		forwardMergedMessages,
 		getMessages,
 		groupMetaOf,
+		groupTodosOf,
+		groupVotesOf,
 		groupCardLabel,
 		markConversationRead,
 		nowTime,
@@ -37,6 +39,7 @@
 		zoneAlbumCover,
 		zoneAlbumPhotoByUrl,
 	} from '@/qq/store'
+	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
 	import {
 		goBack,
 		goCall,
@@ -120,6 +123,33 @@
 	const mergeExpandIndex = ref(-1)
 	const forwardTargetCount = computed(() => forwardTargetIds.value.length)
 	const cleanConfirmOpen = ref(false)
+	/** 聊天里转发的待办 / 投票卡片：右上角跟列表页同一套四档色，用实体当前状态算，不看发卡片那一刻 */
+	const cardDueTagOf = (card: any): '' | 'm-late' | 'm-today' | 'm-tomorrow' => {
+		if (!card || card.deleted) return ''
+		const convIdNow = conv.value?.id || ''
+		if (card.kind === 'todo') {
+			const todo = groupTodosOf(convIdNow).find((t) => t.id === card.refId)
+			if (!todo || todo.joined) return ''
+			if (isOverdue(todo.due)) return 'm-late'
+			if (dueToday(todo.due)) return 'm-today'
+			if (dueTomorrow(todo.due)) return 'm-tomorrow'
+			return ''
+		}
+		if (card.kind === 'vote') {
+			const vote = groupVotesOf(convIdNow).find((v) => v.id === card.refId)
+			if (!vote || vote.closed) return ''
+			if (isOverdue(vote.deadline)) return 'm-late'
+			if (dueToday(vote.deadline)) return 'm-today'
+			if (dueTomorrow(vote.deadline)) return 'm-tomorrow'
+			return ''
+		}
+		return ''
+	}
+	const cardDueTagText = (card: any) => {
+		const kind = cardDueTagOf(card)
+		return kind === 'm-late' ? '已超时' : kind === 'm-today' ? '今天截止' : kind === 'm-tomorrow' ? '明天截止' : ''
+	}
+
 	const deletedCardCount = computed(
 		() => messages.value.filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length
 	)
@@ -1526,6 +1556,13 @@
 									>
 										{{ msg.card.desc }}
 									</text>
+									<view v-if="cardDueTagOf(msg.card)" class="gc-due-row">
+										<text
+											class="gc-due"
+											:class="`gc-due--${cardDueTagOf(msg.card)}`"
+											>{{ cardDueTagText(msg.card) }}</text
+										>
+									</view>
 								</view>
 								<tn-icon
 									v-if="!msg.card.deleted"
@@ -2788,6 +2825,32 @@
 		background-color: var(--qq-card);
 		box-shadow: 0 4px 12px rgba(20, 30, 40, 0.05);
 		animation: qq-rise 0.3s ease-out both;
+	}
+
+	.gc-due-row {
+		margin-top: 4px;
+		display: flex;
+	}
+
+	.gc-due {
+		flex: none;
+		height: 15px;
+		padding: 0 4px;
+		border-radius: 4px;
+		font-size: 9px;
+		line-height: 15px;
+		background-color: rgba(250, 81, 81, 0.12);
+		color: #fa5151;
+	}
+
+	.gc-due--m-today {
+		background-color: rgba(255, 141, 26, 0.14);
+		color: #ff8d1a;
+	}
+
+	.gc-due--m-tomorrow {
+		background-color: rgba(64, 128, 200, 0.12);
+		color: #4080c8;
 	}
 
 	.chat-group-card:active {
