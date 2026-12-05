@@ -21,9 +21,23 @@
 			findUserOrNull,
 } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
+	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupVote, QQGroupVoteOption } from '@/qq/types'
+
+	/** 投票截止也和待办共用四档：已超时红、今天橙、明天蓝 */
+	const deadlineTagOf = (vote: QQGroupVote) => {
+		if (vote.closed) return ''
+		if (isOverdue(vote.deadline)) return 'm-late'
+		if (dueToday(vote.deadline)) return 'm-today'
+		if (dueTomorrow(vote.deadline)) return 'm-tomorrow'
+		return ''
+	}
+	const deadlineTagText = (vote: QQGroupVote) => {
+		const kind = deadlineTagOf(vote)
+		return kind === 'm-late' ? '已超时' : kind === 'm-today' ? '今天截止' : kind === 'm-tomorrow' ? '明天截止' : ''
+	}
 
 	const convId = ref('c3')
 	const remindTick = useRemindTick()
@@ -491,6 +505,12 @@
 						<text>{{ vote.closed ? '已结束' : '进行中' }}</text>
 					</view>
 					<text class="vote-card__deadline">{{ vote.closed ? '已截止' : '截止 ' + vote.deadline }}</text>
+					<text
+						v-if="deadlineTagOf(vote)"
+						class="vote-card__deadline-tag"
+						:class="`vote-card__deadline-tag--${deadlineTagOf(vote)}`"
+						>{{ deadlineTagText(vote) }}</text
+					>
 				</view>
 
 				<text class="vote-card__title">{{ vote.title }}</text>
@@ -953,6 +973,30 @@
 	.vote-card__deadline {
 		font-size: 10px;
 		color: var(--qq-text-3);
+	}
+
+	.vote-card__deadline-tag {
+		margin-left: 6px;
+		padding: 0 5px;
+		height: 15px;
+		line-height: 15px;
+		border-radius: 4px;
+		font-size: 9px;
+	}
+
+	.vote-card__deadline-tag--m-late {
+		color: rgb(250, 81, 81);
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.vote-card__deadline-tag--m-today {
+		color: rgb(255, 141, 26);
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.vote-card__deadline-tag--m-tomorrow {
+		color: rgb(64, 128, 200);
+		background-color: rgba(64, 128, 200, 0.12);
 	}
 
 	.vote-card__title {
