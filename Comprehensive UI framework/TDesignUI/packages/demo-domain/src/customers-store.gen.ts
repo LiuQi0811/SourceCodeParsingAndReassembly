@@ -28,8 +28,10 @@ const writer: CustomerWriter = {
     hasApiBackend() ? updateCustomer(id, input, expectedUpdatedAt, force) : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? removeCustomer(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? removeCustomers(ids) : Promise.resolve()),
-  patchMany: (ids, patch) => (hasApiBackend() ? patchCustomers(ids, patch) : Promise.resolve()),
-  patchOne: (id, patch) => (hasApiBackend() ? patchCustomer(id, patch) : Promise.resolve()),
+  patchMany: (ids, patch, expected) =>
+    hasApiBackend() ? patchCustomers(ids, patch, expected) : Promise.resolve(),
+  patchOne: (id, patch, expectedUpdatedAt) =>
+    hasApiBackend() ? patchCustomer(id, patch, expectedUpdatedAt) : Promise.resolve(),
 };
 
 export const customerListStore = createCustomerListStore(

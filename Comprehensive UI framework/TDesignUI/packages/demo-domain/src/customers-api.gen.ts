@@ -146,18 +146,40 @@ export async function removeCustomers(ids: string[]): Promise<number> {
 /**
  * 批量改字段：PATCH <path> + body { ids, patch }，只带要改的枚举字段。
  * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
+ * 带上 expected（编号 → 客户端手上的 updatedAt）时后端逐条校验，对不上的回在 conflicts 里。
  */
-export async function patchCustomers(ids: string[], patch: CustomerBatchPatch): Promise<number> {
-  const payload = await api.patch<{ updated?: number } | undefined>(`${CUSTOMER_API_PATH}`, {
-    ids,
-    patch,
-  });
-  return payload?.updated ?? ids.length;
+export type CustomerBatchResult = {
+  updated: number;
+  missing: number;
+  conflicts: Array<{ id: string; updatedAt: string }>;
+};
+
+export async function patchCustomers(
+  ids: string[],
+  patch: CustomerBatchPatch,
+  expected?: Record<string, string>,
+): Promise<CustomerBatchResult> {
+  const payload = await api.patch<Partial<CustomerBatchResult> | undefined>(
+    `${CUSTOMER_API_PATH}`,
+    expected ? { ids, patch, expected } : { ids, patch },
+  );
+  return {
+    updated: payload?.updated ?? ids.length,
+    missing: payload?.missing ?? 0,
+    conflicts: payload?.conflicts ?? [],
+  };
 }
 
-/** 逐条改一条：批量接口不存在时 store 用它退回（只发 patch 里的字段） */
-export async function patchCustomer(id: string, patch: CustomerBatchPatch): Promise<unknown> {
-  return api.patch<unknown>(`${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`, patch);
+/** 逐条改一条：批量接口不存在时 store 用它退回；带版本号时后端照样会拦 */
+export async function patchCustomer(
+  id: string,
+  patch: CustomerBatchPatch,
+  expectedUpdatedAt?: string,
+): Promise<unknown> {
+  return api.patch<unknown>(
+    `${CUSTOMER_API_PATH}/${encodeURIComponent(id)}`,
+    expectedUpdatedAt ? { ...patch, expectedUpdatedAt } : patch,
+  );
 }
 
 /**

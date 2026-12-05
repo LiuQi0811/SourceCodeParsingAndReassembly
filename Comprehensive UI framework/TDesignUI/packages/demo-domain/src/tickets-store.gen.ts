@@ -28,8 +28,10 @@ const writer: TicketWriter = {
     hasApiBackend() ? updateTicket(id, input, expectedUpdatedAt, force) : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? removeTicket(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? removeTickets(ids) : Promise.resolve()),
-  patchMany: (ids, patch) => (hasApiBackend() ? patchTickets(ids, patch) : Promise.resolve()),
-  patchOne: (id, patch) => (hasApiBackend() ? patchTicket(id, patch) : Promise.resolve()),
+  patchMany: (ids, patch, expected) =>
+    hasApiBackend() ? patchTickets(ids, patch, expected) : Promise.resolve(),
+  patchOne: (id, patch, expectedUpdatedAt) =>
+    hasApiBackend() ? patchTicket(id, patch, expectedUpdatedAt) : Promise.resolve(),
 };
 
 export const ticketListStore = createTicketListStore(

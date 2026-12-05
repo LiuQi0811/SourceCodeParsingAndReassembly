@@ -210,6 +210,44 @@ describe('工单中心领域：列表状态机', () => {
     expect(store.get().status).toBe('ready');
   });
 
+  it('批量改状态带回冲突清单：带出去的版本号是我手上那一版，被拒的那条标出来、整页刷新', async () => {
+    // 第一次取两行；批量 PATCH 只认第一条，第二条被别人改过、回在 conflicts 里
+    const first: TicketItem = { ...TICKET_CATALOG[0] };
+    const second: TicketItem = { ...TICKET_CATALOG[1] };
+    let reads = 0;
+    const source: (query: TicketQuery) => Promise<TicketPage> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: reads === 1 ? [first, second] : [first, { ...second, title: '别人改完的' }],
+        total: 2,
+      });
+    };
+    const seen: Array<Record<string, string> | undefined> = [];
+    const store = createTicketListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (_ids, _patch, expected) => {
+        seen.push(expected);
+        return Promise.resolve({
+          updated: 1,
+          missing: 0,
+          conflicts: [{ id: second.id, updatedAt: second.updatedAt }],
+        });
+      },
+    });
+    await store.refresh();
+
+    expect(await store.patchTickets([first.id, second.id], { status: 'doing' })).toBe(true);
+    // 每条都带上「我手上那一版」，后端据此逐条比对而不是整批放过
+    expect(seen[0]).toEqual({ [first.id]: first.updatedAt, [second.id]: second.updatedAt });
+    // 被拒的那条挂上冲突标记、说清改了几条；列表重取成服务端那份
+    expect(store.get().conflictIds).toEqual([second.id]);
+    expect(store.get().error).toContain('被别人改过');
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[1]?.title).toBe('别人改完的');
+  });
+
   it('批量改状态 404 时逐条退回，单条 PATCH 照样落库', async () => {
     const single: string[] = [];
     const store = createTicketListStore(undefined, undefined, undefined, {

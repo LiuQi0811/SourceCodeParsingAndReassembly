@@ -45,7 +45,7 @@ export function ListPage<T>({
   note,
   noteAction,
   rowClickable = false,
-  conflictKey = null,
+  conflictKeys = [],
   selectable = false,
   selectedKeys = [],
   batchActions = [],
@@ -360,7 +360,7 @@ export function ListPage<T>({
                       className={
                         [
                           rowClickable ? 'is-clickable' : '',
-                          conflictKey === rowKey(row) ? 'is-conflict' : '',
+                          conflictKeys.includes(rowKey(row)) ? 'is-conflict' : '',
                         ]
                           .filter(Boolean)
                           .join(' ') || undefined
@@ -398,7 +398,7 @@ export function ListPage<T>({
                           onClick={(event) => event.stopPropagation()}
                         >
                           <div className="tds-row-actions">
-                            {conflictKey === rowKey(row) ? (
+                            {conflictKeys.includes(rowKey(row)) ? (
                               <span
                                 className="tds-row-flag"
                                 title="服务端说这条已被别人改过，列表已刷新成最新"

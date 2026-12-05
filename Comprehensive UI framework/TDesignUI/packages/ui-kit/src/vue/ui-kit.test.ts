@@ -325,10 +325,10 @@ describe('ListPage', () => {
     expect(wrapper.emitted('action')?.[0]).toEqual(['markPaid', rows[1]]);
   });
 
-  it('冲突行：只有 conflictKey 命中的那一行标出来，操作列挂一句说明', () => {
+  it('冲突行：只有 conflictKeys 命中的行标出来，操作列挂一句说明', () => {
     const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
     const wrapper = mount(ListPage, {
-      props: { ...baseProps, actions, conflictKey: 'B-2' },
+      props: { ...baseProps, actions, conflictKeys: ['B-2'] },
     });
     const trs = wrapper.findAll('tbody tr');
     expect(trs.map((tr) => tr.classes().includes('is-conflict'))).toEqual([false, true]);

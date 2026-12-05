@@ -492,7 +492,9 @@ const server = createServer(async (req, res) => {
   }
 
   // 批量改字段：PATCH /<集合> + body { ids, patch }，只收枚举字段（与前端 BatchPatch 同一口径）；
-  // 不存在的编号只体现在 missing 里，改成功的统一刷新 updatedAt
+  // 不存在的编号只体现在 missing 里，改成功的统一刷新 updatedAt。
+  // 带 expected（编号 → 客户端手上的 updatedAt）时逐条校验：对不上的不写，回在 conflicts 里，
+  // 这样「别人先改过的那几条」不会被一次批量悄悄盖掉。
   if (req.method === 'PATCH' && !id) {
     const body = await readBody(req);
     const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item)) : [];
@@ -510,15 +512,23 @@ const server = createServer(async (req, res) => {
       clean[key] = value;
     }
     if (Object.keys(clean).length === 0) return json(res, 400, { message: 'patch 不能为空' });
+    const expected = body.expected && typeof body.expected === 'object' ? body.expected : {};
     const wanted = new Set(ids);
     const stamp = stampNow();
     let updated = 0;
+    const conflicts = [];
     store.rows = store.rows.map((row) => {
       if (!wanted.has(row.id)) return row;
+      // 客户端没给这一条的版本号（比如没打开过那一页）就按「没冲突」处理，不硬拦
+      const seen = expected[row.id];
+      if (typeof seen === 'string' && seen !== row.updatedAt) {
+        conflicts.push({ id: row.id, updatedAt: row.updatedAt });
+        return row;
+      }
       updated += 1;
       return { ...row, ...clean, updatedAt: stamp };
     });
-    return json(res, 200, { updated, missing: ids.length - updated });
+    return json(res, 200, { updated, missing: ids.length - updated - conflicts.length, conflicts });
   }
 
   if (req.method === 'POST' && !id) {

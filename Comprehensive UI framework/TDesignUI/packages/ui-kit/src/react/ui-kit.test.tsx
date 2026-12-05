@@ -349,10 +349,10 @@ describe('ListPage', () => {
     expect(calls).toEqual(['markPaid']);
   });
 
-  it('冲突行：只有 conflictKey 命中的那一行标出来，操作列挂一句说明', () => {
+  it('冲突行：只有 conflictKeys 命中的行标出来，操作列挂一句说明', () => {
     const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
     const { container, unmount } = render(
-      <ListPage {...baseProps} actions={actions} conflictKey="B-2" />,
+      <ListPage {...baseProps} actions={actions} conflictKeys={['B-2']} />,
     );
     const trs = Array.from(container.querySelectorAll('tbody tr'));
     expect(trs.map((tr) => tr.classList.contains('is-conflict'))).toEqual([false, true]);

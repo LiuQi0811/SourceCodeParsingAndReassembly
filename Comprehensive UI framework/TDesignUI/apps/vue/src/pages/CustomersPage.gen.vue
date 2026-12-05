@@ -598,7 +598,7 @@ function saveAnyway(input: CustomerInput) {
     :error="snapshot.error"
     empty-text="没有匹配的客户，试试放宽筛选条件"
     row-clickable
-    :conflict-key="snapshot.conflict?.id ?? null"
+    :conflict-keys="snapshot.conflictIds"
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"

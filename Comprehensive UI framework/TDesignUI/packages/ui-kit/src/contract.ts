@@ -135,8 +135,8 @@ export interface ListPageProps<T> {
   noteAction?: string;
   /** 整行可点：有详情页时打开，光标与键盘提示都跟着变 */
   rowClickable?: boolean;
-  /** 冲突行：这一条刚被服务端判定「别人改过」，行内标出来；不传就不标 */
-  conflictKey?: string | null;
+  /** 冲突行：这几条刚被服务端判定「别人改过」，行内标出来；空数组就不标 */
+  conflictKeys?: readonly string[];
   /** 多选：首列出现勾选框，表头那个是「本页全选」 */
   selectable?: boolean;
   /** 已选主键，受控；组件只负责渲染与回传，记不记得住由调用方决定 */

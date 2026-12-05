@@ -30,7 +30,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   note: '',
   noteAction: '',
   rowClickable: false,
-  conflictKey: null,
+  conflictKeys: () => [],
   selectable: false,
   selectedKeys: () => [],
   batchActions: () => [],
@@ -384,7 +384,7 @@ function visibleActions(row: T) {
                 :key="props.rowKey(row)"
                 :class="{
                   'is-clickable': props.rowClickable,
-                  'is-conflict': props.conflictKey === props.rowKey(row),
+                  'is-conflict': props.conflictKeys.includes(props.rowKey(row)),
                 }"
                 @click="props.rowClickable && emit('rowClick', row)"
               >
@@ -408,7 +408,7 @@ function visibleActions(row: T) {
                 <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
                   <div class="tds-row-actions">
                     <span
-                      v-if="props.conflictKey === props.rowKey(row)"
+                      v-if="props.conflictKeys.includes(props.rowKey(row))"
                       class="tds-row-flag"
                       title="服务端说这条已被别人改过，列表已刷新成最新"
                       >已被别人改过</span

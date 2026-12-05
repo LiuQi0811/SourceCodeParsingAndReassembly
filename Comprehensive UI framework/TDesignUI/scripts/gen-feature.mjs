@@ -606,8 +606,12 @@ function domainSource(n) {
   lines.push(`  /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */`);
   lines.push('  removeMany?: (ids: string[]) => Promise<unknown>;');
   lines.push(`  /** 批量改字段：后端有 PATCH /<集合> 才给；不传就逐条 patchOne */`);
-  lines.push(`  patchMany?: (ids: string[], patch: ${entity}BatchPatch) => Promise<unknown>;`);
-  lines.push(`  patchOne?: (id: string, patch: ${entity}BatchPatch) => Promise<unknown>;`);
+  lines.push(
+    `  patchMany?: (ids: string[], patch: ${entity}BatchPatch, expected?: Record<string, string>) => Promise<unknown>;`,
+  );
+  lines.push(
+    `  patchOne?: (id: string, patch: ${entity}BatchPatch, expectedUpdatedAt?: string) => Promise<unknown>;`,
+  );
   lines.push('};');
   lines.push('');
   lines.push(`export interface ${entity}Snapshot {`);
@@ -630,6 +634,10 @@ function domainSource(n) {
     '  /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */',
   );
   lines.push('  conflict: { id: string; message: string } | null;');
+  lines.push(
+    '  /** 冲突行：单条 409 是这一条，批量里被服务端拒掉的可能有几条；列表拿它给行加标记 */',
+  );
+  lines.push('  conflictIds: string[];');
   lines.push('}');
 
   lines.push('');
@@ -780,6 +788,10 @@ function domainSource(n) {
   lines.push(`  let error = '';`);
   lines.push('  // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错');
   lines.push('  let conflict: { id: string; message: string } | null = null;');
+  lines.push('  // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记');
+  lines.push('  let conflictIds: string[] = [];');
+  lines.push('  // 见过的版本号：跨页选中时没打开过的页也知道「我手上是哪一版」，批量不至于盲写');
+  lines.push('  const seenVersions = new Map<string, string>();');
   lines.push('  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃');
   lines.push('  let ticket = 0;');
   lines.push('  // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号');
@@ -809,6 +821,7 @@ function domainSource(n) {
   lines.push('        status,');
   lines.push('        error,');
   lines.push('        conflict,');
+  lines.push('        conflictIds: [...conflictIds],');
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
@@ -826,6 +839,7 @@ function domainSource(n) {
   lines.push('      status,');
   lines.push('      error,');
   lines.push('      conflict,');
+  lines.push('      conflictIds: [...conflictIds],');
   lines.push('    };');
   lines.push('  };');
   lines.push('');
@@ -858,6 +872,8 @@ function domainSource(n) {
   lines.push('      remoteRows = [...next.rows];');
   lines.push('      remoteTotal = next.total;');
   lines.push('      remoteSummary = next.summary ?? null;');
+  lines.push('      // 顺手记住这一版：批量改的时候拿它当「我手上是哪一版」，跨页选中也不至于盲写');
+  lines.push('      for (const row of next.rows) seenVersions.set(row.id, row.updatedAt);');
   lines.push('      // 服务端可能给了更大的编号，计数器跟着抬上去，避免新增时撞号');
   lines.push(`      seq = Math.max(seq, highest${entity}Seq(next.rows) + 1);`);
   lines.push(`      status = 'ready';`);
@@ -895,6 +911,7 @@ function domainSource(n) {
   lines.push('  const okWrite = () => {');
   lines.push("    error = '';");
   lines.push('    conflict = null;');
+  lines.push('    conflictIds = [];');
   lines.push("    if (status === 'error') status = 'ready';");
   lines.push('  };');
   lines.push('  // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）');
@@ -957,6 +974,18 @@ function domainSource(n) {
   );
   lines.push('  };');
   lines.push('');
+  lines.push('  // 批量回包里的冲突清单：字段不认识就当没有，别让一次成功的批量变成报错');
+  lines.push('  const readConflicts = (receipt: unknown): string[] => {');
+  lines.push("    if (!receipt || typeof receipt !== 'object') return [];");
+  lines.push('    const { conflicts } = receipt as { conflicts?: unknown };');
+  lines.push('    if (!Array.isArray(conflicts)) return [];');
+  lines.push('    return conflicts');
+  lines.push(
+    "      .map((item) => (item && typeof item === 'object' ? (item as { id?: unknown }).id : null))",
+  );
+  lines.push("      .filter((id): id is string => typeof id === 'string');");
+  lines.push('  };');
+  lines.push('');
   lines.push(
     '  // 没有批量接口时的退路：一条一条 PATCH；纯本地演示（writer 各方法都空转）也走这里落地',
   );
@@ -968,7 +997,8 @@ function domainSource(n) {
   lines.push('    if (writer?.patchOne) {');
   lines.push('      for (const id of ids) {');
   lines.push('        try {');
-  lines.push('          await writer.patchOne(id, patch);');
+  lines.push('          // 有版本号就带上：这条被别人改过时后端会拦下来，而不是闷头覆盖');
+  lines.push('          await writer.patchOne(id, patch, seenVersions.get(id));');
   lines.push('        } catch (cause) {');
   lines.push('          failWrite(cause);');
   lines.push('          return false;');
@@ -1148,6 +1178,7 @@ function domainSource(n) {
   lines.push('          // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错');
   lines.push('          if (cause instanceof HttpError && cause.status === 409) {');
   lines.push('            conflict = { id, message: cause.message };');
+  lines.push('            conflictIds = [id];');
   lines.push('          }');
   lines.push('          // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）');
   lines.push('          if (source) {');
@@ -1211,8 +1242,15 @@ function domainSource(n) {
   lines.push('      if (ids.length === 0) return true;');
   lines.push('      // 有批量接口就一次 PATCH；后端没实现（404）或没给 writer 就逐条退回去');
   lines.push('      if (writer?.patchMany) {');
+  lines.push('        // 逐条带上我手上的版本号：别人先改过的那几条服务端可以拒，不用整批一刀切');
+  lines.push('        const expected: Record<string, string> = {};');
+  lines.push('        for (const id of ids) {');
+  lines.push('          const seen = seenVersions.get(id);');
+  lines.push('          if (seen) expected[id] = seen;');
+  lines.push('        }');
+  lines.push('        let receipt: unknown;');
   lines.push('        try {');
-  lines.push('          await writer.patchMany(ids, patch);');
+  lines.push('          receipt = await writer.patchMany(ids, patch, expected);');
   lines.push('        } catch (cause) {');
   lines.push('          const missing = cause instanceof HttpError && cause.status === 404;');
   lines.push('          if (!missing) {');
@@ -1220,6 +1258,24 @@ function domainSource(n) {
   lines.push('            return false;');
   lines.push('          }');
   lines.push('          return runPatchEach(ids, patch);');
+  lines.push('        }');
+  lines.push('        // 回包里挑出被拒的编号：写成功的照旧，被拒的标出来并说清改了几条');
+  lines.push('        const rejected = readConflicts(receipt);');
+  lines.push('        if (rejected.length > 0) {');
+  lines.push('          okWrite();');
+  lines.push('          if (source) {');
+  lines.push('            await load();');
+  lines.push('          } else {');
+  lines.push('            applyPatchLocal(ids, patch);');
+  lines.push('            emit();');
+  lines.push('          }');
+  lines.push('          conflictIds = rejected;');
+  lines.push(
+    `          error = \`改了 \${ids.length - rejected.length} 条；\${rejected.length} 条被别人改过，先没动它们，列表已刷新成最新\`;`,
+  );
+  lines.push(`          status = 'error';`);
+  lines.push('          emit();');
+  lines.push('          return true;');
   lines.push('        }');
   lines.push('        okWrite();');
   lines.push('        if (source) {');
@@ -1591,18 +1647,40 @@ export async function remove${entity}s(ids: string[]): Promise<number> {
 /**
  * 批量改字段：PATCH <path> + body { ids, patch }，只带要改的枚举字段。
  * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
+ * 带上 expected（编号 → 客户端手上的 updatedAt）时后端逐条校验，对不上的回在 conflicts 里。
  */
-export async function patch${entity}s(ids: string[], patch: ${entity}BatchPatch): Promise<number> {
-  const payload = await api.patch<{ updated?: number } | undefined>(\`\${${ENTITY}_API_PATH}\`, {
-    ids,
-    patch,
-  });
-  return payload?.updated ?? ids.length;
+export type ${entity}BatchResult = {
+  updated: number;
+  missing: number;
+  conflicts: Array<{ id: string; updatedAt: string }>;
+};
+
+export async function patch${entity}s(
+  ids: string[],
+  patch: ${entity}BatchPatch,
+  expected?: Record<string, string>,
+): Promise<${entity}BatchResult> {
+  const payload = await api.patch<Partial<${entity}BatchResult> | undefined>(
+    \`\${${ENTITY}_API_PATH}\`,
+    expected ? { ids, patch, expected } : { ids, patch },
+  );
+  return {
+    updated: payload?.updated ?? ids.length,
+    missing: payload?.missing ?? 0,
+    conflicts: payload?.conflicts ?? [],
+  };
 }
 
-/** 逐条改一条：批量接口不存在时 store 用它退回（只发 patch 里的字段） */
-export async function patch${entity}(id: string, patch: ${entity}BatchPatch): Promise<unknown> {
-  return api.patch<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`, patch);
+/** 逐条改一条：批量接口不存在时 store 用它退回；带版本号时后端照样会拦 */
+export async function patch${entity}(
+  id: string,
+  patch: ${entity}BatchPatch,
+  expectedUpdatedAt?: string,
+): Promise<unknown> {
+  return api.patch<unknown>(
+    \`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`,
+    expectedUpdatedAt ? { ...patch, expectedUpdatedAt } : patch,
+  );
 }
 
 /**
@@ -1656,8 +1734,10 @@ const writer: ${n.entity}Writer = {
       : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? remove${n.entity}(id) : Promise.resolve()),
   removeMany: (ids) => (hasApiBackend() ? remove${n.entity}s(ids) : Promise.resolve()),
-  patchMany: (ids, patch) => (hasApiBackend() ? patch${n.entity}s(ids, patch) : Promise.resolve()),
-  patchOne: (id, patch) => (hasApiBackend() ? patch${n.entity}(id, patch) : Promise.resolve()),
+  patchMany: (ids, patch, expected) =>
+    hasApiBackend() ? patch${n.entity}s(ids, patch, expected) : Promise.resolve(),
+  patchOne: (id, patch, expectedUpdatedAt) =>
+    hasApiBackend() ? patch${n.entity}(id, patch, expectedUpdatedAt) : Promise.resolve(),
 };
 
 export const ${n.storeName} = create${n.entity}ListStore(
@@ -1905,6 +1985,46 @@ describe('${n.title}领域：列表状态机', () => {
       .map((row) => row.${statusField});
     expect(touched).toEqual([${q(secondStatus)}, ${q(secondStatus)}]);
     expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态带回冲突清单：带出去的版本号是我手上那一版，被拒的那条标出来、整页刷新', async () => {
+    // 第一次取两行；批量 PATCH 只认第一条，第二条被别人改过、回在 conflicts 里
+    const first: ${entity}Item = { ...${n.entity.toUpperCase()}_CATALOG[0] };
+    const second: ${entity}Item = { ...${n.entity.toUpperCase()}_CATALOG[1] };
+    let reads = 0;
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: reads === 1 ? [first, second] : [first, { ...second, ${n.nameField}: '别人改完的' }],
+        total: 2,
+      });
+    };
+    const seen: Array<Record<string, string> | undefined> = [];
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (_ids, _patch, expected) => {
+        seen.push(expected);
+        return Promise.resolve({
+          updated: 1,
+          missing: 0,
+          conflicts: [{ id: second.id, updatedAt: second.updatedAt }],
+        });
+      },
+    });
+    await store.refresh();
+
+    expect(
+      await store.patch${entity}s([first.id, second.id], { ${statusField}: ${q(secondStatus)} }),
+    ).toBe(true);
+    // 每条都带上「我手上那一版」，后端据此逐条比对而不是整批放过
+    expect(seen[0]).toEqual({ [first.id]: first.updatedAt, [second.id]: second.updatedAt });
+    // 被拒的那条挂上冲突标记、说清改了几条；列表重取成服务端那份
+    expect(store.get().conflictIds).toEqual([second.id]);
+    expect(store.get().error).toContain('被别人改过');
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[1]?.${n.nameField}).toBe('别人改完的');
   });
 
   it('批量改状态 404 时逐条退回，单条 PATCH 照样落库', async () => {
@@ -3203,7 +3323,7 @@ function saveAnyway(input: ${entity}Input) {
     :error="snapshot.error"
     empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
     row-clickable
-    :conflict-key="snapshot.conflict?.id ?? null"
+    :conflict-keys="snapshot.conflictIds"
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"
@@ -3925,7 +4045,7 @@ ${enumFields
         error={snapshot.error}
         emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
         rowClickable
-        conflictKey={snapshot.conflict?.id ?? null}
+        conflictKeys={snapshot.conflictIds}
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}

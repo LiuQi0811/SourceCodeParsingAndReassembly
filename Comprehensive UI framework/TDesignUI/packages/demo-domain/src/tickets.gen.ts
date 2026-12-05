@@ -385,8 +385,12 @@ export type TicketWriter = {
   /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */
   removeMany?: (ids: string[]) => Promise<unknown>;
   /** 批量改字段：后端有 PATCH /<集合> 才给；不传就逐条 patchOne */
-  patchMany?: (ids: string[], patch: TicketBatchPatch) => Promise<unknown>;
-  patchOne?: (id: string, patch: TicketBatchPatch) => Promise<unknown>;
+  patchMany?: (
+    ids: string[],
+    patch: TicketBatchPatch,
+    expected?: Record<string, string>,
+  ) => Promise<unknown>;
+  patchOne?: (id: string, patch: TicketBatchPatch, expectedUpdatedAt?: string) => Promise<unknown>;
 };
 
 export interface TicketSnapshot {
@@ -405,6 +409,8 @@ export interface TicketSnapshot {
   error: string;
   /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */
   conflict: { id: string; message: string } | null;
+  /** 冲突行：单条 409 是这一条，批量里被服务端拒掉的可能有几条；列表拿它给行加标记 */
+  conflictIds: string[];
 }
 
 export interface TicketListStore {
@@ -510,6 +516,10 @@ export function createTicketListStore(
   let error = '';
   // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错
   let conflict: { id: string; message: string } | null = null;
+  // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记
+  let conflictIds: string[] = [];
+  // 见过的版本号：跨页选中时没打开过的页也知道「我手上是哪一版」，批量不至于盲写
+  const seenVersions = new Map<string, string>();
   // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
   let ticket = 0;
   // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号
@@ -537,6 +547,7 @@ export function createTicketListStore(
         status,
         error,
         conflict,
+        conflictIds: [...conflictIds],
       };
     }
     const filtered = filterTickets(list, filter);
@@ -554,6 +565,7 @@ export function createTicketListStore(
       status,
       error,
       conflict,
+      conflictIds: [...conflictIds],
     };
   };
 
@@ -586,6 +598,8 @@ export function createTicketListStore(
       remoteRows = [...next.rows];
       remoteTotal = next.total;
       remoteSummary = next.summary ?? null;
+      // 顺手记住这一版：批量改的时候拿它当「我手上是哪一版」，跨页选中也不至于盲写
+      for (const row of next.rows) seenVersions.set(row.id, row.updatedAt);
       // 服务端可能给了更大的编号，计数器跟着抬上去，避免新增时撞号
       seq = Math.max(seq, highestTicketSeq(next.rows) + 1);
       status = 'ready';
@@ -623,6 +637,7 @@ export function createTicketListStore(
   const okWrite = () => {
     error = '';
     conflict = null;
+    conflictIds = [];
     if (status === 'error') status = 'ready';
   };
   // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）
@@ -682,12 +697,23 @@ export function createTicketListStore(
     );
   };
 
+  // 批量回包里的冲突清单：字段不认识就当没有，别让一次成功的批量变成报错
+  const readConflicts = (receipt: unknown): string[] => {
+    if (!receipt || typeof receipt !== 'object') return [];
+    const { conflicts } = receipt as { conflicts?: unknown };
+    if (!Array.isArray(conflicts)) return [];
+    return conflicts
+      .map((item) => (item && typeof item === 'object' ? (item as { id?: unknown }).id : null))
+      .filter((id): id is string => typeof id === 'string');
+  };
+
   // 没有批量接口时的退路：一条一条 PATCH；纯本地演示（writer 各方法都空转）也走这里落地
   const runPatchEach = async (ids: string[], patch: TicketBatchPatch): Promise<boolean> => {
     if (writer?.patchOne) {
       for (const id of ids) {
         try {
-          await writer.patchOne(id, patch);
+          // 有版本号就带上：这条被别人改过时后端会拦下来，而不是闷头覆盖
+          await writer.patchOne(id, patch, seenVersions.get(id));
         } catch (cause) {
           failWrite(cause);
           return false;
@@ -862,6 +888,7 @@ export function createTicketListStore(
           // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错
           if (cause instanceof HttpError && cause.status === 409) {
             conflict = { id, message: cause.message };
+            conflictIds = [id];
           }
           // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）
           if (source) {
@@ -919,8 +946,15 @@ export function createTicketListStore(
       if (ids.length === 0) return true;
       // 有批量接口就一次 PATCH；后端没实现（404）或没给 writer 就逐条退回去
       if (writer?.patchMany) {
+        // 逐条带上我手上的版本号：别人先改过的那几条服务端可以拒，不用整批一刀切
+        const expected: Record<string, string> = {};
+        for (const id of ids) {
+          const seen = seenVersions.get(id);
+          if (seen) expected[id] = seen;
+        }
+        let receipt: unknown;
         try {
-          await writer.patchMany(ids, patch);
+          receipt = await writer.patchMany(ids, patch, expected);
         } catch (cause) {
           const missing = cause instanceof HttpError && cause.status === 404;
           if (!missing) {
@@ -928,6 +962,22 @@ export function createTicketListStore(
             return false;
           }
           return runPatchEach(ids, patch);
+        }
+        // 回包里挑出被拒的编号：写成功的照旧，被拒的标出来并说清改了几条
+        const rejected = readConflicts(receipt);
+        if (rejected.length > 0) {
+          okWrite();
+          if (source) {
+            await load();
+          } else {
+            applyPatchLocal(ids, patch);
+            emit();
+          }
+          conflictIds = rejected;
+          error = `改了 ${ids.length - rejected.length} 条；${rejected.length} 条被别人改过，先没动它们，列表已刷新成最新`;
+          status = 'error';
+          emit();
+          return true;
         }
         okWrite();
         if (source) {
