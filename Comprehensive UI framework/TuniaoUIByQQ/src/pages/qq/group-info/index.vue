@@ -77,6 +77,7 @@
 		if (!total) return 0
 		return Math.round((noticeReadCount.value / total) * 100)
 	})
+	const noticeUnreadCount = computed(() => Math.max(0, (conv.value?.members || 0) - noticeReadCount.value))
 	const noticeReminded = computed(
 		() => conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
 	)
@@ -400,6 +401,15 @@
 		goNotice(convId.value)
 	}
 
+	/** 「已读 96 / 128」这行直接跳公告页的未读名单，省得进去再切一次页签 */
+	function onNoticeUnread() {
+		if (!noticeUnreadCount.value) {
+			onNotice()
+			return
+		}
+		uni.navigateTo({ url: `/pages/qq/notice/index?id=${convId.value}&open=unread` })
+	}
+
 	const { armed: rejoinArmed, tap: rejoinTap } = useRejoinConfirm(() => convId.value)
 
 	function doRejoin() {
@@ -499,7 +509,11 @@
 					<view class="group-notice__fill" :style="{ width: `${noticeReadPercent}%` }" />
 				</view>
 				<view class="group-notice__row">
-					<text class="group-notice__read">已读 {{ noticeReadCount }} / {{ conv?.members || 0 }}</text>
+					<view class="group-notice__reads" @tap.stop="onNoticeUnread">
+						<text class="group-notice__read">已读 {{ noticeReadCount }} / {{ conv?.members || 0 }}</text>
+						<text v-if="noticeUnreadCount" class="group-notice__unread">未读 {{ noticeUnreadCount }} 人</text>
+						<tn-icon v-if="noticeUnreadCount" name="right" size="9px" color="#FF9F1C" />
+					</view>
 					<text v-if="noticeReminded" class="group-notice__remind">已于 {{ conv?.noticeRemindAt }} 提醒全体</text>
 					<text v-else class="group-notice__hint">尚未提醒全体</text>
 				</view>
@@ -978,9 +992,20 @@
 		margin-top: 7px;
 	}
 
+	.group-notice__reads {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
 	.group-notice__read {
 		font-size: 10px;
 		color: var(--qq-text-4);
+	}
+
+	.group-notice__unread {
+		font-size: 10px;
+		color: #ff9f1c;
 	}
 
 	.group-notice__remind {
