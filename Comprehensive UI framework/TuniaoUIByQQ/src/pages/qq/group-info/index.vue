@@ -12,6 +12,7 @@
 		groupOwnerOf,
 		groupRosterOf,
 		groupTodosOf,
+		groupUrgentNudgeCount,
 		groupVotesOf,
 		leaveGroup,
 		markReminded,
@@ -83,6 +84,20 @@
 	const files = computed(() => groupFilesOf(convId.value).slice(0, 3))
 
 	const todoPending = computed(() => groupTodosOf(convId.value).filter((t) => !t.joined).length)
+	const todoLate = computed(() => groupUrgentNudgeCount(convId.value))
+	const todoToday = computed(
+		() =>
+			groupTodosOf(convId.value).filter((t) => !t.joined && !isOverdue(t.due) && dueToday(t.due)).length
+	)
+	/** 和群投票格子一个口径：过点优先于今天，都没有才报总数 */
+	const todoAlert = computed<'late' | 'today' | ''>(() =>
+		todoLate.value ? 'late' : todoToday.value ? 'today' : ''
+	)
+	const todoSub = computed(() => {
+		if (todoAlert.value === 'late') return `${todoLate.value} 项已超时`
+		if (todoAlert.value === 'today') return `${todoToday.value} 项今天到期`
+		return `${todoPending.value} 项待完成`
+	})
 	const voteActive = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed).length)
 	const activeVotes = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed))
 	const voteLate = computed(() => activeVotes.value.filter((v) => isOverdue(v.deadline)).length)
@@ -510,7 +525,14 @@
 						<text v-if="todoPending" class="group-inter__badge">{{ todoPending }}</text>
 					</view>
 					<text class="group-inter__label">群待办</text>
-					<text class="group-inter__sub">{{ todoPending }} 项待完成</text>
+					<text
+						class="group-inter__sub"
+						:class="{
+							'group-inter__sub--late': todoAlert === 'late',
+							'group-inter__sub--today': todoAlert === 'today',
+						}"
+						>{{ todoSub }}</text
+					>
 				</view>
 				<view class="group-inter__item" :class="{ 'is-ro': conv.left }" @tap="onVote">
 					<view class="group-inter__icon group-inter__icon--purple">
