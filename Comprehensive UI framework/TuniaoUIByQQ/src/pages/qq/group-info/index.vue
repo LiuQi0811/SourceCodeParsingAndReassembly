@@ -90,7 +90,7 @@
 		() =>
 			groupTodosOf(convId.value).filter((t) => !t.joined && !isOverdue(t.due) && dueToday(t.due)).length
 	)
-	/** 顶部汇总条：同一套口径里真正需要动手的三件事，最多三条 */
+	/** 顶部汇总条：同一套口径里真正需要动手的几件事（待办 / 投票 / 相册 / 签到），最多四条，放不下可横滑 */
 	type AlertChip = { key: string; kind: 'late' | 'today'; text: string; go: () => void }
 	const alertChips = computed<AlertChip[]>(() => {
 		if (conv.value?.left) return []
@@ -125,12 +125,29 @@
 				go: () => goGroupVote(convId.value, 'today')
 			})
 		}
+		// 相册也进汇总：和格子同一口径，过点优先，点进去直接停在那一档
+		if (albumLate.value || albumToday.value) {
+			chips.push(
+				albumLate.value
+					? {
+							key: 'album-late',
+							kind: 'late',
+							text: `相册 ${albumLate.value} 本过点`,
+							go: () => goGroupAlbum(convId.value, 'late'),
+					  }
+					: {
+							key: 'album-today',
+							kind: 'today',
+							text: `相册 ${albumToday.value} 本今天截止`,
+							go: () => goGroupAlbum(convId.value, 'today'),
+					  }
+			)
+		}
 		if (!checkin.value.checked) {
 			chips.push({ key: 'checkin', kind: 'today', text: '今天还没签', go: onCheckin })
 		}
 		return chips
-	})
-	/** 和群投票格子一个口径：过点优先于今天，都没有才报总数 */
+	})	/** 和群投票格子一个口径：过点优先于今天，都没有才报总数 */
 	const todoAlert = computed<'late' | 'today' | ''>(() =>
 		todoLate.value ? 'late' : todoToday.value ? 'today' : ''
 	)

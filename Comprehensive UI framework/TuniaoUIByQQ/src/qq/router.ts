@@ -112,8 +112,9 @@ export function goGroupVote(convId: string, tab?: string) {
 	uni.navigateTo({ url: `/pages/qq/group-vote/index?id=${convId}${tail}` })
 }
 
-export function goGroupAlbum(convId: string) {
-	uni.navigateTo({ url: `/pages/qq/group-album/index?id=${convId}` })
+export function goGroupAlbum(convId: string, filter?: string) {
+	const tail = filter ? `&filter=${filter}` : ''
+	uni.navigateTo({ url: `/pages/qq/group-album/index?id=${convId}${tail}` })
 }
 
 export function goGroupCheckin(convId: string) {

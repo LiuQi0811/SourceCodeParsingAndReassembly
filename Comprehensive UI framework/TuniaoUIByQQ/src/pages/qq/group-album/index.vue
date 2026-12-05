@@ -80,8 +80,15 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		const filter = options?.filter
+		if (filter === 'late' || filter === 'today' || filter === 'mine' || filter === 'all') {
+			albumFilter.value = filter
+		}
 		if (options?.open) activeId.value = options.open
-		if (!active.value && albums.value.length) activeId.value = albums.value[0].id
+		// 落到筛出来的第一本；这一档没货就退回「全部」，别让相册条只剩「新建」
+		const pool = visibleAlbums.value
+		if (pool.length && !pool.some((a) => a.id === activeId.value)) activeId.value = pool[0].id
+		if (!pool.length) albumFilter.value = 'all'
 		if (options?.open) {
 			openPeople()
 			peopleTab.value = 'pending'
