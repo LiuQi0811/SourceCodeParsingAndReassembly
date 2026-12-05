@@ -1160,6 +1160,18 @@ export function remindVoteMembers(convId: string, voteId: string) {
 	return count
 }
 
+/** 还有多少未投票成员等着被催：与 remindVoteMembers 同一套过滤（排除自己、已投、10 分钟冷却） */
+export function remindVotePendingCount(convId: string, voteId: string): number {
+	const conv = findConversation(convId)
+	const vote = qqStore.groupVotes.find((v) => v.id === voteId)
+	if (!conv || conv.type !== 'group' || !vote) return 0
+	const voted = new Set(vote.options.flatMap((option) => option.voters || []))
+	const topic = `vote:${vote.id}`
+	return groupRosterOf(convId).filter(
+		(user) => user.id !== 'me' && !voted.has(user.id) && !isRemindCooling(convId, user.id, topic)
+	).length
+}
+
 /** 把投票指派给某位成员跟进：记下对象并发系统消息 */
 export function assignGroupVote(convId: string, voteId: string, userId: string) {
 	const vote = qqStore.groupVotes.find((item) => item.id === voteId)

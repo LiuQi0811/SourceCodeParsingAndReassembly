@@ -13,6 +13,7 @@
 		groupVotesOf,
 		coolingRemindIds,
 		remindVoteMembers,
+		remindVotePendingCount,
 		remindOneMember,
 		markReminded,
 		remindSummary,
@@ -330,14 +331,28 @@
 		return `在群里提醒 ${rest} 人`
 	}
 
-	/** 卡片行尾「催一下」：过点或今天截止、又一个人都还没催过的投票，顺手就能 @ 未投票的人 */
+	/** 这张投票还能催几个人：未投票、不在 10 分钟冷却里，和 remindVoteMembers 同一套过滤 */
+	const votePendingOf = (vote: QQGroupVote) => {
+		void remindTick.value
+		return remindVotePendingCount(convId.value, vote.id)
+	}
+
+	/** 卡片行尾「催一下」：过点或今天截止、还有人能催就出，一轮催满 5 人后变「再催 5 人」 */
 	const canNudgeVote = (vote: QQGroupVote) =>
 		!vote.closed &&
 		(isOverdue(vote.deadline) || dueToday(vote.deadline)) &&
-		!Object.keys(vote.remindMap || {}).length
+		votePendingOf(vote) > 0
 
 	/** 过点红、今天橙，跟卡片右上那枚截止标同一档 */
 	const nudgeToneOf = (vote: QQGroupVote) => (isOverdue(vote.deadline) ? 'late' : 'today')
+
+	/** 没催过就是「催一下」；催过还没催完，报还能催几个，别让人以为催不动了 */
+	const nudgeLabelOf = (vote: QQGroupVote) => {
+		const pending = votePendingOf(vote)
+		const track = voteNudgeTrail(vote)
+		if (pending >= 5) return track ? '再催 5 人' : '催一下'
+		return pending ? `催剩下 ${pending} 人` : '催一下'
+	}
 
 	function nudgeVote(vote: QQGroupVote) {
 		if (blocked()) return
@@ -347,6 +362,26 @@
 			return
 		}
 		uni.showToast({ title: `已在群里 @${n} 位未投票成员`, icon: 'none' })
+	}
+
+	/** 催过之后行尾留一条小字痕迹：催了几个人、最近一次几点 */
+	const voteNudgeTrail = (vote: QQGroupVote) => {
+		const map = vote.remindMap || {}
+		const times = Object.keys(map).map((id) => map[id])
+		if (!times.length) return null
+		return { count: times.length, at: times.sort()[times.length - 1] }
+	}
+
+	/** 点痕迹铺开这张投票的催办台账，只读，不给「再催一轮」 */
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(null)
+
+	function openVoteTrail(vote: QQGroupVote) {
+		const map = vote.remindMap || {}
+		const entries = Object.entries(map)
+			.map(([id, at]) => ({ id, name: id === 'me' ? '我' : findUserOrNull(id)?.name || '群成员', at }))
+			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+		if (!entries.length) return
+		nudgeSheet.value = { sub: `群投票 · ${vote.title}`, entries }
 	}
 
 	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap))
@@ -607,12 +642,19 @@
 					</text>
 					<view class="vote-card__actions">
 						<view
+							v-if="voteNudgeTrail(vote)"
+							class="vote-card__trail"
+							@tap.stop="openVoteTrail(vote)"
+						>
+							<text>已催 {{ voteNudgeTrail(vote)!.count }} 人 · {{ voteNudgeTrail(vote)!.at }}</text>
+						</view>
+						<view
 							v-if="canNudgeVote(vote)"
 							class="vote-card__nudge"
 							:class="`vote-card__nudge--${nudgeToneOf(vote)}`"
 							@tap.stop="nudgeVote(vote)"
 						>
-							<text>催一下</text>
+							<text>{{ nudgeLabelOf(vote) }}</text>
 						</view>
 						<view class="vote-card__share" @tap.stop="shareToChat(vote)">
 							<tn-icon name="share-triangle" size="11px" color="#12B7F5" />
@@ -642,6 +684,14 @@
 		/>
 
 		<text class="vote-footer">群投票为本地演示数据</text>
+
+		<!-- 这张投票催过谁：行尾「已催 N 人」点开的只读台账 -->
+		<qq-nudge-sheet
+			v-if="nudgeSheet"
+			:sub="nudgeSheet.sub"
+			:entries="nudgeSheet.entries"
+			@close="nudgeSheet = null"
+		/>
 
 		<!-- 参与情况 -->
 		<qq-roster-sheet
@@ -1212,6 +1262,10 @@
 	.vote-card__foot-text {
 		flex: 1;
 		min-width: 0;
+		/* 催过之后右侧会同时出现「已催 N 人」和「再催 N 人」，左侧提示宁可省略也不折行 */
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		font-size: 10px;
 		color: var(--qq-text-3);
 	}
@@ -1255,6 +1309,17 @@
 	.vote-card__nudge--today {
 		background-color: rgba(255, 141, 26, 0.12);
 		color: #ff8d1a;
+	}
+
+	.vote-card__trail {
+		display: flex;
+		align-items: center;
+		height: 24px;
+		padding: 0 9px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+		font-size: 10px;
+		color: var(--qq-text-3);
 	}
 
 	.vote-card__end {
