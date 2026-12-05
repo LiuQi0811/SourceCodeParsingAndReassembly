@@ -183,6 +183,16 @@
 	const overviewItems = computed<OverviewItem[]>(() =>
 		todayGroupList.value.flatMap((conv) => overviewItemsOf(conv))
 	)
+	/** 面板里只留已过点的件，急着催的时候一键筛出来 */
+	const overviewLateOnly = ref(false)
+	const overviewLateCount = computed(
+		() => overviewItems.value.filter((item) => isOverdue(item.due)).length
+	)
+	const overviewShown = computed(() =>
+		overviewLateOnly.value
+			? overviewItems.value.filter((item) => isOverdue(item.due))
+			: overviewItems.value
+	)
 
 	/** 跨群清单里就地催办：和急件面板同一套提醒口径 */
 	function nudgeOverview(item: OverviewItem) {
@@ -208,8 +218,15 @@
 		uni.showToast({ title: `已在群里催 @${urgent.assigneeName}`, icon: 'none' })
 	}
 
+	/** 每次打开都从「全部」看起 */
+	function openOverview() {
+		overviewLateOnly.value = false
+		overviewOpen.value = true
+	}
+
 	function goOverviewItem(item: OverviewItem) {
 		overviewOpen.value = false
+		overviewLateOnly.value = false
 		if (item.kind === 'todo') goGroupTodo(item.convId)
 		else goGroupVote(item.convId)
 	}
@@ -351,7 +368,7 @@
 		</view>
 
 		<!-- 跨群今日总览 -->
-		<view v-if="todayTotal" class="msg-today" @tap="overviewOpen = true">
+		<view v-if="todayTotal" class="msg-today" @tap="openOverview">
 			<text class="msg-today__dot" />
 			<text class="msg-today__text"
 				>今天 {{ todayGroupList.length }} 个群 · {{ todayTotal }} 件要收尾</text
@@ -503,8 +520,24 @@
 					>
 					<text class="due-sheet__close" @tap="overviewOpen = false">关闭</text>
 				</view>
+				<view v-if="overviewLateCount" class="due-sheet__seg">
+					<view
+						class="due-sheet__seg-btn"
+						:class="{ 'due-sheet__seg-btn--on': !overviewLateOnly }"
+						@tap="overviewLateOnly = false"
+					>
+						<text class="due-sheet__seg-text">全部 {{ overviewItems.length }}</text>
+					</view>
+					<view
+						class="due-sheet__seg-btn due-sheet__seg-btn--late"
+						:class="{ 'due-sheet__seg-btn--on': overviewLateOnly }"
+						@tap="overviewLateOnly = true"
+					>
+						<text class="due-sheet__seg-text">只看超时 {{ overviewLateCount }}</text>
+					</view>
+				</view>
 				<view
-					v-for="item in overviewItems"
+					v-for="item in overviewShown"
 					:key="item.key"
 					class="due-sheet__row"
 					@tap="goOverviewItem(item)"
@@ -781,6 +814,47 @@
 		min-width: 0;
 		font-size: 11.5px;
 		color: var(--qq-text-2);
+	}
+
+	.due-sheet__seg {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0 14px 8px;
+	}
+
+	.due-sheet__seg-btn {
+		height: 24px;
+		padding: 0 10px;
+		border-radius: 12px;
+		background-color: rgba(154, 160, 168, 0.12);
+	}
+
+	.due-sheet__seg-btn--on {
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.due-sheet__seg-btn--late .due-sheet__seg-text {
+		color: #fa5151;
+	}
+
+	.due-sheet__seg-btn--late.due-sheet__seg-btn--on {
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.due-sheet__seg-text {
+		font-size: 11px;
+		line-height: 24px;
+		color: var(--qq-text-3);
+	}
+
+	.due-sheet__seg-btn--on .due-sheet__seg-text {
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.due-sheet__seg-btn--late.due-sheet__seg-btn--on .due-sheet__seg-text {
+		color: #fa5151;
 	}
 
 	.due-sheet__dot--todo {
