@@ -842,6 +842,30 @@ export function groupUrgentNudgeCount(convId: string): number {
 	).length
 }
 
+export type GroupAlbumUrgent = { albumId: string; name: string; due: string; assigneeId: string }
+
+/**
+ * 某群里「别人负责、已经过了收图时间、还没催过负责人」的相册。
+ * 口径与待办的 groupUrgentNudgeCount 一致，消息列表红标把两边相加。
+ */
+export function groupAlbumUrgentItems(convId: string): GroupAlbumUrgent[] {
+	return groupAlbumsOf(convId)
+		.filter(
+			(a) =>
+				!!a.assigneeId &&
+				a.assigneeId !== 'me' &&
+				!!a.due &&
+				isOverdue(a.due) &&
+				!(a.remindMap || {})[a.assigneeId]
+		)
+		.map((a) => ({
+			albumId: a.id,
+			name: a.name,
+			due: a.due as string,
+			assigneeId: a.assigneeId as string,
+		}))
+}
+
 export function addGroupTodo(convId: string, title: string, due: string) {
 	const text = title.trim()
 	if (!text) return null

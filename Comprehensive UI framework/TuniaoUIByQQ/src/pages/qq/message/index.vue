@@ -6,6 +6,7 @@
 		hasUnreadMention,
 		markConversationRead,
 		groupTodayDueCount,
+		groupAlbumUrgentItems,
 		groupTodosOf,
 		groupVotesOf,
 		markReminded,
@@ -33,7 +34,9 @@
 
 	/** 这个群有几件「别人负责、逾期、还没催」的事 */
 	const urgentOf = (conv: QQConversation) =>
-		conv.type === 'group' && !conv.left ? groupUrgentNudgeCount(conv.id) : 0
+		conv.type === 'group' && !conv.left
+			? groupUrgentNudgeCount(conv.id) + groupAlbumUrgentItems(conv.id).length
+			: 0
 	/** 没有急件、但今天有件要收尾的群：换成橙标，位置和急件红标同一个 */
 	const todayOf = (conv: QQConversation) =>
 		conv.type === 'group' && !conv.left ? groupTodayDueCount(conv.id) : 0
@@ -54,7 +57,10 @@
 
 	type UrgentItem = {
 		key: string
-		todoId: string
+		kind: 'todo' | 'album'
+		label: string
+		todoId?: string
+		albumId?: string
 		title: string
 		due: string
 		assigneeId: string
@@ -62,9 +68,9 @@
 	}
 	const urgentSheet = ref<{ conv: QQConversation; items: UrgentItem[] } | null>(null)
 
-	/** 红标就地摊开「谁负责、哪一件、还剩多久」，行内一步催掉 */
+	/** 红标就地摊开「谁负责、哪一件、还剩多久」，行内一步催掉；待办和相册同一张清单 */
 	function urgentItemsOf(conv: QQConversation): UrgentItem[] {
-		return groupTodosOf(conv.id)
+		const todos: UrgentItem[] = groupTodosOf(conv.id)
 			.filter(
 				(t) =>
 					!!t.assigneeId &&
@@ -75,12 +81,25 @@
 			)
 			.map((t) => ({
 				key: `u-${t.id}`,
+				kind: 'todo',
+				label: '群待办',
 				todoId: t.id,
 				title: t.title,
 				due: t.due,
 				assigneeId: t.assigneeId as string,
 				assigneeName: findUserOrNull(t.assigneeId as string)?.name || '成员',
 			}))
+		const albums: UrgentItem[] = groupAlbumUrgentItems(conv.id).map((a) => ({
+			key: `a-${a.albumId}`,
+			kind: 'album',
+			label: '群相册',
+			albumId: a.albumId,
+			title: a.name,
+			due: a.due,
+			assigneeId: a.assigneeId,
+			assigneeName: findUserOrNull(a.assigneeId)?.name || '成员',
+		}))
+		return [...todos, ...albums]
 	}
 
 	function openUrgentSheet(conv: QQConversation) {
@@ -90,13 +109,14 @@
 	function nudgeUrgent(item: UrgentItem) {
 		const conv = urgentSheet.value?.conv
 		if (!conv) return
+		const isAlbum = item.kind === 'album'
 		const out = remindOneMember(
 			conv.id,
 			item.assigneeId,
-			`请尽快完成群待办：${item.title}`,
-			'群待办',
-			'群待办',
-			{ kind: 'todo', itemId: item.todoId }
+			isAlbum ? `相册「${item.title}」已经过收图时间了，等你补几张` : `请尽快完成群待办：${item.title}`,
+			isAlbum ? `album:${item.albumId}` : '群待办',
+			isAlbum ? '群相册' : '群待办',
+			isAlbum ? { kind: 'album', itemId: item.albumId } : { kind: 'todo', itemId: item.todoId }
 		)
 		if (out === 'repeat') {
 			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
@@ -106,7 +126,8 @@
 			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 			return
 		}
-		markReminded('todo', item.todoId, item.assigneeId)
+		if (isAlbum && item.albumId) markReminded('album', item.albumId, item.assigneeId)
+		else if (item.todoId) markReminded('todo', item.todoId, item.assigneeId)
 		uni.showToast({ title: `已在群里催 @${item.assigneeName}`, icon: 'none' })
 		const left = urgentItemsOf(conv)
 		if (!left.length) urgentSheet.value = null
@@ -500,7 +521,7 @@
 					<view class="due-sheet__main">
 						<text class="due-sheet__name">{{ item.title }}</text>
 						<text class="due-sheet__sub"
-							>{{ item.assigneeName }} 负责 · 截止 {{ item.due
+							>{{ item.label }} · {{ item.assigneeName }} 负责 · 截止 {{ item.due
 							}}<text class="due-sheet__left due-sheet__left--late"> · 已超时</text></text
 						>
 					</view>
