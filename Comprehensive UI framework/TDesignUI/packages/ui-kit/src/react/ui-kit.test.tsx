@@ -366,6 +366,22 @@ describe('ListPage', () => {
     expect(plain.container.querySelectorAll('tr.is-conflict')).toHaveLength(0);
   });
 
+  it('保存中：savingKeys 命中的行挂 is-saving 与一句提示，不传就没有', () => {
+    const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
+    const { container, unmount } = render(
+      <ListPage {...baseProps} actions={actions} savingKeys={['B-1']} />,
+    );
+    const trs = Array.from(container.querySelectorAll('tbody tr'));
+    expect(trs.map((tr) => tr.classList.contains('is-saving'))).toEqual([true, false]);
+    expect(container.querySelectorAll('.tds-row-saving')).toHaveLength(1);
+    expect(container.querySelector('.tds-row-saving')!.textContent).toBe('保存中…');
+    unmount();
+
+    const plain = render(<ListPage {...baseProps} actions={actions} />);
+    expect(plain.container.querySelectorAll('.tds-row-saving')).toHaveLength(0);
+    expect(plain.container.querySelectorAll('tr.is-saving')).toHaveLength(0);
+  });
+
   it('空数据显示空态，加载中只显示提示不显示空态', () => {
     const empty = render(<ListPage {...baseProps} rows={[]} />);
     expect(empty.container.querySelector('.tds-empty')).not.toBeNull();

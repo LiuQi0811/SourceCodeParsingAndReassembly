@@ -568,6 +568,7 @@ function saveAnyway(input: TicketInput) {
     empty-text="没有匹配的工单，试试放宽筛选条件"
     row-clickable
     :conflict-keys="snapshot.conflictIds"
+    :saving-keys="snapshot.savingIds"
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"

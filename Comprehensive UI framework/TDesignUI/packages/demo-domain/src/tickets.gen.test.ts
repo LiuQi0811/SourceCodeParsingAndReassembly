@@ -465,6 +465,43 @@ describe('工单中心领域：列表状态机', () => {
     expect(store.get().error).toBe('');
   });
 
+  it('保存中：请求还没回来时这一行挂 savingIds，回来就清掉', async () => {
+    const first: TicketItem = { ...TICKET_CATALOG[0] };
+    let open: () => void = () => {};
+    const gate = new Promise<void>((done) => {
+      open = done;
+    });
+    const store = createTicketListStore(
+      [],
+      10,
+      () => Promise.resolve({ rows: [first], total: 1 }),
+      {
+        create: () => Promise.resolve(null),
+        update: () => gate.then(() => ({ ...first, title: '存好了' })),
+        remove: () => Promise.resolve(),
+      },
+    );
+    await store.refresh();
+    const draft = toTicketInput({
+      title: '工单标题样例',
+      owner: '负责人样例',
+      priority: 'p0',
+      status: 'open',
+      hours: '499.75',
+      dueAt: '2026-12-01',
+      customerId: '客户样例',
+      note: '处理备注样例',
+    });
+
+    const pending = store.updateTicket(first.id, draft);
+    // 请求挂起：行已经是新值，同时也被标成「保存中」，慢网下不会假装已经存好
+    expect(store.get().savingIds).toEqual([first.id]);
+    expect(store.get().result.rows[0]?.title).toBe(draft.title.trim());
+    open();
+    expect(await pending).not.toBeNull();
+    expect(store.get().savingIds).toEqual([]);
+  });
+
   it('订阅能收到快照，取消后不再收到', () => {
     const store = createTicketListStore();
     const seen: number[] = [];

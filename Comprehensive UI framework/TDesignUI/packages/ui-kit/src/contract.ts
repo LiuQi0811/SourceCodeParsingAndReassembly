@@ -137,6 +137,8 @@ export interface ListPageProps<T> {
   rowClickable?: boolean;
   /** 冲突行：这几条刚被服务端判定「别人改过」，行内标出来；空数组就不标 */
   conflictKeys?: readonly string[];
+  /** 保存中：这几行正在等后端回包，行内给一句「保存中」；空数组就不标 */
+  savingKeys?: readonly string[];
   /** 多选：首列出现勾选框，表头那个是「本页全选」 */
   selectable?: boolean;
   /** 已选主键，受控；组件只负责渲染与回传，记不记得住由调用方决定 */

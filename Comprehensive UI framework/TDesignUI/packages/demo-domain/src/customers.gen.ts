@@ -408,6 +408,8 @@ export interface CustomerSnapshot {
   conflict: { id: string; message: string } | null;
   /** 冲突行：单条 409 是这一条，批量里被服务端拒掉的可能有几条；列表拿它给行加标记 */
   conflictIds: string[];
+  /** 正在保存的行：乐观更新已经上屏、请求还没回来；列表让这些行看起来在忙 */
+  savingIds: string[];
 }
 
 export interface CustomerListStore {
@@ -517,6 +519,8 @@ export function createCustomerListStore(
   let conflict: { id: string; message: string } | null = null;
   // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记
   let conflictIds: string[] = [];
+  // 正在保存的行：请求挂起时才有内容，成功或失败都清空
+  let savingIds: string[] = [];
   // 见过的版本号：跨页选中时没打开过的页也知道「我手上是哪一版」，批量不至于盲写
   const seenVersions = new Map<string, string>();
   // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
@@ -547,6 +551,7 @@ export function createCustomerListStore(
         error,
         conflict,
         conflictIds: [...conflictIds],
+        savingIds: [...savingIds],
       };
     }
     const filtered = filterCustomers(list, filter);
@@ -565,6 +570,7 @@ export function createCustomerListStore(
       error,
       conflict,
       conflictIds: [...conflictIds],
+      savingIds: [...savingIds],
     };
   };
 
@@ -637,6 +643,7 @@ export function createCustomerListStore(
     error = '';
     conflict = null;
     conflictIds = [];
+    savingIds = [];
     if (status === 'error') status = 'ready';
   };
   // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）
@@ -649,6 +656,7 @@ export function createCustomerListStore(
           ? cause.message
           : String(cause);
     status = 'error';
+    savingIds = [];
     emit();
     return null;
   };
@@ -871,6 +879,8 @@ export function createCustomerListStore(
       };
       if (source) {
         remoteRows = [...remoteRows.slice(0, index), optimistic, ...remoteRows.slice(index + 1)];
+        // 请求还在路上：这一行标成「保存中」，慢网下别让人以为已经存好了
+        savingIds = [id];
         emit();
       }
       let remote: CustomerItem | null = null;
@@ -939,6 +949,9 @@ export function createCustomerListStore(
     },
     patchCustomers: async (ids, patch) => {
       if (ids.length === 0) return true;
+      // 一批在飞：先标成「保存中」，回包（成功或被拒）再一起清
+      savingIds = [...ids];
+      emit();
       // 有批量接口就一次 PATCH；后端没实现（404）或没给 writer 就逐条退回去
       if (writer?.patchMany) {
         // 逐条带上我手上的版本号：别人先改过的那几条服务端可以拒，不用整批一刀切

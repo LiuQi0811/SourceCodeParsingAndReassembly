@@ -666,6 +666,21 @@
   background: var(--tds-color-warning-weak);
 }
 
+/* 保存中：请求还没回来，这一行先淡一点、挂一句提示，别让人以为已经存好了 */
+.tds-table tbody tr.is-saving td {
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-row-saving {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--tds-color-text-secondary);
+  background: var(--tds-color-brand-surface);
+}
+
 /* 详情页：标题与返回同一行，字段两列网格，长文本占满 */
 .tds-detail-head {
   display: flex;

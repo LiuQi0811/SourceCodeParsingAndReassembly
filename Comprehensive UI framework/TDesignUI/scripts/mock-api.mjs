@@ -6,6 +6,12 @@ import { createServer } from 'node:http';
 
 const port = Number(process.argv[2] ?? 8099);
 
+// 写操作人为慢一点：MOCK_WRITE_DELAY=1500 时每个写请求晚 1.5 秒才回，
+// 「保存中」这种只在请求挂起时看得见的状态才验得了（默认 0，行为不变）
+const writeDelay = Math.max(0, Number(process.env.MOCK_WRITE_DELAY ?? 0) || 0);
+const slowWrite = () =>
+  writeDelay > 0 ? new Promise((done) => setTimeout(done, writeDelay)) : null;
+
 const ALL = 'all';
 
 // 三个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，viewer 只能读
@@ -349,6 +355,12 @@ const server = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return json(res, 204, undefined);
 
   console.log(`${req.method} ${path}${url.search}`);
+
+  // 写请求按需慢一拍（MOCK_WRITE_DELAY>0 时才生效），让「保存中」来得及被看见
+  if (req.method !== 'GET') {
+    const slow = slowWrite();
+    if (slow) await slow;
+  }
 
   // ------------------------------- 登录 -------------------------------
   if (resource === 'auth') {

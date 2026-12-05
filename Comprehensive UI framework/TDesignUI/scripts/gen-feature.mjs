@@ -638,6 +638,8 @@ function domainSource(n) {
     '  /** 冲突行：单条 409 是这一条，批量里被服务端拒掉的可能有几条；列表拿它给行加标记 */',
   );
   lines.push('  conflictIds: string[];');
+  lines.push('  /** 正在保存的行：乐观更新已经上屏、请求还没回来；列表让这些行看起来在忙 */');
+  lines.push('  savingIds: string[];');
   lines.push('}');
 
   lines.push('');
@@ -790,6 +792,8 @@ function domainSource(n) {
   lines.push('  let conflict: { id: string; message: string } | null = null;');
   lines.push('  // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记');
   lines.push('  let conflictIds: string[] = [];');
+  lines.push('  // 正在保存的行：请求挂起时才有内容，成功或失败都清空');
+  lines.push('  let savingIds: string[] = [];');
   lines.push('  // 见过的版本号：跨页选中时没打开过的页也知道「我手上是哪一版」，批量不至于盲写');
   lines.push('  const seenVersions = new Map<string, string>();');
   lines.push('  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃');
@@ -822,6 +826,7 @@ function domainSource(n) {
   lines.push('        error,');
   lines.push('        conflict,');
   lines.push('        conflictIds: [...conflictIds],');
+  lines.push('        savingIds: [...savingIds],');
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
@@ -840,6 +845,7 @@ function domainSource(n) {
   lines.push('      error,');
   lines.push('      conflict,');
   lines.push('      conflictIds: [...conflictIds],');
+  lines.push('      savingIds: [...savingIds],');
   lines.push('    };');
   lines.push('  };');
   lines.push('');
@@ -912,6 +918,7 @@ function domainSource(n) {
   lines.push("    error = '';");
   lines.push('    conflict = null;');
   lines.push('    conflictIds = [];');
+  lines.push('    savingIds = [];');
   lines.push("    if (status === 'error') status = 'ready';");
   lines.push('  };');
   lines.push('  // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）');
@@ -923,6 +930,7 @@ function domainSource(n) {
     "    error = cause instanceof HttpError && cause.status === 409 ? '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改' : cause instanceof Error ? cause.message : String(cause);",
   );
   lines.push("    status = 'error';");
+  lines.push('    savingIds = [];');
   lines.push('    emit();');
   lines.push('    return null;');
   lines.push('  };');
@@ -1162,6 +1170,8 @@ function domainSource(n) {
   lines.push('          optimistic,');
   lines.push('          ...remoteRows.slice(index + 1),');
   lines.push('        ];');
+  lines.push('        // 请求还在路上：这一行标成「保存中」，慢网下别让人以为已经存好了');
+  lines.push('        savingIds = [id];');
   lines.push('        emit();');
   lines.push('      }');
   lines.push(`      let remote: ${entity}Item | null = null;`);
@@ -1240,6 +1250,9 @@ function domainSource(n) {
   lines.push('    },');
   lines.push(`    patch${entity}s: async (ids, patch) => {`);
   lines.push('      if (ids.length === 0) return true;');
+  lines.push('      // 一批在飞：先标成「保存中」，回包（成功或被拒）再一起清');
+  lines.push('      savingIds = [...ids];');
+  lines.push('      emit();');
   lines.push('      // 有批量接口就一次 PATCH；后端没实现（404）或没给 writer 就逐条退回去');
   lines.push('      if (writer?.patchMany) {');
   lines.push('        // 逐条带上我手上的版本号：别人先改过的那几条服务端可以拒，不用整批一刀切');
@@ -2189,6 +2202,34 @@ describe('${n.title}领域：列表状态机', () => {
     expect(forced?.${n.nameField}).toBe('我覆盖的版本');
     expect(store.get().conflict).toBeNull();
     expect(store.get().error).toBe('');
+  });
+
+  it('保存中：请求还没回来时这一行挂 savingIds，回来就清掉', async () => {
+    const first: ${entity}Item = { ...${n.entity.toUpperCase()}_CATALOG[0] };
+    let open: () => void = () => {};
+    const gate = new Promise<void>((done) => {
+      open = done;
+    });
+    const store = create${entity}ListStore(
+      [],
+      10,
+      () => Promise.resolve({ rows: [first], total: 1 }),
+      {
+        create: () => Promise.resolve(null),
+        update: () => gate.then(() => ({ ...first, ${n.nameField}: '存好了' })),
+        remove: () => Promise.resolve(),
+      },
+    );
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n    ')});
+
+    const pending = store.update${entity}(first.id, draft);
+    // 请求挂起：行已经是新值，同时也被标成「保存中」，慢网下不会假装已经存好
+    expect(store.get().savingIds).toEqual([first.id]);
+    expect(store.get().result.rows[0]?.${n.nameField}).toBe(draft.${n.nameField}.trim());
+    open();
+    expect(await pending).not.toBeNull();
+    expect(store.get().savingIds).toEqual([]);
   });
 
   it('订阅能收到快照，取消后不再收到', () => {
@@ -3324,6 +3365,7 @@ function saveAnyway(input: ${entity}Input) {
     empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
     row-clickable
     :conflict-keys="snapshot.conflictIds"
+    :saving-keys="snapshot.savingIds"
     selectable
     :selected-keys="selectedKeys"
     :batch-actions="batchActions"
@@ -4046,6 +4088,7 @@ ${enumFields
         emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
         rowClickable
         conflictKeys={snapshot.conflictIds}
+        savingKeys={snapshot.savingIds}
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}

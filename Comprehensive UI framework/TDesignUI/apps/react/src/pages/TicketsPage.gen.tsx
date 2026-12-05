@@ -585,6 +585,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         emptyText="没有匹配的工单，试试放宽筛选条件"
         rowClickable
         conflictKeys={snapshot.conflictIds}
+        savingKeys={snapshot.savingIds}
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}

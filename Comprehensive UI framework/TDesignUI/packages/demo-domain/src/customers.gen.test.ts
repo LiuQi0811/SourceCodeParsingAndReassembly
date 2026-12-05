@@ -458,6 +458,42 @@ describe('客户中心领域：列表状态机', () => {
     expect(store.get().error).toBe('');
   });
 
+  it('保存中：请求还没回来时这一行挂 savingIds，回来就清掉', async () => {
+    const first: CustomerItem = { ...CUSTOMER_CATALOG[0] };
+    let open: () => void = () => {};
+    const gate = new Promise<void>((done) => {
+      open = done;
+    });
+    const store = createCustomerListStore(
+      [],
+      10,
+      () => Promise.resolve({ rows: [first], total: 1 }),
+      {
+        create: () => Promise.resolve(null),
+        update: () => gate.then(() => ({ ...first, name: '存好了' })),
+        remove: () => Promise.resolve(),
+      },
+    );
+    await store.refresh();
+    const draft = toCustomerInput({
+      name: '客户名称样例',
+      owner: '负责人样例',
+      level: 'strategic',
+      status: 'active',
+      creditLimit: '2500000',
+      signedAt: '2026-12-01',
+      note: '合作备注样例',
+    });
+
+    const pending = store.updateCustomer(first.id, draft);
+    // 请求挂起：行已经是新值，同时也被标成「保存中」，慢网下不会假装已经存好
+    expect(store.get().savingIds).toEqual([first.id]);
+    expect(store.get().result.rows[0]?.name).toBe(draft.name.trim());
+    open();
+    expect(await pending).not.toBeNull();
+    expect(store.get().savingIds).toEqual([]);
+  });
+
   it('订阅能收到快照，取消后不再收到', () => {
     const store = createCustomerListStore();
     const seen: number[] = [];

@@ -598,6 +598,7 @@ export default function CustomersPage({
         emptyText="没有匹配的客户，试试放宽筛选条件"
         rowClickable
         conflictKeys={snapshot.conflictIds}
+        savingKeys={snapshot.savingIds}
         selectable
         selectedKeys={selectedKeys}
         batchActions={batchActions}

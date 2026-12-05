@@ -46,6 +46,7 @@ export function ListPage<T>({
   noteAction,
   rowClickable = false,
   conflictKeys = [],
+  savingKeys = [],
   selectable = false,
   selectedKeys = [],
   batchActions = [],
@@ -361,6 +362,7 @@ export function ListPage<T>({
                         [
                           rowClickable ? 'is-clickable' : '',
                           conflictKeys.includes(rowKey(row)) ? 'is-conflict' : '',
+                          savingKeys.includes(rowKey(row)) ? 'is-saving' : '',
                         ]
                           .filter(Boolean)
                           .join(' ') || undefined
@@ -398,6 +400,9 @@ export function ListPage<T>({
                           onClick={(event) => event.stopPropagation()}
                         >
                           <div className="tds-row-actions">
+                            {savingKeys.includes(rowKey(row)) ? (
+                              <span className="tds-row-saving">保存中…</span>
+                            ) : null}
                             {conflictKeys.includes(rowKey(row)) ? (
                               <span
                                 className="tds-row-flag"

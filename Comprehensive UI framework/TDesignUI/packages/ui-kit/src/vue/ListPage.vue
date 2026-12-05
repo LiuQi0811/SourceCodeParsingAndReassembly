@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   noteAction: '',
   rowClickable: false,
   conflictKeys: () => [],
+  savingKeys: () => [],
   selectable: false,
   selectedKeys: () => [],
   batchActions: () => [],
@@ -385,6 +386,7 @@ function visibleActions(row: T) {
                 :class="{
                   'is-clickable': props.rowClickable,
                   'is-conflict': props.conflictKeys.includes(props.rowKey(row)),
+                  'is-saving': props.savingKeys.includes(props.rowKey(row)),
                 }"
                 @click="props.rowClickable && emit('rowClick', row)"
               >
@@ -407,6 +409,9 @@ function visibleActions(row: T) {
                 </td>
                 <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
                   <div class="tds-row-actions">
+                    <span v-if="props.savingKeys.includes(props.rowKey(row))" class="tds-row-saving"
+                      >保存中…</span
+                    >
                     <span
                       v-if="props.conflictKeys.includes(props.rowKey(row))"
                       class="tds-row-flag"

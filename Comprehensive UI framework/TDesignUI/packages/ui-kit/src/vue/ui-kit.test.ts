@@ -340,6 +340,20 @@ describe('ListPage', () => {
     expect(plain.findAll('tr.is-conflict')).toHaveLength(0);
   });
 
+  it('保存中：savingKeys 命中的行挂 is-saving 与一句提示，不传就没有', () => {
+    const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, actions, savingKeys: ['B-1'] },
+    });
+    const trs = wrapper.findAll('tbody tr');
+    expect(trs.map((tr) => tr.classes().includes('is-saving'))).toEqual([true, false]);
+    expect(wrapper.findAll('.tds-row-saving').map((flag) => flag.text())).toEqual(['保存中…']);
+
+    const plain = mount(ListPage, { props: { ...baseProps, actions } });
+    expect(plain.findAll('.tds-row-saving')).toHaveLength(0);
+    expect(plain.findAll('tr.is-saving')).toHaveLength(0);
+  });
+
   it('空数据显示空态，加载中只显示提示不显示空态', () => {
     const empty = mount(ListPage, { props: { ...baseProps, rows: [] } });
     expect(empty.find('.tds-empty').exists()).toBe(true);
