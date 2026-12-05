@@ -5,6 +5,8 @@
 		hasUnreadMention,
 		markConversationRead,
 		groupTodayDueCount,
+		groupTodosOf,
+		groupVotesOf,
 		groupUrgentNudgeCount,
 		qqStore,
 		hideConversation,
@@ -13,7 +15,17 @@
 		toggleMute,
 		togglePin,
 	} from '@/qq/store'
-	import { goChatByConversation, goNewGroup, goScan, goSearch, goTab, takeMissingNotice } from '@/qq/router'
+	import {
+		goChatByConversation,
+		goGroupTodo,
+		goGroupVote,
+		goNewGroup,
+		goScan,
+		goSearch,
+		goTab,
+		takeMissingNotice,
+	} from '@/qq/router'
+	import { dueToday } from '@/qq/group-due'
 	import type { QQConversation } from '@/qq/types'
 
 	/** 这个群有几件「别人负责、逾期、还没催」的事 */
@@ -22,6 +34,28 @@
 	/** 没有急件、但今天有件要收尾的群：换成橙标，位置和急件红标同一个 */
 	const todayOf = (conv: QQConversation) =>
 		conv.type === 'group' && !conv.left ? groupTodayDueCount(conv.id) : 0
+
+	type DueItem = { key: string; kind: 'todo' | 'vote'; title: string; due: string }
+	const dueSheet = ref<{ conv: QQConversation; items: DueItem[] } | null>(null)
+
+	/** 点橙标就地摊开今天这几件，省一次「进群 → 找入口」 */
+	function openDueSheet(conv: QQConversation) {
+		const todos = groupTodosOf(conv.id)
+			.filter((t) => !t.joined && dueToday(t.due))
+			.map((t) => ({ key: `t-${t.id}`, kind: 'todo' as const, title: t.title, due: t.due }))
+		const votes = groupVotesOf(conv.id)
+			.filter((v) => !v.closed && dueToday(v.deadline))
+			.map((v) => ({ key: `v-${v.id}`, kind: 'vote' as const, title: v.title, due: v.deadline }))
+		dueSheet.value = { conv, items: [...todos, ...votes] }
+	}
+
+	function goDueItem(item: DueItem) {
+		const conv = dueSheet.value?.conv
+		dueSheet.value = null
+		if (!conv) return
+		if (item.kind === 'todo') goGroupTodo(conv.id)
+		else goGroupVote(conv.id)
+	}
 
 	const statusBarHeight = ref(0)
 	const showActions = ref(false)
@@ -193,6 +227,7 @@
 									<text
 										v-else-if="todayOf(conv)"
 										class="conv__urgent conv__urgent--today"
+										@tap.stop="openDueSheet(conv)"
 										>今天 {{ todayOf(conv) }}</text
 									>
 					<text v-if="conv.left" class="conv__left-chip">已退出</text>
@@ -260,6 +295,31 @@
 					</view>
 				</view>
 				<view class="action-sheet__cancel" @tap="showActions = false">取消</view>
+			</view>
+		</view>
+
+		<!-- 今天要收尾的件：点橙标就地摊开 -->
+		<view v-if="dueSheet" class="due-mask" @tap="dueSheet = null">
+			<view class="due-sheet" @tap.stop>
+				<view class="due-sheet__hd">
+					<text class="due-sheet__title">{{ dueSheet.conv.name }} · 今天 {{ dueSheet.items.length }} 件</text>
+					<text class="due-sheet__close" @tap="dueSheet = null">关闭</text>
+				</view>
+				<view
+					v-for="item in dueSheet.items"
+					:key="item.key"
+					class="due-sheet__row"
+					@tap="goDueItem(item)"
+				>
+					<text class="due-sheet__dot" :class="`due-sheet__dot--${item.kind}`" />
+					<view class="due-sheet__main">
+						<text class="due-sheet__name">{{ item.title }}</text>
+						<text class="due-sheet__sub"
+							>{{ item.kind === 'todo' ? '群待办' : '群投票' }} · 截止 {{ item.due }}</text
+						>
+					</view>
+					<tn-icon name="right" size="13px" color="#C9CDD4" />
+				</view>
 			</view>
 		</view>
 
@@ -457,6 +517,89 @@
 	.conv__urgent--today {
 		background-color: rgba(255, 141, 26, 0.14);
 		color: rgb(255, 141, 26);
+	}
+
+	.due-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: flex-end;
+		width: 100%;
+		max-width: 430px;
+		padding-bottom: calc(54px + env(safe-area-inset-bottom));
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.due-sheet {
+		width: 100%;
+		padding: 16px 16px 24px;
+		border-radius: 18px 18px 0 0;
+		background-color: var(--qq-card);
+		box-sizing: border-box;
+	}
+
+	.due-sheet__hd {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+
+	.due-sheet__title {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text-1);
+	}
+
+	.due-sheet__close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.due-sheet__row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 48px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.due-sheet__dot {
+		flex: none;
+		width: 6px;
+		height: 6px;
+		border-radius: 3px;
+		background-color: #ff8d1a;
+	}
+
+	.due-sheet__dot--vote {
+		background-color: #8e54e9;
+	}
+
+	.due-sheet__main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.due-sheet__name {
+		font-size: 13px;
+		color: var(--qq-text-1);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.due-sheet__sub {
+		font-size: 10.5px;
+		color: var(--qq-text-3);
 	}
 
 	.conv__preview--unread {
