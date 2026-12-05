@@ -114,6 +114,41 @@
 		return todos.value
 	})
 
+	/** 「待催」档里这一条还等着催：别人负责 + 没过完 + 已过点 + 还没催过，与顶部胶囊同一套判定 */
+	const urgentOf = (todo: QQGroupTodo) =>
+		filter.value === 'urgent' &&
+		!!todo.assigneeId &&
+		todo.assigneeId !== 'me' &&
+		!todo.joined &&
+		isOverdue(todo.due) &&
+		!(todo.remindMap || {})[todo.assigneeId]
+
+	/** 就地催负责人：催完这条自己就从「待催」档消失，不用回群信息页绕一圈 */
+	function nudgeUrgent(todo: QQGroupTodo) {
+		const userId = todo.assigneeId
+		if (!userId) return
+		const user = findUserOrNull(userId)
+		if (!user) return
+		const out = remindOneMember(
+			convId.value,
+			userId,
+			`「${todo.title}」已经过了截止时间，麻烦尽快收个尾`,
+			`todo:${todo.id}`,
+			'群待办',
+			{ kind: 'todo', itemId: todo.id }
+		)
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('todo', todo.id, userId)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
+
 	// 老待办按移出前人数算；移出后新建的待办按创建时人数算，避免分母永远偏大
 	const baseOf = (todo: QQGroupTodo) =>
 		todo.memberBase || (conv.value?.members || 128) + groupMetaOf(convId.value).removed.length
@@ -579,9 +614,14 @@
 						<text class="todo-card__count">累计 {{ todo.doneCount }} 人完成</text>
 					</view>
 
-					<view class="todo-card__share" @tap.stop="shareToChat(todo)">
-						<tn-icon name="share-triangle" size="12px" color="#12B7F5" />
-						<text>{{ todo.sharedAt ? `再发一次 · ${todo.sharedAt}` : '发到群聊' }}</text>
+					<view class="todo-card__acts">
+						<view v-if="urgentOf(todo)" class="todo-card__nudge" @tap.stop="nudgeUrgent(todo)">
+							<text>催一下</text>
+						</view>
+						<view class="todo-card__share" @tap.stop="shareToChat(todo)">
+							<tn-icon name="share-triangle" size="12px" color="#12B7F5" />
+							<text>{{ todo.sharedAt ? `再发一次 · ${todo.sharedAt}` : '发到群聊' }}</text>
+						</view>
 					</view>
 				</view>
 			</view>
@@ -1124,12 +1164,31 @@
 		color: var(--qq-text-3);
 	}
 
+	.todo-card__acts {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 6px;
+		margin-top: 8px;
+	}
+
+	.todo-card__nudge {
+		display: flex;
+		align-items: center;
+		gap: 3px;
+		height: 24px;
+		padding: 0 9px;
+		border-radius: 12px;
+		background-color: rgba(250, 81, 81, 0.12);
+		font-size: 10px;
+		font-weight: 600;
+		color: #fa5151;
+	}
+
 	.todo-card__share {
 		display: flex;
 		align-items: center;
 		gap: 3px;
-		margin-top: 8px;
-		align-self: flex-end;
 		padding: 3px 8px;
 		border-radius: 10px;
 		background-color: var(--qq-blue-light);
