@@ -43,7 +43,7 @@
 	const todayOf = (conv: QQConversation) =>
 		conv.type === 'group' && !conv.left ? groupTodayDueCount(conv.id) : 0
 
-	type DueItem = { key: string; kind: 'todo' | 'vote'; title: string; due: string }
+	type DueItem = { key: string; kind: 'todo' | 'vote' | 'album'; title: string; due: string }
 	const dueSheet = ref<{ conv: QQConversation; items: DueItem[] } | null>(null)
 
 	/** 点橙标就地摊开今天这几件，省一次「进群 → 找入口」 */
@@ -54,7 +54,10 @@
 		const votes = groupVotesOf(conv.id)
 			.filter((v) => !v.closed && dueToday(v.deadline))
 			.map((v) => ({ key: `v-${v.id}`, kind: 'vote' as const, title: v.title, due: v.deadline }))
-		dueSheet.value = { conv, items: [...todos, ...votes] }
+		const albums = groupAlbumsOf(conv.id)
+			.filter((a) => !!a.due && dueToday(a.due))
+			.map((a) => ({ key: `ga-${a.id}`, kind: 'album' as const, title: a.name, due: a.due as string }))
+		dueSheet.value = { conv, items: [...todos, ...votes, ...albums] }
 	}
 
 	type UrgentItem = {
@@ -141,6 +144,7 @@
 		dueSheet.value = null
 		if (!conv) return
 		if (item.kind === 'todo') goGroupTodo(conv.id)
+		else if (item.kind === 'album') goGroupAlbum(conv.id)
 		else goGroupVote(conv.id)
 	}
 
@@ -633,8 +637,8 @@
 					<view class="due-sheet__main">
 						<text class="due-sheet__name">{{ item.title }}</text>
 						<text class="due-sheet__sub"
-							>{{ item.kind === 'todo' ? '群待办' : '群投票' }} · 截止 {{ item.due
-							}}<text v-if="remainingText(item.due)" class="due-sheet__left"
+							>{{ item.kind === 'todo' ? '群待办' : item.kind === 'album' ? '群相册' : '群投票' }} · 截止
+							{{ item.due }}<text v-if="remainingText(item.due)" class="due-sheet__left"
 								> · {{ remainingText(item.due) }}</text
 							></text
 						>
@@ -906,14 +910,6 @@
 		color: #fa5151;
 	}
 
-	.due-sheet__dot--todo {
-		background-color: #ff8d1a;
-	}
-
-	.due-sheet__dot--album {
-		background-color: #32c48d;
-	}
-
 	.due-mask {
 		position: fixed;
 		left: 50%;
@@ -974,6 +970,14 @@
 
 	.due-sheet__dot--vote {
 		background-color: #8e54e9;
+	}
+
+	.due-sheet__dot--todo {
+		background-color: #ff8d1a;
+	}
+
+	.due-sheet__dot--album {
+		background-color: #32c48d;
 	}
 
 	.due-sheet__main {

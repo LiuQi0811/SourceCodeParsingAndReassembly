@@ -823,11 +823,15 @@ export function groupTodosOf(convId: string): QQGroupTodo[] {
 	return qqStore.groupTodos.filter((t) => t.convId === convId)
 }
 
-/** 某群今天要收尾的件数：还没完成的今天到期待办 + 今天截止的进行中投票（签到单独算，不混进来） */
+/**
+ * 某群今天要收尾的件数：还没完成的今天到期待办 + 今天截止的进行中投票 + 今天截止的相册
+ * （签到单独算，不混进来）
+ */
 export function groupTodayDueCount(convId: string): number {
 	const todos = groupTodosOf(convId).filter((t) => !t.joined && dueToday(t.due)).length
 	const votes = groupVotesOf(convId).filter((v) => !v.closed && dueToday(v.deadline)).length
-	return todos + votes
+	const albums = groupAlbumsOf(convId).filter((a) => !!a.due && dueToday(a.due)).length
+	return todos + votes + albums
 }
 
 /** 某群里「别人负责、已逾期、还没催过」的待办数：消息列表挂在群名后面报个数 */
