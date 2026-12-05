@@ -60,6 +60,8 @@
 	/** 收图截止面板：三档现成文案 + 清除，选完封面色标和压力档立刻跟着变 */
 	const dueShow = ref(false)
 	const dueOptions = ['今天 23:00', '明天 20:00', '周五 18:00']
+	/** 新建相册时就一起定截止，省得建完再点一次 */
+	const newDue = ref('')
 
 	function openDue() {
 		if (readOnly.value) return
@@ -125,6 +127,7 @@
 		if (blocked()) return
 		albumName.value = ''
 		selectedCover.value = coverOptions[0]
+		newDue.value = ''
 		createShow.value = true
 	}
 
@@ -138,11 +141,14 @@
 			uni.showToast({ title: '请填写相册名称', icon: 'none' })
 			return
 		}
-		const album = createGroupAlbum(convId.value, albumName.value, [selectedCover.value])
+		const album = createGroupAlbum(convId.value, albumName.value, [selectedCover.value], newDue.value)
 		if (!album) return
 		activeId.value = album.id
 		createShow.value = false
-		uni.showToast({ title: '相册已创建并已发到群聊', icon: 'none' })
+		uni.showToast({
+			title: newDue.value ? `相册已创建 · 截止 ${newDue.value}` : '相册已创建并已发到群聊',
+			icon: 'none',
+		})
 	}
 
 	/** 谁给这本相册传过照片 */
@@ -736,6 +742,22 @@
 					</view>
 				</view>
 
+				<text class="album-sheet__label">收图截止</text>
+				<view class="album-due__picks">
+					<view class="album-due__pick" :class="{ 'album-due__pick--on': !newDue }" @tap="newDue = ''">
+						<text class="album-due__pick-text">不设</text>
+					</view>
+					<view
+						v-for="opt in dueOptions"
+						:key="opt"
+						class="album-due__pick"
+						:class="{ 'album-due__pick--on': newDue === opt }"
+						@tap="newDue = opt"
+					>
+						<text class="album-due__pick-text">{{ opt }}</text>
+					</view>
+				</view>
+
 				<view class="album-sheet__submit" @tap="saveAlbum">
 					<text>创建相册</text>
 				</view>
@@ -1069,9 +1091,14 @@
 		gap: 6px;
 	}
 
+	/* 标题行现在要同时放标题、张数、截止、发到群聊，名字太长就截断，别把胶囊挤到第二行 */
 	.album-gallery__title {
+		max-width: 140px;
+		overflow: hidden;
 		font-size: 15px;
 		font-weight: 600;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		color: var(--qq-text);
 	}
 
@@ -1244,6 +1271,36 @@
 
 	.album-gallery__due--tomorrow .album-gallery__due-text {
 		color: #4080c8;
+	}
+
+	.album-due__picks {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: 8px;
+	}
+
+	.album-due__pick {
+		display: flex;
+		align-items: center;
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 15px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-due__pick--on {
+		background-color: rgba(50, 196, 141, 0.14);
+	}
+
+	.album-due__pick-text {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.album-due__pick--on .album-due__pick-text {
+		font-weight: 600;
+		color: #32c48d;
 	}
 
 	.album-due__list {

@@ -1225,7 +1225,7 @@ export function closeGroupVote(voteId: string) {
 	return true
 }
 
-export function createGroupAlbum(convId: string, name: string, photos: string[] = []) {
+export function createGroupAlbum(convId: string, name: string, photos: string[] = [], due = '') {
 	const text = name.trim()
 	if (!text) return null
 	const album: QQGroupAlbum = {
@@ -1237,6 +1237,7 @@ export function createGroupAlbum(convId: string, name: string, photos: string[] 
 		createdAt: '刚刚',
 		uploaders: ['me'],
 	}
+	if (due) album.due = due
 	qqStore.groupAlbums.unshift(album)
 	// 发起即落群聊，列表与卡片张数从这里开始联动
 	shareGroupAlbum(convId, album.id)
