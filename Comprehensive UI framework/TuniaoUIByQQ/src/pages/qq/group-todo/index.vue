@@ -32,16 +32,31 @@
 	const todos = computed(() => groupTodosOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
-	const filter = ref<'all' | 'todo' | 'done' | 'mine' | 'assigned' | 'today'>('all')
+	const filter = ref<'all' | 'todo' | 'done' | 'mine' | 'assigned' | 'today' | 'urgent'>('all')
 	const assignedCount = computed(() => todos.value.filter((t) => t.assigneeId === 'me').length)
 	/** 今天就要到点、还没完成的条数：顶部胶囊和橙标共用一套判定 */
 	const todayCount = computed(() => todos.value.filter((t) => !t.joined && dueToday(t.due)).length)
+	/** 别人负责、已过点、还没催过：和消息列表红标、群信息红点同一套判定 */
+	const urgentCount = computed(
+		() =>
+			todos.value.filter(
+				(t) =>
+					!!t.assigneeId &&
+					t.assigneeId !== 'me' &&
+					!t.joined &&
+					isOverdue(t.due) &&
+					!(t.remindMap || {})[t.assigneeId]
+			).length
+	)
 	// 「我负责的」只在真的接手过事项时出现，避免空标签占位
 	const tabs = computed(() => [
 		{ key: 'all', label: '全部' },
 		{ key: 'todo', label: '待完成' },
 		{ key: 'done', label: '已完成' },
 		{ key: 'mine', label: '我发起的' },
+		...(urgentCount.value
+			? [{ key: 'urgent', label: `待催 ${urgentCount.value}`, tone: 'urgent' as const }]
+			: []),
 		...(todayCount.value ? [{ key: 'today', label: `今天到期 ${todayCount.value}` }] : []),
 		...(assignedCount.value ? [{ key: 'assigned', label: `我负责的 ${assignedCount.value}` }] : []),
 	])
@@ -80,6 +95,15 @@
 		if (filter.value === 'mine') return todos.value.filter((t) => t.creatorId === 'me')
 		if (filter.value === 'assigned') return todos.value.filter((t) => t.assigneeId === 'me')
 		if (filter.value === 'today') return todos.value.filter((t) => !t.joined && dueToday(t.due))
+		if (filter.value === 'urgent')
+			return todos.value.filter(
+				(t) =>
+					!!t.assigneeId &&
+					t.assigneeId !== 'me' &&
+					!t.joined &&
+					isOverdue(t.due) &&
+					!(t.remindMap || {})[t.assigneeId]
+			)
 		return todos.value
 	})
 
@@ -444,6 +468,7 @@
 		if (filter.value === 'mine') return '我还没有发起过待办'
 		if (filter.value === 'todo') return '当前没有待完成的待办'
 		if (filter.value === 'today') return '今天没有要到点的待办'
+		if (filter.value === 'urgent') return '没有等着催的件'
 		return '群里还没有待办'
 	})
 </script>
@@ -487,7 +512,10 @@
 				v-for="tab in tabs"
 				:key="tab.key"
 				class="todo-tab"
-				:class="{ 'todo-tab--active': filter === tab.key }"
+				:class="{
+					'todo-tab--active': filter === tab.key,
+					'todo-tab--urgent': tab.tone === 'urgent',
+				}"
 				@tap="selectFilter(tab.key)"
 			>
 				<text class="todo-tab__text">{{ tab.label }}</text>
@@ -890,6 +918,14 @@
 
 	.todo-tab--active {
 		background-color: var(--qq-blue-light);
+	}
+
+	.todo-tab--urgent .todo-tab__text {
+		color: #fa5151;
+	}
+
+	.todo-tab--urgent.todo-tab--active {
+		background-color: rgba(250, 81, 81, 0.1);
 	}
 
 	.todo-tab__text {
