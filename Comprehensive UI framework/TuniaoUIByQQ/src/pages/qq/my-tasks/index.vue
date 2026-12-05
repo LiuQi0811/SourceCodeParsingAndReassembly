@@ -139,21 +139,28 @@
 				key: 'album',
 				label: '群相册',
 				tone: 'green',
-				rows: albums.map((a) => ({
-					key: a.id,
-					title: a.name,
-					sub: `${a.photos.length} 张照片 · ${(a.uploaders || []).length} 人已传`,
-					tag: '相册',
-					tone: 'green' as const,
-					overdue: false,
-					soon: null,
-					nudged: Object.keys(a.remindMap || {}).length,
-					nudges: nudgesOf(a.remindMap),
-					left: '',
-					canNudge: false,
-					pending: 0,
-					go: () => openPage('group-album', `&open=${a.id}`),
-				})),
+				// 过点的相册排前面，和待办、投票同一个顺序
+				rows: [...albums]
+					.sort((a, b) => Number(isOverdue(b.due || '')) - Number(isOverdue(a.due || '')))
+					.map((a) => {
+						const due = a.due || ''
+						const late = !!due && isOverdue(due)
+						return {
+							key: a.id,
+							title: a.name,
+							sub: `${a.photos.length} 张照片 · ${(a.uploaders || []).length} 人已传${due ? ` · 截止 ${due}` : ''}`,
+							tag: '相册',
+							tone: 'green' as const,
+							overdue: late,
+							soon: !due || late ? null : dueToday(due) ? 'today' : dueTomorrow(due) ? 'tomorrow' : null,
+							nudged: Object.keys(a.remindMap || {}).length,
+							nudges: nudgesOf(a.remindMap),
+							left: due ? remainingText(due) : '',
+							canNudge: false,
+							pending: 0,
+							go: () => openPage('group-album', `&open=${a.id}`),
+						}
+					}),
 			})
 		}
 
