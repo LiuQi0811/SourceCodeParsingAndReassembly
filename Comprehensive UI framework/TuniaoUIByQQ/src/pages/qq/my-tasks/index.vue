@@ -371,11 +371,31 @@
 		else if (tab.value === 'today' && !todayTotal.value) tab.value = 'all'
 	}
 	// 深链带档位进来时先落档，再当场校验这一档有没有货：被催空的档位没有「变化」可等，不能只靠计数 watch
+	/** 深链落档后，最急的那条闪一下，免得进来只看到一片列表还得自己找 */
+	const focusKey = ref('')
+	let focusDone = false
+
 	watch(
 		wantedTab,
 		(value) => {
 			tab.value = value
 			healTab()
+		},
+		{ immediate: true }
+	)
+
+	// 列表是异步算出来的：等它第一次有内容再闪，只有带档位深链进来才闪
+	watch(
+		shownGroups,
+		(groupsNow) => {
+			if (focusDone || wantedTab.value === 'all') return
+			const first = groupsNow[0]?.rows[0]
+			if (!first) return
+			focusDone = true
+			focusKey.value = first.key
+			setTimeout(() => {
+				focusKey.value = ''
+			}, 2400)
 		},
 		{ immediate: true }
 	)
@@ -449,6 +469,7 @@
 				v-for="row in section.rows"
 				:key="row.key"
 				class="tasks-row"
+				:class="{ 'tasks-row--focus': row.key === focusKey }"
 				@tap="row.go"
 			>
 				<view class="tasks-row__tag" :class="'tasks-row__tag--' + row.tone">
@@ -727,6 +748,25 @@
 		margin-left: auto;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.tasks-row--focus {
+		animation: tasks-row-focus 2.4s ease-out both;
+	}
+
+	@keyframes tasks-row-focus {
+		0% {
+			background-color: rgba(255, 143, 26, 0.16);
+			box-shadow: inset 3px 0 0 #ff8f1a;
+		}
+		70% {
+			background-color: rgba(255, 143, 26, 0.12);
+			box-shadow: inset 3px 0 0 #ff8f1a;
+		}
+		100% {
+			background-color: transparent;
+			box-shadow: inset 3px 0 0 rgba(255, 143, 26, 0);
+		}
 	}
 
 	.tasks-row {
