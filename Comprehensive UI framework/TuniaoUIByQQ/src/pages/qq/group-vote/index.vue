@@ -152,6 +152,13 @@
 	/** 单选投票，票数即已投票人数（上限为群人数） */
 	const votedCountOf = (vote: QQGroupVote) => Math.min(baseOf(vote), totalOf(vote))
 	const pendingCountOf = (vote: QQGroupVote) => Math.max(0, baseOf(vote) - votedCountOf(vote))
+	/** 全员投过了：票数已经追平群人数 */
+	const votedAllOf = (vote: QQGroupVote) => pendingCountOf(vote) === 0
+	/** 卡片行尾的参与入口：全员投完就改口，不再报「还差 0 人」 */
+	const partLabelOf = (vote: QQGroupVote) =>
+		votedAllOf(vote)
+			? `全员已投 ${votedCountOf(vote)} 人`
+			: `已投 ${votedCountOf(vote)} / ${baseOf(vote)} · 还差 ${pendingCountOf(vote)} 人`
 
 	/** 档案里的按钮：直接催这一次，催完收起档案 */
 	function remindFromCard() {
@@ -311,6 +318,14 @@
 		return user.id === 'me' ? '我' : ''
 	}
 
+	/** 票数追平后「未投票」档就没了，停在那一档会空白，回落到已投票 */
+	watch(
+		() => (partVote.value ? votedAllOf(partVote.value) : false),
+		(all) => {
+			if (all) partTab.value = 'voted'
+		},
+	)
+
 	function openPart(vote: QQGroupVote) {
 		partVote.value = vote
 		logOpen.value = false
@@ -338,6 +353,7 @@
 
 	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
 	function footerLabel() {
+		if (partVote.value && votedAllOf(partVote.value)) return '全员都投过了，不用再催'
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'vote', partVote.value?.id || '')
@@ -356,6 +372,7 @@
 	/** 卡片行尾「催一下」：过点或今天截止、还有人能催就出，一轮催满 5 人后变「再催 5 人」 */
 	const canNudgeVote = (vote: QQGroupVote) =>
 		!vote.closed &&
+		!votedAllOf(vote) &&
 		(isOverdue(vote.deadline) || dueToday(vote.deadline)) &&
 		votePendingOf(vote) > 0
 
@@ -449,6 +466,10 @@
 		if (blocked()) return
 		const vote = partVote.value
 		if (!vote) return
+		if (votedAllOf(vote)) {
+			uni.showToast({ title: '全员都投过了', icon: 'none' })
+			return
+		}
 		const count = remindVoteMembers(convId.value, vote.id)
 		if (!count) {
 			uni.showToast({ title: partPendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未投票成员', icon: 'none' })
@@ -619,8 +640,12 @@
 					<text class="vote-card__sep">·</text>
 					<text class="vote-card__meta-text">累计 {{ totalOf(vote) }} 票</text>
 					<text v-if="vote.myVote" class="vote-card__voted">已投票</text>
-					<text class="vote-card__part" @tap.stop="openPart(vote)">
-						已投 {{ votedCountOf(vote) }} / {{ baseOf(vote) }} ›
+					<text
+						class="vote-card__part"
+						:class="{ 'vote-card__part--done': votedAllOf(vote) }"
+						@tap.stop="openPart(vote)"
+					>
+						{{ partLabelOf(vote) }} ›
 					</text>
 				</view>
 
@@ -658,7 +683,7 @@
 					</text>
 					<view class="vote-card__actions">
 						<view
-							v-if="!vote.closed && voteNudgeTrail(vote)"
+							v-if="!vote.closed && !votedAllOf(vote) && voteNudgeTrail(vote)"
 							class="vote-card__trail"
 							@tap.stop="openVoteTrail(vote)"
 						>
@@ -715,13 +740,19 @@
 			:title="'投票参与情况'"
 			:subtitle="
 				partVote
-					? `已投票 ${votedCountOf(partVote)} 人 · 未投票 ${pendingCountOf(partVote)} 人`
+					? votedAllOf(partVote)
+						? `${votedCountOf(partVote)} 人全部投过了，结果可以定了`
+						: `已投票 ${votedCountOf(partVote)} 人 · 还差 ${pendingCountOf(partVote)} 人`
 					: ''
 			"
-			:tabs="[
-				{ key: 'voted', label: `已投票 ${partVote ? votedCountOf(partVote) : 0}` },
-				{ key: 'pending', label: `未投票 ${partVote ? pendingCountOf(partVote) : 0}` },
-			]"
+			:tabs="
+				partVote && votedAllOf(partVote)
+					? [{ key: 'voted', label: `已投票 ${votedCountOf(partVote)}` }]
+					: [
+							{ key: 'voted', label: `已投票 ${partVote ? votedCountOf(partVote) : 0}` },
+							{ key: 'pending', label: `未投票 ${partVote ? pendingCountOf(partVote) : 0}` },
+						]
+			"
 			:active-tab="partTab"
 			:members="partTab === 'voted' ? partVotedMembers : partPendingMembers"
 			:state-text="partTab === 'voted' ? '已投票' : '未投票'"
@@ -1635,6 +1666,10 @@
 		margin-left: auto;
 		font-size: 10px;
 		color: #12b7f5;
+	}
+
+	.vote-card__part--done {
+		color: #32c48d;
 	}
 
 	.vote-part__name {
