@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		assignGroupVote,
@@ -87,13 +87,29 @@
 		activeVotes.value.filter((v) => !isOverdue(v.deadline) && dueToday(v.deadline))
 	)
 	// 「我负责的」只有接手过投票才出现，避免空标签；超时 / 今天截止只在有货时出现
-	const tabs = computed(() => [
-		{ key: 'active', label: '进行中' },
-		...(lateVotes.value.length ? [{ key: 'late', label: '已超时' }] : []),
-		...(todayVotes.value.length ? [{ key: 'today', label: '今天截止' }] : []),
-		{ key: 'closed', label: '已结束' },
-		...(assignedVotes.value.length ? [{ key: 'assigned', label: '我负责的' }] : []),
-	])
+	// 和群待办同一套收放：「进行中」有货才站，全结束了就让位给「已结束」；其余 0 件不占位
+	const tabs = computed(() => {
+		const active = activeVotes.value.length
+		const closed = closedVotes.value.length
+		return [
+			...(active || !closed ? [{ key: 'active', label: '进行中' }] : []),
+			...(lateVotes.value.length ? [{ key: 'late', label: '已超时' }] : []),
+			...(todayVotes.value.length ? [{ key: 'today', label: '今天截止' }] : []),
+			...(closed ? [{ key: 'closed', label: '已结束' }] : []),
+			...(assignedVotes.value.length ? [{ key: 'assigned', label: '我负责的' }] : []),
+		]
+	})
+
+	// 当前档位被清空（比如最后一个进行中投票结束）就自动挪回一个还在的档
+	// immediate：进来时就可能没有「进行中」（全结束了 / 从群信息带 tab 进来落到空档）
+	watch(
+		tabs,
+		(list) => {
+			if (list.some((t) => t.key === tab.value)) return
+			tab.value = (list[0]?.key || 'active') as typeof tab.value
+		},
+		{ immediate: true }
+	)
 	const countOf = (key: string) => {
 		if (key === 'late') return lateVotes.value.length
 		if (key === 'today') return todayVotes.value.length
