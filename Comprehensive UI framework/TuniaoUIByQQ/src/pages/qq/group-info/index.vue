@@ -106,7 +106,7 @@
 			chips.push({
 				key: 'todo-today',
 				kind: 'today',
-				text: `待办 ${todoToday.value} 项今天到期`,
+				text: `待办 ${todoToday.value} 项今天截止`,
 				go: () => goGroupTodo(convId.value, 'today')
 			})
 		}
@@ -153,7 +153,7 @@
 	)
 	const todoSub = computed(() => {
 		if (todoAlert.value === 'late') return `${todoLate.value} 项已超时`
-		if (todoAlert.value === 'today') return `${todoToday.value} 项今天到期`
+		if (todoAlert.value === 'today') return `${todoToday.value} 项今天截止`
 		return `${todoPending.value} 项待完成`
 	})
 	const voteActive = computed(() => groupVotesOf(convId.value).filter((v) => !v.closed).length)

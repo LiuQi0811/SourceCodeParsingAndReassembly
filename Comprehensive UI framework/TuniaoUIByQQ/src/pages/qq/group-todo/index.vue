@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, nextTick, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		addGroupTodo,
@@ -49,18 +49,24 @@
 			).length
 	)
 	// 「我负责的」只在真的接手过事项时出现，避免空标签占位
+	// 数字统一拆成胶囊右侧的小徽标，和群投票那排 tab 同一做法
+	const countOf = (key: string) => {
+		if (key === 'all') return todos.value.length
+		if (key === 'todo') return todos.value.filter((t) => !t.joined).length
+		if (key === 'done') return doneCount.value
+		if (key === 'mine') return mineCount.value
+		if (key === 'urgent') return urgentCount.value
+		if (key === 'today') return todayCount.value
+		return assignedCount.value
+	}
 	const tabs = computed(() => [
 		{ key: 'all', label: '全部' },
 		{ key: 'todo', label: '待完成' },
 		{ key: 'done', label: '已完成' },
 		{ key: 'mine', label: '我发起的' },
-		...(urgentCount.value
-			? [{ key: 'urgent', label: `待催 ${urgentCount.value}`, tone: 'urgent' as const }]
-			: []),
-		...(todayCount.value
-			? [{ key: 'today', label: `今天到期 ${todayCount.value}`, tone: 'today' as const }]
-			: []),
-		...(assignedCount.value ? [{ key: 'assigned', label: `我负责的 ${assignedCount.value}` }] : []),
+		...(urgentCount.value ? [{ key: 'urgent', label: '待催', tone: 'urgent' as const }] : []),
+		...(todayCount.value ? [{ key: 'today', label: '今天截止', tone: 'today' as const }] : []),
+		...(assignedCount.value ? [{ key: 'assigned', label: '我负责的' }] : []),
 	])
 	const createShow = ref(false)
 	const todoAction = ref<QQGroupTodo | null>(null)
@@ -435,8 +441,28 @@
 
 	const creatorName = (id: string) => (id === 'me' ? '我' : findUser(id).name)
 
+	const tabsWrap = ref<any>(null)
+	/** 标签条是横滑的：切到靠后的档位时把它推到可见区，别只露半枚胶囊 */
+	function revealTab(key: string) {
+		nextTick(() => {
+			const wrap = (tabsWrap.value && (tabsWrap.value.$el || tabsWrap.value)) as HTMLElement | null
+			if (!wrap || typeof wrap.querySelector !== 'function') return
+			const nodes = Array.from(wrap.querySelectorAll('.todo-tab')) as HTMLElement[]
+			// 渲染顺序与 tabs 数组一一对应，按下标取，不靠文案匹配
+			const idx = tabs.value.findIndex((t) => t.key === key)
+			const el = idx >= 0 ? nodes[idx] : null
+			if (!el) return
+			const left = el.offsetLeft - 12
+			const right = left + el.offsetWidth + 12
+			if (right > wrap.scrollLeft + wrap.clientWidth || left < wrap.scrollLeft) {
+				wrap.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
+			}
+		})
+	}
+
 	function selectFilter(key: string) {
 		filter.value = key as typeof filter.value
+		revealTab(key)
 	}
 
 	function toggle(todo: QQGroupTodo) {
@@ -548,7 +574,7 @@
 		</view>
 
 		<!-- 筛选 -->
-		<view class="todo-tabs">
+		<view ref="tabsWrap" class="todo-tabs">
 			<view
 				v-for="tab in tabs"
 				:key="tab.key"
@@ -561,6 +587,7 @@
 				@tap="selectFilter(tab.key)"
 			>
 				<text class="todo-tab__text">{{ tab.label }}</text>
+				<text class="todo-tab__count">{{ countOf(tab.key) }}</text>
 			</view>
 		</view>
 
@@ -600,10 +627,10 @@
 						<text class="todo-card__due">截止 {{ todo.due }}</text>
 						<text v-if="overdueTagOf(todo)" class="todo-card__overdue">{{ overdueTagOf(todo) }}</text>
 						<text v-else-if="todayDueOf(todo)" class="todo-card__overdue todo-card__overdue--today"
-							>今天到期</text
+							>今天截止</text
 						>
 						<text v-else-if="tomorrowDueOf(todo)" class="todo-card__overdue todo-card__overdue--tomorrow"
-							>明天到期</text
+							>明天截止</text
 						>
 					</view>
 					<view class="todo-card__progress-row">
@@ -978,6 +1005,43 @@
 	.todo-tab__text {
 		font-size: 11.5px;
 		color: var(--qq-text-3);
+	}
+
+	.todo-tab__count {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 15px;
+		height: 15px;
+		margin-left: 4px;
+		padding: 0 4px;
+		border-radius: 7.5px;
+		background-color: rgba(154, 160, 168, 0.14);
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.todo-tab--active .todo-tab__count {
+		background-color: rgba(18, 183, 245, 0.14);
+		color: #12b7f5;
+	}
+
+	.todo-tab--urgent .todo-tab__count {
+		color: #fa5151;
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.todo-tab--urgent.todo-tab--active .todo-tab__count {
+		color: #fa5151;
+	}
+
+	.todo-tab--today .todo-tab__count {
+		color: #ff8d1a;
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.todo-tab--today.todo-tab--active .todo-tab__count {
+		color: #ff8d1a;
 	}
 
 	.todo-tab--active .todo-tab__text {

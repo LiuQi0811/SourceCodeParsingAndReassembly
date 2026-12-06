@@ -327,7 +327,7 @@
 		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
 		if (todayTotal.value) {
 			const tail = nearestLeft.value ? `，最近一件${nearestLeft.value}` : '，别拖到晚上'
-			return `${name} · 今天有 ${todayTotal.value} 件事到期${tail}`
+			return `${name} · 今天有 ${todayTotal.value} 件要截止${tail}`
 		}
 		return `${name} · 催办时你会排在 @ 列表第一位`
 	})
@@ -371,7 +371,7 @@
 				:class="{ 'tasks-tab--on': tab === 'today' }"
 				@tap="tab = 'today'"
 			>
-				<text class="tasks-tab__text">今天到期 {{ todayTotal }}</text>
+				<text class="tasks-tab__text">今天截止 {{ todayTotal }}</text>
 			</view>
 		</view>
 
@@ -398,7 +398,7 @@
 							>已催 {{ row.nudged }} 人</text
 						>
 						<text v-if="row.soon" class="tasks-row__soon" :class="`tasks-row__soon--${row.soon}`">
-							{{ row.soon === 'today' ? '今天到期' : '明天到期' }}
+							{{ row.soon === 'today' ? '今天截止' : '明天截止' }}
 						</text>
 					</view>
 					<view class="tasks-row__sub">
