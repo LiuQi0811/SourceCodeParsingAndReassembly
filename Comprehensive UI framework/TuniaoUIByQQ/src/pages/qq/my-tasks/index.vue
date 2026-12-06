@@ -9,6 +9,8 @@
 		groupTodosOf,
 		groupRosterOf,
 		groupVotesOf,
+		groupMetaOf,
+		todoAllDone,
 		remindAlbumPendingCount,
 		albumAllUploaded,
 		remindAlbumUploaders,
@@ -32,6 +34,10 @@
 	})
 
 	const conv = computed(() => findConversation(convId.value))
+	/** 四类事的公共分母：当前人数 + 已移出成员，和群待办 / 群投票 / 群相册页面同口径 */
+	const baseOfConv = computed(() => (conv.value?.members || 128) + groupMetaOf(convId.value).removed.length)
+	/** 还差几个人：不足 0 就按 0 算，别报负数 */
+	const restOf = (base: number, done: number) => Math.max(0, base - done)
 
 	interface TaskRow {
 		key: string
@@ -52,8 +58,10 @@
 		canNudge: boolean
 		/** 这条事还能催多少人（没完成、也不在冷却里），面板按钮上顺手报数 */
 		pending: number
-		/** 相册收齐了：不再有截止压力，行尾换一枚绿色「已收齐」 */
+		/** 相册收齐 / 待办全员完工：不再有截止压力，标题后换一枚绿标 */
 		done?: boolean
+		/** 绿标文案：相册「已收齐」、待办「已完工」 */
+		doneText?: string
 		go: () => void
 	}
 
@@ -93,14 +101,27 @@
 					.map((t) => ({
 						key: t.id,
 						title: t.title,
-						sub: `${t.doneCount}/${t.memberBase || conv.value?.members || 0} 已完成 · ${t.due}`,
+						sub: (() => {
+							const base = t.memberBase || conv.value?.members || 0
+							return todoAllDone(t)
+								? `${base} 人全部完成`
+								: `${t.doneCount} 人完成 · 还差 ${restOf(base, t.doneCount)} 人`
+						})(),
 						tag: '待办',
 						tone: 'blue' as const,
-						overdue: isOverdue(t.due),
-						soon: isOverdue(t.due) ? null : dueToday(t.due) ? 'today' : dueTomorrow(t.due) ? 'tomorrow' : null,
+						overdue: !todoAllDone(t) && isOverdue(t.due),
+						soon: todoAllDone(t) || isOverdue(t.due)
+							? null
+							: dueToday(t.due)
+								? 'today'
+								: dueTomorrow(t.due)
+									? 'tomorrow'
+									: null,
+						done: todoAllDone(t),
+						doneText: '已完工',
 						nudged: Object.keys(t.remindMap || {}).length,
 						nudges: nudgesOf(t.remindMap),
-						left: remainingText(t.due),
+						left: todoAllDone(t) ? '' : remainingText(t.due),
 						// 全员做完 / 都在 10 分钟冷却里就别再摆「催一下」了，按钮点了也只会回一句没人可催
 						canNudge:
 							(isOverdue(t.due) || dueToday(t.due)) &&
@@ -124,20 +145,26 @@
 						return {
 							key: v.id,
 							title: v.title,
-							sub: `${total} 人已投 · ${v.deadline}`,
+							sub:
+								restOf(baseOfConv.value, total) === 0
+									? `${baseOfConv.value} 人全部投过`
+									: `${total} 人已投 · 还差 ${restOf(baseOfConv.value, total)} 人`,
 							tag: '投票',
 							tone: 'purple' as const,
-							overdue: isOverdue(v.deadline),
-							soon: isOverdue(v.deadline)
-								? null
-								: dueToday(v.deadline)
-									? 'today'
-									: dueTomorrow(v.deadline)
-										? 'tomorrow'
-										: null,
+							// 全员投完了就别再标「超时未催」，那是在催一个已经不存在的缺口
+							overdue: restOf(baseOfConv.value, total) > 0 && isOverdue(v.deadline),
+							soon:
+								restOf(baseOfConv.value, total) === 0 || isOverdue(v.deadline)
+									? null
+									: dueToday(v.deadline)
+										? 'today'
+										: dueTomorrow(v.deadline)
+											? 'tomorrow'
+											: null,
 							nudged: Object.keys(v.remindMap || {}).length,
 							nudges: nudgesOf(v.remindMap),
-							left: remainingText(v.deadline),
+							// 全员投完了就没什么可倒计时的了，再挂「已超时」会和副标题打架
+							left: restOf(baseOfConv.value, total) === 0 ? '' : remainingText(v.deadline),
 							canNudge: false,
 							pending: 0,
 							go: () => openPage('group-vote', `&open=${v.id}`),
@@ -163,7 +190,7 @@
 							title: a.name,
 							sub: albumAllUploaded(a)
 								? `${a.photos.length} 张照片 · 全员已传`
-								: `${a.photos.length} 张照片 · ${(a.uploaders || []).length} 人已传${due ? ` · 截止 ${due}` : ''}`,
+								: `${a.photos.length} 张照片 · 还差 ${restOf(baseOfConv.value, (a.uploaders || []).length)} 人`,
 							tag: '相册',
 							tone: 'green' as const,
 							overdue: !albumAllUploaded(a) && late,
@@ -197,7 +224,11 @@
 					{
 						key: 'checkin',
 						title: '今天还没来签到的人',
-						sub: `今日 ${groupCheckinTodayCount(convId.value)} 人已签`,
+						sub: (() => {
+							const done = groupCheckinTodayCount(convId.value)
+							const rest = restOf(baseOfConv.value, done)
+							return rest === 0 ? `今日 ${done} 人全签到了` : `今日 ${done} 人已签 · 还差 ${rest} 人`
+						})(),
 						tag: '签到',
 						tone: 'orange' as const,
 						overdue: false,
@@ -412,7 +443,7 @@
 				<view class="tasks-row__main">
 					<view class="tasks-row__title-row">
 						<text class="tasks-row__title">{{ row.title }}</text>
-						<text v-if="row.done" class="tasks-row__soon tasks-row__soon--done">已收齐</text>
+						<text v-if="row.done" class="tasks-row__soon tasks-row__soon--done">{{ row.doneText || '已收齐' }}</text>
 						<text v-else-if="row.overdue" class="tasks-row__overdue">{{ row.nudged ? '已超时' : '超时未催' }}</text>
 						<text v-if="row.nudged" class="tasks-row__nudged" @tap.stop="openNudges(row)"
 							>已催 {{ row.nudged }} 人</text
