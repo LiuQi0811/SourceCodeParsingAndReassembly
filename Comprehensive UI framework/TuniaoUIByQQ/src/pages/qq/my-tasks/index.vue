@@ -62,6 +62,8 @@
 		done?: boolean
 		/** 绿标文案：相册「已收齐」、待办「已完工」 */
 		doneText?: string
+		/** 这一条还差几个人（已收尾为 0），组头「最紧还差 N 人」用它 */
+		rest: number
 		go: () => void
 	}
 
@@ -119,6 +121,7 @@
 									: null,
 						done: todoAllDone(t),
 						doneText: '已完工',
+						rest: restOf(t.memberBase || conv.value?.members || 0, t.doneCount),
 						nudged: Object.keys(t.remindMap || {}).length,
 						nudges: nudgesOf(t.remindMap),
 						left: todoAllDone(t) ? '' : remainingText(t.due),
@@ -167,6 +170,7 @@
 							left: restOf(baseOfConv.value, total) === 0 ? '' : remainingText(v.deadline),
 							canNudge: false,
 							pending: 0,
+							rest: restOf(baseOfConv.value, total),
 							go: () => openPage('group-vote', `&open=${v.id}`),
 						}
 					}),
@@ -209,6 +213,7 @@
 								(late || (!!due && dueToday(due))) &&
 								remindAlbumPendingCount(convId.value, a.id) > 0,
 							pending: remindAlbumPendingCount(convId.value, a.id),
+							rest: restOf(baseOfConv.value, (a.uploaders || []).length),
 							go: () => openPage('group-album', `&open=${a.id}`),
 						}
 					}),
@@ -238,13 +243,18 @@
 						left: '',
 						canNudge: false,
 						pending: 0,
+						rest: restOf(baseOfConv.value, groupCheckinTodayCount(convId.value)),
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
 				],
 			})
 		}
 
-		return sections
+		// 组头补一句最紧的缺口：按组内行的顺序取第一条还没收尾的
+		return sections.map((section) => ({
+			...section,
+			gap: section.rows.find((row) => row.rest > 0)?.rest || 0,
+		}))
 	})
 
 	/** 我负责的件超时 / 今天到期时，就地 @ 还没完成的成员（一次最多 5 人） */
@@ -428,6 +438,10 @@
 		<view v-for="section in shownGroups" :key="section.key" class="tasks-group">
 			<view class="tasks-group__head">
 				<text class="tasks-group__label">{{ section.label }}</text>
+				<!-- 只有一行时行内已经在报缺口，组头再说一遍是废话 -->
+				<text v-if="section.rows.length > 1 && section.gap" class="tasks-group__gap"
+					>最紧还差 {{ section.gap }} 人</text
+				>
 				<text v-if="urgentCount(section)" class="tasks-group__urgent">{{ urgentCount(section) }} 项超时未催</text>
 				<text class="tasks-group__count">{{ section.rows.length }} 项</text>
 			</view>
@@ -689,10 +703,20 @@
 		color: var(--qq-text);
 	}
 
+	.tasks-group__gap {
+		margin-left: 6px;
+		font-size: 10px;
+		color: #ff8f1a;
+	}
+
 	.tasks-group__urgent {
 		margin-left: auto;
 		font-size: 10px;
 		color: #fa5151;
+	}
+
+	.tasks-group__gap + .tasks-group__urgent {
+		margin-left: auto;
 	}
 
 	.tasks-group__urgent + .tasks-group__count {
