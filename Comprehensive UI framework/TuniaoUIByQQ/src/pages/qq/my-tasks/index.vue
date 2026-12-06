@@ -10,6 +10,7 @@
 		groupRosterOf,
 		groupVotesOf,
 		remindAlbumPendingCount,
+		albumAllUploaded,
 		remindAlbumUploaders,
 		remindTodoMembers,
 		remindTodoPendingCount,
@@ -51,6 +52,8 @@
 		canNudge: boolean
 		/** 这条事还能催多少人（没完成、也不在冷却里），面板按钮上顺手报数 */
 		pending: number
+		/** 相册收齐了：不再有截止压力，行尾换一枚绿色「已收齐」 */
+		done?: boolean
 		go: () => void
 	}
 
@@ -158,14 +161,23 @@
 						return {
 							key: a.id,
 							title: a.name,
-							sub: `${a.photos.length} 张照片 · ${(a.uploaders || []).length} 人已传${due ? ` · 截止 ${due}` : ''}`,
+							sub: albumAllUploaded(a)
+								? `${a.photos.length} 张照片 · 全员已传`
+								: `${a.photos.length} 张照片 · ${(a.uploaders || []).length} 人已传${due ? ` · 截止 ${due}` : ''}`,
 							tag: '相册',
 							tone: 'green' as const,
-							overdue: late,
-							soon: !due || late ? null : dueToday(due) ? 'today' : dueTomorrow(due) ? 'tomorrow' : null,
+							overdue: !albumAllUploaded(a) && late,
+							soon: albumAllUploaded(a) || !due || late
+								? null
+								: dueToday(due)
+									? 'today'
+									: dueTomorrow(due)
+										? 'tomorrow'
+										: null,
+							done: albumAllUploaded(a),
 							nudged: Object.keys(a.remindMap || {}).length,
 							nudges: nudgesOf(a.remindMap),
-							left: due ? remainingText(due) : '',
+							left: albumAllUploaded(a) || !due ? '' : remainingText(due),
 							canNudge:
 								(late || (!!due && dueToday(due))) &&
 								remindAlbumPendingCount(convId.value, a.id) > 0,
@@ -400,7 +412,8 @@
 				<view class="tasks-row__main">
 					<view class="tasks-row__title-row">
 						<text class="tasks-row__title">{{ row.title }}</text>
-						<text v-if="row.overdue" class="tasks-row__overdue">{{ row.nudged ? '已超时' : '超时未催' }}</text>
+						<text v-if="row.done" class="tasks-row__soon tasks-row__soon--done">已收齐</text>
+						<text v-else-if="row.overdue" class="tasks-row__overdue">{{ row.nudged ? '已超时' : '超时未催' }}</text>
 						<text v-if="row.nudged" class="tasks-row__nudged" @tap.stop="openNudges(row)"
 							>已催 {{ row.nudged }} 人</text
 						>
@@ -742,6 +755,11 @@
 	.tasks-row__soon--tomorrow {
 		color: rgb(64, 128, 200);
 		background-color: rgba(64, 128, 200, 0.12);
+	}
+
+	.tasks-row__soon--done {
+		color: rgb(50, 196, 141);
+		background-color: rgba(50, 196, 141, 0.12);
 	}
 
 	.tasks-row__nudged {

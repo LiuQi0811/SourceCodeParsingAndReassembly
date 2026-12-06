@@ -1100,6 +1100,15 @@ export function albumWaitsMe(album: QQGroupAlbum): boolean {
 	return !(album.uploaders || []).includes('me')
 }
 
+/** 除我之外的人都传过了：这本相册已经收齐，截止压力不再成立 */
+export function albumAllUploaded(album: QQGroupAlbum): boolean {
+	const conv = findConversation(album.convId)
+	if (!conv || conv.type !== 'group') return false
+	const uploaded = new Set(album.uploaders || [])
+	const rest = groupRosterOf(album.convId).filter((user) => user.id !== 'me')
+	return rest.length > 0 && rest.every((user) => uploaded.has(user.id))
+}
+
 export function createGroupVote(
 	convId: string,
 	title: string,

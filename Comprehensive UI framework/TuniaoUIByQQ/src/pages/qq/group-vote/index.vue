@@ -658,7 +658,7 @@
 					</text>
 					<view class="vote-card__actions">
 						<view
-							v-if="voteNudgeTrail(vote)"
+							v-if="!vote.closed && voteNudgeTrail(vote)"
 							class="vote-card__trail"
 							@tap.stop="openVoteTrail(vote)"
 						>

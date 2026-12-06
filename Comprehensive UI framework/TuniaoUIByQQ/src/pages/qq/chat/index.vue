@@ -13,6 +13,7 @@
 		forwardMergedMessages,
 		getMessages,
 		groupAlbumsOf,
+		albumAllUploaded,
 		groupMetaOf,
 		groupTodosOf,
 		groupVotesOf,
@@ -125,7 +126,7 @@
 	const forwardTargetCount = computed(() => forwardTargetIds.value.length)
 	const cleanConfirmOpen = ref(false)
 	/** 聊天里转发的待办 / 投票卡片：右上角跟列表页同一套四档色，用实体当前状态算，不看发卡片那一刻 */
-	const cardDueTagOf = (card: any): '' | 'm-late' | 'm-today' | 'm-tomorrow' => {
+	const cardDueTagOf = (card: any): '' | 'm-late' | 'm-today' | 'm-tomorrow' | 'm-done' => {
 		if (!card || card.deleted) return ''
 		const convIdNow = conv.value?.id || ''
 		if (card.kind === 'todo') {
@@ -146,7 +147,10 @@
 		}
 		if (card.kind === 'group-album') {
 			const album = groupAlbumsOf(convIdNow).find((a) => a.id === card.albumId)
-			if (!album || !album.due) return ''
+			if (!album) return ''
+			// 除我之外全员都传过了：压力清零，换成「已收齐」，别继续挂红橙
+			if (albumAllUploaded(album)) return 'm-done'
+			if (!album.due) return ''
 			if ((album.uploaders || []).includes('me')) return ''
 			if (isOverdue(album.due)) return 'm-late'
 			if (dueToday(album.due)) return 'm-today'
@@ -157,7 +161,15 @@
 	}
 	const cardDueTagText = (card: any) => {
 		const kind = cardDueTagOf(card)
-		return kind === 'm-late' ? '已超时' : kind === 'm-today' ? '今天截止' : kind === 'm-tomorrow' ? '明天截止' : ''
+		return kind === 'm-late'
+			? '已超时'
+			: kind === 'm-today'
+				? '今天截止'
+				: kind === 'm-tomorrow'
+					? '明天截止'
+					: kind === 'm-done'
+						? '已收齐'
+						: ''
 	}
 
 	const deletedCardCount = computed(
@@ -2861,6 +2873,12 @@
 	.gc-due--m-tomorrow {
 		background-color: rgba(64, 128, 200, 0.12);
 		color: #4080c8;
+	}
+
+	/* 收齐是好事，用相册主线的绿，别跟压力档抢红橙 */
+	.gc-due--m-done {
+		background-color: rgba(50, 196, 141, 0.12);
+		color: #32c48d;
 	}
 
 	.chat-group-card:active {

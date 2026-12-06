@@ -17,6 +17,7 @@
 	remindSummary,
 	setGroupAlbumDue,
 	shareGroupAlbum,
+	albumAllUploaded,
 } from '@/qq/store'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
@@ -38,14 +39,16 @@
 		return ''
 	}
 
-	/** 相册封面右上角那枚截止标：超时红、今天橙、明天蓝，没填截止就不出 */
-	const albumDueTagOf = (album: QQGroupAlbum) => dueToneOf(album.due)
+	/** 相册封面右上角那枚截止标：超时红、今天橙、明天蓝，全员传完就变绿「收齐」，没填截止就不出 */
+	const albumDueTagOf = (album: QQGroupAlbum) =>
+		albumAllUploaded(album) ? 'done' : dueToneOf(album.due)
 
 	const albumDueText = (album: QQGroupAlbum) => {
 		const tag = albumDueTagOf(album)
 		if (tag === 'late') return '超时'
 		if (tag === 'today') return '今天'
 		if (tag === 'tomorrow') return '明天'
+		if (tag === 'done') return '收齐'
 		return ''
 	}
 	const activeId = ref('')
@@ -237,9 +240,14 @@
 	/** 只看我负责的相册：和待办、投票的「我负责的」同一口径 */
 	const mineAlbums = computed(() => albums.value.filter((a) => a.assigneeId === 'me'))
 	/** 收照片已经过点的相册、今天要收的相册：和群信息格子、封面标同一套判定 */
-	const lateAlbums = computed(() => albums.value.filter((a) => !!a.due && isOverdue(a.due)))
-	const todayAlbums = computed(
-		() => albums.value.filter((a) => !!a.due && !isOverdue(a.due) && dueToday(a.due))
+	// 全员传完的相册已经收尾，不再占「已超时 / 今天截止」两档的名额
+	const lateAlbums = computed(() =>
+		albums.value.filter((a) => !!a.due && isOverdue(a.due) && !albumAllUploaded(a))
+	)
+	const todayAlbums = computed(() =>
+		albums.value.filter(
+			(a) => !!a.due && !isOverdue(a.due) && dueToday(a.due) && !albumAllUploaded(a)
+		)
 	)
 	type AlbumFilter = 'all' | 'mine' | 'late' | 'today'
 	const albumFilter = ref<AlbumFilter>('all')
@@ -535,7 +543,7 @@
 					<text class="album-gallery__count">{{ active.photos.length }} 张照片</text>
 					<view
 						class="album-gallery__due"
-						:class="`album-gallery__due--${dueToneOf(active.due) || 'none'}`"
+						:class="`album-gallery__due--${albumAllUploaded(active) ? 'done' : dueToneOf(active.due) || 'none'}`"
 						@tap.stop="openDue"
 					>
 						<text class="album-gallery__due-text">{{
@@ -1002,6 +1010,10 @@
 		background-color: rgba(64, 128, 200, 0.92);
 	}
 
+	.album-card__due--done {
+		background-color: rgba(50, 196, 141, 0.92);
+	}
+
 	.album-card {
 		position: relative;
 		flex-shrink: 0;
@@ -1278,6 +1290,14 @@
 
 	.album-gallery__due--tomorrow .album-gallery__due-text {
 		color: #4080c8;
+	}
+
+	.album-gallery__due--done {
+		background-color: rgba(50, 196, 141, 0.12);
+	}
+
+	.album-gallery__due--done .album-gallery__due-text {
+		color: #32c48d;
 	}
 
 	.album-due__picks {
