@@ -251,6 +251,13 @@
 	})
 	/** 全员都勾完了：卡片换一枚绿标，红橙蓝的压力档让位 */
 	const doneTagOf = (todo: QQGroupTodo) => todoAllDone(todo)
+	/** 进度行：报「还差几个人」比只报「累计几人完成」更知道离收尾多远 */
+	const doneLineOf = (todo: QQGroupTodo) => {
+		if (todoAllDone(todo)) return `${todo.doneCount} 人全部完成`
+		const base = todo.memberBase || conv.value?.members || 0
+		const rest = Math.max(0, base - todo.doneCount)
+		return `累计 ${todo.doneCount} 人完成 · 还差 ${rest} 人`
+	}
 	/** 列表卡的超时标记：逾期且负责人还没被催过，直接说「超时未催」 */
 	const overdueTagOf = (todo: QQGroupTodo) => {
 		if (todoAllDone(todo) || todo.joined || !isOverdue(todo.due)) return ''
@@ -662,7 +669,7 @@
 						<view class="todo-card__track">
 							<view class="todo-card__bar" :style="{ width: `${progressOf(todo)}%` }" />
 						</view>
-						<text class="todo-card__count">累计 {{ todo.doneCount }} 人完成</text>
+						<text class="todo-card__count">{{ doneLineOf(todo) }}</text>
 					</view>
 
 					<view class="todo-card__acts">

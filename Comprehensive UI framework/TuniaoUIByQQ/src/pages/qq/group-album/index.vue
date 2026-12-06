@@ -347,6 +347,8 @@
 	const uploadedCount = computed(() => uploadedMembers.value.length)
 	const albumBase = computed(() => conv.value?.members || roster.value.length)
 	const pendingCount = computed(() => Math.max(0, albumBase.value - uploadedCount.value))
+	/** 名单里除我之外全员都传过：参与面板就别再报「未上传 114 人」这种自相矛盾的数字 */
+	const albumCollected = computed(() => !!active.value && albumAllUploaded(active.value))
 
 	function openPeople() {
 		if (!active.value) return
@@ -369,6 +371,7 @@
 
 	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
 	function footerLabel() {
+		if (albumCollected.value) return '全员都传过了，不用再催'
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'album', active.value?.id || '')
@@ -410,6 +413,10 @@
 	function remindUploaders() {
 		if (blocked()) return
 		if (!active.value) return
+		if (albumCollected.value) {
+			uni.showToast({ title: '全员都传过了', icon: 'none' })
+			return
+		}
 		const count = remindAlbumUploaders(convId.value, active.value.id)
 		if (!count) {
 			uni.showToast({ title: pendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的成员', icon: 'none' })
@@ -597,11 +604,19 @@
 		<qq-roster-sheet
 			:visible="peopleOpen && !!active"
 			:title="active ? active.name : ''"
-			:subtitle="`已上传 ${uploadedCount} 人 · 未上传 ${pendingCount} 人`"
-			:tabs="[
-				{ key: 'uploaded', label: `已上传 ${uploadedCount}` },
-				{ key: 'pending', label: '未上传' },
-			]"
+			:subtitle="
+				albumCollected
+					? `${albumBase} 人全部交齐，可以发到群聊了`
+					: `已上传 ${uploadedCount} 人 · 未上传 ${pendingCount} 人`
+			"
+			:tabs="
+				albumCollected
+					? [{ key: 'uploaded', label: `已上传 ${uploadedCount}` }]
+					: [
+							{ key: 'uploaded', label: `已上传 ${uploadedCount}` },
+							{ key: 'pending', label: '未上传' },
+						]
+			"
 			:active-tab="peopleTab"
 			:members="peopleTab === 'uploaded' ? uploadedMembers : pendingMembers"
 			:state-text="peopleTab === 'uploaded' ? '已上传' : '未上传'"
