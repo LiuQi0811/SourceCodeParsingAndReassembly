@@ -18,6 +18,7 @@
 	setGroupAlbumDue,
 	shareGroupAlbum,
 	albumAllUploaded,
+	albumWaitsOnlyMe,
 } from '@/qq/store'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
@@ -349,6 +350,8 @@
 	const pendingCount = computed(() => Math.max(0, albumBase.value - uploadedCount.value))
 	/** 名单里除我之外全员都传过：参与面板就别再报「未上传 114 人」这种自相矛盾的数字 */
 	const albumCollected = computed(() => !!active.value && albumAllUploaded(active.value))
+	/** 只差我这一张：别人都交了，面板该直接点我 */
+	const albumOnlyMe = computed(() => !!active.value && albumWaitsOnlyMe(active.value))
 
 	function openPeople() {
 		if (!active.value) return
@@ -372,6 +375,7 @@
 	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
 	function footerLabel() {
 		if (albumCollected.value) return '全员都传过了，不用再催'
+		if (albumOnlyMe.value) return '就等你交了，别催别人'
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'album', active.value?.id || '')
@@ -607,10 +611,12 @@
 			:subtitle="
 				albumCollected
 					? `${albumBase} 人全部交齐，可以发到群聊了`
-					: `已上传 ${uploadedCount} 人 · 未上传 ${pendingCount} 人`
+					: albumOnlyMe
+						? `别人都交齐了，就等你这一张（已上传 ${uploadedCount} 人）`
+						: `已上传 ${uploadedCount} 人 · 未上传 ${pendingCount} 人`
 			"
 			:tabs="
-				albumCollected
+				albumCollected || albumOnlyMe
 					? [{ key: 'uploaded', label: `已上传 ${uploadedCount}` }]
 					: [
 							{ key: 'uploaded', label: `已上传 ${uploadedCount}` },
@@ -625,7 +631,9 @@
 					? `列表仅展示有资料的成员，其余 ${pendingCount} 人还没传，按模拟计数`
 					: ''
 			"
-			:empty-text="peopleTab === 'uploaded' ? '还没有人上传' : '所有成员都传过了'"
+			:empty-text="
+				peopleTab === 'uploaded' ? '还没有人上传' : albumOnlyMe ? '别人都交齐了，就差你这一张' : '所有成员都传过了'
+			"
 			:footer-text="footerLabel()"
 			:action-of="memberAction"
 			:action-done-of="memberDone"

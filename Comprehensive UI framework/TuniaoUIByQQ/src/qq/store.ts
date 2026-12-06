@@ -1106,7 +1106,28 @@ export function todoAllDone(todo: QQGroupTodo): boolean {
 	if (!conv || conv.type !== 'group') return false
 	const done = new Set(todo.doneIds || [])
 	const roster = groupRosterOf(todo.convId)
+	// 我自己也算一个人：roster 里是别人的名单，我这边要单独确认，否则「全员完成」会把我漏掉
+	return roster.length > 0 && roster.every((user) => done.has(user.id)) && done.has('me')
+}
+
+/**
+ * 只差我这一票/一勾/一张：除我之外全员都到位了，缺口正好是我自己。
+ * 这种时候界面该直接点我，而不是继续报「还差 18 人」。
+ */
+export function todoWaitsOnlyMe(todo: QQGroupTodo): boolean {
+	const done = new Set(todo.doneIds || [])
+	// 我自己勾过了就不算「只差你」；roster 是别人的名单，「我」要单独看
+	if (done.has('me')) return false
+	const roster = groupRosterOf(todo.convId)
 	return roster.length > 0 && roster.every((user) => done.has(user.id))
+}
+
+/** 相册版：除我之外全员都传过了，只等我交 */
+export function albumWaitsOnlyMe(album: QQGroupAlbum): boolean {
+	const uploaded = new Set(album.uploaders || [])
+	if (uploaded.has('me')) return false
+	const roster = groupRosterOf(album.convId)
+	return roster.length > 0 && roster.every((user) => uploaded.has(user.id))
 }
 
 /** 除我之外的人都传过了：这本相册已经收齐，截止压力不再成立 */
@@ -1115,7 +1136,8 @@ export function albumAllUploaded(album: QQGroupAlbum): boolean {
 	if (!conv || conv.type !== 'group') return false
 	const uploaded = new Set(album.uploaders || [])
 	const rest = groupRosterOf(album.convId).filter((user) => user.id !== 'me')
-	return rest.length > 0 && rest.every((user) => uploaded.has(user.id))
+	// 收齐是「包括我在内都传了」，我这一张没交就不算收齐
+	return rest.length > 0 && rest.every((user) => uploaded.has(user.id)) && uploaded.has('me')
 }
 
 export function createGroupVote(

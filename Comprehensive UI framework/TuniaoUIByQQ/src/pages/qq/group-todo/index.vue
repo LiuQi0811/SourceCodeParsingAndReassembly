@@ -19,6 +19,7 @@
 		shareGroupTodo,
 		toggleGroupTodo,
 		todoAllDone,
+		todoWaitsOnlyMe,
 		findUserOrNull,
 } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
@@ -253,6 +254,8 @@
 	const doneTagOf = (todo: QQGroupTodo) => todoAllDone(todo)
 	/** 进度行：报「还差几个人」比只报「累计几人完成」更知道离收尾多远 */
 	const doneLineOf = (todo: QQGroupTodo) => {
+		// 先看是不是只剩自己：roster 是别人的名单，全部完成也可能只是「别人都做完了」
+		if (todoWaitsOnlyMe(todo)) return `${todo.doneCount} 人完成 · 只差你`
 		if (todoAllDone(todo)) return `${todo.doneCount} 人全部完成`
 		const base = todo.memberBase || conv.value?.members || 0
 		const rest = Math.max(0, base - todo.doneCount)
