@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, nextTick, ref } from 'vue'
+	import { computed, nextTick, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		addGroupTodo,
@@ -59,15 +59,28 @@
 		if (key === 'today') return todayCount.value
 		return assignedCount.value
 	}
-	const tabs = computed(() => [
-		{ key: 'all', label: '全部' },
-		{ key: 'todo', label: '待完成' },
-		{ key: 'done', label: '已完成' },
-		{ key: 'mine', label: '我发起的' },
-		...(urgentCount.value ? [{ key: 'urgent', label: '待催', tone: 'urgent' as const }] : []),
-		...(todayCount.value ? [{ key: 'today', label: '今天截止', tone: 'today' as const }] : []),
-		...(assignedCount.value ? [{ key: 'assigned', label: '我负责的' }] : []),
-	])
+	// 只有「全部」永远在；其余档位 0 件时不占位，窄屏那排胶囊能少滑一屏
+	const tabs = computed(() => {
+		// 这里直接数，不走 countOf：countOf 依赖下面才声明的 doneCount / mineCount，
+		// watch(tabs) 在 setup 阶段就会求值，走 countOf 会踩 TDZ
+		const open = todos.value.filter((t) => !t.joined).length
+		const done = todos.value.filter((t) => t.joined).length
+		const mine = todos.value.filter((t) => t.creatorId === 'me').length
+		return [
+			{ key: 'all', label: '全部' },
+			...(open || !done ? [{ key: 'todo', label: '待完成' }] : []),
+			...(done ? [{ key: 'done', label: '已完成' }] : []),
+			...(mine ? [{ key: 'mine', label: '我发起的' }] : []),
+			...(urgentCount.value ? [{ key: 'urgent', label: '待催', tone: 'urgent' as const }] : []),
+			...(todayCount.value ? [{ key: 'today', label: '今天截止', tone: 'today' as const }] : []),
+			...(assignedCount.value ? [{ key: 'assigned', label: '我负责的' }] : []),
+		]
+	})
+
+	// 当前档位被清空（比如最后一条勾完，「待完成」整枚消失）就自动回「全部」
+	watch(tabs, (list) => {
+		if (!list.some((t) => t.key === filter.value)) filter.value = 'all'
+	})
 	const createShow = ref(false)
 	const todoAction = ref<QQGroupTodo | null>(null)
 	const deleteTodoTarget = ref<QQGroupTodo | null>(null)
