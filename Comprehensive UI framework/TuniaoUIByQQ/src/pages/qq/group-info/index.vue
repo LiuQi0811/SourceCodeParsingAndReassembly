@@ -18,6 +18,8 @@
 		markReminded,
 		qqStore,
 		remindOneMember,
+		remindTodoPendingCount,
+		remindAlbumPendingCount,
 		removeConversation,
 	} from '@/qq/store'
 	import {
@@ -410,19 +412,22 @@
 	/** 我负责、到点（过点或今天）且一次都没催过的条数：一共几条催办欠着 */
 	const myNudgeCount = computed(() => {
 		const nudgedOf = (item: { remindMap?: Record<string, string> }) => Object.keys(item.remindMap || {}).length
+		// 催得动才算待催：全员做完 / 都还在 10 分钟冷却里，就别在卡头挂红标
 		const todos = groupTodosOf(convId.value).filter(
 			(t) =>
 				t.assigneeId === 'me' &&
 				!t.joined &&
 				(isOverdue(t.due) || dueToday(t.due)) &&
-				!nudgedOf(t)
+				!nudgedOf(t) &&
+				remindTodoPendingCount(convId.value, t.id) > 0
 		).length
 		const albums = groupAlbumsOf(convId.value).filter(
 			(a) =>
 				a.assigneeId === 'me' &&
 				!!a.due &&
 				(isOverdue(a.due) || dueToday(a.due)) &&
-				!nudgedOf(a)
+				!nudgedOf(a) &&
+				remindAlbumPendingCount(convId.value, a.id) > 0
 		).length
 		return todos + albums
 	})

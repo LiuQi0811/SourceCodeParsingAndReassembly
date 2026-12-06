@@ -98,7 +98,10 @@
 						nudged: Object.keys(t.remindMap || {}).length,
 						nudges: nudgesOf(t.remindMap),
 						left: remainingText(t.due),
-						canNudge: isOverdue(t.due) || dueToday(t.due),
+						// 全员做完 / 都在 10 分钟冷却里就别再摆「催一下」了，按钮点了也只会回一句没人可催
+						canNudge:
+							(isOverdue(t.due) || dueToday(t.due)) &&
+							remindTodoPendingCount(convId.value, t.id) > 0,
 						pending: remindTodoPendingCount(convId.value, t.id),
 						go: () => openPage('group-todo', `&open=${t.id}`),
 					})),
@@ -163,7 +166,9 @@
 							nudged: Object.keys(a.remindMap || {}).length,
 							nudges: nudgesOf(a.remindMap),
 							left: due ? remainingText(due) : '',
-							canNudge: late || (!!due && dueToday(due)),
+							canNudge:
+								(late || (!!due && dueToday(due))) &&
+								remindAlbumPendingCount(convId.value, a.id) > 0,
 							pending: remindAlbumPendingCount(convId.value, a.id),
 							go: () => openPage('group-album', `&open=${a.id}`),
 						}
@@ -279,15 +284,6 @@
 	/** 顶部压力筛选：全部 / 待我催办 / 已超时 / 今天到期，有对应件时才出这一档 */
 	const tab = ref<'all' | 'late' | 'today' | 'nudge'>('all')
 
-	// 深链进来时按 URL 的 filter 落档；这一档恰好为空就留在「全部」
-	watch(
-		wantedTab,
-		(value) => {
-			tab.value = value
-		},
-		{ immediate: true }
-	)
-
 	/** 该催还没催的件：行内能催（待办、相册）、到点（过点或今天），但一次都没催过 */
 	const canNudgeNow = (row: TaskRow) => row.canNudge && !row.nudged
 	const nudgeTotal = computed(() =>
@@ -316,11 +312,22 @@
 	const shownTotal = computed(() => shownGroups.value.reduce((n, section) => n + section.rows.length, 0))
 
 	// 当前这档被催空 / 被清空时，自动回到「全部」，避免停在一个消失了 tab 的空列表上
-	watch([lateTotal, todayTotal, nudgeTotal], () => {
+	const healTab = () => {
 		if (tab.value === 'nudge' && !nudgeTotal.value) tab.value = 'all'
 		else if (tab.value === 'late' && !lateTotal.value) tab.value = 'all'
 		else if (tab.value === 'today' && !todayTotal.value) tab.value = 'all'
-	})
+	}
+	// 深链带档位进来时先落档，再当场校验这一档有没有货：被催空的档位没有「变化」可等，不能只靠计数 watch
+	watch(
+		wantedTab,
+		(value) => {
+			tab.value = value
+			healTab()
+		},
+		{ immediate: true }
+	)
+	// 催空一件后计数会变，这时再把停在空档上的 tab 收回来
+	watch([lateTotal, todayTotal, nudgeTotal], healTab)
 
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'

@@ -843,6 +843,8 @@ export function groupUrgentNudgeCount(convId: string): number {
 			!!t.assigneeId &&
 			t.assigneeId !== 'me' &&
 			!t.joined &&
+			// 负责人自己已经做完的，催他等于骚扰
+			!(t.doneIds || []).includes(t.assigneeId) &&
 			isOverdue(t.due) &&
 			!(t.remindMap || {})[t.assigneeId]
 	).length
@@ -861,6 +863,8 @@ export function groupAlbumUrgentItems(convId: string): GroupAlbumUrgent[] {
 				!!a.assigneeId &&
 				a.assigneeId !== 'me' &&
 				!!a.due &&
+				// 负责人已经交过图的，别再去催
+				!(a.uploaders || []).includes(a.assigneeId) &&
 				isOverdue(a.due) &&
 				!(a.remindMap || {})[a.assigneeId]
 		)
