@@ -18,7 +18,8 @@
 		removeGroupTodo,
 		shareGroupTodo,
 		toggleGroupTodo,
-			findUserOrNull,
+		todoAllDone,
+		findUserOrNull,
 } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
@@ -135,6 +136,7 @@
 
 	/** 别人负责 + 没过完 + 已过点 + 还没催过：任何一个档里这一条都该给「催一下」，与顶部「待催 N」同一套判定 */
 	const canNudgeOf = (todo: QQGroupTodo) =>
+		!todoAllDone(todo) &&
 		!!todo.assigneeId &&
 		todo.assigneeId !== 'me' &&
 		!todo.joined &&
@@ -247,19 +249,26 @@
 		if (!todo || !todo.assigneeId) return ''
 		return (todo.remindMap || {})[todo.assigneeId] || ''
 	})
+	/** 全员都勾完了：卡片换一枚绿标，红橙蓝的压力档让位 */
+	const doneTagOf = (todo: QQGroupTodo) => todoAllDone(todo)
 	/** 列表卡的超时标记：逾期且负责人还没被催过，直接说「超时未催」 */
 	const overdueTagOf = (todo: QQGroupTodo) => {
-		if (todo.joined || !isOverdue(todo.due)) return ''
+		if (todoAllDone(todo) || todo.joined || !isOverdue(todo.due)) return ''
 		// 自己负责的逾期件不叫「未催」，那是该自己去做
 		if (todo.assigneeId && todo.assigneeId !== 'me' && !(todo.remindMap || {})[todo.assigneeId])
 			return '超时未催'
 		return '已超时'
 	}
 	/** 还没过点、但今天就要到期的，给一枚橙标，和红标接成一条时间压力 */
-	const todayDueOf = (todo: QQGroupTodo) => !todo.joined && !isOverdue(todo.due) && dueToday(todo.due)
+	const todayDueOf = (todo: QQGroupTodo) =>
+		!todoAllDone(todo) && !todo.joined && !isOverdue(todo.due) && dueToday(todo.due)
 	/** 明天才到点：比今天的浅一档，只提醒「快到日子了」 */
 	const tomorrowDueOf = (todo: QQGroupTodo) =>
-		!todo.joined && !isOverdue(todo.due) && !dueToday(todo.due) && dueTomorrow(todo.due)
+		!todoAllDone(todo) &&
+		!todo.joined &&
+		!isOverdue(todo.due) &&
+		!dueToday(todo.due) &&
+		dueTomorrow(todo.due)
 	/** 指派给我时说「我负责」，说「指派给 我」很别扭 */
 	const assigneeChipOf = (todo: QQGroupTodo | null) => {
 		if (!todo || !todo.assigneeId) return ''
@@ -638,7 +647,10 @@
 						<text class="todo-card__meta-text">{{ creatorName(todo.creatorId) }} 发起</text>
 						<text class="todo-card__dot">·</text>
 						<text class="todo-card__due">截止 {{ todo.due }}</text>
-						<text v-if="overdueTagOf(todo)" class="todo-card__overdue">{{ overdueTagOf(todo) }}</text>
+						<text v-if="doneTagOf(todo)" class="todo-card__overdue todo-card__overdue--done"
+							>已完工</text
+						>
+						<text v-else-if="overdueTagOf(todo)" class="todo-card__overdue">{{ overdueTagOf(todo) }}</text>
 						<text v-else-if="todayDueOf(todo)" class="todo-card__overdue todo-card__overdue--today"
 							>今天截止</text
 						>
@@ -1206,6 +1218,11 @@
 	.todo-card__overdue--today {
 		color: rgb(255, 141, 26);
 		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.todo-card__overdue--done {
+		color: rgb(50, 196, 141);
+		background-color: rgba(50, 196, 141, 0.12);
 	}
 
 	.todo-card__progress-row {

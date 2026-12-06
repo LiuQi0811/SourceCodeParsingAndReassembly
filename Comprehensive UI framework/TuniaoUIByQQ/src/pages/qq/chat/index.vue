@@ -14,6 +14,7 @@
 		getMessages,
 		groupAlbumsOf,
 		albumAllUploaded,
+		todoAllDone,
 		groupMetaOf,
 		groupTodosOf,
 		groupVotesOf,
@@ -131,7 +132,10 @@
 		const convIdNow = conv.value?.id || ''
 		if (card.kind === 'todo') {
 			const todo = groupTodosOf(convIdNow).find((t) => t.id === card.refId)
-			if (!todo || todo.joined) return ''
+			if (!todo) return ''
+			// 全员都勾完了：这张卡上的压力同样清零
+			if (todoAllDone(todo)) return 'm-done'
+			if (todo.joined) return ''
 			if (isOverdue(todo.due)) return 'm-late'
 			if (dueToday(todo.due)) return 'm-today'
 			if (dueTomorrow(todo.due)) return 'm-tomorrow'
@@ -168,7 +172,9 @@
 				: kind === 'm-tomorrow'
 					? '明天截止'
 					: kind === 'm-done'
-						? '已收齐'
+						? card.kind === 'todo'
+							? '已完工'
+							: '已收齐'
 						: ''
 	}
 

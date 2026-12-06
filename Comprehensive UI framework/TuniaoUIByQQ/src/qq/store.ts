@@ -1100,6 +1100,15 @@ export function albumWaitsMe(album: QQGroupAlbum): boolean {
 	return !(album.uploaders || []).includes('me')
 }
 
+/** 名单里每个人（含我）都勾完了：这条待办已经完工，截止压力不再成立 */
+export function todoAllDone(todo: QQGroupTodo): boolean {
+	const conv = findConversation(todo.convId)
+	if (!conv || conv.type !== 'group') return false
+	const done = new Set(todo.doneIds || [])
+	const roster = groupRosterOf(todo.convId)
+	return roster.length > 0 && roster.every((user) => done.has(user.id))
+}
+
 /** 除我之外的人都传过了：这本相册已经收齐，截止压力不再成立 */
 export function albumAllUploaded(album: QQGroupAlbum): boolean {
 	const conv = findConversation(album.convId)

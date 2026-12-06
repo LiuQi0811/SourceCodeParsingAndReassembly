@@ -20,6 +20,8 @@
 		remindOneMember,
 		remindTodoPendingCount,
 		remindAlbumPendingCount,
+		albumAllUploaded,
+		todoAllDone,
 		removeConversation,
 	} from '@/qq/store'
 	import {
@@ -90,7 +92,9 @@
 	const todoLate = computed(() => groupUrgentNudgeCount(convId.value))
 	const todoToday = computed(
 		() =>
-			groupTodosOf(convId.value).filter((t) => !t.joined && !isOverdue(t.due) && dueToday(t.due)).length
+			groupTodosOf(convId.value).filter(
+				(t) => !todoAllDone(t) && !t.joined && !isOverdue(t.due) && dueToday(t.due)
+			).length
 	)
 	/** 顶部汇总条：同一套口径里真正需要动手的几件事（待办 / 投票 / 相册 / 签到），最多四条，放不下可横滑 */
 	type AlertChip = { key: string; kind: 'late' | 'today'; text: string; go: () => void }
@@ -176,13 +180,18 @@
 	const albumCount = computed(() => groupAlbumsOf(convId.value).length)
 	const albumPhotos = computed(() => groupAlbumsOf(convId.value).reduce((n, a) => n + a.photos.length, 0))
 	/** 相册也有了截止文案，格子跟着待办/投票一起说压力：过点优先，其次今天 */
+	// 全员传完 / 全员勾完的件已经收尾，不再占「过点 / 今天截止」的名额
 	const albumLate = computed(
-		() => groupAlbumsOf(convId.value).filter((a) => !!a.due && isOverdue(a.due)).length
+		() =>
+			groupAlbumsOf(convId.value).filter(
+				(a) => !!a.due && isOverdue(a.due) && !albumAllUploaded(a)
+			).length
 	)
 	const albumToday = computed(
 		() =>
-			groupAlbumsOf(convId.value).filter((a) => !!a.due && !isOverdue(a.due) && dueToday(a.due))
-				.length
+			groupAlbumsOf(convId.value).filter(
+				(a) => !!a.due && !isOverdue(a.due) && dueToday(a.due) && !albumAllUploaded(a)
+			).length
 	)
 	const albumAlert = computed<'late' | 'today' | ''>(() =>
 		albumLate.value ? 'late' : albumToday.value ? 'today' : ''
