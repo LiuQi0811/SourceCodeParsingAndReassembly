@@ -830,7 +830,9 @@ export function groupTodosOf(convId: string): QQGroupTodo[] {
 export function groupTodayDueCount(convId: string): number {
 	const todos = groupTodosOf(convId).filter((t) => !t.joined && dueToday(t.due)).length
 	const votes = groupVotesOf(convId).filter((v) => !v.closed && dueToday(v.deadline)).length
-	const albums = groupAlbumsOf(convId).filter((a) => !!a.due && dueToday(a.due)).length
+	const albums = groupAlbumsOf(convId).filter(
+		(a) => !!a.due && dueToday(a.due) && albumWaitsMe(a)
+	).length
 	return todos + votes + albums
 }
 
@@ -1087,6 +1089,11 @@ export function groupVotesOf(convId: string): QQGroupVote[] {
 
 export function groupAlbumsOf(convId: string): QQGroupAlbum[] {
 	return qqStore.groupAlbums.filter((a) => a.convId === convId)
+}
+
+/** 相册还在等我交图：已经传过的相册不再算我头上的截止压力（与聊天卡标同一口径） */
+export function albumWaitsMe(album: QQGroupAlbum): boolean {
+	return !(album.uploaders || []).includes('me')
 }
 
 export function createGroupVote(

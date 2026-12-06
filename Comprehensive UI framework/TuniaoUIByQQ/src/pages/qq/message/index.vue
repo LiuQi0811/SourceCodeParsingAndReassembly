@@ -6,6 +6,7 @@
 		hasUnreadMention,
 		markConversationRead,
 		groupAlbumsOf,
+		albumWaitsMe,
 		groupTodayDueCount,
 		groupAlbumUrgentItems,
 		groupTodosOf,
@@ -55,7 +56,7 @@
 			.filter((v) => !v.closed && dueToday(v.deadline))
 			.map((v) => ({ key: `v-${v.id}`, kind: 'vote' as const, title: v.title, due: v.deadline }))
 		const albums = groupAlbumsOf(conv.id)
-			.filter((a) => !!a.due && dueToday(a.due))
+			.filter((a) => !!a.due && dueToday(a.due) && albumWaitsMe(a))
 			.map((a) => ({ key: `ga-${a.id}`, kind: 'album' as const, title: a.name, due: a.due as string }))
 		dueSheet.value = { conv, items: [...todos, ...votes, ...albums] }
 	}
@@ -194,7 +195,7 @@
 				due: v.deadline,
 			}))
 		const albums = groupAlbumsOf(conv.id)
-			.filter((a) => !!a.due && (dueToday(a.due) || isOverdue(a.due)))
+			.filter((a) => !!a.due && (dueToday(a.due) || isOverdue(a.due)) && albumWaitsMe(a))
 			.map((a) => ({
 				key: `o-a-${a.id}`,
 				convId: conv.id,
