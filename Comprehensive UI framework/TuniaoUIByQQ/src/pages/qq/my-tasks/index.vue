@@ -4,6 +4,7 @@
 	import {
 		findConversation,
 		groupAlbumsOf,
+		checkinWaitsOnlyMe,
 		groupCheckinOf,
 		groupCheckinTodayCount,
 		groupTodosOf,
@@ -234,6 +235,7 @@
 		}
 
 		if (groupCheckinOf(convId.value).assigneeId === 'me') {
+			const checkinOnlyMe = checkinWaitsOnlyMe(convId.value)
 			sections.push({
 				key: 'checkin',
 				label: '今日签到',
@@ -244,19 +246,22 @@
 						title: '今天还没来签到的人',
 						sub: (() => {
 							const done = groupCheckinTodayCount(convId.value)
+							if (checkinOnlyMe) return `今日 ${done} 人已签 · 只差你`
 							const rest = restOf(baseOfConv.value, done)
 							return rest === 0 ? `今日 ${done} 人全签到了` : `今日 ${done} 人已签 · 还差 ${rest} 人`
 						})(),
 						tag: '签到',
 						tone: 'orange' as const,
 						overdue: false,
+						onlyMe: checkinOnlyMe,
 						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
 						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap),
 						left: '',
 						canNudge: false,
 						pending: 0,
-						rest: restOf(baseOfConv.value, groupCheckinTodayCount(convId.value)),
+						// 只差我时缺口就是 1 个人，别用可能被模拟计数带偏的人数相减
+						rest: checkinOnlyMe ? 1 : restOf(baseOfConv.value, groupCheckinTodayCount(convId.value)),
 						go: () => openPage('group-checkin', '&open=pending'),
 					},
 				],
