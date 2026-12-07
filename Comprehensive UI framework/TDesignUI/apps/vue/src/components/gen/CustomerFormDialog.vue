@@ -38,6 +38,8 @@ const props = withDefaults(
     submitting?: boolean;
     error?: string;
     hint?: string;
+    /** 服务端 422 的字段级错误：标在对应输入框上，改动那个字段就撤掉 */
+    fieldErrors?: Record<string, string>;
     /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
     secondary?: FormSecondaryAction;
   }>(),
@@ -48,6 +50,7 @@ const props = withDefaults(
     submitting: false,
     error: '',
     hint: '',
+    fieldErrors: () => ({}),
     secondary: undefined,
   },
 );
@@ -60,9 +63,18 @@ const emit = defineEmits<{
 
 const draft = ref<CustomerDraft>(createEmptyCustomerDraft());
 const errors = ref<CustomerDraftErrors>({});
+// 服务端说「这个字段不合格」的那几条：改哪个字段就把哪个撤掉，不用等下一次保存
+const dismissedServerErrors = ref<Set<string>>(new Set());
+const serverErrors = computed<Record<string, string>>(() =>
+  Object.fromEntries(
+    Object.entries(props.fieldErrors ?? {}).filter(
+      ([key]) => !dismissedServerErrors.value.has(key),
+    ),
+  ),
+);
 // 没点过保存之前不标红：一打开就满屏错误很吓人
 const attempted = ref(false);
-const shown = computed(() => (attempted.value ? errors.value : {}));
+const shown = computed(() => (attempted.value ? { ...serverErrors.value, ...errors.value } : {}));
 
 // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
 watch(
@@ -71,6 +83,7 @@ watch(
     if (!props.visible) return;
     draft.value = props.item ? toCustomerDraft(props.item) : createEmptyCustomerDraft();
     errors.value = {};
+    dismissedServerErrors.value = new Set();
     attempted.value = false;
   },
   { immediate: true },
@@ -151,11 +164,17 @@ const formFields = computed<FormField[]>(() => [
 
 function onFieldChange(key: string, value: string) {
   draft.value = { ...draft.value, [key]: value } as CustomerDraft;
+  // 这个字段改了，服务端上一条针对它的意见就作废
+  if (!dismissedServerErrors.value.has(key)) {
+    dismissedServerErrors.value = new Set([...dismissedServerErrors.value, key]);
+  }
   if (attempted.value) errors.value = validateCustomerDraft(draft.value, props.names);
 }
 
 function submit() {
   attempted.value = true;
+  // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
+  dismissedServerErrors.value = new Set();
   errors.value = validateCustomerDraft(draft.value, props.names);
   if (!isCustomerDraftValid(errors.value)) return;
   emit('submit', toCustomerInput(draft.value));
@@ -164,6 +183,7 @@ function submit() {
 // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
 function submitSecondary() {
   attempted.value = true;
+  dismissedServerErrors.value = new Set();
   errors.value = validateCustomerDraft(draft.value, props.names);
   if (!isCustomerDraftValid(errors.value)) return;
   emit('secondary', toCustomerInput(draft.value));

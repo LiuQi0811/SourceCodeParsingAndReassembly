@@ -4,6 +4,7 @@ import {
   HttpError,
   formatDate,
   paginate,
+  readFieldErrors,
   type PageResult,
   type Unsubscribe,
 } from '@tdesignui/shared';
@@ -438,6 +439,8 @@ export interface TicketSnapshot {
   conflictIds: string[];
   /** 正在保存的行：乐观更新已经上屏、请求还没回来；列表让这些行看起来在忙 */
   savingIds: string[];
+  /** 服务端 422 的字段级错误：弹层按字段标红，改动哪个字段就把哪个清掉 */
+  fieldErrors: Record<string, string>;
 }
 
 export interface TicketListStore {
@@ -547,6 +550,8 @@ export function createTicketListStore(
   let conflictIds: string[] = [];
   // 正在保存的行：请求挂起时才有内容，成功或失败都清空
   let savingIds: string[] = [];
+  // 服务端 422 的字段级错误：只对最近一次写失败有效，改字段或写成功就清
+  let fieldErrors: Record<string, string> = {};
   // 见过的版本号：跨页选中时没打开过的页也知道「我手上是哪一版」，批量不至于盲写
   const seenVersions = new Map<string, string>();
   // 并发 refresh 时只认最后一次：旧响应回来直接丢弃
@@ -578,6 +583,7 @@ export function createTicketListStore(
         conflict,
         conflictIds: [...conflictIds],
         savingIds: [...savingIds],
+        fieldErrors: { ...fieldErrors },
       };
     }
     const filtered = filterTickets(list, filter);
@@ -597,6 +603,7 @@ export function createTicketListStore(
       conflict,
       conflictIds: [...conflictIds],
       savingIds: [...savingIds],
+      fieldErrors: { ...fieldErrors },
     };
   };
 
@@ -670,17 +677,23 @@ export function createTicketListStore(
     conflict = null;
     conflictIds = [];
     savingIds = [];
+    fieldErrors = {};
     if (status === 'error') status = 'ready';
   };
   // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）
   const failWrite = (cause: unknown): null => {
+    // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上（改哪个字段就清哪个）
+    fieldErrors =
+      cause instanceof HttpError && cause.status === 422 ? readFieldErrors(cause.body) : {};
     // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话
-    error =
-      cause instanceof HttpError && cause.status === 409
-        ? '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改'
-        : cause instanceof Error
-          ? cause.message
-          : String(cause);
+    if (cause instanceof HttpError && cause.status === 409) {
+      error = '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改';
+    } else if (Object.keys(fieldErrors).length > 0) {
+      // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
+      error = '';
+    } else {
+      error = cause instanceof Error ? cause.message : String(cause);
+    }
     status = 'error';
     savingIds = [];
     emit();

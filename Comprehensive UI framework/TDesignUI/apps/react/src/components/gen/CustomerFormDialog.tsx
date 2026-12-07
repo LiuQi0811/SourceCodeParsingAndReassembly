@@ -31,6 +31,8 @@ export interface CustomerFormDialogProps {
   submitting?: boolean;
   error?: string;
   hint?: string;
+  /** 服务端 422 的字段级错误：标在对应输入框上，改动那个字段就撤掉 */
+  fieldErrors?: Record<string, string>;
   /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
   secondary?: FormSecondaryAction;
   onSubmit: (input: CustomerInput) => void;
@@ -49,6 +51,7 @@ export function CustomerFormDialog({
   submitting = false,
   error = '',
   hint = '',
+  fieldErrors = {},
   secondary,
   onSubmit,
   onCancel,
@@ -57,8 +60,13 @@ export function CustomerFormDialog({
   const [draft, setDraft] = useState<CustomerDraft>(createEmptyCustomerDraft);
   const [errors, setErrors] = useState<CustomerDraftErrors>({});
   const [attempted, setAttempted] = useState(false);
+  // 服务端 422 的字段级错误：改哪个字段就把哪个从「已撤掉」里划掉
+  const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  const serverErrors = Object.fromEntries(
+    Object.entries(fieldErrors).filter(([key]) => !dismissed.includes(key)),
+  );
   // 没点过保存之前不标红：一打开就满屏错误很吓人
-  const shown = attempted ? errors : {};
+  const shown = attempted ? { ...serverErrors, ...errors } : {};
 
   // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
   useEffect(() => {
@@ -68,6 +76,7 @@ export function CustomerFormDialog({
     setDraft(item ? toCustomerDraft(item) : createEmptyCustomerDraft());
     setErrors({});
     setAttempted(false);
+    setDismissed([]);
   }, [visible, item]);
 
   const formFields: FormField[] = [
@@ -144,11 +153,15 @@ export function CustomerFormDialog({
   const onFieldChange = (key: string, value: string) => {
     const next = { ...draft, [key]: value } as CustomerDraft;
     setDraft(next);
+    // 这个字段改了，服务端上一条针对它的意见就作废
+    setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
     if (attempted) setErrors(validateCustomerDraft(next, names));
   };
 
   const submit = () => {
     setAttempted(true);
+    // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
+    setDismissed([]);
     const nextErrors = validateCustomerDraft(draft, names);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;
@@ -158,6 +171,7 @@ export function CustomerFormDialog({
   // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
   const submitSecondary = () => {
     setAttempted(true);
+    setDismissed([]);
     const nextErrors = validateCustomerDraft(draft, names);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;

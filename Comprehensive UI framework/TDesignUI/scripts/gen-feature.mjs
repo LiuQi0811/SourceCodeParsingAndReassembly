@@ -694,7 +694,7 @@ function domainSource(n) {
   lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
   lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
   lines.push(
-    `import { HttpError, formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
+    `import { HttpError, formatDate, paginate, readFieldErrors, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
   );
   lines.push('');
   lines.push(`export const ${n.entity.toUpperCase()}_ALL = '全部' as const;`);
@@ -1079,6 +1079,8 @@ function domainSource(n) {
   lines.push('  conflictIds: string[];');
   lines.push('  /** 正在保存的行：乐观更新已经上屏、请求还没回来；列表让这些行看起来在忙 */');
   lines.push('  savingIds: string[];');
+  lines.push('  /** 服务端 422 的字段级错误：弹层按字段标红，改动哪个字段就把哪个清掉 */');
+  lines.push('  fieldErrors: Record<string, string>;');
   lines.push('}');
 
   lines.push('');
@@ -1233,6 +1235,8 @@ function domainSource(n) {
   lines.push('  let conflictIds: string[] = [];');
   lines.push('  // 正在保存的行：请求挂起时才有内容，成功或失败都清空');
   lines.push('  let savingIds: string[] = [];');
+  lines.push('  // 服务端 422 的字段级错误：只对最近一次写失败有效，改字段或写成功就清');
+  lines.push('  let fieldErrors: Record<string, string> = {};');
   lines.push('  // 见过的版本号：跨页选中时没打开过的页也知道「我手上是哪一版」，批量不至于盲写');
   lines.push('  const seenVersions = new Map<string, string>();');
   lines.push('  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃');
@@ -1266,6 +1270,7 @@ function domainSource(n) {
   lines.push('        conflict,');
   lines.push('        conflictIds: [...conflictIds],');
   lines.push('        savingIds: [...savingIds],');
+  lines.push('        fieldErrors: { ...fieldErrors },');
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
@@ -1285,6 +1290,7 @@ function domainSource(n) {
   lines.push('      conflict,');
   lines.push('      conflictIds: [...conflictIds],');
   lines.push('      savingIds: [...savingIds],');
+  lines.push('      fieldErrors: { ...fieldErrors },');
   lines.push('    };');
   lines.push('  };');
   lines.push('');
@@ -1358,16 +1364,28 @@ function domainSource(n) {
   lines.push('    conflict = null;');
   lines.push('    conflictIds = [];');
   lines.push('    savingIds = [];');
+  lines.push('    fieldErrors = {};');
   lines.push("    if (status === 'error') status = 'ready';");
   lines.push('  };');
   lines.push('  // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）');
   lines.push(`  const failWrite = (cause: unknown): null => {`);
   lines.push(
-    '    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话',
+    '    // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上（改哪个字段就清哪个）',
   );
   lines.push(
-    "    error = cause instanceof HttpError && cause.status === 409 ? '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改' : cause instanceof Error ? cause.message : String(cause);",
+    '    fieldErrors = cause instanceof HttpError && cause.status === 422 ? readFieldErrors(cause.body) : {};',
   );
+  lines.push(
+    '    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话',
+  );
+  lines.push('    if (cause instanceof HttpError && cause.status === 409) {');
+  lines.push("      error = '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改';");
+  lines.push('    } else if (Object.keys(fieldErrors).length > 0) {');
+  lines.push('      // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址');
+  lines.push("      error = '';");
+  lines.push('    } else {');
+  lines.push('      error = cause instanceof Error ? cause.message : String(cause);');
+  lines.push('    }');
   lines.push("    status = 'error';");
   lines.push('    savingIds = [];');
   lines.push('    emit();');
@@ -3788,7 +3806,10 @@ async function save(input: ${entity}Input, force = false) {
       saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
       return;
     }
-    saveError.value = store.get().error || '保存失败，请稍后重试';
+    // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+    const state = store.get();
+    saveError.value =
+      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
     return;
   }
   closeDialog();
@@ -3859,6 +3880,7 @@ function saveAnyway(input: ${entity}Input) {
     :relation-options="relationOptions"${searchableRelations(fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}${cascadeRelations(fields).length > 0 ? '\n    :relation-cascades="relationCascades"' : ''}
     :submitting="saving"
     :error="saveError"
+    :field-errors="snapshot.fieldErrors"
     :secondary="forceAction"
     hint=${JSON.stringify(hintText)}
     @submit="save"
@@ -4513,7 +4535,11 @@ ${enumFields
         setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
         return;
       }
-      setSaveError(store.get().error || '保存失败，请稍后重试');
+      // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+      const state = store.get();
+      setSaveError(
+        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试'),
+      );
       return;
     }
     closeDialog();
@@ -4591,6 +4617,7 @@ ${enumFields
         relationOptions={relationOptions}${searchableRelations(fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}${cascadeRelations(fields).length > 0 ? '\n        relationCascades={relationCascades}' : ''}
         submitting={saving}
         error={saveError}
+        fieldErrors={snapshot.fieldErrors}
         secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
         hint=${JSON.stringify(hintText)}
         onSubmit={save}
@@ -4670,8 +4697,8 @@ function vueDetailSource(n) {
   const gatedReads = n.fields.filter((field) => field.access?.read);
   const authNeeded = relations.length > 0 || gatedReads.length > 0;
   const authImportLine = authNeeded
-    ? "import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
-    : "import { isHttpError, safeBackTarget } from '@tdesignui/shared';\n";
+    ? "import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\n";
   // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
@@ -4798,6 +4825,8 @@ function back() {
 const dialogVisible = ref(false);
 const saving = ref(false);
 const saveError = ref('');
+// 服务端 422 的字段级错误：详情页没有列表 store，自己留一份给弹层
+const saveFieldErrors = ref<Record<string, string>>({});
 // 撞过 409 的那份草稿：弹层刷新成服务端的值之后，覆盖保存仍然用这一份
 const pendingInput = ref<${entity}Input | null>(null);
 // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
@@ -4809,6 +4838,7 @@ const dialogNames = ref<readonly string[]>([]);
 
 async function openEdit() {
   saveError.value = '';
+  saveFieldErrors.value = {};
   pendingInput.value = null;
   editBase.value = item.value;
   dialogVisible.value = true;
@@ -4831,6 +4861,7 @@ async function openEdit() {
 function closeDialog() {
   dialogVisible.value = false;
   saveError.value = '';
+  saveFieldErrors.value = {};
   pendingInput.value = null;
 }
 
@@ -4839,6 +4870,7 @@ async function save(input: ${entity}Input, force = false) {
   if (!current || saving.value) return;
   saving.value = true;
   saveError.value = '';
+  saveFieldErrors.value = {};
   try {
     // force 时不要版本号：这是人已经看过冲突、明确要覆盖对方的改动
     const updated = await update${entity}(
@@ -4861,7 +4893,15 @@ async function save(input: ${entity}Input, force = false) {
       await load();
       return;
     }
-    saveError.value = err instanceof Error ? err.message : '保存失败，请稍后重试';
+    // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上
+    saveFieldErrors.value = isHttpError(err) && err.status === 422 ? readFieldErrors(err.body) : {};
+    // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
+    saveError.value =
+      Object.keys(saveFieldErrors.value).length > 0
+        ? ''
+        : err instanceof Error
+          ? err.message
+          : '保存失败，请稍后重试';
   } finally {
     saving.value = false;
   }
@@ -4892,6 +4932,7 @@ function saveAnyway(input: ${entity}Input) {
     :names="dialogNames"${relationDialogProps}
     :submitting="saving"
     :error="saveError"
+    :field-errors="saveFieldErrors"
     :secondary="forceAction"
     hint="保存后会重新读取这一条"
     @submit="save"
@@ -5076,6 +5117,8 @@ const props = withDefaults(
 ${relationProp}${searchProp}${cascadeProp}    submitting?: boolean;
     error?: string;
     hint?: string;
+    /** 服务端 422 的字段级错误：标在对应输入框上，改动那个字段就撤掉 */
+    fieldErrors?: Record<string, string>;
     /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
     secondary?: FormSecondaryAction;
   }>(),
@@ -5086,6 +5129,7 @@ ${relationProp}${searchProp}${cascadeProp}    submitting?: boolean;
 ${searchDefault}${cascadeDefault}    submitting: false,
     error: '',
     hint: '',
+    fieldErrors: () => ({}),
     secondary: undefined,
   },
 );
@@ -5098,9 +5142,16 @@ const emit = defineEmits<{
 
 const draft = ref<${entity}Draft>(createEmpty${entity}Draft());
 const errors = ref<${entity}DraftErrors>({});
+// 服务端说「这个字段不合格」的那几条：改哪个字段就把哪个撤掉，不用等下一次保存
+const dismissedServerErrors = ref<Set<string>>(new Set());
+const serverErrors = computed<Record<string, string>>(() =>
+  Object.fromEntries(
+    Object.entries(props.fieldErrors ?? {}).filter(([key]) => !dismissedServerErrors.value.has(key)),
+  ),
+);
 // 没点过保存之前不标红：一打开就满屏错误很吓人
 const attempted = ref(false);
-const shown = computed(() => (attempted.value ? errors.value : {}));
+const shown = computed(() => (attempted.value ? { ...serverErrors.value, ...errors.value } : {}));
 
 // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
 watch(
@@ -5109,6 +5160,7 @@ watch(
     if (!props.visible) return;
     draft.value = props.item ? to${entity}Draft(props.item) : createEmpty${entity}Draft();
     errors.value = {};
+    dismissedServerErrors.value = new Set();
     attempted.value = false;
   },
   { immediate: true },
@@ -5131,11 +5183,17 @@ ${dialogFieldLiterals(n, {
 
 function onFieldChange(key: string, value: string) {
   draft.value = { ...draft.value, [key]: value } as ${entity}Draft;
+  // 这个字段改了，服务端上一条针对它的意见就作废
+  if (!dismissedServerErrors.value.has(key)) {
+    dismissedServerErrors.value = new Set([...dismissedServerErrors.value, key]);
+  }
   if (attempted.value) errors.value = validate${entity}Draft(draft.value, props.names);
 }
 
 function submit() {
   attempted.value = true;
+  // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
+  dismissedServerErrors.value = new Set();
   errors.value = validate${entity}Draft(draft.value, props.names);
   if (!is${entity}DraftValid(errors.value)) return;
   emit('submit', to${entity}Input(draft.value));
@@ -5144,6 +5202,7 @@ function submit() {
 // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
 function submitSecondary() {
   attempted.value = true;
+  dismissedServerErrors.value = new Set();
   errors.value = validate${entity}Draft(draft.value, props.names);
   if (!is${entity}DraftValid(errors.value)) return;
   emit('secondary', to${entity}Input(draft.value));
@@ -5294,6 +5353,8 @@ export interface ${entity}FormDialogProps {
 ${searchProp}${cascadeProp}  submitting?: boolean;
   error?: string;
   hint?: string;
+  /** 服务端 422 的字段级错误：标在对应输入框上，改动那个字段就撤掉 */
+  fieldErrors?: Record<string, string>;
   /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
   secondary?: FormSecondaryAction;
   onSubmit: (input: ${entity}Input) => void;
@@ -5312,6 +5373,7 @@ export function ${entity}FormDialog({
 ${relationDestructure}${searchDestructure}${cascadeDestructure}  submitting = false,
   error = '',
   hint = '',
+  fieldErrors = {},
   secondary,
   onSubmit,
   onCancel,
@@ -5320,8 +5382,13 @@ ${relationDestructure}${searchDestructure}${cascadeDestructure}  submitting = fa
 ${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${entity}Draft);
   const [errors, setErrors] = useState<${entity}DraftErrors>({});
   const [attempted, setAttempted] = useState(false);
+  // 服务端 422 的字段级错误：改哪个字段就把哪个从「已撤掉」里划掉
+  const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  const serverErrors = Object.fromEntries(
+    Object.entries(fieldErrors).filter(([key]) => !dismissed.includes(key)),
+  );
   // 没点过保存之前不标红：一打开就满屏错误很吓人
-  const shown = attempted ? errors : {};
+  const shown = attempted ? { ...serverErrors, ...errors } : {};
 
   // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
   useEffect(() => {
@@ -5331,6 +5398,7 @@ ${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${ent
     setDraft(item ? to${entity}Draft(item) : createEmpty${entity}Draft());
     setErrors({});
     setAttempted(false);
+    setDismissed([]);
   }, [visible, item]);
 ${cascadeBlock}
   const formFields: FormField[] = [
@@ -5347,11 +5415,15 @@ ${dialogFieldLiterals(n, {
   const onFieldChange = (key: string, value: string) => {
     const next = { ...draft, [key]: value } as ${entity}Draft;
     setDraft(next);
+    // 这个字段改了，服务端上一条针对它的意见就作废
+    setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
     if (attempted) setErrors(validate${entity}Draft(next, names));
   };
 
   const submit = () => {
     setAttempted(true);
+    // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
+    setDismissed([]);
     const nextErrors = validate${entity}Draft(draft, names);
     setErrors(nextErrors);
     if (!is${entity}DraftValid(nextErrors)) return;
@@ -5361,6 +5433,7 @@ ${dialogFieldLiterals(n, {
   // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
   const submitSecondary = () => {
     setAttempted(true);
+    setDismissed([]);
     const nextErrors = validate${entity}Draft(draft, names);
     setErrors(nextErrors);
     if (!is${entity}DraftValid(nextErrors)) return;
@@ -5402,8 +5475,8 @@ function reactDetailSource(n) {
   const gatedReads = n.fields.filter((field) => field.access?.read);
   const authNeeded = relations.length > 0 || gatedReads.length > 0;
   const authImportLine = authNeeded
-    ? "import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
-    : "import { isHttpError, safeBackTarget } from '@tdesignui/shared';\n";
+    ? "import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\n";
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
   const relationImports = relationImportLines(relations, n.fields);
@@ -5531,6 +5604,8 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
   const [dialogVisible, setDialogVisible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  // 服务端 422 的字段级错误：详情页没有列表 store，自己留一份给弹层
+  const [saveFieldErrors, setSaveFieldErrors] = useState<Record<string, string>>({});
   // 撞过 409 的那份草稿：弹层刷新成服务端的值之后，覆盖保存仍然用这一份
   const [pendingInput, setPendingInput] = useState<${entity}Input | null>(null);
   // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
@@ -5541,11 +5616,13 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
   const closeDialog = () => {
     setDialogVisible(false);
     setSaveError('');
+    setSaveFieldErrors({});
     setPendingInput(null);
   };
 
   const openEdit = () => {
     setSaveError('');
+    setSaveFieldErrors({});
     setPendingInput(null);
     setEditBase(item);
     setDialogVisible(true);
@@ -5564,6 +5641,7 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
     if (!current || saving) return;
     setSaving(true);
     setSaveError('');
+    setSaveFieldErrors({});
     try {
       // force 时不要版本号：这是人已经看过冲突、明确要覆盖对方的改动
       const updated = await update${entity}(
@@ -5586,7 +5664,17 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
         setReloadToken((token) => token + 1);
         return;
       }
-      setSaveError(err instanceof Error ? err.message : '保存失败，请稍后重试');
+      // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上
+      const fields = isHttpError(err) && err.status === 422 ? readFieldErrors(err.body) : {};
+      setSaveFieldErrors(fields);
+      // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
+      setSaveError(
+        Object.keys(fields).length > 0
+          ? ''
+          : err instanceof Error
+            ? err.message
+            : '保存失败，请稍后重试',
+      );
     } finally {
       setSaving(false);
     }
@@ -5628,6 +5716,7 @@ ${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
         names={dialogNames}${relationDialogProps}
         submitting={saving}
         error={saveError}
+        fieldErrors={saveFieldErrors}
         secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
         hint="保存后会重新读取这一条"
         onSubmit={save}

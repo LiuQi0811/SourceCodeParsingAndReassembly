@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HttpError, buildQuery, buildUrl, createHttpClient, isHttpError } from './http';
+import {
+  HttpError,
+  buildQuery,
+  buildUrl,
+  createHttpClient,
+  isHttpError,
+  readFieldErrors,
+} from './http';
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -236,5 +243,24 @@ describe('createHttpClient', () => {
     expect(isHttpError(new HttpError({ kind: 'network', message: 'x', url: '/x' }))).toBe(true);
     expect(isHttpError(new Error('x'))).toBe(false);
     expect(isHttpError(undefined)).toBe(false);
+  });
+
+  it('readFieldErrors 认对象、数组两种字段级错误，空值与非字符串一律丢掉', () => {
+    expect(readFieldErrors({ errors: { title: ' 已经有人在用了 ', owner: '  ' } })).toEqual({
+      title: '已经有人在用了',
+    });
+    expect(readFieldErrors({ fields: { name: '重名' } })).toEqual({ name: '重名' });
+    expect(
+      readFieldErrors({
+        errors: [
+          { field: 'title', message: '重名' },
+          { key: 'hours', msg: '不是数字' },
+          { field: 'note' },
+        ],
+      }),
+    ).toEqual({ title: '重名', hours: '不是数字' });
+    expect(readFieldErrors(null)).toEqual({});
+    expect(readFieldErrors('boom')).toEqual({});
+    expect(readFieldErrors({ message: '只有整体错误' })).toEqual({});
   });
 });

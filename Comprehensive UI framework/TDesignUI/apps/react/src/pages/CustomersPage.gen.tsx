@@ -565,7 +565,11 @@ export default function CustomersPage({
         setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
         return;
       }
-      setSaveError(store.get().error || '保存失败，请稍后重试');
+      // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+      const state = store.get();
+      setSaveError(
+        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试'),
+      );
       return;
     }
     closeDialog();
@@ -643,6 +647,7 @@ export default function CustomersPage({
         relationOptions={relationOptions}
         submitting={saving}
         error={saveError}
+        fieldErrors={snapshot.fieldErrors}
         secondary={
           pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
         }

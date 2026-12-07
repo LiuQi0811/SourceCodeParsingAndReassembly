@@ -611,7 +611,10 @@ async function save(input: TicketInput, force = false) {
       saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
       return;
     }
-    saveError.value = store.get().error || '保存失败，请稍后重试';
+    // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+    const state = store.get();
+    saveError.value =
+      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
     return;
   }
   closeDialog();
@@ -686,6 +689,7 @@ function saveAnyway(input: TicketInput) {
     :relation-cascades="relationCascades"
     :submitting="saving"
     :error="saveError"
+    :field-errors="snapshot.fieldErrors"
     :secondary="forceAction"
     hint="编号与列表顺序不变，保存后更新日期刷新为今天"
     @submit="save"

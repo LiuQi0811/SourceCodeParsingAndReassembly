@@ -46,6 +46,35 @@ export function isHttpError(value: unknown): value is HttpError {
   return value instanceof HttpError;
 }
 
+/**
+ * 从错误响应体里取出「字段 → 一句话」的映射：
+ * `{ errors: { title: '…' } }`、`{ fields: {…} }`、`{ errors: [{ field, message }] }` 都认。
+ * 只保留非空文案，字段名与文案都 trim；拿不到就返回空对象（界面按整体错误处理）。
+ */
+export function readFieldErrors(body: unknown): Record<string, string> {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return {};
+  const bag = body as Record<string, unknown>;
+  const source = bag.errors ?? bag.fields;
+  const result: Record<string, string> = {};
+  const put = (key: unknown, value: unknown) => {
+    if (typeof key !== 'string' || typeof value !== 'string') return;
+    const field = key.trim();
+    const message = value.trim();
+    if (field && message) result[field] = message;
+  };
+  if (Array.isArray(source)) {
+    for (const item of source) {
+      if (item && typeof item === 'object') {
+        const row = item as Record<string, unknown>;
+        put(row.field ?? row.key ?? row.name, row.message ?? row.msg ?? row.error);
+      }
+    }
+  } else if (source && typeof source === 'object') {
+    for (const [key, value] of Object.entries(source as Record<string, unknown>)) put(key, value);
+  }
+  return result;
+}
+
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** 拼 query：跳过 undefined / null，其余用 encodeURIComponent，不依赖 URLSearchParams 的顺序 */

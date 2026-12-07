@@ -22,7 +22,7 @@ import {
   getCustomer,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';
+import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -177,6 +177,8 @@ function back() {
 const dialogVisible = ref(false);
 const saving = ref(false);
 const saveError = ref('');
+// 服务端 422 的字段级错误：详情页没有列表 store，自己留一份给弹层
+const saveFieldErrors = ref<Record<string, string>>({});
 // 撞过 409 的那份草稿：弹层刷新成服务端的值之后，覆盖保存仍然用这一份
 const pendingInput = ref<TicketInput | null>(null);
 // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
@@ -188,6 +190,7 @@ const dialogNames = ref<readonly string[]>([]);
 
 async function openEdit() {
   saveError.value = '';
+  saveFieldErrors.value = {};
   pendingInput.value = null;
   editBase.value = item.value;
   dialogVisible.value = true;
@@ -208,6 +211,7 @@ async function openEdit() {
 function closeDialog() {
   dialogVisible.value = false;
   saveError.value = '';
+  saveFieldErrors.value = {};
   pendingInput.value = null;
 }
 
@@ -216,6 +220,7 @@ async function save(input: TicketInput, force = false) {
   if (!current || saving.value) return;
   saving.value = true;
   saveError.value = '';
+  saveFieldErrors.value = {};
   try {
     // force 时不要版本号：这是人已经看过冲突、明确要覆盖对方的改动
     const updated = await updateTicket(
@@ -238,7 +243,15 @@ async function save(input: TicketInput, force = false) {
       await load();
       return;
     }
-    saveError.value = err instanceof Error ? err.message : '保存失败，请稍后重试';
+    // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上
+    saveFieldErrors.value = isHttpError(err) && err.status === 422 ? readFieldErrors(err.body) : {};
+    // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
+    saveError.value =
+      Object.keys(saveFieldErrors.value).length > 0
+        ? ''
+        : err instanceof Error
+          ? err.message
+          : '保存失败，请稍后重试';
   } finally {
     saving.value = false;
   }
@@ -272,6 +285,7 @@ function saveAnyway(input: TicketInput) {
     :relation-cascades="relationCascades"
     :submitting="saving"
     :error="saveError"
+    :field-errors="saveFieldErrors"
     :secondary="forceAction"
     hint="保存后会重新读取这一条"
     @submit="save"

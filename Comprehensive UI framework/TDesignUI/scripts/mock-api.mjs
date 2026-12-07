@@ -196,7 +196,9 @@ const collections = {
     // 字段级写权限：改这几个字段要额外权限，光有 <集合>:write 不够
     // labels 只用于 403 文案，让报错能说出字段的中文名
     fieldPermissions: { note: 'tickets:note' },
-    labels: { note: '处理备注' },
+    labels: { note: '处理备注', title: '工单标题' },
+    // 名称唯一由服务端兜底：前端那份名单可能是旧的，两边同时提交时要能给出字段级 422
+    uniqueFields: ['title'],
     seed: ticketSeed,
   },
   customers: {
@@ -211,6 +213,8 @@ const collections = {
     searchKeys: ['name', 'owner', 'note'],
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
     fieldReadPermissions: { creditLimit: 'customers:credit' },
+    labels: { name: '客户名称' },
+    uniqueFields: ['name'],
     seed: customerSeed,
   },
 };
@@ -452,6 +456,25 @@ const server = createServer(async (req, res) => {
     return copy;
   };
 
+  // 唯一键：前端手上那份名单可能是旧的，两个人在两个页面同时建同名记录时，
+  // 只能由服务端拦，并且把「哪个字段、怎么说」一起回出去（422 + errors），界面直接标到输入框
+  const duplicateField = (body, exceptId) => {
+    for (const key of config.uniqueFields ?? []) {
+      const value = String(body?.[key] ?? '').trim();
+      if (!value) continue;
+      const taken = store.rows.some(
+        (row) => row.id !== exceptId && String(row[key] ?? '').trim() === value,
+      );
+      if (taken) return { key, value };
+    }
+    return null;
+  };
+  const rejectDuplicate = (found) => {
+    const label = config.labels?.[found.key] ?? found.key;
+    const message = `${label}「${found.value}」已经有人在用了`;
+    return json(res, 422, { message, errors: { [found.key]: message } });
+  };
+
   // 读权限字段不参与排序：前端会先把这种排序从状态里摘掉，这里再兜一层——
   // 就算有人自己拼链接，排序的次序本身也不该由看不见的字段决定
   const sortableParams = () => {
@@ -549,6 +572,8 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'POST' && !id) {
     const body = await readBody(req);
+    const duplicate = duplicateField(body, null);
+    if (duplicate) return rejectDuplicate(duplicate);
     const item = {
       id: `${config.idPrefix}${store.seq++}`,
       ...pick(config, body),
@@ -598,6 +623,8 @@ const server = createServer(async (req, res) => {
       ...pick(config, body, current),
       updatedAt: stampNow(),
     };
+    const duplicate = duplicateField(item, id);
+    if (duplicate) return rejectDuplicate(duplicate);
     store.rows = store.rows.map((row, i) => (i === index ? item : row));
     return json(res, 200, hideUnreadable(item));
   }

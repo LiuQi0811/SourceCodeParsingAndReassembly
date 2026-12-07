@@ -24,7 +24,7 @@ import {
   getCustomer,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';
+import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 /** 工单详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getTicket（后端或样例），404 落到「不存在」 */
 export interface TicketDetailPageProps {
@@ -157,6 +157,8 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   const [dialogVisible, setDialogVisible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  // 服务端 422 的字段级错误：详情页没有列表 store，自己留一份给弹层
+  const [saveFieldErrors, setSaveFieldErrors] = useState<Record<string, string>>({});
   // 撞过 409 的那份草稿：弹层刷新成服务端的值之后，覆盖保存仍然用这一份
   const [pendingInput, setPendingInput] = useState<TicketInput | null>(null);
   // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
@@ -167,11 +169,13 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   const closeDialog = () => {
     setDialogVisible(false);
     setSaveError('');
+    setSaveFieldErrors({});
     setPendingInput(null);
   };
 
   const openEdit = () => {
     setSaveError('');
+    setSaveFieldErrors({});
     setPendingInput(null);
     setEditBase(item);
     setDialogVisible(true);
@@ -188,6 +192,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     if (!current || saving) return;
     setSaving(true);
     setSaveError('');
+    setSaveFieldErrors({});
     try {
       // force 时不要版本号：这是人已经看过冲突、明确要覆盖对方的改动
       const updated = await updateTicket(
@@ -210,7 +215,17 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         setReloadToken((token) => token + 1);
         return;
       }
-      setSaveError(err instanceof Error ? err.message : '保存失败，请稍后重试');
+      // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上
+      const fields = isHttpError(err) && err.status === 422 ? readFieldErrors(err.body) : {};
+      setSaveFieldErrors(fields);
+      // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
+      setSaveError(
+        Object.keys(fields).length > 0
+          ? ''
+          : err instanceof Error
+            ? err.message
+            : '保存失败，请稍后重试',
+      );
     } finally {
       setSaving(false);
     }
@@ -268,6 +283,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         relationCascades={relationCascades}
         submitting={saving}
         error={saveError}
+        fieldErrors={saveFieldErrors}
         secondary={
           pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
         }
