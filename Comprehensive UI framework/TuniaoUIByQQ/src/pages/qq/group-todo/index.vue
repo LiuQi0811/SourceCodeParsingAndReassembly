@@ -672,7 +672,14 @@
 						<view class="todo-card__track">
 							<view class="todo-card__bar" :style="{ width: `${progressOf(todo)}%` }" />
 						</view>
-						<text class="todo-card__count">{{ doneLineOf(todo) }}</text>
+						<text
+							class="todo-card__count"
+							:class="{ 'todo-card__count--act': todoWaitsOnlyMe(todo) }"
+							v-if="todoWaitsOnlyMe(todo)"
+							@tap.stop="toggle(todo)"
+							>{{ doneLineOf(todo) }}<text class="todo-card__count-go">›</text></text
+						>
+						<text v-else class="todo-card__count">{{ doneLineOf(todo) }}</text>
 					</view>
 
 					<view class="todo-card__acts">
@@ -1265,6 +1272,20 @@
 		margin-left: 9px;
 		font-size: 10px;
 		color: var(--qq-text-3);
+	}
+
+	/* 只剩自己没做：这句就是按钮，点一下直接勾掉 */
+	.todo-card__count--act {
+		color: #ff8f1a;
+		text-decoration: underline dashed;
+		text-underline-offset: 3px;
+		padding: 2px 0;
+	}
+
+	.todo-card__count-go {
+		margin-left: 2px;
+		font-size: 12px;
+		color: #ff8f1a;
 	}
 
 	.todo-card__acts {

@@ -375,7 +375,7 @@
 	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
 	function footerLabel() {
 		if (albumCollected.value) return '全员都传过了，不用再催'
-		if (albumOnlyMe.value) return '就等你交了，别催别人'
+		if (albumOnlyMe.value) return '我来补这一张'
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'album', active.value?.id || '')
@@ -419,6 +419,11 @@
 		if (!active.value) return
 		if (albumCollected.value) {
 			uni.showToast({ title: '全员都传过了', icon: 'none' })
+			return
+		}
+		// 只差自己这一张：这个按钮不是催办，是直接补一张
+		if (albumOnlyMe.value) {
+			addPhoto()
 			return
 		}
 		const count = remindAlbumUploaders(convId.value, active.value.id)
@@ -571,7 +576,11 @@
 				<view class="album-gallery__meta-row">
 					<text class="album-gallery__meta">创建于 {{ active.createdAt }}</text>
 					<view class="album-gallery__people" @tap.stop="openPeople">
-						<text class="album-gallery__people-text">已传 {{ uploadedCount }} / {{ albumBase }} ›</text>
+						<text
+							class="album-gallery__people-text"
+							:class="{ 'album-gallery__people-text--act': albumOnlyMe }"
+							>{{ albumOnlyMe ? '还差你 1 张' : `已传 ${uploadedCount} / ${albumBase}` }} ›</text
+						>
 					</view>
 				</view>
 			</view>
@@ -612,12 +621,12 @@
 				albumCollected
 					? `${albumBase} 人全部交齐，可以发到群聊了`
 					: albumOnlyMe
-						? `别人都交齐了，就等你这一张（已上传 ${uploadedCount} 人）`
+						? `别人都交齐了，就等你这一张（其余 ${albumBase - 1} 人都传了）`
 						: `已上传 ${uploadedCount} 人 · 未上传 ${pendingCount} 人`
 			"
 			:tabs="
 				albumCollected || albumOnlyMe
-					? [{ key: 'uploaded', label: `已上传 ${uploadedCount}` }]
+					? [{ key: 'uploaded', label: `已上传 ${albumOnlyMe ? albumBase - 1 : uploadedCount}` }]
 					: [
 							{ key: 'uploaded', label: `已上传 ${uploadedCount}` },
 							{ key: 'pending', label: '未上传' },
@@ -1407,6 +1416,11 @@
 	.album-gallery__people-text {
 		font-size: 9.5px;
 		color: #32c48d;
+	}
+
+	/* 只差我这一张：绿的「已传满」会自相矛盾，换成橙色欠一 */
+	.album-gallery__people-text--act {
+		color: #ff8f1a;
 	}
 
 	.album-part__assign-row {
