@@ -433,6 +433,50 @@ function normalize(spec) {
   if (!fields.some((field) => field.key === nameField))
     throw new Error(`nameField 不存在：${nameField}`);
 
+  // 跨字段规则：条件成立时另一个字段变成必填（「工时超过 8 小时就得写备注」这类）
+  const ruleOps = ['eq', 'in', 'gt', 'gte', 'lt', 'lte', 'notEmpty', 'empty'];
+  const rules = (spec.rules ?? []).map((rule, index) => {
+    const where = `第 ${index + 1} 条 rules`;
+    if (typeof rule !== 'object' || rule === null || Array.isArray(rule))
+      throw new Error(`${where} 必须是 { when, require, message }`);
+    if (!rule.when || typeof rule.when !== 'object' || Array.isArray(rule.when))
+      throw new Error(`${where} 缺少 when`);
+    const source = fields.find((field) => field.key === rule.when.field);
+    if (!source) throw new Error(`${where} 的 when.field 不存在：${rule.when.field}`);
+    const ops = ruleOps.filter((op) => rule.when[op] !== undefined);
+    if (ops.length !== 1)
+      throw new Error(`${where} 的 when 必须且只能带一个条件：${ruleOps.join(' / ')}`);
+    const op = ops[0];
+    const value = rule.when[op];
+    if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+      if (source.type !== 'number')
+        throw new Error(`${where} 的 when.${op} 只能用在数字字段上：${source.key}`);
+      if (!Number.isFinite(value)) throw new Error(`${where} 的 when.${op} 必须是数字`);
+    }
+    if (op === 'eq' && source.type === 'enum' && !source.options.includes(value))
+      throw new Error(`${where} 的 when.eq 不在枚举里：${value}`);
+    if (op === 'in') {
+      if (source.type !== 'enum') throw new Error(`${where} 的 when.in 只能用在枚举字段上`);
+      if (!Array.isArray(value) || value.length === 0)
+        throw new Error(`${where} 的 when.in 必须是非空数组`);
+      for (const item of value) {
+        if (!source.options.includes(item))
+          throw new Error(`${where} 的 when.in 里有枚举外的值：${item}`);
+      }
+    }
+    if ((op === 'notEmpty' || op === 'empty') && source.type === 'enum')
+      throw new Error(`${where} 的 when.${op} 不适合枚举字段（枚举永远有值）`);
+    const target = fields.find((field) => field.key === rule.require);
+    if (!target) throw new Error(`${where} 的 require 不存在：${rule.require}`);
+    if (!['text', 'textarea'].includes(target.type))
+      throw new Error(`${where} 的 require 只能是文本字段（现在是 ${target.type}）`);
+    if (target.key === source.key)
+      throw new Error(`${where} 的 require 不能和 when.field 是同一个字段`);
+    if (typeof rule.message !== 'string' || rule.message.trim() === '')
+      throw new Error(`${where} 缺少 message（弹层直接显示这句话）`);
+    return { when: { field: source.key, op, value }, require: target.key, message: rule.message };
+  });
+
   const pageComponent = `${cap(spec.key)}Page`;
   return {
     ...spec,
@@ -450,6 +494,7 @@ function normalize(spec) {
     ownerField: spec.ownerField ?? '',
     statusField: statusFields[0].key,
     fields,
+    rules,
     groups: groupFields(fields),
     pageComponent,
     fileBase: spec.key,
@@ -461,6 +506,80 @@ function normalize(spec) {
 /* --------------------------------- 领域模块 -------------------------------- */
 
 const THEME_UNION = `'default' | 'primary' | 'success' | 'warning' | 'danger'`;
+
+/** 跨字段规则：把 spec 的 when 翻成一句 TS 条件（数字字段先挡空串，别把 '' 当 0） */
+function ruleConditionTs(when, fields) {
+  const field = fields.find((item) => item.key === when.field);
+  const key = `draft.${when.field}`;
+  const { op, value } = when;
+  if (op === 'in') return `${JSON.stringify(value)}.includes(${key})`;
+  if (op === 'eq') {
+    if (field.type === 'number') return `${key}.trim() !== '' && Number(${key}) === ${value}`;
+    if (field.type === 'enum') return `${key} === ${q(value)}`;
+    return `${key}.trim() === ${q(value)}`;
+  }
+  if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+    const symbol = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[op];
+    return `${key}.trim() !== '' && Number(${key}) ${symbol} ${value}`;
+  }
+  if (op === 'notEmpty')
+    return field.type === 'relation' ? `${key} !== ''` : `${key}.trim() !== ''`;
+  return field.type === 'relation' ? `${key} === ''` : `${key}.trim() === ''`;
+}
+
+/** 生成单测时用：给规则造一个「刚好触发」的取值 */
+function ruleViolationValue(when) {
+  const { op, value } = when;
+  if (op === 'in') return value[0];
+  if (op === 'eq') return value;
+  if (op === 'gt') return value + 1;
+  if (op === 'gte') return value;
+  if (op === 'lt') return value - 1;
+  if (op === 'lte') return value;
+  if (op === 'notEmpty') return '有值';
+  return '';
+}
+
+/** 生成单测时用：给一条 rules 造三个草稿——刚好触发、刚好不触发、补上文字后通过 */
+function ruleTestBlock(rule, n) {
+  const bad = String(ruleViolationValue(rule.when));
+  const safe = ruleSafeValue(rule.when, n.fields);
+  const cat = `${n.entity.toUpperCase()}_CATALOG[0]`;
+  const make = (value, text) =>
+    `validate${n.entity}Draft({ ...base, ${rule.when.field}: ${q(value)}, ${rule.require}: ${q(text)} })`;
+  return `
+  it(${q(`跨字段规则：${rule.message}`)}, () => {
+    const base = to${n.entity}Draft(${cat});
+    const fired = ${make(bad, '')};
+    expect(fired.${rule.require}).toBe(${q(rule.message)});
+${
+  safe === null
+    ? ''
+    : `    // 边界值本身不该触发
+    const boundary = ${make(safe, '')};
+    expect(boundary.${rule.require}).toBeUndefined();
+`
+}    const filled = ${make(bad, '补一句说明')};
+    expect(filled.${rule.require}).toBeUndefined();
+  });
+`;
+}
+
+function ruleSafeValue(when, fields) {
+  const field = fields.find((item) => item.key === when.field);
+  const { op, value } = when;
+  if (op === 'in' || op === 'eq') {
+    const avoid = op === 'in' ? value : [value];
+    if (field.type === 'enum')
+      return field.options.find((option) => !avoid.includes(option)) ?? null;
+    return typeof value === 'number' ? String(value + 1) : `${value}-别的`;
+  }
+  if (op === 'gt') return String(value);
+  if (op === 'gte') return String(value - 1);
+  if (op === 'lt') return String(value);
+  if (op === 'lte') return String(value + 1);
+  return '';
+}
 
 function enumConstName(n, field) {
   return `${n.entity.toUpperCase()}_${field.key.toUpperCase()}_OPTIONS`;
@@ -1620,7 +1739,7 @@ function domainSource(n) {
   lines.push('');
   lines.push('/**');
   lines.push(
-    ' * 校验规则：required / min / max 与「名称不重复」都在这里，页面只负责什么时候显示。',
+    ' * 校验规则：required / min / max、「名称不重复」以及 spec.rules 的跨字段条件都在这里，页面只负责什么时候显示。',
   );
   lines.push(' * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。');
   lines.push(' */');
@@ -1712,6 +1831,15 @@ function domainSource(n) {
     if (!field.required) continue;
     lines.push(`  if (draft.${field.key}.trim() === '') {`);
     lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+    lines.push('  }');
+  }
+  // 跨字段规则：spec.rules 一条一句；错误挂到「被要求填」的字段上，弹层直接显示在它下面
+  for (const rule of n.rules ?? []) {
+    lines.push(`  // ${rule.message}`);
+    lines.push(
+      `  if (!errors.${rule.require} && draft.${rule.require}.trim() === '' && ${ruleConditionTs(rule.when, fields)}) {`,
+    );
+    lines.push(`    errors.${rule.require} = ${q(rule.message)};`);
     lines.push('  }');
   }
   lines.push('  return errors;');
@@ -2552,7 +2680,7 @@ ${
   });
 `
       : ''
-  }
+  }${(n.rules ?? []).map((rule) => ruleTestBlock(rule, n)).join('')}
 });
 
 describe('${n.title}数据源：接口回包映射', () => {

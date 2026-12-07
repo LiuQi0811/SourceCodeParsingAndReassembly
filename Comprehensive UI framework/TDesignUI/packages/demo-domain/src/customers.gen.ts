@@ -1062,7 +1062,7 @@ export function createEmptyCustomerDraft(): CustomerDraft {
 }
 
 /**
- * 校验规则：required / min / max 与「名称不重复」都在这里，页面只负责什么时候显示。
+ * 校验规则：required / min / max、「名称不重复」以及 spec.rules 的跨字段条件都在这里，页面只负责什么时候显示。
  * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。
  */
 export function validateCustomerDraft(

@@ -92,7 +92,10 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
           clearable
           :status="field.error ? 'error' : 'default'"
           :tips="field.error || field.hint || ''"
-          @change="(value: string) => emit('change', field.key, value)"
+          @change="
+            (value: string | number) =>
+              emit('change', field.key, value === null || value === undefined ? '' : String(value))
+          "
         />
         <SearchSelect
           v-else-if="field.type === 'select' && (field.search || field.multiple)"

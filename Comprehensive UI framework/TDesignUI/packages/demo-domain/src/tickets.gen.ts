@@ -1098,7 +1098,7 @@ export function createEmptyTicketDraft(): TicketDraft {
 }
 
 /**
- * 校验规则：required / min / max 与「名称不重复」都在这里，页面只负责什么时候显示。
+ * 校验规则：required / min / max、「名称不重复」以及 spec.rules 的跨字段条件都在这里，页面只负责什么时候显示。
  * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。
  */
 export function validateTicketDraft(
@@ -1140,6 +1140,15 @@ export function validateTicketDraft(
     errors.dueAt = '截止日期不能为空';
   } else if (dueAt !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(dueAt)) {
     errors.dueAt = '截止日期要写成 2026-12-01 这种格式';
+  }
+  // 超过 8 小时的工单要写清楚处理备注
+  if (
+    !errors.note &&
+    draft.note.trim() === '' &&
+    draft.hours.trim() !== '' &&
+    Number(draft.hours) > 8
+  ) {
+    errors.note = '超过 8 小时的工单要写清楚处理备注';
   }
   return errors;
 }

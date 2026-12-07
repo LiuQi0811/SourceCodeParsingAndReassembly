@@ -105,7 +105,8 @@ const ticketSeed = ticketTitles.map(([title, owner, priority, status], index) =>
   // 多选关联：逗号分隔的客户编号，和表单里多选出来的值同形；
   // 只挑与主客户同等级的另一家——跟级联候选收窄后的结果是同一套数
   ccCustomerIds: index % 3 === 0 ? `C-${1001 + (((index % 6) + 3) % 6)}` : '',
-  note: index % 3 === 0 ? '已定位到接口层，待补回归' : '',
+  // 超过 8 小时的工单（hours: 12）必须带备注，种子得自己先合规
+  note: index % 3 === 0 || index % 6 === 4 ? '已定位到接口层，待补回归' : '',
   updatedAt: `2026-11-${String(14 + index).padStart(2, '0')}`,
 }));
 
