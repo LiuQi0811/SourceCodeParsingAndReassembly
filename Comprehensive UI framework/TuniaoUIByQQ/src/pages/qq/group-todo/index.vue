@@ -363,11 +363,18 @@
 	const detailPendingMembers = computed(() => {
 		const ids = detail.value?.doneIds || []
 		const pending = roster.value.filter((user) => !ids.includes(user.id))
+		// roster 里没有「我」；我还没勾时把自己摆在未完成名单最前面，
+		// 否则「只差你」的文案下会跟着一句「所有成员都已完成」
+		const mePending = !ids.includes('me')
+			? [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
+			: []
 		// 负责人置顶，方便一眼看到「这条到底谁在跟」
 		const assigneeId = detail.value?.assigneeId
-		if (!assigneeId) return pending
+		if (!assigneeId) return [...mePending, ...pending]
 		return [
+			...mePending.filter((user) => user.id === assigneeId),
 			...pending.filter((user) => user.id === assigneeId),
+			...mePending.filter((user) => user.id !== assigneeId),
 			...pending.filter((user) => user.id !== assigneeId),
 		]
 	})
@@ -375,7 +382,8 @@
 	function openDetail(todo: QQGroupTodo) {
 		detail.value = todo
 		logOpen.value = false
-		detailTab.value = todo.joined ? 'pending' : 'done'
+		// 只差我这一份时直接落「未完成」，让用户一眼看见那一个还空着的人是自己
+		detailTab.value = todo.joined || todoWaitsOnlyMe(todo) ? 'pending' : 'done'
 	}
 
 	function closeDetail() {
@@ -393,7 +401,8 @@
 	/** 未完成名单里给负责人打个标，本人仍显示「我」 */
 	function memberSub(user: { id: string }) {
 		if (detailTab.value === 'pending' && detail.value?.assigneeId === user.id) return '负责人'
-		return user.id === 'me' ? '我' : ''
+		// 名字已经是「我」了，副标题再写一遍是重复
+		return ''
 	}
 
 	/** 已经被催过的行，标签置灰 */
@@ -404,6 +413,8 @@
 
 	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
 	function footerLabel() {
+		// 只差我这一勾：底下没人可催，该我自己点
+		if (detail.value && todoWaitsOnlyMe(detail.value)) return '就等你勾了，别催别人'
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'todo', detail.value?.id || '')
@@ -462,6 +473,11 @@
 		if (blocked()) return
 		const todo = detail.value
 		if (!todo) return
+		// 只剩我这一份没交：别去催没完成名单，直接提醒自己
+		if (todoWaitsOnlyMe(todo)) {
+			uni.showToast({ title: '就差你这一份，回列表点一下', icon: 'none' })
+			return
+		}
 		const count = remindTodoMembers(convId.value, todo.id)
 		if (!count) {
 			uni.showToast({ title: detailPendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未完成成员', icon: 'none' })
@@ -711,7 +727,11 @@
 		<qq-roster-sheet
 			:visible="!!detail"
 			:title="'待办详情'"
-			:subtitle="`已完成 ${detailDoneCount} 人 · 未完成 ${detailPendingCount} 人`"
+			:subtitle="
+				detail && todoWaitsOnlyMe(detail)
+					? `别人都完成了，就差你（已完成 ${detailDoneCount} 人）`
+					: `已完成 ${detailDoneCount} 人 · 未完成 ${detailPendingCount} 人`
+			"
 			:tabs="[
 				{ key: 'done', label: `已完成 ${detailDoneCount}` },
 				{ key: 'pending', label: `未完成 ${detailPendingCount}` },
