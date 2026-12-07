@@ -7,6 +7,9 @@
 		markConversationRead,
 		groupAlbumsOf,
 		albumWaitsMe,
+		albumWaitsOnlyMe,
+		todoWaitsOnlyMe,
+		voteWaitsOnlyMe,
 		groupTodayDueCount,
 		groupAlbumUrgentItems,
 		groupTodosOf,
@@ -158,6 +161,8 @@
 		due: string
 		/** 别人负责、已过点、还没催过：行尾给一枚「催他」 */
 		urgent?: { todoId?: string; albumId?: string; assigneeId: string; assigneeName: string }
+		/** 缺口正好只剩自己：条带和清单里直接说「只差你」 */
+		onlyMe?: boolean
 	}
 	const overviewOpen = ref(false)
 
@@ -172,6 +177,7 @@
 				kind: 'todo' as const,
 				title: t.title,
 				due: t.due,
+				onlyMe: todoWaitsOnlyMe(t),
 				urgent:
 					!!t.assigneeId &&
 					t.assigneeId !== 'me' &&
@@ -193,6 +199,7 @@
 				kind: 'vote' as const,
 				title: v.title,
 				due: v.deadline,
+				onlyMe: voteWaitsOnlyMe(v),
 			}))
 		const albums = groupAlbumsOf(conv.id)
 			.filter((a) => !!a.due && (dueToday(a.due) || isOverdue(a.due)) && albumWaitsMe(a))
@@ -203,6 +210,7 @@
 				kind: 'album' as const,
 				title: a.name,
 				due: a.due as string,
+				onlyMe: albumWaitsOnlyMe(a),
 				urgent:
 					!!a.assigneeId &&
 					a.assigneeId !== 'me' &&
@@ -228,6 +236,13 @@
 	)
 	const todayTotal = computed(() =>
 		todayGroupList.value.reduce((sum, conv) => sum + overviewItemsOf(conv).length, 0)
+	)
+	/** 今天这几件里，缺口只剩自己一个人的有几件 */
+	const todayOnlyMe = computed(() =>
+		todayGroupList.value.reduce(
+			(sum, conv) => sum + overviewItemsOf(conv).filter((item) => item.onlyMe).length,
+			0
+		)
 	)
 	const overviewItems = computed<OverviewItem[]>(() =>
 		todayGroupList.value.flatMap((conv) => overviewItemsOf(conv))
@@ -427,6 +442,7 @@
 			<text class="msg-today__text"
 				>今天 {{ todayGroupList.length }} 个群 · {{ todayTotal }} 件要收尾</text
 			>
+			<text v-if="todayOnlyMe" class="msg-today__onlyme">其中 {{ todayOnlyMe }} 件只差你</text>
 			<tn-icon name="right" size="12px" color="#C9CDD4" />
 		</view>
 
@@ -605,7 +621,9 @@
 						"
 					/>
 					<view class="due-sheet__main">
-						<text class="due-sheet__name">{{ item.title }}</text>
+						<text class="due-sheet__name"
+							>{{ item.title }}<text v-if="item.onlyMe" class="due-sheet__onlyme">只差你</text></text
+						>
 						<text class="due-sheet__sub"
 							>{{ item.convName }} · {{ item.kind === 'album' ? '群相册' : item.kind === 'todo' ? '群待办' : '群投票' }} · 截止
 							{{ item.due }}<text v-if="remainingText(item.due)" class="due-sheet__left"
@@ -868,6 +886,23 @@
 		min-width: 0;
 		font-size: 11.5px;
 		color: var(--qq-text-2);
+	}
+
+	.msg-today__onlyme {
+		flex: none;
+		font-size: 10.5px;
+		font-weight: 600;
+		color: #ff8f1a;
+	}
+
+	.due-sheet__onlyme {
+		flex: none;
+		margin-left: 6px;
+		padding: 1px 5px;
+		border-radius: 4px;
+		font-size: 9px;
+		color: #ff8f1a;
+		background-color: rgba(255, 143, 26, 0.12);
 	}
 
 	.due-sheet__seg {
