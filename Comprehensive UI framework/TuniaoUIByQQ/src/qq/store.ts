@@ -1495,6 +1495,16 @@ export function groupCheckinTodayCount(convId: string): number {
 	return Math.max(0, state.todayCount - removedChecked)
 }
 
+/** 只差我签到：我没签，而名单里除我之外的人全在今日签到榜上 */
+export function checkinWaitsOnlyMe(convId: string): boolean {
+	const state = groupCheckinOf(convId)
+	if (state.checked) return false
+	const roster = groupRosterOf(convId)
+	if (!roster.length) return false
+	const checked = new Set(state.board.map((entry) => entry.userId))
+	return roster.every((user) => checked.has(user.id))
+}
+
 /** 群签到卡片的人数 / 连续天数回写，成员变化和本人签到后都复用 */
 function syncCheckinChatCards(convId: string) {
 	const conv = findConversation(convId)

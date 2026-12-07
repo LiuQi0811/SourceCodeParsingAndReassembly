@@ -3,6 +3,7 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		checkInGroup,
+		checkinWaitsOnlyMe,
 		findConversation,
 		findUser,
 		groupCheckinOf,
@@ -165,6 +166,8 @@
 
 	/** 今日已签人数同步扣除已移出且原本在签到榜里的成员 */
 	const todayCount = computed(() => groupCheckinTodayCount(convId.value))
+	/** 只差我一个没签：别人全签了，主卡和名单都该直说 */
+	const onlyMe = computed(() => checkinWaitsOnlyMe(convId.value))
 
 	function doCheckin() {
 		if (blocked()) return
@@ -196,11 +199,17 @@
 	const checkedMembers = computed(() => roster.value.filter((user) => checkedIds.value.has(user.id)))
 	const pendingMembers = computed(() => {
 		const pending = roster.value.filter((user) => !checkedIds.value.has(user.id))
+		// roster 里没有「我」；我还没签时把自己摆在未签到名单最前面
+		const mePending = state.value.checked
+			? []
+			: [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
 		const assigneeId = state.value.assigneeId
-		if (!assigneeId) return pending
+		if (!assigneeId) return [...mePending, ...pending]
 		// 负责人置顶，未签到名单里先看到他
 		return [
+			...mePending.filter((user) => user.id === assigneeId),
 			...pending.filter((user) => user.id === assigneeId),
+			...mePending.filter((user) => user.id !== assigneeId),
 			...pending.filter((user) => user.id !== assigneeId),
 		]
 	})
@@ -306,7 +315,8 @@
 	}
 
 	function openBoard() {
-		boardTab.value = 'checked'
+		// 只差我一个没签时直接落「未签到」，别让用户再点一下
+		boardTab.value = onlyMe.value ? 'pending' : 'checked'
 		boardOpen.value = true
 	}
 
@@ -327,8 +337,10 @@
 	function footerLabel() {
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
+		if (onlyMe.value) return '就等你签了，别催别人'
 		const cooling = coolingRemindIds(convId.value, 'checkin', '')
-		const rest = pendingMembers.value.filter((user) => !cooling.includes(user.id)).length
+		// 名单里含我自己，但「提醒 N 人」只算别人
+		const rest = pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
 		if (!rest) return '这些人 10 分钟内都催过了'
 		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
 		return `在群里提醒 ${rest} 人`
@@ -354,6 +366,12 @@
 
 	function remindPendingCheckin() {
 		if (blocked()) return
+		// 缺口的就我一个，底部按钮直接签到，不去 @ 一张已经全签的名单
+		if (onlyMe.value) {
+			boardOpen.value = false
+			doCheckin()
+			return
+		}
 		const count = remindCheckinMembers(convId.value)
 		if (!count) {
 			uni.showToast({ title: pendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未签到成员', icon: 'none' })
@@ -399,8 +417,14 @@
 						<tn-icon :name="state.checked ? 'check' : 'success-circle'" size="16px" color="#4776E6" />
 						<text class="checkin-btn__text">{{ state.checked ? '今日已签到' : '立即签到' }}</text>
 					</view>
-					<text class="checkin-main__tip">
-						{{ state.checked ? '明天再来，保持连续签到' : '签到 +1 天，解锁群勋章' }}
+					<text class="checkin-main__tip" :class="{ 'checkin-main__tip--act': !state.checked && onlyMe }">
+						{{
+							state.checked
+								? '明天再来，保持连续签到'
+								: onlyMe
+									? '今天就差你一个，签一下收尾'
+									: '签到 +1 天，解锁群勋章'
+						}}
 					</text>
 					<text v-if="state.checked" class="checkin-main__time">签到于 {{ state.time }}</text>
 				</view>
@@ -433,10 +457,14 @@
 		<qq-roster-sheet
 			:visible="boardOpen"
 			:title="'今日签到'"
-			:subtitle="`已签到 ${todayCount} 人 · 未签到 ${Math.max(0, (conv?.members ?? 128) - todayCount)} 人`"
+			:subtitle="
+				onlyMe
+					? '别人都签了，就等你'
+					: `已签到 ${todayCount} 人 · 未签到 ${Math.max(0, (conv?.members ?? 128) - todayCount)} 人`
+			"
 			:tabs="[
 				{ key: 'checked', label: `已签到 ${todayCount}` },
-				{ key: 'pending', label: '未签到' },
+				{ key: 'pending', label: onlyMe ? '未签到 1' : '未签到' },
 			]"
 			:active-tab="boardTab"
 			:members="boardTab === 'checked' ? checkedMembers : pendingMembers"
@@ -747,6 +775,11 @@
 		margin-top: 8px;
 		font-size: 10px;
 		color: rgba(255, 255, 255, 0.8);
+	}
+
+	.checkin-main__tip--act {
+		color: #ffd9a0;
+		font-weight: 600;
 	}
 
 	.checkin-main__time {
