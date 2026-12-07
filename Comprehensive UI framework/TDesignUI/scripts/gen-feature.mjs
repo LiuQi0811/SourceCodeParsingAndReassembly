@@ -145,12 +145,17 @@ function relationGroups(relations) {
 }
 
 /** 一个业务包的 import 去重：同一个目标只留一份权限码 / 默认筛选 / 取列表函数 */
-function relationImportLines(relations) {
+function relationImportLines(relations, fields = []) {
   const lines = new Set();
   for (const field of relations) {
     lines.add(`  ${field.related.readPermission},`);
     lines.add(`  ${field.related.defaultFilter},`);
     lines.add(`  ${field.related.apiFn},`);
+  }
+  // 级联要按主字段选中的记录取筛选值，得把目标的「取一条」也引进来
+  for (const field of cascadeRelations(fields)) {
+    const parent = cascadeParent(field, fields);
+    if (parent?.related) lines.add(`  ${parent.related.getFn},`);
   }
   return [...lines].join('\n');
 }
@@ -219,6 +224,81 @@ ${body}
 `;
 }
 
+/** 级联：声明了 dependsOn 的关联字段，候选随「依赖字段选中的那条记录」的某个枚举字段收窄 */
+function cascadeRelations(fields) {
+  return fields.filter((field) => field.type === 'relation' && field.dependsOn);
+}
+
+/** 依赖字段（必须是关联字段），级联时按它的目标记录取筛选值 */
+function cascadeParent(field, fields) {
+  return fields.find((item) => item.key === field.dependsOn.field);
+}
+
+/** 一条 load：主字段为空回全量，否则先取主记录再按它的枚举值筛目标表 */
+function cascadeRun(field, fields, indent) {
+  const parent = cascadeParent(field, fields);
+  const name = field.related.nameField;
+  const filter = field.dependsOn.filter;
+  return `${indent}dependsOn: ${q(field.dependsOn.field)},
+${indent}load: async (parentId: string) => {
+${indent}  const base = { ...${field.related.defaultFilter}, page: 1, pageSize: 100 };
+${indent}  if (parentId === '') {
+${indent}    const page = await ${field.related.apiFn}(base);
+${indent}    return page.rows.map((row) => ({ value: row.id, label: row.${name} }));
+${indent}  }
+${indent}  const parent = await ${parent.related.getFn}(parentId);
+${indent}  if (!parent) return [];
+${indent}  const page = await ${field.related.apiFn}({ ...base, ${filter}: parent.${filter} });
+${indent}  // 主客户自己不算「抄送对象」
+${indent}  return page.rows
+${indent}    .filter((row) => row.id !== parentId)
+${indent}    .map((row) => ({ value: row.id, label: row.${name} }));
+${indent}},`;
+}
+
+/** Vue 页 / 详情：权限刷新后跟着变，装成 computed */
+function vueRelationCascadeBlock(fields) {
+  const list = cascadeRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
+    cascades.${field.key} = {
+${cascadeRun(field, fields, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+// 级联候选：主字段变了才重新取，按主记录的 ${list[0].dependsOn.filter} 收窄
+const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
+  const cascades: Record<string, FormSelectCascade> = {};
+${body}
+  return cascades;
+});
+`;
+}
+
+/** React 页 / 详情：每次渲染重算 */
+function reactRelationCascadeBlock(fields) {
+  const list = cascadeRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth, ${field.related.readPermission})) {
+    relationCascades.${field.key} = {
+${cascadeRun(field, fields, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+  // 级联候选：主字段变了才重新取，按主记录的 ${list[0].dependsOn.filter} 收窄
+  const relationCascades: Record<string, FormSelectCascade> = {};
+${body}
+`;
+}
+
 /** 关联字段的外键目标：按约定读 scripts/features/<key>.spec.mjs，拿到实体名与名称字段 */ async function resolveRelations(
   spec,
 ) {
@@ -238,8 +318,11 @@ ${body}
       label: target.entityLabel ?? target.title,
       nameField,
       apiFn: `fetch${entity}s`,
+      getFn: `get${entity}`,
       defaultFilter: `DEFAULT_${entity.toUpperCase()}_FILTER`,
       readPermission: `${entity.toUpperCase()}_PERMISSION_READ`,
+      // 级联时要校验「按目标实体的哪个字段筛」，留一份形状就够（只认枚举）
+      targetFields: (target.fields ?? []).map((item) => ({ key: item.key, type: item.type })),
     };
   }
 }
@@ -274,6 +357,32 @@ function normalize(spec) {
       // 多选：值仍是一列文本（逗号分隔的编号），组件负责拆分与合并
       if (field.multiple !== undefined && typeof field.multiple !== 'boolean')
         throw new Error(`关联字段 ${field.key} 的 multiple 只能是 true / false`);
+      // 级联：只能依赖另一个关联字段，并指定按目标实体的哪个枚举字段收窄
+      if (field.dependsOn !== undefined) {
+        const rule = field.dependsOn;
+        if (typeof rule !== 'object' || rule === null || Array.isArray(rule))
+          throw new Error(`关联字段 ${field.key} 的 dependsOn 必须是 { field, filter }`);
+        if (typeof rule.field !== 'string' || rule.field === '')
+          throw new Error(`关联字段 ${field.key} 的 dependsOn.field 必须是字段 key`);
+        if (typeof rule.filter !== 'string' || rule.filter === '')
+          throw new Error(`关联字段 ${field.key} 的 dependsOn.filter 必须是目标实体的字段 key`);
+        const parent = spec.fields.find((item) => item.key === rule.field);
+        if (!parent) throw new Error(`关联字段 ${field.key} 依赖的字段不存在：${rule.field}`);
+        if (parent.type !== 'relation')
+          throw new Error(`关联字段 ${field.key} 只能依赖另一个关联字段（要取它的目标记录）`);
+        if (parent.key === field.key) throw new Error(`关联字段 ${field.key} 不能依赖自己`);
+        const filterMeta = (parent.related?.targetFields ?? []).find(
+          (item) => item.key === rule.filter,
+        );
+        if (!filterMeta)
+          throw new Error(
+            `关联字段 ${field.key} 的 dependsOn.filter 在 ${parent.related?.key} 里不存在：${rule.filter}`,
+          );
+        if (filterMeta.type !== 'enum')
+          throw new Error(
+            `关联字段 ${field.key} 的 dependsOn.filter 只支持枚举字段：${rule.filter}`,
+          );
+      }
       // search 只对关联字段有意义：写了就补成对象，后面按字段取 placeholder / emptyHint / pageSize
       if (field.search !== undefined) {
         if (field.search !== true && (typeof field.search !== 'object' || field.search === null))
@@ -2879,7 +2988,7 @@ const readableColumns = computed(() =>
     : '';
 
   // 关联字段：额外的领域包导入 + 候选项加载（没有读权限就不发请求）
-  const relationImports = relationImportLines(relations);
+  const relationImports = relationImportLines(relations, fields);
   const relationState = relations
     .map(
       (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
@@ -2912,12 +3021,13 @@ ${relationLoad}
 `
       : '';
   const relationSearchBlock = vueRelationSearchBlock(fields);
+  const relationCascadeBlock = vueRelationCascadeBlock(fields);
 
   return `<script lang="ts" setup>
 import { ListPage, TagPicker } from '@tdesignui/ui-kit/vue';
 import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
 import type {
-${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
   ListBatchAction,
   ListColumn,
   QueryField,
@@ -3021,7 +3131,7 @@ watch(
 );
 `
     : ''
-}${relationBlock}${relationSearchBlock}
+}${relationBlock}${relationSearchBlock}${relationCascadeBlock}
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
@@ -3534,7 +3644,7 @@ function saveAnyway(input: ${entity}Input) {
     :visible="dialogVisible"
     :item="editing"
     :names="dialogNames"
-    :relation-options="relationOptions"${searchableRelations(fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}
+    :relation-options="relationOptions"${searchableRelations(fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}${cascadeRelations(fields).length > 0 ? '\n    :relation-cascades="relationCascades"' : ''}
     :submitting="saving"
     :error="saveError"
     :secondary="forceAction"
@@ -3584,7 +3694,7 @@ function reactPageSource(n) {
 `
     : '';
 
-  const relationImports = relationImportLines(relations);
+  const relationImports = relationImportLines(relations, fields);
   const relationState = relations
     .map(
       (
@@ -3630,13 +3740,14 @@ ${relationLoad}
 `
       : '';
   const relationSearchBlock = reactRelationSearchBlock(n.fields);
+  const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
 
   return `import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
 import type {
-${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
   ListBatchAction,
   ListColumn,
   QueryField,
@@ -3764,7 +3875,7 @@ ${
 
 `
     : ''
-}${relationBlock}${relationSearchBlock}
+}${relationBlock}${relationSearchBlock}${relationCascadeBlock}
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: \`\${snapshot.totalItems} ${unit}\`, theme: 'primary' },
@@ -4265,7 +4376,7 @@ ${enumFields
         visible={dialogVisible}
         item={editing}
         names={dialogNames}
-        relationOptions={relationOptions}${searchableRelations(fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}
+        relationOptions={relationOptions}${searchableRelations(fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}${cascadeRelations(fields).length > 0 ? '\n        relationCascades={relationCascades}' : ''}
         submitting={saving}
         error={saveError}
         secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
@@ -4352,7 +4463,7 @@ function vueDetailSource(n) {
   // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
-  const relationImports = relationImportLines(relations);
+  const relationImports = relationImportLines(relations, n.fields);
   const relationState = relations
     .map(
       (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
@@ -4394,14 +4505,16 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
   // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
   const relationDialogProps =
     relations.length > 0
-      ? `\n    :relation-options="relationOptions"${searchableRelations(n.fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}`
+      ? `\n    :relation-options="relationOptions"${searchableRelations(n.fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}${cascadeRelations(n.fields).length > 0 ? '\n    :relation-cascades="relationCascades"' : ''}`
       : '';
+
+  const relationCascadeBlock = vueRelationCascadeBlock(n.fields);
 
   return `<script lang="ts" setup>
 import { DetailPage } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
 import type {
-  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
@@ -4435,7 +4548,7 @@ async function load() {
 }
 
 onMounted(load);
-${relationBlock}${relationSearchBlock}${authHook}${
+${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
     gatedReads.length > 0
       ? `// 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
 // 旧的 item 里没有这个键，光把列放开只会显示空白
@@ -4578,7 +4691,10 @@ function saveAnyway(input: ${entity}Input) {
 }
 
 /** 弹层里的字段声明：草稿、错误、关联候选项三项由调用方给表达式，两端共用同一份映射规则 */
-function dialogFieldLiterals(n, { draft, shown, relationOptions, relationSearches, authExpr }) {
+function dialogFieldLiterals(
+  n,
+  { draft, shown, relationOptions, relationCascades, relationSearches, authExpr },
+) {
   return n.fields
     .map((field) => {
       // 字段级写权限：有权限才给改，没权限控件禁用、值原样带回（后端仍会拦）
@@ -4590,12 +4706,15 @@ function dialogFieldLiterals(n, { draft, shown, relationOptions, relationSearche
         const searchLine = field.search ? `\n    search: ${relationSearches}.${field.key},` : '';
         // 多选：组件把值当逗号分隔的编号串拆开，一次能挂多个
         const multipleLine = field.multiple ? '\n    multiple: true,' : '';
+        // 级联：候选优先用按主字段重算出来的那份，还没算完才退回页面给的初始候选
+        const optionsLine = field.dependsOn
+          ? `\n    options: ${relationCascades}.${field.key} ?? ${relationOptions}.${field.key} ?? [],`
+          : `\n    options: ${relationOptions}.${field.key} ?? [],`;
         return `  {
     key: ${q(field.key)},
     type: 'select',
     label: ${q(field.label)},
-    value: ${draft}.${field.key},
-    options: ${relationOptions}.${field.key} ?? [],${searchLine}${multipleLine}
+    value: ${draft}.${field.key},${optionsLine}${searchLine}${multipleLine}
     placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
     hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},${accessLine}
     error: ${shown}.${field.key},
@@ -4652,10 +4771,68 @@ import { useAuth } from '../../useAuth';
   const searchDefault =
     searchableRelations(n.fields).length > 0 ? '    relationSearches: () => ({}),\n' : '';
   const searchType = searchableRelations(n.fields).length > 0 ? ', FormSelectSearch' : '';
+  // 级联：弹层拿「页面按权限给的 load」自己重算候选，并在主字段变了之后清掉失效的选中项
+  const cascaded = cascadeRelations(n.fields);
+  const cascadeProp =
+    cascaded.length > 0
+      ? `    /** 级联候选：页面按读权限给，弹层按依赖字段的值重算 */
+    relationCascades?: Record<string, FormSelectCascade>;
+`
+      : '';
+  const cascadeDefault = cascaded.length > 0 ? '    relationCascades: () => ({}),\n' : '';
+  const cascadeType = cascaded.length > 0 ? ', FormSelectCascade' : '';
+  const dependsOnKeys = [...new Set(cascaded.map((field) => field.dependsOn.field))];
+  const cascadeTable = cascaded
+    .map((field) => `  { key: ${q(field.key)}, multiple: ${Boolean(field.multiple)} },`)
+    .join('\n');
+  const cascadeBlock =
+    cascaded.length > 0
+      ? `
+// 级联候选：主字段变了就重新问一遍；之前选中、但已经不在候选里的编号要清掉，
+// 否则会把「这家客户已经不适用」的旧值原样存回去
+const cascadeOptions = ref<Record<string, readonly FormSelectOption[]>>({});
+const CASCADED_FIELDS = [
+${cascadeTable}
+] as const;
+let cascadeSeq = 0;
+watch(
+  () => [${dependsOnKeys.map((key) => `draft.value.${key}`).join(', ')}] as const,
+  async () => {
+    const mine = ++cascadeSeq;
+    for (const item of CASCADED_FIELDS) {
+      const cascade = props.relationCascades[item.key];
+      if (!cascade) continue;
+      const parent = String(draft.value[cascade.dependsOn as keyof ${entity}Draft] ?? '');
+      try {
+        const next = await cascade.load(parent);
+        // 慢了半拍的旧请求别覆盖新结果
+        if (mine !== cascadeSeq) return;
+        cascadeOptions.value = { ...cascadeOptions.value, [item.key]: next };
+        const raw = draft.value[item.key];
+        const kept = item.multiple
+          ? raw
+              .split(',')
+              .map((id) => id.trim())
+              .filter((id) => id !== '' && next.some((option) => option.value === id))
+              .join(',')
+          : next.some((option) => option.value === raw)
+            ? raw
+            : '';
+        if (kept !== raw) draft.value = { ...draft.value, [item.key]: kept };
+      } catch {
+        // 取不到就留着上一份候选，别让字段突然空掉
+        continue;
+      }
+    }
+  },
+  { immediate: true },
+);
+`
+      : '';
   return `<script lang="ts" setup>
 import { Dialog } from 'tdesign-vue-next';
 import { FormSection } from '@tdesignui/ui-kit/vue';
-import type { FormField, FormSecondaryAction, FormSelectOption${searchType} } from '@tdesignui/ui-kit/contract';
+import type { FormField, FormSecondaryAction, FormSelectOption${searchType}${cascadeType} } from '@tdesignui/ui-kit/contract';
 import {
   ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   createEmpty${entity}Draft,
@@ -4684,7 +4861,7 @@ const props = withDefaults(
     item?: ${entity}Item | null;
     /** 重名检查已占用的名称：编辑时调用方要排除自己 */
     names?: readonly string[];
-${relationProp}${searchProp}    submitting?: boolean;
+${relationProp}${searchProp}${cascadeProp}    submitting?: boolean;
     error?: string;
     hint?: string;
     /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
@@ -4694,7 +4871,7 @@ ${relationProp}${searchProp}    submitting?: boolean;
     item: null,
     names: () => [],
     relationOptions: () => ({}),
-${searchDefault}    submitting: false,
+${searchDefault}${cascadeDefault}    submitting: false,
     error: '',
     hint: '',
     secondary: undefined,
@@ -4724,7 +4901,7 @@ watch(
   },
   { immediate: true },
 );
-
+${cascadeBlock}
 const headerText = computed(() =>
   props.item ? '编辑${entityLabel} · ' + props.item.id : '新建${entityLabel}',
 );
@@ -4734,6 +4911,7 @@ ${dialogFieldLiterals(n, {
   draft: 'draft.value',
   shown: 'shown.value',
   relationOptions: 'props.relationOptions',
+  relationCascades: 'cascadeOptions.value',
   relationSearches: 'props.relationSearches',
   authExpr: 'auth.value',
 })}
@@ -4808,10 +4986,76 @@ import { useAuth } from '../../useAuth';
     : '';
   const searchDestructure = hasSearch ? '  relationSearches = {},\n' : '';
   const searchType = hasSearch ? ', FormSelectSearch' : '';
-  return `import { useEffect, useState } from 'react';
+  // 级联：弹层拿「页面按权限给的 load」自己重算候选，并在主字段变了之后清掉失效的选中项
+  const cascaded = cascadeRelations(n.fields);
+  const cascadeDestructure = cascaded.length > 0 ? '  relationCascades = {},\n' : '';
+  const cascadeProp =
+    cascaded.length > 0
+      ? `  /** 级联候选：页面按读权限给，弹层按依赖字段的值重算 */
+  relationCascades?: Record<string, FormSelectCascade>;
+`
+      : '';
+  const cascadeType = cascaded.length > 0 ? ', FormSelectCascade' : '';
+  const dependsOnKeys = [...new Set(cascaded.map((field) => field.dependsOn.field))];
+  const cascadeTable = cascaded
+    .map((field) => `  { key: ${q(field.key)}, multiple: ${Boolean(field.multiple)} },`)
+    .join('\n');
+  // 常量放在组件外：放进组件里每次渲染都是新数组，exhaustive-deps 会一直报
+  const cascadeTableDecl =
+    cascaded.length > 0
+      ? `/** 声明了 dependsOn 的字段：主字段变了按这个清单重算候选 */\nconst CASCADED_FIELDS = [\n${cascadeTable}\n] as const;\n\n`
+      : '';
+  const cascadeBlock =
+    cascaded.length > 0
+      ? `  // 级联候选：主字段变了就重新问一遍；之前选中、但已经不在候选里的编号要清掉
+  const cascadeParent = draft.${dependsOnKeys[0]};
+  const cascadeSeq = useRef(0);
+  const [cascadeOptions, setCascadeOptions] = useState<
+    Record<string, readonly FormSelectOption[]>
+  >({});
+  useEffect(() => {
+    const mine = ++cascadeSeq.current;
+    void (async () => {
+      for (const item of CASCADED_FIELDS) {
+        const cascade = relationCascades[item.key];
+        if (!cascade) continue;
+        const parent = String(cascadeParent ?? '');
+        try {
+          const next = await cascade.load(parent);
+          // 慢了半拍的旧请求别覆盖新结果
+          if (mine !== cascadeSeq.current) return;
+          setCascadeOptions((current) => ({ ...current, [item.key]: next }));
+          setDraft((current) => {
+            const raw = current[item.key];
+            const kept = item.multiple
+              ? raw
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter((id) => id !== '' && next.some((option) => option.value === id))
+                  .join(',')
+              : next.some((option) => option.value === raw)
+                ? raw
+                : '';
+            return kept === raw ? current : { ...current, [item.key]: kept };
+          });
+        } catch {
+          // 取不到就留着上一份候选，别让字段突然空掉
+          continue;
+        }
+      }
+    })();
+  }, [relationCascades, cascadeParent]);
+
+`
+      : '';
+  // useRef 只给级联的请求序号用；没级联就别引，不然 lint 报未使用
+  const reactImports = ['useEffect', 'useState', cascaded.length > 0 ? 'useRef' : '']
+    .filter(Boolean)
+    .join(', ');
+  return `import { ${reactImports} } from 'react';
 import { Dialog } from 'tdesign-react';
 import { FormSection } from '@tdesignui/ui-kit/react';
-import type { FormField, FormSecondaryAction, FormSelectOption${searchType} } from '@tdesignui/ui-kit/contract';
+import type { FormField, FormSecondaryAction, FormSelectOption${searchType}${cascadeType} } from '@tdesignui/ui-kit/contract';
 import {
   ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   createEmpty${entity}Draft,
@@ -4826,7 +5070,7 @@ import {
   type ${entity}Item,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-${authImport}
+${authImport}${cascadeTableDecl}
 export interface ${entity}FormDialogProps {
   visible: boolean;
   /** 传了就按编辑回填，不传 / null 是新建 */
@@ -4835,7 +5079,7 @@ export interface ${entity}FormDialogProps {
   names?: readonly string[];
   /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
   relationOptions?: Record<string, readonly FormSelectOption[]>;
-${searchProp}  submitting?: boolean;
+${searchProp}${cascadeProp}  submitting?: boolean;
   error?: string;
   hint?: string;
   /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
@@ -4853,7 +5097,7 @@ export function ${entity}FormDialog({
   visible,
   item = null,
   names = [],
-${relationDestructure}${searchDestructure}  submitting = false,
+${relationDestructure}${searchDestructure}${cascadeDestructure}  submitting = false,
   error = '',
   hint = '',
   secondary,
@@ -4876,12 +5120,13 @@ ${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${ent
     setErrors({});
     setAttempted(false);
   }, [visible, item]);
-
+${cascadeBlock}
   const formFields: FormField[] = [
 ${dialogFieldLiterals(n, {
   draft: 'draft',
   shown: 'shown',
   relationOptions: 'relationOptions',
+  relationCascades: 'cascadeOptions',
   relationSearches: 'relationSearches',
   authExpr: 'auth',
 })}
@@ -4949,7 +5194,7 @@ function reactDetailSource(n) {
     : "import { isHttpError, safeBackTarget } from '@tdesignui/shared';\n";
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
-  const relationImports = relationImportLines(relations);
+  const relationImports = relationImportLines(relations, n.fields);
   const relationState = relations
     .map(
       (
@@ -5001,10 +5246,11 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
 `
       : '';
   const relationSearchBlock = reactRelationSearchBlock(n.fields);
+  const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
   // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
   const relationDialogProps =
     relations.length > 0
-      ? `\n        relationOptions={relationOptions}${searchableRelations(n.fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}`
+      ? `\n        relationOptions={relationOptions}${searchableRelations(n.fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}${cascadeRelations(n.fields).length > 0 ? '\n        relationCascades={relationCascades}' : ''}`
       : '';
 
   return `import { useEffect, useState } from 'react';
@@ -5012,7 +5258,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
 import type {
-  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
   DetailStatus,
 } from '@tdesignui/ui-kit/contract';
 import {
@@ -5042,7 +5288,7 @@ export default function ${n.entity}DetailPage({
   const [error, setError] = useState('');
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
-${relationBlock}${relationSearchBlock}${authHook}${
+${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
     gatedReads.length > 0
       ? `  // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
   const permissionSig = auth.user?.permissions.join('|') ?? '';

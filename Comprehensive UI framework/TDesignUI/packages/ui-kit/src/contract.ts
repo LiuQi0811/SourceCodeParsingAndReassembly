@@ -271,6 +271,22 @@ export interface FormSelectField {
    * 存库与回包都只多一列文本，不用给表加数组类型。
    */
   multiple?: boolean;
+  /**
+   * 级联：候选项随另一个字段变。组件不认识业务，
+   * 真正的重新加载由弹层（持有草稿的那一层）按这个函数去做。
+   */
+  cascade?: FormSelectCascade;
+}
+
+/**
+ * 级联候选：另一个字段变了，这个字段的候选项跟着换。
+ * 例：主客户选了「战略客户」，抄送候选就只留同等级的客户。
+ */
+export interface FormSelectCascade {
+  /** 依赖的表单字段 key；空值表示「没选」，load 应回全量候选 */
+  dependsOn: string;
+  /** 按依赖值重算候选；缓存与清掉失效选中项由调用方负责 */
+  load: (parentValue: string) => Promise<readonly FormSelectOption[]>;
 }
 
 export type FormField = FormInputField | FormTagsField | FormSelectField;

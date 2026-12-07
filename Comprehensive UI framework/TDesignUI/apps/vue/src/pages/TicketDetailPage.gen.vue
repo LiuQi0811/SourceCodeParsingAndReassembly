@@ -1,7 +1,12 @@
 <script lang="ts" setup>
 import { DetailPage } from '@tdesignui/ui-kit/vue';
 import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
-import type { DetailField, FormSelectOption, FormSelectSearch } from '@tdesignui/ui-kit/contract';
+import type {
+  DetailField,
+  FormSelectOption,
+  FormSelectSearch,
+  FormSelectCascade,
+} from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_TICKET_FILTER,
   fetchTickets,
@@ -14,6 +19,7 @@ import {
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
+  getCustomer,
   type TicketItem,
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';
@@ -104,6 +110,31 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
     };
   }
   return searches;
+});
+
+// 级联候选：主字段变了才重新取，按主记录的 level 收窄
+const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
+  const cascades: Record<string, FormSelectCascade> = {};
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    cascades.ccCustomerIds = {
+      dependsOn: 'customerId',
+      load: async (parentId: string) => {
+        const base = { ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 };
+        if (parentId === '') {
+          const page = await fetchCustomers(base);
+          return page.rows.map((row) => ({ value: row.id, label: row.name }));
+        }
+        const parent = await getCustomer(parentId);
+        if (!parent) return [];
+        const page = await fetchCustomers({ ...base, level: parent.level });
+        // 主客户自己不算「抄送对象」
+        return page.rows
+          .filter((row) => row.id !== parentId)
+          .map((row) => ({ value: row.id, label: row.name }));
+      },
+    };
+  }
+  return cascades;
 });
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
@@ -238,6 +269,7 @@ function saveAnyway(input: TicketInput) {
     :names="dialogNames"
     :relation-options="relationOptions"
     :relation-searches="relationSearches"
+    :relation-cascades="relationCascades"
     :submitting="saving"
     :error="saveError"
     :secondary="forceAction"

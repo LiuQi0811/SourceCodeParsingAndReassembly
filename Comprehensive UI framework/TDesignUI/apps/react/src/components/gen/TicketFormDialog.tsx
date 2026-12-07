@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Dialog } from 'tdesign-react';
 import { FormSection } from '@tdesignui/ui-kit/react';
 import type {
@@ -6,6 +6,7 @@ import type {
   FormSecondaryAction,
   FormSelectOption,
   FormSelectSearch,
+  FormSelectCascade,
 } from '@tdesignui/ui-kit/contract';
 import {
   TICKET_PRIORITY_OPTIONS,
@@ -26,6 +27,8 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
+/** 声明了 dependsOn 的字段：主字段变了按这个清单重算候选 */
+const CASCADED_FIELDS = [{ key: 'ccCustomerIds', multiple: true }] as const;
 
 export interface TicketFormDialogProps {
   visible: boolean;
@@ -37,6 +40,8 @@ export interface TicketFormDialogProps {
   relationOptions?: Record<string, readonly FormSelectOption[]>;
   /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
   relationSearches?: Record<string, FormSelectSearch>;
+  /** 级联候选：页面按读权限给，弹层按依赖字段的值重算 */
+  relationCascades?: Record<string, FormSelectCascade>;
   submitting?: boolean;
   error?: string;
   hint?: string;
@@ -57,6 +62,7 @@ export function TicketFormDialog({
   names = [],
   relationOptions = {},
   relationSearches = {},
+  relationCascades = {},
   submitting = false,
   error = '',
   hint = '',
@@ -81,6 +87,44 @@ export function TicketFormDialog({
     setErrors({});
     setAttempted(false);
   }, [visible, item]);
+  // 级联候选：主字段变了就重新问一遍；之前选中、但已经不在候选里的编号要清掉
+  const cascadeParent = draft.customerId;
+  const cascadeSeq = useRef(0);
+  const [cascadeOptions, setCascadeOptions] = useState<Record<string, readonly FormSelectOption[]>>(
+    {},
+  );
+  useEffect(() => {
+    const mine = ++cascadeSeq.current;
+    void (async () => {
+      for (const item of CASCADED_FIELDS) {
+        const cascade = relationCascades[item.key];
+        if (!cascade) continue;
+        const parent = String(cascadeParent ?? '');
+        try {
+          const next = await cascade.load(parent);
+          // 慢了半拍的旧请求别覆盖新结果
+          if (mine !== cascadeSeq.current) return;
+          setCascadeOptions((current) => ({ ...current, [item.key]: next }));
+          setDraft((current) => {
+            const raw = current[item.key];
+            const kept = item.multiple
+              ? raw
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter((id) => id !== '' && next.some((option) => option.value === id))
+                  .join(',')
+              : next.some((option) => option.value === raw)
+                ? raw
+                : '';
+            return kept === raw ? current : { ...current, [item.key]: kept };
+          });
+        } catch {
+          // 取不到就留着上一份候选，别让字段突然空掉
+          continue;
+        }
+      }
+    })();
+  }, [relationCascades, cascadeParent]);
 
   const formFields: FormField[] = [
     {
@@ -157,7 +201,7 @@ export function TicketFormDialog({
       type: 'select',
       label: '抄送客户',
       value: draft.ccCustomerIds,
-      options: relationOptions.ccCustomerIds ?? [],
+      options: cascadeOptions.ccCustomerIds ?? relationOptions.ccCustomerIds ?? [],
       search: relationSearches.ccCustomerIds,
       multiple: true,
       placeholder: '搜索客户名称，可多选',

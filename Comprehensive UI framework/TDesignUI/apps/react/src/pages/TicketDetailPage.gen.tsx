@@ -6,6 +6,7 @@ import type {
   DetailField,
   FormSelectOption,
   FormSelectSearch,
+  FormSelectCascade,
   DetailStatus,
 } from '@tdesignui/ui-kit/contract';
 import {
@@ -20,6 +21,7 @@ import {
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
+  getCustomer,
   type TicketItem,
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, safeBackTarget } from '@tdesignui/shared';
@@ -106,6 +108,28 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       },
       placeholder: '输入客户名称搜索，可多选',
       emptyHint: '没搜到这个客户',
+    };
+  }
+
+  // 级联候选：主字段变了才重新取，按主记录的 level 收窄
+  const relationCascades: Record<string, FormSelectCascade> = {};
+  if (allows(auth, CUSTOMER_PERMISSION_READ)) {
+    relationCascades.ccCustomerIds = {
+      dependsOn: 'customerId',
+      load: async (parentId: string) => {
+        const base = { ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 };
+        if (parentId === '') {
+          const page = await fetchCustomers(base);
+          return page.rows.map((row) => ({ value: row.id, label: row.name }));
+        }
+        const parent = await getCustomer(parentId);
+        if (!parent) return [];
+        const page = await fetchCustomers({ ...base, level: parent.level });
+        // 主客户自己不算「抄送对象」
+        return page.rows
+          .filter((row) => row.id !== parentId)
+          .map((row) => ({ value: row.id, label: row.name }));
+      },
     };
   }
   useEffect(() => {
@@ -241,6 +265,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         names={dialogNames}
         relationOptions={relationOptions}
         relationSearches={relationSearches}
+        relationCascades={relationCascades}
         submitting={saving}
         error={saveError}
         secondary={

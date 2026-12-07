@@ -117,14 +117,14 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 
 字段类型决定「表单长什么样、怎么校验、列表怎么显示」，三处都由 spec 派生，不用在两端各写一遍：
 
-| `type`     | 表单控件                           | 值类型     | 校验                                | 列表                 |
-| ---------- | ---------------------------------- | ---------- | ----------------------------------- | -------------------- |
-| `text`     | TDesign Input                      | `string`   | 必填 / `min`、`max` 字数 / 名称查重 | 左对齐文本           |
-| `textarea` | TDesign Textarea（自带标签与说明） | `string`   | 同上（`max` 是字数上限）            | 左对齐文本           |
-| `number`   | TDesign Input `type="number"`      | `number`   | 必填 / 是不是数 / `min`、`max` 数值 | 右对齐               |
-| `date`     | TDesign DatePicker                 | `string`   | 必填 / `YYYY-MM-DD` 格式            | 左对齐文本           |
-| `enum`     | TagPicker（一排标签）              | 联合字面量 | 取值必须在 `options` 内             | Tag + 主题色         |
-| `relation` | Select / SearchSelect（可多选）    | `string`   | 只有必填（编号是否存在由后端兜）    | 名称，多选用「、」拼 |
+| `type`     | 表单控件                                | 值类型     | 校验                                | 列表                 |
+| ---------- | --------------------------------------- | ---------- | ----------------------------------- | -------------------- |
+| `text`     | TDesign Input                           | `string`   | 必填 / `min`、`max` 字数 / 名称查重 | 左对齐文本           |
+| `textarea` | TDesign Textarea（自带标签与说明）      | `string`   | 同上（`max` 是字数上限）            | 左对齐文本           |
+| `number`   | TDesign Input `type="number"`           | `number`   | 必填 / 是不是数 / `min`、`max` 数值 | 右对齐               |
+| `date`     | TDesign DatePicker                      | `string`   | 必填 / `YYYY-MM-DD` 格式            | 左对齐文本           |
+| `enum`     | TagPicker（一排标签）                   | 联合字面量 | 取值必须在 `options` 内             | Tag + 主题色         |
+| `relation` | Select / SearchSelect（可多选、可级联） | `string`   | 只有必填（编号是否存在由后端兜）    | 名称，多选用「、」拼 |
 
 `relation` 是唯一需要「另一张表」的字段：spec 里写 `to: 'customers'`，生成器按约定去读 `scripts/features/customers.spec.mjs`，拿到实体名、名称字段与读权限名，再把「拉候选项 → 映射成 `{value, label}`」这段写进两端页面。值本身仍是一个字符串编号，所以领域层、API、单测都不需要知道关系；后端存 `customerId` 就够。
 
@@ -175,6 +175,30 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 - 单测：ui-kit 两端各 +3 条（点选拼编号且已选项不再出现在候选、× 单删与清除全清、无远程时本地过滤 + 只读只展示）。
 
 实测：React 工单列表 `T-1` 编辑 → 抄送客户两颗胶囊 + 剩余候选，搜「合肥」只剩 `C-1005`，点选后变三颗 → 点徐州那颗的 × 去掉 → 保存，`GET /tickets/T-1` 回 `ccCustomerIds: "C-1002,C-1005"`，列表行显示「苏州蓝湾商贸、合肥新禾生鲜」/`2026-12-07 15:04:38`，详情页同一字符串渲染成两名客户。Vue 端 `T-2`（编辑账号）走一遍：点徐州 + 搜「合肥」点选 → 保存，行内变「徐州云仓供应链有限公司、合肥新禾生鲜」/`15:05:25`；两端看到的是同一份 mock 数据。
+
+#### 主客户换了，抄送候选跟着换：一句 `dependsOn` 做级联
+
+多选能挂一串客户，但「抄送谁」不是随便挑的——签约的是战略客户，抄送名单通常也只在这几家战略客户里挑。这条规则不该写进组件，也不该在页面里手写一遍：spec 上加一句 `dependsOn`，候选就跟着主字段走。
+
+```js
+{
+  key: 'ccCustomerIds',
+  label: '抄送客户',
+  type: 'relation',
+  to: 'customers',
+  multiple: true,
+  dependsOn: { field: 'customerId', filter: 'level' },
+}
+```
+
+- 读法：`ccCustomerIds` 的候选 = 把 `customerId` 选中那家客户取出来，用它的 `level` 去筛 `customers`。主客户没选就回全量（`pageSize: 100`），选了就先 `getCustomer(id)` 再按 `level` 拉一遍；主客户自己不进候选（自己不用抄送自己）。
+- 生成器把这段变成页面里的 `relationCascades`（Vue `computed` / React 普通对象），每项是 `{ dependsOn, load(parentValue) }`：页面只管按读权限给不给（没有 `CUSTOMER_PERMISSION_READ` 就不给），真正的重新加载交给持有草稿的弹层。契约是 `FormSelectField.cascade?: FormSelectCascade`，`ui-kit` 不认识业务，只把值往下传。
+- 弹层里监听依赖字段：值一变就重新 `load`，带一个自增序号丢弃慢半拍的旧回包；拿到新候选后**顺手清理失效选中项**——多选按 `,` 拆开只留还在候选里的、单选不在候选里就清空。这样「主客户从战略换成普通」时，原来抄送的战略客户不会悄悄留着、等保存时再被后端拒。
+- 校验在生成阶段做完：`dependsOn` 只允许出现在关联字段上，`field` 必须指向另一个关联字段（不许指自己），`filter` 必须是目标 spec 里真实存在的**枚举**字段；写错直接 `✗` 报错，不生成半截代码。
+
+实测：React 工单列表 `T-1`（主客户「徐州云仓供应链有限公司」，战略客户）打开编辑 → 抄送候选只剩同级的「南京恒晟建材集团」，且已选那颗之外没有别的候选（提示「候选都选上了」）→ 把主客户改成「苏州蓝湾商贸」（major），已选的那颗 **自动消失**，候选换成「合肥新禾生鲜」→ 点选保存，`GET /tickets/T-1` 回 `customerId: "C-1002"`、`ccCustomerIds: "C-1005"`。Vue 端 `T-2`（主客户 `C-1002`、抄送为空）打开编辑，候选直接只有 `C-1005`；点选保存后回包 `ccCustomerIds: "C-1005"`。种子数据也一并改成同等级（`T-1` 抄送 `C-1004`、`T-4` 抄送 `C-1001`、`T-3` 抄送 `C-1006`、`T-6` 抄送 `C-1003`），打开哪条都不会看到「本来就是非法值」的演示。
+
+- 单测不增：级联逻辑落在生成物弹层，`apps` 里没有组件测试（与远程搜索同口径），靠上面两端实测覆盖；`ui-kit` 的契约只多了类型。
 
 一次生成七类文件，**每类都分两层**：生成物叫 `*.gen.*`（只读，重跑时整体替换），手写层叫原名（只在缺失时创建，之后永不覆盖）：
 
@@ -253,7 +277,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 写权限照旧管到底：`viewer` 看不到批量栏（`batchActions` 为空），也看不到单行「删除」；`admin` 单条删除发 `DELETE /api/tickets/:id`，批量删除发 `DELETE /api/tickets` + `{ ids }`，失败时列表保留旧数据并显示错误。实测：14 条 → 批量删 2 条（列表里 1 条是不存在的编号）→ `{"deleted":2,"missing":1}`，再查 `total` 变 12，`viewer` 发同一个请求是 `403`，重启 mock 回到种子。
 
-代价：导出走的是「逐页拉全」而不是后端一次性导出，2000 条封顶，更大的量得让服务端出文件（下一轮「服务端导出」已补上 `GET /<集合>/export`）；批量删除是**一次请求**，但后端没实现这个接口（404）时 store 会静默退回逐条删除——能力在，性能回退，界面不报错。没有事务语义：批量接口里部分编号不存在时只体现在 `missing` 计数上，已删的不会回滚。结构性缺口只剩**跨字段联动与唯一键之外的业务校验**、**关联字段的级联**。
+代价：导出走的是「逐页拉全」而不是后端一次性导出，2000 条封顶，更大的量得让服务端出文件（下一轮「服务端导出」已补上 `GET /<集合>/export`）；批量删除是**一次请求**，但后端没实现这个接口（404）时 store 会静默退回逐条删除——能力在，性能回退，界面不报错。没有事务语义：批量接口里部分编号不存在时只体现在 `missing` 计数上，已删的不会回滚。结构性缺口只剩**跨字段联动与唯一键之外的业务校验**（关联字段的级联这轮已补）。
 
 ### 列表状态进 URL
 
@@ -958,15 +982,15 @@ onUnmounted(stop);
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1100 | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3226 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（12 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2709 | props 契约单一来源，渲染各写一份 |
+| ui-kit（12 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2724 | props 契约单一来源，渲染各写一份 |
 | 单测（24 个 test 文件，475 个用例：领域 + 两端组件 + 生成物）                                                                                       | 5845 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 884  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2772 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2824 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 2871 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 2916 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6001 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）8154 行 + 5845 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6192 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）8169 行 + 5845 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 124 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 98 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -998,7 +1022,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 - 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是 refresh token、i18n、e2e，以及读权限还没参与「筛选」校验；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
-- **服务端导出**已接上（`GET /<集合>/export` + `exportSource`），但产物仍是前端拼的 CSV：后端要直接出带中文表头的文件，得先定字段标签协议并把列设置传过去；几十万行还要改成异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`），但还没有级联（一个字段的选择收窄另一个的候选）；详情页只读，改仍在列表弹层。
+- **服务端导出**已接上（`GET /<集合>/export` + `exportSource`），但产物仍是前端拼的 CSV：后端要直接出带中文表头的文件，得先定字段标签协议并把列设置传过去；几十万行还要改成异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；详情页只读，改仍在列表弹层。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
 - demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。
 - 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。

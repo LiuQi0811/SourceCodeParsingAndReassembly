@@ -6,6 +6,7 @@ import type {
   FormSecondaryAction,
   FormSelectOption,
   FormSelectSearch,
+  FormSelectCascade,
 } from '@tdesignui/ui-kit/contract';
 import {
   TICKET_PRIORITY_OPTIONS,
@@ -45,6 +46,8 @@ const props = withDefaults(
     relationOptions?: Record<string, readonly FormSelectOption[]>;
     /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
     relationSearches?: Record<string, FormSelectSearch>;
+    /** 级联候选：页面按读权限给，弹层按依赖字段的值重算 */
+    relationCascades?: Record<string, FormSelectCascade>;
     submitting?: boolean;
     error?: string;
     hint?: string;
@@ -56,6 +59,7 @@ const props = withDefaults(
     names: () => [],
     relationOptions: () => ({}),
     relationSearches: () => ({}),
+    relationCascades: () => ({}),
     submitting: false,
     error: '',
     hint: '',
@@ -83,6 +87,44 @@ watch(
     draft.value = props.item ? toTicketDraft(props.item) : createEmptyTicketDraft();
     errors.value = {};
     attempted.value = false;
+  },
+  { immediate: true },
+);
+
+// 级联候选：主字段变了就重新问一遍；之前选中、但已经不在候选里的编号要清掉，
+// 否则会把「这家客户已经不适用」的旧值原样存回去
+const cascadeOptions = ref<Record<string, readonly FormSelectOption[]>>({});
+const CASCADED_FIELDS = [{ key: 'ccCustomerIds', multiple: true }] as const;
+let cascadeSeq = 0;
+watch(
+  () => [draft.value.customerId] as const,
+  async () => {
+    const mine = ++cascadeSeq;
+    for (const item of CASCADED_FIELDS) {
+      const cascade = props.relationCascades[item.key];
+      if (!cascade) continue;
+      const parent = String(draft.value[cascade.dependsOn as keyof TicketDraft] ?? '');
+      try {
+        const next = await cascade.load(parent);
+        // 慢了半拍的旧请求别覆盖新结果
+        if (mine !== cascadeSeq) return;
+        cascadeOptions.value = { ...cascadeOptions.value, [item.key]: next };
+        const raw = draft.value[item.key];
+        const kept = item.multiple
+          ? raw
+              .split(',')
+              .map((id) => id.trim())
+              .filter((id) => id !== '' && next.some((option) => option.value === id))
+              .join(',')
+          : next.some((option) => option.value === raw)
+            ? raw
+            : '';
+        if (kept !== raw) draft.value = { ...draft.value, [item.key]: kept };
+      } catch {
+        // 取不到就留着上一份候选，别让字段突然空掉
+        continue;
+      }
+    }
   },
   { immediate: true },
 );
@@ -164,7 +206,7 @@ const formFields = computed<FormField[]>(() => [
     type: 'select',
     label: '抄送客户',
     value: draft.value.ccCustomerIds,
-    options: props.relationOptions.ccCustomerIds ?? [],
+    options: cascadeOptions.value.ccCustomerIds ?? props.relationOptions.ccCustomerIds ?? [],
     search: props.relationSearches.ccCustomerIds,
     multiple: true,
     placeholder: '搜索客户名称，可多选',
