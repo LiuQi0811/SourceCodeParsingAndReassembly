@@ -425,6 +425,10 @@
 	// 催空一件后计数会变，这时再把停在空档上的 tab 收回来
 	watch([lateTotal, todayTotal, nudgeTotal], healTab)
 
+	/** 手上这些件里，缺口只剩自己一个人的有几件 */
+	const onlyMeTotal = computed(() =>
+		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.onlyMe).length, 0)
+	)
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'
 		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
@@ -446,6 +450,9 @@
 				<text class="tasks-hero__label">项在你手上</text>
 			</view>
 			<text class="tasks-hero__sub">{{ heroSub }}</text>
+			<text v-if="onlyMeTotal" class="tasks-hero__onlyme"
+				>其中 {{ onlyMeTotal }} 件只差你，点开就能收尾</text
+			>
 		</view>
 
 		<view v-if="lateTotal || todayTotal || nudgeTotal" class="tasks-tabs">
@@ -602,6 +609,12 @@
 	.tasks-hero__sub {
 		font-size: 10.5px;
 		color: rgba(255, 255, 255, 0.78);
+	}
+
+	.tasks-hero__onlyme {
+		font-size: 10.5px;
+		font-weight: 600;
+		color: #ffe1b8;
 	}
 
 	.tasks-tabs {
