@@ -15,6 +15,7 @@
 		remindAlbumPendingCount,
 		albumAllUploaded,
 		albumWaitsOnlyMe,
+		voteWaitsOnlyMe,
 		remindAlbumUploaders,
 		remindTodoMembers,
 		remindTodoPendingCount,
@@ -155,12 +156,14 @@
 						return {
 							key: v.id,
 							title: v.title,
-							sub:
-								restOf(baseOfConv.value, total) === 0
+							sub: voteWaitsOnlyMe(v)
+								? `${total} 人已投 · 只差你`
+								: restOf(baseOfConv.value, total) === 0
 									? `${baseOfConv.value} 人全部投过`
 									: `${total} 人已投 · 还差 ${restOf(baseOfConv.value, total)} 人`,
 							tag: '投票',
 							tone: 'purple' as const,
+							onlyMe: voteWaitsOnlyMe(v),
 							// 全员投完了就别再标「超时未催」，那是在催一个已经不存在的缺口
 							overdue: restOf(baseOfConv.value, total) > 0 && isOverdue(v.deadline),
 							soon:
@@ -177,7 +180,7 @@
 							left: restOf(baseOfConv.value, total) === 0 ? '' : remainingText(v.deadline),
 							canNudge: false,
 							pending: 0,
-							rest: restOf(baseOfConv.value, total),
+							rest: voteWaitsOnlyMe(v) ? 1 : restOf(baseOfConv.value, total),
 							go: () => openPage('group-vote', `&open=${v.id}`),
 						}
 					}),

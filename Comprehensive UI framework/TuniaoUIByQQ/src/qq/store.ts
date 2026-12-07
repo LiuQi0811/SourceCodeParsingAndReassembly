@@ -1130,6 +1130,15 @@ export function albumWaitsOnlyMe(album: QQGroupAlbum): boolean {
 	return roster.length > 0 && roster.every((user) => uploaded.has(user.id))
 }
 
+/** 投票版：除我之外全员都投过了，只等我这一票（票数是模拟值，这里只认真实 voters 名单） */
+export function voteWaitsOnlyMe(vote: QQGroupVote): boolean {
+	if (vote.closed) return false
+	const voted = new Set(vote.options.flatMap((option) => option.voters || []))
+	if (voted.has('me')) return false
+	const roster = groupRosterOf(vote.convId)
+	return roster.length > 0 && roster.every((user) => voted.has(user.id))
+}
+
 /** 除我之外的人都传过了：这本相册已经收齐，截止压力不再成立 */
 export function albumAllUploaded(album: QQGroupAlbum): boolean {
 	const conv = findConversation(album.convId)

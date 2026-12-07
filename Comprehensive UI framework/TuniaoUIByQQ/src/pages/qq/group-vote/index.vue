@@ -19,6 +19,7 @@
 		remindSummary,
 		shareGroupVote,
 		voteGroupPoll,
+		voteWaitsOnlyMe,
 			findUserOrNull,
 } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
@@ -154,11 +155,13 @@
 	const pendingCountOf = (vote: QQGroupVote) => Math.max(0, baseOf(vote) - votedCountOf(vote))
 	/** 全员投过了：票数已经追平群人数 */
 	const votedAllOf = (vote: QQGroupVote) => pendingCountOf(vote) === 0
-	/** 卡片行尾的参与入口：全员投完就改口，不再报「还差 0 人」 */
+	/** 卡片行尾的参与入口：只差我时直接点我；全员投完改口；否则报还差几人 */
 	const partLabelOf = (vote: QQGroupVote) =>
-		votedAllOf(vote)
-			? `全员已投 ${votedCountOf(vote)} 人`
-			: `已投 ${votedCountOf(vote)} / ${baseOf(vote)} · 还差 ${pendingCountOf(vote)} 人`
+		voteWaitsOnlyMe(vote)
+			? `已投 ${votedCountOf(vote)} / ${baseOf(vote)} · 只差你`
+			: votedAllOf(vote)
+				? `全员已投 ${votedCountOf(vote)} 人`
+				: `已投 ${votedCountOf(vote)} / ${baseOf(vote)} · 还差 ${pendingCountOf(vote)} 人`
 
 	/** 档案里的按钮：直接催这一次，催完收起档案 */
 	function remindFromCard() {
@@ -354,6 +357,8 @@
 	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
 	function footerLabel() {
 		if (partVote.value && votedAllOf(partVote.value)) return '全员都投过了，不用再催'
+		// 只差我这一票：底下谁都不用催，该我自己去投
+		if (partVote.value && voteWaitsOnlyMe(partVote.value)) return '就等你投了，别催别人'
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'vote', partVote.value?.id || '')
@@ -468,6 +473,11 @@
 		if (!vote) return
 		if (votedAllOf(vote)) {
 			uni.showToast({ title: '全员都投过了', icon: 'none' })
+			return
+		}
+		// 只差我这张票：别去催别人，直接提示我自己去投
+		if (voteWaitsOnlyMe(vote)) {
+			uni.showToast({ title: '就差你这一票，点选项投一下', icon: 'none' })
 			return
 		}
 		const count = remindVoteMembers(convId.value, vote.id)
@@ -642,7 +652,10 @@
 					<text v-if="vote.myVote" class="vote-card__voted">已投票</text>
 					<text
 						class="vote-card__part"
-						:class="{ 'vote-card__part--done': votedAllOf(vote) }"
+						:class="{
+							'vote-card__part--act': voteWaitsOnlyMe(vote),
+							'vote-card__part--done': !voteWaitsOnlyMe(vote) && votedAllOf(vote),
+						}"
 						@tap.stop="openPart(vote)"
 					>
 						{{ partLabelOf(vote) }} ›
@@ -742,7 +755,9 @@
 				partVote
 					? votedAllOf(partVote)
 						? `${votedCountOf(partVote)} 人全部投过了，结果可以定了`
-						: `已投票 ${votedCountOf(partVote)} 人 · 还差 ${pendingCountOf(partVote)} 人`
+						: voteWaitsOnlyMe(partVote)
+							? '别人都投过了，就等你这一票'
+							: `已投票 ${votedCountOf(partVote)} 人 · 还差 ${pendingCountOf(partVote)} 人`
 					: ''
 			"
 			:tabs="
@@ -1670,6 +1685,11 @@
 
 	.vote-card__part--done {
 		color: #32c48d;
+	}
+
+	/* 只差我这一票：蓝的「还差 N 人」换成橙的行动提示 */
+	.vote-card__part--act {
+		color: #ff8f1a;
 	}
 
 	.vote-part__name {
