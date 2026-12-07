@@ -6,14 +6,24 @@ import type { FormSelectOption, FormSelectSearch } from '../contract';
  * 先搜再选：关键字为空时用调用方给的 options 兜底，敲字之后走 search.run。
  * 防抖在本层做，调用方只写「拿关键字换候选项」这一个函数，换接口不用动组件。
  * 搜索框用原生 input：TDesign 的 Input 在两端的取值时机不一样，这里只要一个受控字符串。
+ * 多选：值仍是逗号分隔的一串编号（存库只多一列文本），选中的先摊开，点 × 单独去掉。
  */
 const DEBOUNCE_MS = 250;
+
+const splitIds = (raw: string) =>
+  raw
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
 
 export interface SearchSelectProps {
   label: string;
   value: string;
   options: readonly FormSelectOption[];
-  search: FormSelectSearch;
+  /** 有值就走远程；没值就在 options 里本地过滤，多选的静态候选也走这条路 */
+  search?: FormSelectSearch;
+  /** 多选：value 是逗号分隔的编号串 */
+  multiple?: boolean;
   /** 未选中时的占位说明 */
   placeholder?: string;
   hint?: string;
@@ -27,6 +37,7 @@ export function SearchSelect({
   value,
   options,
   search,
+  multiple = false,
   placeholder,
   hint,
   error,
@@ -48,29 +59,34 @@ export function SearchSelect({
 
   useEffect(() => clearTimer, []);
 
-  // 换了一条记录（或保存后被服务端刷新）：搜索框与结果都归位
+  // 换了一条记录（或保存后被服务端刷新）：搜索框与结果都归位。
+  // 多选时自己刚加的那一项不清空关键字，方便连着选几个。
+  const previous = useRef(value);
   useEffect(() => {
+    const prev = previous.current;
+    previous.current = value;
+    if (multiple && value !== '' && splitIds(value).length > splitIds(prev).length) return;
     setKeyword('');
     setResults([]);
     setFailed(false);
     clearTimer();
-  }, [value]);
+  }, [value, multiple]);
 
   const schedule = (text: string) => {
     clearTimer();
     const query = text.trim();
-    if (query === '') {
+    if (!search || query === '') {
       setResults([]);
       setLoading(false);
       setFailed(false);
       return;
     }
+    const run = search.run;
     const mine = ++seq.current;
     timer.current = setTimeout(() => {
       setLoading(true);
       setFailed(false);
-      void search
-        .run(query)
+      void run(query)
         .then((next) => {
           if (mine === seq.current) setResults(next);
         })
@@ -85,39 +101,110 @@ export function SearchSelect({
     }, DEBOUNCE_MS);
   };
 
-  const currentText = useMemo(() => {
-    const hit =
-      options.find((option) => option.value === value) ??
-      results.find((option) => option.value === value);
-    return hit ? hit.label : value;
-  }, [options, results, value]);
+  /** 当前选中的编号：单选 0/1 个，多选 0..n 个 */
+  const selected = useMemo(
+    () => (multiple ? splitIds(value) : value === '' ? [] : [value]),
+    [multiple, value],
+  );
 
-  /** 没敲字就看兜底候选项，敲了就只看搜索结果 */
-  const candidates = keyword.trim() === '' ? options : results;
+  /** 编号到名称：兜底候选与搜索结果合起来查，结果里的也能立刻显示名字 */
+  const known = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const option of [...options, ...results]) map.set(option.value, option.label);
+    return map;
+  }, [options, results]);
+
+  const labelOf = (id: string) => known.get(id) ?? (id === '' ? '—' : id);
+
+  /** 没敲字就看兜底候选项，敲了就只看搜索结果；多选时已选中的不再列出来 */
+  const candidates = useMemo(() => {
+    const query = keyword.trim();
+    const remote = search !== undefined && query !== '';
+    const pool = remote ? results : options;
+    const lower = query.toLowerCase();
+    return pool.filter((option) => {
+      if (selected.includes(option.value)) return false;
+      // 远程结果已经按关键字筛过，本地只需再看一眼是否已选
+      if (remote || query === '') return true;
+      return (
+        option.label.toLowerCase().includes(lower) || option.value.toLowerCase().includes(lower)
+      );
+    });
+  }, [keyword, options, results, search, selected]);
 
   const emptyText = failed
     ? '搜索失败，稍后再试'
     : keyword.trim() === ''
-      ? (placeholder ?? '输入关键字搜索')
-      : (search.emptyHint ?? '没搜到');
+      ? multiple && selected.length > 0
+        ? '候选都选上了'
+        : (placeholder ?? '输入关键字搜索')
+      : (search?.emptyHint ?? '没搜到');
+
+  const inputPlaceholder = search ? (search.placeholder ?? '输入关键字搜索') : '输入关键字筛选';
+
+  const pickValue = (id: string) => {
+    if (readonly) return;
+    if (!multiple) {
+      onPick(id);
+      return;
+    }
+    if (selected.includes(id)) return;
+    onPick([...selected, id].join(','));
+  };
+
+  const removeValue = (id: string) => {
+    if (readonly) return;
+    onPick(selected.filter((item) => item !== id).join(','));
+  };
 
   return (
     <div className="tds-field">
       <span className="tds-field-label">{label}</span>
       <div className="tds-search-select">
         <div className="tds-search-current">
-          {value ? (
-            <Tag theme="primary" variant="light">
-              {currentText}
-            </Tag>
+          {multiple ? (
+            selected.length > 0 ? (
+              <>
+                {selected.map((id) => (
+                  <span key={id} className="tds-search-chip">
+                    <span className="tds-search-chip-text">{labelOf(id)}</span>
+                    {readonly ? null : (
+                      <button
+                        className="tds-search-chip-x"
+                        type="button"
+                        aria-label={`移除 ${labelOf(id)}`}
+                        onClick={() => removeValue(id)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {readonly ? null : (
+                  <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
+                    清除
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="tds-hint">{placeholder ?? '还没选'}</span>
+            )
           ) : (
-            <span className="tds-hint">{placeholder ?? '还没选'}</span>
+            <>
+              {value ? (
+                <Tag theme="primary" variant="light">
+                  {labelOf(value)}
+                </Tag>
+              ) : (
+                <span className="tds-hint">{placeholder ?? '还没选'}</span>
+              )}
+              {value && !readonly ? (
+                <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
+                  清除
+                </button>
+              ) : null}
+            </>
           )}
-          {value && !readonly ? (
-            <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
-              清除
-            </button>
-          ) : null}
         </div>
         {readonly ? (
           <span className="tds-hint">当前账号没有这个字段的写权限，只能查看</span>
@@ -127,7 +214,7 @@ export function SearchSelect({
               className="tds-search-input"
               type="text"
               value={keyword}
-              placeholder={search.placeholder ?? '输入关键字搜索'}
+              placeholder={inputPlaceholder}
               onChange={(event) => {
                 setKeyword(event.target.value);
                 schedule(event.target.value);
@@ -142,7 +229,7 @@ export function SearchSelect({
                     <button
                       className="tds-search-option"
                       type="button"
-                      onClick={() => onPick(option.value)}
+                      onClick={() => pickValue(option.value)}
                     >
                       <span>{option.label}</span>
                       <span className="tds-search-code">{option.value}</span>

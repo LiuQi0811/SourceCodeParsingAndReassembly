@@ -438,8 +438,35 @@
 
 .tds-search-current {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+/* 多选：每个已选项一个小胶囊，× 只去掉这一项 */
+.tds-search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-brand-surface);
+  color: var(--tds-color-brand);
+  font-size: var(--tds-font-meta);
+}
+
+.tds-search-chip-x {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: var(--tds-font-body);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tds-search-chip-x:hover {
+  color: var(--tds-color-error);
 }
 
 .tds-search-clear {

@@ -37,6 +37,7 @@ export interface TicketItem {
   hours: number;
   dueAt: string;
   customerId: string;
+  ccCustomerIds: string;
   note: string;
   updatedAt: string;
 }
@@ -44,7 +45,15 @@ export interface TicketItem {
 /** 新建 / 修改时需要用户填写的那部分 */
 export type TicketInput = Pick<
   TicketItem,
-  'title' | 'owner' | 'priority' | 'status' | 'hours' | 'dueAt' | 'customerId' | 'note'
+  | 'title'
+  | 'owner'
+  | 'priority'
+  | 'status'
+  | 'hours'
+  | 'dueAt'
+  | 'customerId'
+  | 'ccCustomerIds'
+  | 'note'
 >;
 
 export const TICKET_CATALOG: readonly TicketItem[] = [
@@ -57,6 +66,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     hours: 6,
     dueAt: '2026-12-03',
     customerId: 'C-1001',
+    ccCustomerIds: 'C-1002,C-1005',
     note: '线上复现，导出接口 502',
     updatedAt: '2026-11-28',
   },
@@ -69,6 +79,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     hours: 3.5,
     dueAt: '2026-12-05',
     customerId: 'C-1002',
+    ccCustomerIds: '',
     note: '',
     updatedAt: '2026-11-27',
   },
@@ -81,6 +92,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     hours: 8,
     dueAt: '2026-12-10',
     customerId: 'C-1003',
+    ccCustomerIds: 'C-1001,C-1006',
     note: '首屏图片没走 CDN',
     updatedAt: '2026-11-26',
   },
@@ -93,6 +105,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     hours: 1,
     dueAt: '2026-11-30',
     customerId: 'C-1004',
+    ccCustomerIds: 'C-1001',
     note: '已改为「黄金会员」',
     updatedAt: '2026-11-22',
   },
@@ -105,6 +118,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     hours: 12,
     dueAt: '2026-12-02',
     customerId: 'C-1005',
+    ccCustomerIds: '',
     note: 'MQ 重试三次后丢弃',
     updatedAt: '2026-11-25',
   },
@@ -117,6 +131,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     hours: 2,
     dueAt: '2026-11-29',
     customerId: 'C-1006',
+    ccCustomerIds: 'C-1004',
     note: '',
     updatedAt: '2026-11-18',
   },
@@ -152,7 +167,16 @@ export const DEFAULT_TICKET_FILTER: TicketFilter = {
 
 /** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
 export type TicketSortKey =
-  'id' | 'title' | 'owner' | 'priority' | 'status' | 'hours' | 'dueAt' | 'customerId' | 'note';
+  | 'id'
+  | 'title'
+  | 'owner'
+  | 'priority'
+  | 'status'
+  | 'hours'
+  | 'dueAt'
+  | 'customerId'
+  | 'ccCustomerIds'
+  | 'note';
 export const TICKET_SORT_KEYS: readonly TicketSortKey[] = [
   'id',
   'title',
@@ -162,6 +186,7 @@ export const TICKET_SORT_KEYS: readonly TicketSortKey[] = [
   'hours',
   'dueAt',
   'customerId',
+  'ccCustomerIds',
   'note',
 ];
 
@@ -844,6 +869,7 @@ export function createTicketListStore(
         hours: input.hours,
         dueAt: input.dueAt,
         customerId: input.customerId,
+        ccCustomerIds: input.ccCustomerIds,
         note: input.note.trim(),
         updatedAt: formatDate(today),
       };
@@ -879,6 +905,7 @@ export function createTicketListStore(
         hours: input.hours,
         dueAt: input.dueAt,
         customerId: input.customerId,
+        ccCustomerIds: input.ccCustomerIds,
         note: input.note.trim(),
         updatedAt: formatDate(new Date()),
       };
@@ -1043,6 +1070,7 @@ export interface TicketDraft {
   hours: string;
   dueAt: string;
   customerId: string;
+  ccCustomerIds: string;
   note: string;
 }
 
@@ -1064,6 +1092,7 @@ export function createEmptyTicketDraft(): TicketDraft {
     hours: '',
     dueAt: '',
     customerId: '',
+    ccCustomerIds: '',
     note: '',
   };
 }
@@ -1129,6 +1158,7 @@ export function toTicketInput(draft: TicketDraft): TicketInput {
     hours: draft.hours.trim() === '' ? 0 : Number(draft.hours.trim()),
     dueAt: draft.dueAt.trim(),
     customerId: draft.customerId.trim(),
+    ccCustomerIds: draft.ccCustomerIds.trim(),
     note: draft.note.trim(),
   };
 }
@@ -1142,6 +1172,7 @@ export function toTicketDraft(item: TicketItem): TicketDraft {
     hours: String(item.hours),
     dueAt: item.dueAt,
     customerId: item.customerId,
+    ccCustomerIds: item.ccCustomerIds,
     note: item.note,
   };
 }

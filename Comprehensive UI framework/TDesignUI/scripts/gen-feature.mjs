@@ -129,6 +129,51 @@ function relationSearchCopy(field, indent) {
   return `${indent}placeholder: ${q(placeholder)},\n${indent}emptyHint: ${q(emptyHint)},`;
 }
 
+/**
+ * 同一个目标业务只请求一次：两个关联字段都指向 customers 时共用一批候选，
+ * 否则每多一列就多一次同样的请求，import 也会重复。
+ */
+function relationGroups(relations) {
+  const groups = new Map();
+  for (const field of relations) {
+    const key = field.related.key;
+    const group = groups.get(key) ?? { related: field.related, fields: [] };
+    group.fields.push(field);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** 一个业务包的 import 去重：同一个目标只留一份权限码 / 默认筛选 / 取列表函数 */
+function relationImportLines(relations) {
+  const lines = new Set();
+  for (const field of relations) {
+    lines.add(`  ${field.related.readPermission},`);
+    lines.add(`  ${field.related.defaultFilter},`);
+    lines.add(`  ${field.related.apiFn},`);
+  }
+  return [...lines].join('\n');
+}
+
+/**
+ * 关联字段把编号换成名称：单选查一次；多选是逗号分隔的一串，逐个换再拼回「、」。
+ * optionsExpr 是两端各自的写法（Vue 的 ref 要带 .value），格式交给 prettier。
+ */
+function relationLabelLines(field, optionsExpr, indent = '') {
+  const lookup = (idVar) => `${optionsExpr}.find((option) => option.value === ${idVar})?.label`;
+  if (!field.multiple) {
+    return `const ${field.key}Label = (id: string) =>
+${indent}  ${lookup('id')} ?? (id || '—');`;
+  }
+  return `const ${field.key}Label = (ids: string) =>
+${indent}  ids === ''
+${indent}    ? '—'
+${indent}    : ids
+${indent}        .split(',')
+${indent}        .map((id) => ${lookup('id')} ?? id)
+${indent}        .join('、');`;
+}
+
 /** Vue 页 / 详情：权限刷新后表要跟着变，所以装成 computed */
 function vueRelationSearchBlock(fields) {
   const list = searchableRelations(fields);
@@ -226,6 +271,9 @@ function normalize(spec) {
       if (!field.related) throw new Error(`关联字段 ${field.key} 没有解析到目标业务`);
       if (field.min !== undefined || field.max !== undefined)
         throw new Error(`关联字段 ${field.key} 不支持 min / max`);
+      // 多选：值仍是一列文本（逗号分隔的编号），组件负责拆分与合并
+      if (field.multiple !== undefined && typeof field.multiple !== 'boolean')
+        throw new Error(`关联字段 ${field.key} 的 multiple 只能是 true / false`);
       // search 只对关联字段有意义：写了就补成对象，后面按字段取 placeholder / emptyHint / pageSize
       if (field.search !== undefined) {
         if (field.search !== true && (typeof field.search !== 'object' || field.search === null))
@@ -238,6 +286,8 @@ function normalize(spec) {
       }
     } else if (field.search !== undefined) {
       throw new Error(`字段 ${field.key} 不是关联字段，不该声明 search`);
+    } else if (field.multiple !== undefined) {
+      throw new Error(`字段 ${field.key} 不是关联字段，不该声明 multiple`);
     }
     for (const bound of ['min', 'max']) {
       if (field[bound] !== undefined && !Number.isFinite(field[bound])) {
@@ -2829,27 +2879,26 @@ const readableColumns = computed(() =>
     : '';
 
   // 关联字段：额外的领域包导入 + 候选项加载（没有读权限就不发请求）
-  const relationImports = relations
-    .flatMap((field) => [
-      `  ${field.related.readPermission},`,
-      `  ${field.related.defaultFilter},`,
-      `  ${field.related.apiFn},`,
-    ])
-    .join('\n');
+  const relationImports = relationImportLines(relations);
   const relationState = relations
     .map(
       (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
-const ${field.key}Label = (id: string) =>
-  ${field.key}Options.value.find((option) => option.value === id)?.label ?? (id || '—');`,
+${relationLabelLines(field, `${field.key}Options.value`)}`,
     )
     .join('\n\n');
-  const relationLoad = relations
-    .map(
-      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
-    const page = await ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 });
-    ${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} }));
-  }`,
-    )
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const assigns = group.fields
+        .map(
+          (field) =>
+            `${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));`,
+        )
+        .join('\n    ');
+      return `  if (allows(auth.value, ${group.related.readPermission})) {
+    const page = await ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 });
+    ${assigns}
+  }`;
+    })
     .join('\n');
   const relationBlock =
     relations.length > 0
@@ -3535,20 +3584,13 @@ function reactPageSource(n) {
 `
     : '';
 
-  const relationImports = relations
-    .flatMap((field) => [
-      `  ${field.related.readPermission},`,
-      `  ${field.related.defaultFilter},`,
-      `  ${field.related.apiFn},`,
-    ])
-    .join('\n');
+  const relationImports = relationImportLines(relations);
   const relationState = relations
     .map(
       (
         field,
       ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
-  const ${field.key}Label = (id: string) =>
-    ${field.key}Options.find((option) => option.value === id)?.label ?? (id || '—');`,
+${relationLabelLines(field, `${field.key}Options`, '  ')}`,
     )
     .join('\n');
   const relationPermission = relations
@@ -3557,17 +3599,20 @@ function reactPageSource(n) {
         `  const canRead${cap(field.key)} = allows(auth, ${field.related.readPermission});`,
     )
     .join('\n');
-  const relationLoad = relations
-    .map(
-      (field) => `    if (!canRead${cap(field.key)}) return undefined;
-    let alive = true;
-    void ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
-      if (alive) set${cap(field.key)}Options(page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} })));
-    });
-    return () => {
-      alive = false;
-    };`,
-    )
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const guards = group.fields.map((field) => `canRead${cap(field.key)}`).join(' || ');
+      const assigns = group.fields
+        .map((field) => `if (canRead${cap(field.key)}) set${cap(field.key)}Options(options);`)
+        .join('\n        ');
+      return `    if (${guards}) {
+      void ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
+        const options = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));
+        if (!alive) return;
+        ${assigns}
+      });
+    }`;
+    })
     .join('\n');
   const relationBlock =
     relations.length > 0
@@ -3576,7 +3621,11 @@ function reactPageSource(n) {
 ${relationState}
 ${relationPermission}
   useEffect(() => {
+    let alive = true;
 ${relationLoad}
+    return () => {
+      alive = false;
+    };
   }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
 `
       : '';
@@ -4216,7 +4265,7 @@ ${enumFields
         visible={dialogVisible}
         item={editing}
         names={dialogNames}
-        relationOptions={relationOptions}
+        relationOptions={relationOptions}${searchableRelations(fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}
         submitting={saving}
         error={saveError}
         secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
@@ -4303,27 +4352,26 @@ function vueDetailSource(n) {
   // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
-  const relationImports = relations
-    .flatMap((field) => [
-      `  ${field.related.readPermission},`,
-      `  ${field.related.defaultFilter},`,
-      `  ${field.related.apiFn},`,
-    ])
-    .join('\n');
+  const relationImports = relationImportLines(relations);
   const relationState = relations
     .map(
       (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
-const ${field.key}Label = (id: string) =>
-  ${field.key}Options.value.find((option) => option.value === id)?.label ?? (id || '—');`,
+${relationLabelLines(field, `${field.key}Options.value`)}`,
     )
     .join('\n\n');
-  const relationLoad = relations
-    .map(
-      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
-    const page = await ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 });
-    ${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} }));
-  }`,
-    )
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const assigns = group.fields
+        .map(
+          (field) =>
+            `${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));`,
+        )
+        .join('\n    ');
+      return `  if (allows(auth.value, ${group.related.readPermission})) {
+    const page = await ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 });
+    ${assigns}
+  }`;
+    })
     .join('\n');
   const relationBlock =
     relations.length > 0
@@ -4540,12 +4588,14 @@ function dialogFieldLiterals(n, { draft, shown, relationOptions, relationSearche
       if (field.type === 'relation') {
         // 声明了 search 的关联字段：把页面给的搜索函数透进去，组件按关键字去问
         const searchLine = field.search ? `\n    search: ${relationSearches}.${field.key},` : '';
+        // 多选：组件把值当逗号分隔的编号串拆开，一次能挂多个
+        const multipleLine = field.multiple ? '\n    multiple: true,' : '';
         return `  {
     key: ${q(field.key)},
     type: 'select',
     label: ${q(field.label)},
     value: ${draft}.${field.key},
-    options: ${relationOptions}.${field.key} ?? [],${searchLine}
+    options: ${relationOptions}.${field.key} ?? [],${searchLine}${multipleLine}
     placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
     hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},${accessLine}
     error: ${shown}.${field.key},
@@ -4899,20 +4949,13 @@ function reactDetailSource(n) {
     : "import { isHttpError, safeBackTarget } from '@tdesignui/shared';\n";
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
-  const relationImports = relations
-    .flatMap((field) => [
-      `  ${field.related.readPermission},`,
-      `  ${field.related.defaultFilter},`,
-      `  ${field.related.apiFn},`,
-    ])
-    .join('\n');
+  const relationImports = relationImportLines(relations);
   const relationState = relations
     .map(
       (
         field,
       ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
-  const ${field.key}Label = (id: string) =>
-    ${field.key}Options.find((option) => option.value === id)?.label ?? (id || '—');`,
+${relationLabelLines(field, `${field.key}Options`, '  ')}`,
     )
     .join('\n');
   const relationPermission = relations
@@ -4921,17 +4964,20 @@ function reactDetailSource(n) {
         `  const canRead${cap(field.key)} = allows(auth, ${field.related.readPermission});`,
     )
     .join('\n');
-  const relationLoad = relations
-    .map(
-      (field) => `    if (!canRead${cap(field.key)}) return undefined;
-    let alive = true;
-    void ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
-      if (alive) set${cap(field.key)}Options(page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} })));
-    });
-    return () => {
-      alive = false;
-    };`,
-    )
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const guards = group.fields.map((field) => `canRead${cap(field.key)}`).join(' || ');
+      const assigns = group.fields
+        .map((field) => `if (canRead${cap(field.key)}) set${cap(field.key)}Options(options);`)
+        .join('\n        ');
+      return `    if (${guards}) {
+      void ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
+        const options = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));
+        if (!alive) return;
+        ${assigns}
+      });
+    }`;
+    })
     .join('\n');
   const relationBlock =
     relations.length > 0
@@ -4941,7 +4987,11 @@ function reactDetailSource(n) {
 ${relationState}
 ${relationPermission}
   useEffect(() => {
+    let alive = true;
 ${relationLoad}
+    return () => {
+      alive = false;
+    };
   }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
 
   // 弹层里的下拉：详情页也要给候选项，否则编辑时只有编号、没有可选项

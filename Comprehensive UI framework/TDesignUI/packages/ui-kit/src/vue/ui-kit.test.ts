@@ -13,6 +13,7 @@ import AppShell from './AppShell.vue';
 import QueryBar from './QueryBar.vue';
 import ListPage from './ListPage.vue';
 import FormSection from './FormSection.vue';
+import SearchSelect from './SearchSelect.vue';
 import DetailPage from './DetailPage.vue';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
@@ -854,6 +855,72 @@ describe('FormSection', () => {
       },
     });
     expect(wrapper.find('.tds-search-input').exists()).toBe(false);
+    expect(wrapper.text()).toContain('苏州蓝湾商贸');
+    expect(wrapper.text()).toContain('只能查看');
+  });
+
+  it('多选时点一条拼一段编号，已选中的不再出现在候选里', async () => {
+    const options = [
+      { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+      { value: 'C-1002', label: '苏州蓝湾商贸' },
+      { value: 'C-1003', label: '杭州拾光文化传媒' },
+    ];
+    const wrapper = mount(SearchSelect, {
+      props: { label: '抄送客户', value: '', options, multiple: true },
+    });
+    await wrapper.findAll('.tds-search-option')[0]!.trigger('click');
+    expect(wrapper.emitted('pick')?.[0]).toEqual(['C-1001']);
+
+    // 调用方把新值送回来：第一项变成胶囊，候选里只剩其余两条
+    await wrapper.setProps({ value: 'C-1001' });
+    await nextTick();
+    expect(wrapper.findAll('.tds-search-chip')).toHaveLength(1);
+    expect(wrapper.find('.tds-search-chip').text()).toContain('徐州云仓供应链有限公司');
+    expect(wrapper.findAll('.tds-search-option').map((item) => item.text())).toEqual([
+      '苏州蓝湾商贸C-1002',
+      '杭州拾光文化传媒C-1003',
+    ]);
+
+    await wrapper.findAll('.tds-search-option')[0]!.trigger('click');
+    expect(wrapper.emitted('pick')?.[1]).toEqual(['C-1001,C-1002']);
+  });
+
+  it('多选点 × 只去掉那一项，「清除」清空全部', async () => {
+    const wrapper = mount(SearchSelect, {
+      props: {
+        label: '抄送客户',
+        value: 'C-1001,C-1003',
+        options: [
+          { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+          { value: 'C-1003', label: '杭州拾光文化传媒' },
+        ],
+        multiple: true,
+      },
+    });
+    expect(wrapper.findAll('.tds-search-chip')).toHaveLength(2);
+    await wrapper.findAll('.tds-search-chip-x')[1]!.trigger('click');
+    expect(wrapper.emitted('pick')?.[0]).toEqual(['C-1001']);
+    await wrapper.find('.tds-search-clear').trigger('click');
+    expect(wrapper.emitted('pick')?.[1]).toEqual(['']);
+  });
+
+  it('没有远程搜索时按关键字过滤本地候选，只读时只展示不能改', async () => {
+    const options = [
+      { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+      { value: 'C-1002', label: '苏州蓝湾商贸' },
+    ];
+    const wrapper = mount(SearchSelect, {
+      props: { label: '抄送客户', value: '', options, multiple: true },
+    });
+    await wrapper.find('.tds-search-input').setValue('苏州');
+    expect(wrapper.findAll('.tds-search-option').map((item) => item.text())).toEqual([
+      '苏州蓝湾商贸C-1002',
+    ]);
+
+    await wrapper.setProps({ value: 'C-1002', readonly: true });
+    await nextTick();
+    expect(wrapper.find('.tds-search-input').exists()).toBe(false);
+    expect(wrapper.find('.tds-search-chip-x').exists()).toBe(false);
     expect(wrapper.text()).toContain('苏州蓝湾商贸');
     expect(wrapper.text()).toContain('只能查看');
   });

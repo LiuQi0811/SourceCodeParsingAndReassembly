@@ -92,13 +92,14 @@ export function FormSection({
               tips={field.error || field.hint || ''}
               onChange={(value) => onChange(field.key, String(value))}
             />
-          ) : field.type === 'select' && field.search ? (
+          ) : field.type === 'select' && (field.search || field.multiple) ? (
             <SearchSelect
               key={field.key}
               label={field.label}
               value={field.value}
               options={field.options}
               search={field.search}
+              multiple={field.multiple}
               placeholder={field.placeholder}
               hint={field.hint}
               error={field.error}

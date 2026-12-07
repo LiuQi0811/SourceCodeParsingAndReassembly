@@ -266,6 +266,11 @@ export interface FormSelectField {
    * 没值维持原来的静态下拉（一次性拉好候选项）
    */
   search?: FormSelectSearch;
+  /**
+   * 多选关联：`value` 仍是逗号分隔的编号串（如 `C-1001,C-1003`），
+   * 存库与回包都只多一列文本，不用给表加数组类型。
+   */
+  multiple?: boolean;
 }
 
 export type FormField = FormInputField | FormTagsField | FormSelectField;

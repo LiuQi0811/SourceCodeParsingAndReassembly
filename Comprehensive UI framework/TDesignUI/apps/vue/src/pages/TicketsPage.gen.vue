@@ -110,10 +110,20 @@ const customerIdOptions = ref<FormSelectOption[]>([]);
 const customerIdLabel = (id: string) =>
   customerIdOptions.value.find((option) => option.value === id)?.label ?? (id || '—');
 
+const ccCustomerIdsOptions = ref<FormSelectOption[]>([]);
+const ccCustomerIdsLabel = (ids: string) =>
+  ids === ''
+    ? '—'
+    : ids
+        .split(',')
+        .map((id) => ccCustomerIdsOptions.value.find((option) => option.value === id)?.label ?? id)
+        .join('、');
+
 onMounted(async () => {
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
     const page = await fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 });
     customerIdOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
+    ccCustomerIdsOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
   }
 });
 
@@ -132,6 +142,21 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
       placeholder: '输入客户名称搜索，如「苏州」',
+      emptyHint: '没搜到这个客户',
+    };
+  }
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    searches.ccCustomerIds = {
+      run: async (keyword: string) => {
+        const page = await fetchCustomers({
+          ...DEFAULT_CUSTOMER_FILTER,
+          page: 1,
+          pageSize: 20,
+          keyword,
+        });
+        return page.rows.map((row) => ({ value: row.id, label: row.name }));
+      },
+      placeholder: '输入客户名称搜索，可多选',
       emptyHint: '没搜到这个客户',
     };
   }
@@ -200,6 +225,7 @@ const columns: ListColumn<TicketItem>[] = [
   { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
   { key: 'dueAt', label: '截止日期' },
   { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
+  { key: 'ccCustomerIds', label: '抄送客户', text: (row) => ccCustomerIdsLabel(row.ccCustomerIds) },
   { key: 'note', label: '处理备注' },
   { key: 'updatedAt', label: '更新' },
 ];
@@ -506,6 +532,7 @@ const editing = ref<TicketItem | null>(null);
 const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
 const relationOptions = computed<Record<string, FormSelectOption[]>>(() => ({
   customerId: customerIdOptions.value,
+  ccCustomerIds: ccCustomerIdsOptions.value,
 }));
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);

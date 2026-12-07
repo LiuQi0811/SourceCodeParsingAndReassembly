@@ -52,6 +52,7 @@ export function toTicketItem(raw: unknown): TicketItem {
     note: asText(record.note),
     dueAt: asText(record.dueAt),
     customerId: asText(record.customerId),
+    ccCustomerIds: asText(record.ccCustomerIds),
     hours: asNumber(record.hours),
     priority: asEnum(record.priority, TICKET_PRIORITY_OPTIONS, 'p0'),
     status: asEnum(record.status, TICKET_STATUS_OPTIONS, 'open'),

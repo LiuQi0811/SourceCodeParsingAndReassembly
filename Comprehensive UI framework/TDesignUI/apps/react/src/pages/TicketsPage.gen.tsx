@@ -128,17 +128,30 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   const [customerIdOptions, setCustomerIdOptions] = useState<FormSelectOption[]>([]);
   const customerIdLabel = (id: string) =>
     customerIdOptions.find((option) => option.value === id)?.label ?? (id || '—');
+  const [ccCustomerIdsOptions, setCcCustomerIdsOptions] = useState<FormSelectOption[]>([]);
+  const ccCustomerIdsLabel = (ids: string) =>
+    ids === ''
+      ? '—'
+      : ids
+          .split(',')
+          .map((id) => ccCustomerIdsOptions.find((option) => option.value === id)?.label ?? id)
+          .join('、');
   const canReadCustomerId = allows(auth, CUSTOMER_PERMISSION_READ);
+  const canReadCcCustomerIds = allows(auth, CUSTOMER_PERMISSION_READ);
   useEffect(() => {
-    if (!canReadCustomerId) return undefined;
     let alive = true;
-    void fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 }).then((page) => {
-      if (alive) setCustomerIdOptions(page.rows.map((row) => ({ value: row.id, label: row.name })));
-    });
+    if (canReadCustomerId || canReadCcCustomerIds) {
+      void fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 }).then((page) => {
+        const options = page.rows.map((row) => ({ value: row.id, label: row.name }));
+        if (!alive) return;
+        if (canReadCustomerId) setCustomerIdOptions(options);
+        if (canReadCcCustomerIds) setCcCustomerIdsOptions(options);
+      });
+    }
     return () => {
       alive = false;
     };
-  }, [canReadCustomerId]);
+  }, [canReadCustomerId, canReadCcCustomerIds]);
 
   // 关联字段的远程搜索：敲字后才请求（一次最多 20 条），没有目标表的读权限就不给搜
   const relationSearches: Record<string, FormSelectSearch> = {};
@@ -154,6 +167,21 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
       placeholder: '输入客户名称搜索，如「苏州」',
+      emptyHint: '没搜到这个客户',
+    };
+  }
+  if (allows(auth, CUSTOMER_PERMISSION_READ)) {
+    relationSearches.ccCustomerIds = {
+      run: async (keyword: string) => {
+        const page = await fetchCustomers({
+          ...DEFAULT_CUSTOMER_FILTER,
+          page: 1,
+          pageSize: 20,
+          keyword,
+        });
+        return page.rows.map((row) => ({ value: row.id, label: row.name }));
+      },
+      placeholder: '输入客户名称搜索，可多选',
       emptyHint: '没搜到这个客户',
     };
   }
@@ -229,6 +257,11 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
     { key: 'dueAt', label: '截止日期' },
     { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
+    {
+      key: 'ccCustomerIds',
+      label: '抄送客户',
+      text: (row) => ccCustomerIdsLabel(row.ccCustomerIds),
+    },
     { key: 'note', label: '处理备注' },
     { key: 'updatedAt', label: '更新' },
   ];
@@ -498,6 +531,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   const dialogNames = store.names(editing?.id ?? '');
   const relationOptions: Record<string, FormSelectOption[]> = {
     customerId: customerIdOptions,
+    ccCustomerIds: ccCustomerIdsOptions,
   };
   // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
   const [saving, setSaving] = useState(false);
@@ -647,6 +681,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         item={editing}
         names={dialogNames}
         relationOptions={relationOptions}
+        relationSearches={relationSearches}
         submitting={saving}
         error={saveError}
         secondary={

@@ -46,17 +46,28 @@ const customerIdOptions = ref<FormSelectOption[]>([]);
 const customerIdLabel = (id: string) =>
   customerIdOptions.value.find((option) => option.value === id)?.label ?? (id || '—');
 
+const ccCustomerIdsOptions = ref<FormSelectOption[]>([]);
+const ccCustomerIdsLabel = (ids: string) =>
+  ids === ''
+    ? '—'
+    : ids
+        .split(',')
+        .map((id) => ccCustomerIdsOptions.value.find((option) => option.value === id)?.label ?? id)
+        .join('、');
+
 const auth = useAuth();
 onMounted(async () => {
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
     const page = await fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 });
     customerIdOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
+    ccCustomerIdsOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
   }
 });
 
 // 弹层里的下拉：详情页也要给候选项，否则编辑时只有编号、没有可选项
 const relationOptions = computed<Record<string, FormSelectOption[]>>(() => ({
   customerId: customerIdOptions.value,
+  ccCustomerIds: ccCustomerIdsOptions.value,
 }));
 
 // 关联字段的远程搜索：敲字后才请求（一次最多 20 条），没有目标表的读权限就不给搜
@@ -74,6 +85,21 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
       placeholder: '输入客户名称搜索，如「苏州」',
+      emptyHint: '没搜到这个客户',
+    };
+  }
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    searches.ccCustomerIds = {
+      run: async (keyword: string) => {
+        const page = await fetchCustomers({
+          ...DEFAULT_CUSTOMER_FILTER,
+          page: 1,
+          pageSize: 20,
+          keyword,
+        });
+        return page.rows.map((row) => ({ value: row.id, label: row.name }));
+      },
+      placeholder: '输入客户名称搜索，可多选',
       emptyHint: '没搜到这个客户',
     };
   }
@@ -96,6 +122,7 @@ const fields = computed<DetailField[]>(() => {
     { key: 'hours', label: '预计工时（小时）', value: data.hours.toLocaleString('zh-CN') },
     { key: 'dueAt', label: '截止日期', value: data.dueAt },
     { key: 'customerId', label: '客户', value: customerIdLabel(data.customerId) },
+    { key: 'ccCustomerIds', label: '抄送客户', value: ccCustomerIdsLabel(data.ccCustomerIds) },
     { key: 'note', label: '处理备注', value: data.note, wide: true },
     { key: 'updatedAt', label: '更新时间', value: data.updatedAt },
   ];

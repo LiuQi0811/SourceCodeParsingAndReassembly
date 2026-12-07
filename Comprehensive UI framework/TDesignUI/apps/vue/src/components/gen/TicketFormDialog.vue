@@ -160,6 +160,18 @@ const formFields = computed<FormField[]>(() => [
     error: shown.value.customerId,
   },
   {
+    key: 'ccCustomerIds',
+    type: 'select',
+    label: '抄送客户',
+    value: draft.value.ccCustomerIds,
+    options: props.relationOptions.ccCustomerIds ?? [],
+    search: props.relationSearches.ccCustomerIds,
+    multiple: true,
+    placeholder: '搜索客户名称，可多选',
+    hint: '保存时通知这些客户，可不填',
+    error: shown.value.ccCustomerIds,
+  },
+  {
     key: 'note',
     type: 'input',
     inputType: 'textarea',

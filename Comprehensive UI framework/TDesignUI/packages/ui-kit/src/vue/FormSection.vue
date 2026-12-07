@@ -95,11 +95,12 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
           @change="(value: string) => emit('change', field.key, value)"
         />
         <SearchSelect
-          v-else-if="field.type === 'select' && field.search"
+          v-else-if="field.type === 'select' && (field.search || field.multiple)"
           :label="field.label"
           :value="field.value"
           :options="field.options"
           :search="field.search"
+          :multiple="field.multiple"
           :placeholder="field.placeholder"
           :hint="field.hint"
           :error="field.error"

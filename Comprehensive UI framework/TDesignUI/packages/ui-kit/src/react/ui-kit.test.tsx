@@ -975,6 +975,108 @@ describe('FormSection', () => {
     expect(container.textContent).toContain('苏州蓝湾商贸');
     expect(container.textContent).toContain('只能查看');
   });
+
+  it('多选时点一条拼一段编号，已选中的不再出现在候选里', () => {
+    const options = [
+      { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+      { value: 'C-1002', label: '苏州蓝湾商贸' },
+      { value: 'C-1003', label: '杭州拾光文化传媒' },
+    ];
+    const changes: [string, string][] = [];
+    const fields = (value: string) => [
+      {
+        key: 'ccCustomerIds',
+        type: 'select' as const,
+        label: '抄送客户',
+        value,
+        options,
+        multiple: true,
+      },
+    ];
+    const { container, rerender } = render(
+      <FormSection fields={fields('')} onChange={(key, value) => changes.push([key, value])} />,
+    );
+    const optionTexts = () =>
+      Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent);
+    expect(optionTexts()).toHaveLength(3);
+
+    fireEvent.click(container.querySelector('.tds-search-option') as HTMLElement);
+    expect(changes).toEqual([['ccCustomerIds', 'C-1001']]);
+
+    // 调用方把新值送回来：第一项变成胶囊，候选里只剩其余两条
+    rerender(
+      <FormSection
+        fields={fields('C-1001')}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    expect(container.querySelectorAll('.tds-search-chip')).toHaveLength(1);
+    expect(container.textContent).toContain('徐州云仓供应链有限公司');
+    expect(optionTexts()).toEqual(['苏州蓝湾商贸C-1002', '杭州拾光文化传媒C-1003']);
+
+    fireEvent.click(container.querySelector('.tds-search-option') as HTMLElement);
+    expect(changes[1]).toEqual(['ccCustomerIds', 'C-1001,C-1002']);
+  });
+
+  it('多选点 × 只去掉那一项，「清除」清空全部', () => {
+    const changes: [string, string][] = [];
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'ccCustomerIds',
+            type: 'select',
+            label: '抄送客户',
+            value: 'C-1001,C-1003',
+            options: [
+              { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+              { value: 'C-1003', label: '杭州拾光文化传媒' },
+            ],
+            multiple: true,
+          },
+        ]}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    expect(container.querySelectorAll('.tds-search-chip')).toHaveLength(2);
+    fireEvent.click(container.querySelectorAll('.tds-search-chip-x')[1] as HTMLElement);
+    expect(changes[0]).toEqual(['ccCustomerIds', 'C-1001']);
+    fireEvent.click(container.querySelector('.tds-search-clear') as HTMLElement);
+    expect(changes[1]).toEqual(['ccCustomerIds', '']);
+  });
+
+  it('没有远程搜索时按关键字过滤本地候选，只读时只展示不能改', () => {
+    const options = [
+      { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+      { value: 'C-1002', label: '苏州蓝湾商贸' },
+    ];
+    const fields = (value: string, readonly = false) => [
+      {
+        key: 'ccCustomerIds',
+        type: 'select' as const,
+        label: '抄送客户',
+        value,
+        options,
+        multiple: true,
+        readonly,
+      },
+    ];
+    const { container, rerender } = render(
+      <FormSection fields={fields('')} onChange={() => undefined} />,
+    );
+    fireEvent.change(container.querySelector('.tds-search-input') as HTMLInputElement, {
+      target: { value: '苏州' },
+    });
+    expect(
+      Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent),
+    ).toEqual(['苏州蓝湾商贸C-1002']);
+
+    rerender(<FormSection fields={fields('C-1002', true)} onChange={() => undefined} />);
+    expect(container.querySelector('.tds-search-input')).toBeNull();
+    expect(container.querySelector('.tds-search-chip-x')).toBeNull();
+    expect(container.textContent).toContain('苏州蓝湾商贸');
+    expect(container.textContent).toContain('只能查看');
+  });
 });
 
 describe('DetailPage', () => {
