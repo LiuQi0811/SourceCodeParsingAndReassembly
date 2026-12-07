@@ -1104,6 +1104,16 @@ export function validateCustomerDraft(
   } else if (signedAt !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(signedAt)) {
     errors.signedAt = '签约日期要写成 2026-12-01 这种格式';
   }
+  // 战略客户额度到 50 万要补授信说明
+  if (
+    !errors.note &&
+    draft.note.trim() === '' &&
+    draft.level === 'strategic' &&
+    draft.creditLimit.trim() !== '' &&
+    Number(draft.creditLimit) >= 500000
+  ) {
+    errors.note = '战略客户额度到 50 万要补授信说明';
+  }
   return errors;
 }
 

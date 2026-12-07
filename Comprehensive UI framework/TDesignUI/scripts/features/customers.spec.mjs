@@ -150,4 +150,17 @@ export default {
       updatedAt: '2026-11-06',
     },
   ],
+  // 战略客户且额度到 50 万，授信说明不能空；两个条件同时成立才触发
+  rules: [
+    {
+      when: {
+        all: [
+          { field: 'level', eq: 'strategic' },
+          { field: 'creditLimit', gte: 500000 },
+        ],
+      },
+      require: 'note',
+      message: '战略客户额度到 50 万要补授信说明',
+    },
+  ],
 };

@@ -186,13 +186,23 @@ export default {
       updatedAt: '2026-11-18',
     },
   ],
-  // 跨字段规则：一条 when + require + message，两端的校验、弹层提示、生成物单测都由它来
-  // 这里的意思是「预计工时超过 8 小时，处理备注就不能空着」
+  // 跨字段规则：when + require + message，两端的校验、弹层提示、生成物单测都由它来
+  // when 可以是单条件，也可以 all / any 把几个条件拼起来（数字字段先挡空串再比较）
   rules: [
     {
       when: { field: 'hours', gt: 8 },
       require: 'note',
       message: '超过 8 小时的工单要写清楚处理备注',
+    },
+    {
+      when: {
+        any: [
+          { field: 'priority', eq: 'p0' },
+          { field: 'hours', gte: 12 },
+        ],
+      },
+      require: 'note',
+      message: 'P0 工单或工时超过 12 小时，要写清楚处理备注',
     },
   ],
 };

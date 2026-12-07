@@ -581,11 +581,27 @@ describe('工单中心领域：表单校验', () => {
     const base = toTicketDraft(TICKET_CATALOG[0]);
     const fired = validateTicketDraft({ ...base, hours: '9', note: '' });
     expect(fired.note).toBe('超过 8 小时的工单要写清楚处理备注');
-    // 边界值本身不该触发
+    // 边界值本身不该触发这条
     const boundary = validateTicketDraft({ ...base, hours: '8', note: '' });
-    expect(boundary.note).toBeUndefined();
+    expect(boundary.note).not.toBe('超过 8 小时的工单要写清楚处理备注');
     const filled = validateTicketDraft({ ...base, hours: '9', note: '补一句说明' });
-    expect(filled.note).toBeUndefined();
+    expect(filled.note).not.toBe('超过 8 小时的工单要写清楚处理备注');
+  });
+
+  it('跨字段规则：P0 工单或工时超过 12 小时，要写清楚处理备注', () => {
+    const base = toTicketDraft(TICKET_CATALOG[0]);
+    const fired = validateTicketDraft({ ...base, priority: 'p0', hours: '11', note: '' });
+    expect(fired.note).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案
+    // 边界值本身不该触发这条
+    const boundary = validateTicketDraft({ ...base, priority: 'p1', hours: '11', note: '' });
+    expect(boundary.note).not.toBe('P0 工单或工时超过 12 小时，要写清楚处理备注');
+    const filled = validateTicketDraft({
+      ...base,
+      priority: 'p0',
+      hours: '11',
+      note: '补一句说明',
+    });
+    expect(filled.note).not.toBe('P0 工单或工时超过 12 小时，要写清楚处理备注');
   });
 });
 

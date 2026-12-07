@@ -1150,6 +1150,14 @@ export function validateTicketDraft(
   ) {
     errors.note = '超过 8 小时的工单要写清楚处理备注';
   }
+  // P0 工单或工时超过 12 小时，要写清楚处理备注
+  if (
+    !errors.note &&
+    draft.note.trim() === '' &&
+    (draft.priority === 'p0' || (draft.hours.trim() !== '' && Number(draft.hours) >= 12))
+  ) {
+    errors.note = 'P0 工单或工时超过 12 小时，要写清楚处理备注';
+  }
   return errors;
 }
 

@@ -435,46 +435,71 @@ function normalize(spec) {
 
   // 跨字段规则：条件成立时另一个字段变成必填（「工时超过 8 小时就得写备注」这类）
   const ruleOps = ['eq', 'in', 'gt', 'gte', 'lt', 'lte', 'notEmpty', 'empty'];
-  const rules = (spec.rules ?? []).map((rule, index) => {
-    const where = `第 ${index + 1} 条 rules`;
-    if (typeof rule !== 'object' || rule === null || Array.isArray(rule))
-      throw new Error(`${where} 必须是 { when, require, message }`);
-    if (!rule.when || typeof rule.when !== 'object' || Array.isArray(rule.when))
-      throw new Error(`${where} 缺少 when`);
-    const source = fields.find((field) => field.key === rule.when.field);
-    if (!source) throw new Error(`${where} 的 when.field 不存在：${rule.when.field}`);
-    const ops = ruleOps.filter((op) => rule.when[op] !== undefined);
+  const ruleLeaves = (node) =>
+    node.kind === 'leaf' ? [node] : node.items.flatMap((item) => ruleLeaves(item));
+  /** when 可以是单条件，也可以 { all: [...] } / { any: [...] }；条件本身不嵌套组 */
+  const readRuleCondition = (when, where) => {
+    if (!when || typeof when !== 'object' || Array.isArray(when))
+      throw new Error(`${where} 的 when 必须是 { field, 算子 } 或 { all: [...] } / { any: [...] }`);
+    const groupKeys = ['all', 'any'].filter((key) => when[key] !== undefined);
+    if (groupKeys.length > 0) {
+      if (groupKeys.length > 1) throw new Error(`${where} 的 when 不能同时带 all 和 any`);
+      const key = groupKeys[0];
+      if (when.field !== undefined) throw new Error(`${where} 的 when 不能同时写 field 和 ${key}`);
+      const list = when[key];
+      if (!Array.isArray(list) || list.length < 2)
+        throw new Error(`${where} 的 when.${key} 至少要有两个条件`);
+      const items = list.map((item, index) => readRuleCondition(item, `${where}.${key}[${index}]`));
+      const seen = new Set();
+      for (const leaf of items.flatMap((item) => ruleLeaves(item))) {
+        if (seen.has(leaf.field))
+          throw new Error(`${where} 的 when.${key} 里同一字段最多出现一次：${leaf.field}`);
+        seen.add(leaf.field);
+      }
+      return { kind: key, items };
+    }
+    const source = fields.find((field) => field.key === when.field);
+    if (!source) throw new Error(`${where} 的 when.field 不存在：${when.field}`);
+    const ops = ruleOps.filter((op) => when[op] !== undefined);
     if (ops.length !== 1)
       throw new Error(`${where} 的 when 必须且只能带一个条件：${ruleOps.join(' / ')}`);
     const op = ops[0];
-    const value = rule.when[op];
+    const value = when[op];
     if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
       if (source.type !== 'number')
         throw new Error(`${where} 的 when.${op} 只能用在数字字段上：${source.key}`);
       if (!Number.isFinite(value)) throw new Error(`${where} 的 when.${op} 必须是数字`);
     }
-    if (op === 'eq' && source.type === 'enum' && !source.options.includes(value))
+    const enumValues = (field) => field.options.map((option) => option.value ?? option);
+    if (op === 'eq' && source.type === 'enum' && !enumValues(source).includes(value))
       throw new Error(`${where} 的 when.eq 不在枚举里：${value}`);
     if (op === 'in') {
       if (source.type !== 'enum') throw new Error(`${where} 的 when.in 只能用在枚举字段上`);
       if (!Array.isArray(value) || value.length === 0)
         throw new Error(`${where} 的 when.in 必须是非空数组`);
       for (const item of value) {
-        if (!source.options.includes(item))
+        if (!enumValues(source).includes(item))
           throw new Error(`${where} 的 when.in 里有枚举外的值：${item}`);
       }
     }
     if ((op === 'notEmpty' || op === 'empty') && source.type === 'enum')
       throw new Error(`${where} 的 when.${op} 不适合枚举字段（枚举永远有值）`);
+    return { kind: 'leaf', field: source.key, op, value };
+  };
+  const rules = (spec.rules ?? []).map((rule, index) => {
+    const where = `第 ${index + 1} 条 rules`;
+    if (typeof rule !== 'object' || rule === null || Array.isArray(rule))
+      throw new Error(`${where} 必须是 { when, require, message }`);
+    const when = readRuleCondition(rule.when, where);
     const target = fields.find((field) => field.key === rule.require);
     if (!target) throw new Error(`${where} 的 require 不存在：${rule.require}`);
     if (!['text', 'textarea'].includes(target.type))
       throw new Error(`${where} 的 require 只能是文本字段（现在是 ${target.type}）`);
-    if (target.key === source.key)
-      throw new Error(`${where} 的 require 不能和 when.field 是同一个字段`);
+    if (ruleLeaves(when).some((leaf) => leaf.field === target.key))
+      throw new Error(`${where} 的 require 不能是 when 里出现过的字段：${target.key}`);
     if (typeof rule.message !== 'string' || rule.message.trim() === '')
       throw new Error(`${where} 缺少 message（弹层直接显示这句话）`);
-    return { when: { field: source.key, op, value }, require: target.key, message: rule.message };
+    return { when, require: target.key, message: rule.message };
   });
 
   const pageComponent = `${cap(spec.key)}Page`;
@@ -509,6 +534,10 @@ const THEME_UNION = `'default' | 'primary' | 'success' | 'warning' | 'danger'`;
 
 /** 跨字段规则：把 spec 的 when 翻成一句 TS 条件（数字字段先挡空串，别把 '' 当 0） */
 function ruleConditionTs(when, fields) {
+  if (when.kind === 'all' || when.kind === 'any') {
+    const joiner = when.kind === 'all' ? ' && ' : ' || ';
+    return `(${when.items.map((item) => ruleConditionTs(item, fields)).join(joiner)})`;
+  }
   const field = fields.find((item) => item.key === when.field);
   const key = `draft.${when.field}`;
   const { op, value } = when;
@@ -527,7 +556,7 @@ function ruleConditionTs(when, fields) {
   return field.type === 'relation' ? `${key} === ''` : `${key}.trim() === ''`;
 }
 
-/** 生成单测时用：给规则造一个「刚好触发」的取值 */
+/** 生成单测时用：给一片条件造一个「刚好触发」的取值 */
 function ruleViolationValue(when) {
   const { op, value } = when;
   if (op === 'in') return value[0];
@@ -540,27 +569,71 @@ function ruleViolationValue(when) {
   return '';
 }
 
-/** 生成单测时用：给一条 rules 造三个草稿——刚好触发、刚好不触发、补上文字后通过 */
-function ruleTestBlock(rule, n) {
-  const bad = String(ruleViolationValue(rule.when));
-  const safe = ruleSafeValue(rule.when, n.fields);
+/** 生成单测时用：造一组最小取值，让整棵条件成立（hit）或不成立（miss） */
+function rulePatch(when, fields, mode) {
+  if (when.kind === 'all' || when.kind === 'any') {
+    const hitAll = mode === 'hit' ? when.kind === 'all' : when.kind === 'any';
+    const items = hitAll
+      ? when.items.map((item) => rulePatch(item, fields, mode))
+      : when.items.map((item, index) =>
+          rulePatch(item, fields, index === 0 ? mode : mode === 'hit' ? 'miss' : 'hit'),
+        );
+    return mergeRulePatches(items);
+  }
+  return { [when.field]: mode === 'hit' ? ruleViolationValue(when) : ruleSafeValue(when, fields) };
+}
+
+function mergeRulePatches(patches) {
+  const merged = {};
+  for (const patch of patches) {
+    if (!patch) return null;
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null || value === undefined) return null;
+      merged[key] = value;
+    }
+  }
+  return merged;
+}
+
+/** 生成单测时用：给一条 rules 造三个草稿——刚好触发、刚好不触发、补上文字后通过
+ * 同一条 require 上可能挂着几条规则：只有唯一一条时才断言精确文案，否则只断言「有没有报」
+ * （否则前一条规则的文案会盖住这一条，或边界值被别的规则顺手报了） */
+function ruleTestBlock(rule, n, { solo = true, first = true } = {}) {
+  const hit = rulePatch(rule.when, n.fields, 'hit');
+  const miss = rulePatch(rule.when, n.fields, 'miss');
   const cat = `${n.entity.toUpperCase()}_CATALOG[0]`;
-  const make = (value, text) =>
-    `validate${n.entity}Draft({ ...base, ${rule.when.field}: ${q(value)}, ${rule.require}: ${q(text)} })`;
+  const make = (patch, text) =>
+    `validate${n.entity}Draft({ ...base, ${Object.entries(patch ?? {})
+      .map(([key, value]) => `${key}: ${q(String(value))}`)
+      .join(', ')}, ${rule.require}: ${q(text)} })`;
+  const message = q(rule.message);
+  const firedCheck =
+    solo || first
+      ? `expect(fired.${rule.require}).toBe(${message});`
+      : `expect(fired.${rule.require}).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案`;
+  const boundaryCheck =
+    miss === null
+      ? ''
+      : solo
+        ? `    expect(boundary.${rule.require}).toBeUndefined();`
+        : `    expect(boundary.${rule.require}).not.toBe(${message});`;
+  const filledCheck = solo
+    ? `    expect(filled.${rule.require}).toBeUndefined();`
+    : `    expect(filled.${rule.require}).not.toBe(${message});`;
   return `
   it(${q(`跨字段规则：${rule.message}`)}, () => {
     const base = to${n.entity}Draft(${cat});
-    const fired = ${make(bad, '')};
-    expect(fired.${rule.require}).toBe(${q(rule.message)});
+    const fired = ${make(hit, '')};
+    ${firedCheck}
 ${
-  safe === null
+  miss === null
     ? ''
-    : `    // 边界值本身不该触发
-    const boundary = ${make(safe, '')};
-    expect(boundary.${rule.require}).toBeUndefined();
+    : `    // 边界值本身不该触发这条
+    const boundary = ${make(miss, '')};
+${boundaryCheck}
 `
-}    const filled = ${make(bad, '补一句说明')};
-    expect(filled.${rule.require}).toBeUndefined();
+}    const filled = ${make(hit, '补一句说明')};
+${filledCheck}
   });
 `;
 }
@@ -571,7 +644,11 @@ function ruleSafeValue(when, fields) {
   if (op === 'in' || op === 'eq') {
     const avoid = op === 'in' ? value : [value];
     if (field.type === 'enum')
-      return field.options.find((option) => !avoid.includes(option)) ?? null;
+      return (
+        field.options
+          .map((option) => option.value ?? option)
+          .find((option) => !avoid.includes(option)) ?? null
+      );
     return typeof value === 'number' ? String(value + 1) : `${value}-别的`;
   }
   if (op === 'gt') return String(value);
@@ -2680,7 +2757,14 @@ ${
   });
 `
       : ''
-  }${(n.rules ?? []).map((rule) => ruleTestBlock(rule, n)).join('')}
+  }${(n.rules ?? [])
+    .map((rule, index) =>
+      ruleTestBlock(rule, n, {
+        solo: (n.rules ?? []).filter((item) => item.require === rule.require).length === 1,
+        first: (n.rules ?? []).findIndex((item) => item.require === rule.require) === index,
+      }),
+    )
+    .join('')}
 });
 
 describe('${n.title}数据源：接口回包映射', () => {

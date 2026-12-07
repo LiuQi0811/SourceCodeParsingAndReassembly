@@ -558,6 +558,32 @@ describe('客户中心领域：表单校验', () => {
     });
     expect(badFormat.signedAt).toBeTruthy();
   });
+
+  it('跨字段规则：战略客户额度到 50 万要补授信说明', () => {
+    const base = toCustomerDraft(CUSTOMER_CATALOG[0]);
+    const fired = validateCustomerDraft({
+      ...base,
+      level: 'strategic',
+      creditLimit: '500000',
+      note: '',
+    });
+    expect(fired.note).toBe('战略客户额度到 50 万要补授信说明');
+    // 边界值本身不该触发这条
+    const boundary = validateCustomerDraft({
+      ...base,
+      level: 'major',
+      creditLimit: '500000',
+      note: '',
+    });
+    expect(boundary.note).toBeUndefined();
+    const filled = validateCustomerDraft({
+      ...base,
+      level: 'strategic',
+      creditLimit: '500000',
+      note: '补一句说明',
+    });
+    expect(filled.note).toBeUndefined();
+  });
 });
 
 describe('客户中心数据源：接口回包映射', () => {
