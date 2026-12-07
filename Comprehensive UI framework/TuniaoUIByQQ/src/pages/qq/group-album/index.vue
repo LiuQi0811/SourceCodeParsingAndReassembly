@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 	addPhotoToAlbum,
@@ -95,7 +95,8 @@
 		if (!pool.length) albumFilter.value = 'all'
 		if (options?.open) {
 			openPeople()
-			peopleTab.value = 'pending'
+			// 只有显式点名「未上传」才强制停在这一档，其余交给 openPeople 判断
+			if (options.open === 'pending') peopleTab.value = 'pending'
 		}
 	})
 	const active = computed(() => albums.value.find((a) => a.id === activeId.value) || albums.value[0])
@@ -207,11 +208,18 @@
 	const uploadedMembers = computed(() => roster.value.filter((user) => uploadedIds.value.has(user.id)))
 	const pendingMembers = computed(() => {
 		const pending = roster.value.filter((user) => !uploadedIds.value.has(user.id))
+		// roster 里没有「我」；我还没传时把自己摆在未上传名单最前面，
+		// 否则「只差你这一张」的面板里一列人、却没有我
+		const mePending = uploadedIds.value.has('me')
+			? []
+			: [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
 		const assigneeId = active.value?.assigneeId
-		if (!assigneeId) return pending
+		if (!assigneeId) return [...mePending, ...pending]
 		// 负责人置顶，未上传名单里先看到他
 		return [
+			...mePending.filter((user) => user.id === assigneeId),
 			...pending.filter((user) => user.id === assigneeId),
+			...mePending.filter((user) => user.id !== assigneeId),
 			...pending.filter((user) => user.id !== assigneeId),
 		]
 	})
@@ -343,7 +351,8 @@
 	/** 未上传名单里给负责人打标 */
 	function memberSub(user: { id: string }) {
 		if (peopleTab.value === 'pending' && active.value?.assigneeId === user.id) return '负责人'
-		return user.id === 'me' ? '我' : ''
+		// 名字已经是「我」了，副标题再写一遍是重复
+		return ''
 	}
 	const uploadedCount = computed(() => uploadedMembers.value.length)
 	const albumBase = computed(() => conv.value?.members || roster.value.length)
@@ -352,10 +361,15 @@
 	const albumCollected = computed(() => !!active.value && albumAllUploaded(active.value))
 	/** 只差我这一张：别人都交了，面板该直接点我 */
 	const albumOnlyMe = computed(() => !!active.value && albumWaitsOnlyMe(active.value))
+	/** 交齐后「未上传」档就没了，停在那一档会空白，回落到已上传 */
+	watch(albumCollected, (all) => {
+		if (all) peopleTab.value = 'uploaded'
+	})
 
 	function openPeople() {
 		if (!active.value) return
-		peopleTab.value = 'uploaded'
+		// 已交齐只有「已上传」一档；只差我这一张时直接落「未上传」，让用户看见那个人是自己
+		peopleTab.value = !albumCollected.value && albumWaitsOnlyMe(active.value) ? 'pending' : 'uploaded'
 		peopleOpen.value = true
 	}
 
@@ -379,7 +393,8 @@
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'album', active.value?.id || '')
-		const rest = pendingMembers.value.filter((user) => !cooling.includes(user.id)).length
+		// 名单里含我自己，但「提醒 N 人」只算别人
+		const rest = pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
 		if (!rest) return '这些人 10 分钟内都催过了'
 		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
 		return `在群里提醒 ${rest} 人`
@@ -625,12 +640,17 @@
 						: `已上传 ${uploadedCount} 人 · 未上传 ${pendingCount} 人`
 			"
 			:tabs="
-				albumCollected || albumOnlyMe
-					? [{ key: 'uploaded', label: `已上传 ${albumOnlyMe ? albumBase - 1 : uploadedCount}` }]
-					: [
-							{ key: 'uploaded', label: `已上传 ${uploadedCount}` },
-							{ key: 'pending', label: '未上传' },
-						]
+				albumCollected
+					? [{ key: 'uploaded', label: `已上传 ${uploadedCount}` }]
+					: albumOnlyMe
+						? [
+								{ key: 'uploaded', label: `已上传 ${albumBase - 1}` },
+								{ key: 'pending', label: `未上传 ${pendingCount || 1}` },
+							]
+						: [
+								{ key: 'uploaded', label: `已上传 ${uploadedCount}` },
+								{ key: 'pending', label: '未上传' },
+							]
 			"
 			:active-tab="peopleTab"
 			:members="peopleTab === 'uploaded' ? uploadedMembers : pendingMembers"

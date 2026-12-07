@@ -71,7 +71,8 @@
 			const target = groupVotesOf(convId.value).find((v) => v.id === options.open)
 			if (target) {
 				openPart(target)
-				partTab.value = 'pending'
+				// 只有显式点名「未投票」才强制停在这一档，其余交给 openPart 判断
+				if (options.open === 'pending') partTab.value = 'pending'
 			}
 		}
 		setTimeout(() => {
@@ -223,11 +224,17 @@
 	const partVotedMembers = computed(() => roster.value.filter((user) => voterIds.value.has(user.id)))
 	const partPendingMembers = computed(() => {
 		const pending = roster.value.filter((user) => !voterIds.value.has(user.id))
-		// 负责人置顶，未投票名单里先看到他
+		// roster 里没有「我」；我还没投时把自己摆在未投票名单最前面
+		const mePending = voterIds.value.has('me')
+			? []
+			: [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
 		const assigneeId = partVote.value?.assigneeId
-		if (!assigneeId) return pending
+		if (!assigneeId) return [...mePending, ...pending]
+		// 负责人置顶，未投票名单里先看到他
 		return [
+			...mePending.filter((user) => user.id === assigneeId),
 			...pending.filter((user) => user.id === assigneeId),
+			...mePending.filter((user) => user.id !== assigneeId),
 			...pending.filter((user) => user.id !== assigneeId),
 		]
 	})
@@ -318,7 +325,8 @@
 	/** 未投票名单里给负责人打标 */
 	function memberSub(user: { id: string }) {
 		if (partTab.value === 'pending' && partVote.value?.assigneeId === user.id) return '负责人'
-		return user.id === 'me' ? '我' : ''
+		// 名字已经是「我」了，副标题再写一遍是重复
+		return ''
 	}
 
 	/** 票数追平后「未投票」档就没了，停在那一档会空白，回落到已投票 */
@@ -332,7 +340,8 @@
 	function openPart(vote: QQGroupVote) {
 		partVote.value = vote
 		logOpen.value = false
-		partTab.value = 'voted'
+		// 只差我这一票时直接落「未投票」，让用户看见那个还空着的人是自己
+		partTab.value = voteWaitsOnlyMe(vote) ? 'pending' : 'voted'
 		partOpen.value = true
 	}
 
@@ -362,7 +371,8 @@
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'vote', partVote.value?.id || '')
-		const rest = partPendingMembers.value.filter((user) => !cooling.includes(user.id)).length
+		// 名单里含我自己，但「提醒 N 人」只算别人
+		const rest = partPendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
 		if (!rest) return '这些人 10 分钟内都催过了'
 		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
 		return `在群里提醒 ${rest} 人`
