@@ -11,8 +11,10 @@
 		groupVotesOf,
 		groupMetaOf,
 		todoAllDone,
+		todoWaitsOnlyMe,
 		remindAlbumPendingCount,
 		albumAllUploaded,
+		albumWaitsOnlyMe,
 		remindAlbumUploaders,
 		remindTodoMembers,
 		remindTodoPendingCount,
@@ -64,6 +66,8 @@
 		doneText?: string
 		/** 这一条还差几个人（已收尾为 0），组头「最紧还差 N 人」用它 */
 		rest: number
+		/** 缺口正好只剩自己一个人：行内和组头都改说「只差你」 */
+		onlyMe?: boolean
 		go: () => void
 	}
 
@@ -105,6 +109,7 @@
 						title: t.title,
 						sub: (() => {
 							const base = t.memberBase || conv.value?.members || 0
+							if (todoWaitsOnlyMe(t)) return `${t.doneCount} 人完成 · 只差你`
 							return todoAllDone(t)
 								? `${base} 人全部完成`
 								: `${t.doneCount} 人完成 · 还差 ${restOf(base, t.doneCount)} 人`
@@ -112,6 +117,7 @@
 						tag: '待办',
 						tone: 'blue' as const,
 						overdue: !todoAllDone(t) && isOverdue(t.due),
+						onlyMe: todoWaitsOnlyMe(t),
 						soon: todoAllDone(t) || isOverdue(t.due)
 							? null
 							: dueToday(t.due)
@@ -121,7 +127,8 @@
 									: null,
 						done: todoAllDone(t),
 						doneText: '已完工',
-						rest: restOf(t.memberBase || conv.value?.members || 0, t.doneCount),
+						// 只差我时缺口就是 1 个人，别用可能超填的 doneCount 相减
+						rest: todoWaitsOnlyMe(t) ? 1 : restOf(t.memberBase || conv.value?.members || 0, t.doneCount),
 						nudged: Object.keys(t.remindMap || {}).length,
 						nudges: nudgesOf(t.remindMap),
 						left: todoAllDone(t) ? '' : remainingText(t.due),
@@ -194,9 +201,12 @@
 							title: a.name,
 							sub: albumAllUploaded(a)
 								? `${a.photos.length} 张照片 · 全员已传`
-								: `${a.photos.length} 张照片 · 还差 ${restOf(baseOfConv.value, (a.uploaders || []).length)} 人`,
+								: albumWaitsOnlyMe(a)
+									? `${a.photos.length} 张照片 · 只差你这一张`
+									: `${a.photos.length} 张照片 · 还差 ${restOf(baseOfConv.value, (a.uploaders || []).length)} 人`,
 							tag: '相册',
 							tone: 'green' as const,
+							onlyMe: albumWaitsOnlyMe(a),
 							overdue: !albumAllUploaded(a) && late,
 							soon: albumAllUploaded(a) || !due || late
 								? null
@@ -213,7 +223,7 @@
 								(late || (!!due && dueToday(due))) &&
 								remindAlbumPendingCount(convId.value, a.id) > 0,
 							pending: remindAlbumPendingCount(convId.value, a.id),
-							rest: restOf(baseOfConv.value, (a.uploaders || []).length),
+							rest: albumWaitsOnlyMe(a) ? 1 : restOf(baseOfConv.value, (a.uploaders || []).length),
 							go: () => openPage('group-album', `&open=${a.id}`),
 						}
 					}),
@@ -251,10 +261,15 @@
 		}
 
 		// 组头补一句最紧的缺口：按组内行的顺序取第一条还没收尾的
-		return sections.map((section) => ({
-			...section,
-			gap: section.rows.find((row) => row.rest > 0)?.rest || 0,
-		}))
+		return sections.map((section) => {
+			const first = section.rows.find((row) => row.rest > 0)
+			return {
+				...section,
+				gap: first?.rest || 0,
+				// 缺口只有我自己时，组头也别再报数字
+				gapOnlyMe: !!first?.onlyMe,
+			}
+		})
 	})
 
 	/** 我负责的件超时 / 今天到期时，就地 @ 还没完成的成员（一次最多 5 人） */
@@ -460,7 +475,7 @@
 				<text class="tasks-group__label">{{ section.label }}</text>
 				<!-- 只有一行时行内已经在报缺口，组头再说一遍是废话 -->
 				<text v-if="section.rows.length > 1 && section.gap" class="tasks-group__gap"
-					>最紧还差 {{ section.gap }} 人</text
+					>最紧{{ section.gapOnlyMe ? '只差你' : `还差 ${section.gap} 人` }}</text
 				>
 				<text v-if="urgentCount(section)" class="tasks-group__urgent">{{ urgentCount(section) }} 项超时未催</text>
 				<text class="tasks-group__count">{{ section.rows.length }} 项</text>
@@ -488,7 +503,9 @@
 						</text>
 					</view>
 					<view class="tasks-row__sub">
-						<text class="tasks-row__sub-text">{{ row.sub }}</text>
+						<text class="tasks-row__sub-text" :class="{ 'tasks-row__sub-text--act': row.onlyMe }">{{
+							row.sub
+						}}</text>
 						<text
 							v-if="row.left"
 							class="tasks-row__left"
@@ -663,6 +680,11 @@
 		text-overflow: ellipsis;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	/* 只剩自己一个人没做：这句从「报缺口」变成「点我」，跟待办卡同一个橙 */
+	.tasks-row__sub-text--act {
+		color: #ff8f1a;
 	}
 
 	.tasks-row__left {
