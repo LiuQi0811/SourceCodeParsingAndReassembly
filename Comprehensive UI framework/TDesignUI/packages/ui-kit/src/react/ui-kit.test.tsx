@@ -883,6 +883,98 @@ describe('FormSection', () => {
     fireEvent.click(pickables[1] as HTMLElement);
     expect(changes).toEqual([]);
   });
+
+  it('select 带 search 时走远程：敲字防抖只发最后一次，结果点一下回传值', async () => {
+    const changes: [string, string][] = [];
+    const run = vi.fn(async (keyword: string) =>
+      keyword.includes('苏')
+        ? [{ value: 'C-1002', label: '苏州蓝湾商贸' }]
+        : [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+    );
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: '',
+            options: [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+            search: { run, placeholder: '输入客户名称搜索', emptyHint: '没搜到客户' },
+          },
+        ]}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    const options = () =>
+      Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent);
+    // 没敲字时先用兜底候选项
+    expect(options()).toEqual(['徐州云仓供应链有限公司C-1001']);
+
+    const input = container.querySelector('.tds-search-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '苏' } });
+    fireEvent.change(input, { target: { value: '苏州' } });
+    expect(run).not.toHaveBeenCalled();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 320));
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith('苏州');
+    expect(options()).toEqual(['苏州蓝湾商贸C-1002']);
+
+    fireEvent.click(container.querySelector('.tds-search-option') as HTMLElement);
+    expect(changes).toEqual([['customerId', 'C-1002']]);
+  });
+
+  it('远程搜索没结果时给一句话，清空关键字回到兜底列表', async () => {
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: '',
+            options: [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+            search: { run: async () => [], emptyHint: '没搜到客户' },
+          },
+        ]}
+        onChange={() => undefined}
+      />,
+    );
+    const input = container.querySelector('.tds-search-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '不存在的' } });
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 320));
+    });
+    expect(container.querySelectorAll('.tds-search-option')).toHaveLength(0);
+    expect(container.textContent).toContain('没搜到客户');
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(container.querySelectorAll('.tds-search-option')).toHaveLength(1);
+  });
+
+  it('远程搜索字段只读时不给搜，当前值照常显示', () => {
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: 'C-1002',
+            options: [{ value: 'C-1002', label: '苏州蓝湾商贸' }],
+            search: { run: async () => [] },
+            readonly: true,
+          },
+        ]}
+        onChange={() => undefined}
+      />,
+    );
+    expect(container.querySelector('.tds-search-input')).toBeNull();
+    expect(container.textContent).toContain('苏州蓝湾商贸');
+    expect(container.textContent).toContain('只能查看');
+  });
 });
 
 describe('DetailPage', () => {

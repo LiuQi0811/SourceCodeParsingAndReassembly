@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'tdesign-react';
 import { FormSection } from '@tdesignui/ui-kit/react';
-import type { FormField, FormSecondaryAction, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import type {
+  FormField,
+  FormSecondaryAction,
+  FormSelectOption,
+  FormSelectSearch,
+} from '@tdesignui/ui-kit/contract';
 import {
   TICKET_PRIORITY_OPTIONS,
   TICKET_STATUS_OPTIONS,
@@ -30,6 +35,8 @@ export interface TicketFormDialogProps {
   names?: readonly string[];
   /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
   relationOptions?: Record<string, readonly FormSelectOption[]>;
+  /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
+  relationSearches?: Record<string, FormSelectSearch>;
   submitting?: boolean;
   error?: string;
   hint?: string;
@@ -49,6 +56,7 @@ export function TicketFormDialog({
   item = null,
   names = [],
   relationOptions = {},
+  relationSearches = {},
   submitting = false,
   error = '',
   hint = '',
@@ -139,6 +147,7 @@ export function TicketFormDialog({
       label: '客户',
       value: draft.customerId,
       options: relationOptions.customerId ?? [],
+      search: relationSearches.customerId,
       placeholder: '选择客户档案',
       hint: '下拉来自 customers 业务，可不填',
       error: shown.customerId,

@@ -4,6 +4,7 @@ import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
 import type {
   FormSelectOption,
+  FormSelectSearch,
   ListAction,
   ListBatchAction,
   ListColumn,
@@ -138,6 +139,24 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       alive = false;
     };
   }, [canReadCustomerId]);
+
+  // 关联字段的远程搜索：敲字后才请求（一次最多 20 条），没有目标表的读权限就不给搜
+  const relationSearches: Record<string, FormSelectSearch> = {};
+  if (allows(auth, CUSTOMER_PERMISSION_READ)) {
+    relationSearches.customerId = {
+      run: async (keyword: string) => {
+        const page = await fetchCustomers({
+          ...DEFAULT_CUSTOMER_FILTER,
+          page: 1,
+          pageSize: 20,
+          keyword,
+        });
+        return page.rows.map((row) => ({ value: row.id, label: row.name }));
+      },
+      placeholder: '输入客户名称搜索，如「苏州」',
+      emptyHint: '没搜到这个客户',
+    };
+  }
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: `${snapshot.totalItems} 个工单`, theme: 'primary' },

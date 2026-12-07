@@ -1,7 +1,12 @@
 <script lang="ts" setup>
 import { Dialog } from 'tdesign-vue-next';
 import { FormSection } from '@tdesignui/ui-kit/vue';
-import type { FormField, FormSecondaryAction, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import type {
+  FormField,
+  FormSecondaryAction,
+  FormSelectOption,
+  FormSelectSearch,
+} from '@tdesignui/ui-kit/contract';
 import {
   TICKET_PRIORITY_OPTIONS,
   TICKET_STATUS_OPTIONS,
@@ -38,6 +43,8 @@ const props = withDefaults(
     names?: readonly string[];
     /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
     relationOptions?: Record<string, readonly FormSelectOption[]>;
+    /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
+    relationSearches?: Record<string, FormSelectSearch>;
     submitting?: boolean;
     error?: string;
     hint?: string;
@@ -48,6 +55,7 @@ const props = withDefaults(
     item: null,
     names: () => [],
     relationOptions: () => ({}),
+    relationSearches: () => ({}),
     submitting: false,
     error: '',
     hint: '',
@@ -146,6 +154,7 @@ const formFields = computed<FormField[]>(() => [
     label: '客户',
     value: draft.value.customerId,
     options: props.relationOptions.customerId ?? [],
+    search: props.relationSearches.customerId,
     placeholder: '选择客户档案',
     hint: '下拉来自 customers 业务，可不填',
     error: shown.value.customerId,

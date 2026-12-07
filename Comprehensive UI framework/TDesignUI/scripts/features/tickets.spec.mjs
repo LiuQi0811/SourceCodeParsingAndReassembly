@@ -79,6 +79,8 @@ export default {
       to: 'customers',
       placeholder: '选择客户档案',
       hint: '下拉来自 customers 业务，可不填',
+      // 客户一多下拉就翻不动：敲字走远程搜索，空关键字仍用前 100 条兜底
+      search: { placeholder: '输入客户名称搜索，如「苏州」', emptyHint: '没搜到这个客户' },
     },
     {
       key: 'note',

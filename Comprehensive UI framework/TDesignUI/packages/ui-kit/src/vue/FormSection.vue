@@ -2,6 +2,7 @@
 import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-vue-next';
 import type { FormField, FormInputField, FormSecondaryAction } from '../contract';
 import TagPicker from './TagPicker.vue';
+import SearchSelect from './SearchSelect.vue';
 
 /*
  * 表单区：字段全部由契约描述（输入框 / 长文本 / 标签），错误与提示文案由调用方算。
@@ -92,6 +93,18 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
           :status="field.error ? 'error' : 'default'"
           :tips="field.error || field.hint || ''"
           @change="(value: string) => emit('change', field.key, value)"
+        />
+        <SearchSelect
+          v-else-if="field.type === 'select' && field.search"
+          :label="field.label"
+          :value="field.value"
+          :options="field.options"
+          :search="field.search"
+          :placeholder="field.placeholder"
+          :hint="field.hint"
+          :error="field.error"
+          :readonly="field.readonly"
+          @pick="(value: string) => emit('change', field.key, value)"
         />
         <Select
           v-else-if="field.type === 'select'"

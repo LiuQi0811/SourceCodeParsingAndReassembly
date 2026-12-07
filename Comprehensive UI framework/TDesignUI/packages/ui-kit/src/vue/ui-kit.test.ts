@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import { Switch, Checkbox, Popconfirm, Pagination } from 'tdesign-vue-next';
@@ -764,6 +764,98 @@ describe('FormSection', () => {
     expect(wrapper.findAll('.tds-pickable.is-disabled')).toHaveLength(2);
     await wrapper.findAll('.tds-pickable')[0]!.trigger('click');
     expect(wrapper.emitted('change')?.filter((args) => args[0] === 'status')).toHaveLength(0);
+  });
+
+  it('select 带 search 时走远程：敲字防抖只发最后一次，结果点一下回传值', async () => {
+    const run = vi.fn(async (keyword: string) =>
+      keyword.includes('苏')
+        ? [{ value: 'C-1002', label: '苏州蓝湾商贸' }]
+        : [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+    );
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: '',
+            options: [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+            search: { run, placeholder: '输入客户名称搜索', emptyHint: '没搜到客户' },
+          },
+        ],
+      },
+    });
+    // 没敲字时先用兜底候选项，省得一片空白
+    expect(wrapper.findAll('.tds-search-option').map((item) => item.text())).toEqual([
+      '徐州云仓供应链有限公司C-1001',
+    ]);
+    expect(wrapper.find('.tds-search-input').exists()).toBe(true);
+
+    const input = wrapper.find('.tds-search-input');
+    await input.setValue('苏');
+    await input.setValue('苏州');
+    // 防抖期内一次都没发
+    expect(run).not.toHaveBeenCalled();
+    await new Promise((done) => setTimeout(done, 320));
+    await nextTick();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith('苏州');
+    expect(wrapper.findAll('.tds-search-option').map((item) => item.text())).toEqual([
+      '苏州蓝湾商贸C-1002',
+    ]);
+
+    await wrapper.findAll('.tds-search-option')[0]!.trigger('click');
+    expect(wrapper.emitted('change')?.[0]).toEqual(['customerId', 'C-1002']);
+  });
+
+  it('远程搜索没结果时给一句话，清空关键字回到兜底列表', async () => {
+    const run = vi.fn(async () => []);
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: '',
+            options: [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+            search: { run, emptyHint: '没搜到客户' },
+          },
+        ],
+      },
+    });
+    const input = wrapper.find('.tds-search-input');
+    await input.setValue('不存在的');
+    await new Promise((done) => setTimeout(done, 320));
+    await nextTick();
+    expect(wrapper.findAll('.tds-search-option')).toHaveLength(0);
+    expect(wrapper.text()).toContain('没搜到客户');
+
+    await input.setValue('');
+    await nextTick();
+    expect(wrapper.findAll('.tds-search-option')).toHaveLength(1);
+  });
+
+  it('远程搜索字段只读时不给搜，当前值照常显示', () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: 'C-1002',
+            options: [{ value: 'C-1002', label: '苏州蓝湾商贸' }],
+            search: { run: async () => [] },
+            readonly: true,
+          },
+        ],
+      },
+    });
+    expect(wrapper.find('.tds-search-input').exists()).toBe(false);
+    expect(wrapper.text()).toContain('苏州蓝湾商贸');
+    expect(wrapper.text()).toContain('只能查看');
   });
 });
 

@@ -235,6 +235,18 @@ export interface FormSelectOption {
 }
 
 /**
+ * 远程搜索：输入关键字后去接口找候选，组件只负责防抖与展示。
+ * `run` 拿到的已经是 trim 过的关键字，返回的候选项文案由调用方决定。
+ */
+export interface FormSelectSearch {
+  run: (keyword: string) => Promise<readonly FormSelectOption[]>;
+  /** 搜索框的提示，如「输入客户名称或编号搜索」 */
+  placeholder?: string;
+  /** 一条都没搜到时那句话 */
+  emptyHint?: string;
+}
+
+/**
  * 下拉单选：关联字段（工单→客户）用它，值仍然是一条记录的编号。
  * 候选项由调用方从关联实体的数据源里取，组件不认识业务表。
  */
@@ -249,6 +261,11 @@ export interface FormSelectField {
   error?: string;
   /** 字段级只读：下拉禁用，值原样带回 */
   readonly?: boolean;
+  /**
+   * 有值就是「先搜再选」：空关键字用 options 兜底，敲字走远程；
+   * 没值维持原来的静态下拉（一次性拉好候选项）
+   */
+  search?: FormSelectSearch;
 }
 
 export type FormField = FormInputField | FormTagsField | FormSelectField;

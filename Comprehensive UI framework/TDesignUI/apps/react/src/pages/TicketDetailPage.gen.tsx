@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
-import type { DetailField, FormSelectOption, DetailStatus } from '@tdesignui/ui-kit/contract';
+import type {
+  DetailField,
+  FormSelectOption,
+  FormSelectSearch,
+  DetailStatus,
+} from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_TICKET_FILTER,
   fetchTickets,
@@ -51,6 +56,29 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       alive = false;
     };
   }, [canReadCustomerId]);
+
+  // 弹层里的下拉：详情页也要给候选项，否则编辑时只有编号、没有可选项
+  const relationOptions: Record<string, FormSelectOption[]> = {
+    customerId: customerIdOptions,
+  };
+
+  // 关联字段的远程搜索：敲字后才请求（一次最多 20 条），没有目标表的读权限就不给搜
+  const relationSearches: Record<string, FormSelectSearch> = {};
+  if (allows(auth, CUSTOMER_PERMISSION_READ)) {
+    relationSearches.customerId = {
+      run: async (keyword: string) => {
+        const page = await fetchCustomers({
+          ...DEFAULT_CUSTOMER_FILTER,
+          page: 1,
+          pageSize: 20,
+          keyword,
+        });
+        return page.rows.map((row) => ({ value: row.id, label: row.name }));
+      },
+      placeholder: '输入客户名称搜索，如「苏州」',
+      emptyHint: '没搜到这个客户',
+    };
+  }
   useEffect(() => {
     let alive = true;
     void getTicket(id)
@@ -181,6 +209,8 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         visible={dialogVisible}
         item={editBase}
         names={dialogNames}
+        relationOptions={relationOptions}
+        relationSearches={relationSearches}
         submitting={saving}
         error={saveError}
         secondary={

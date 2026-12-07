@@ -2,6 +2,7 @@
 export { default as PageHero } from './PageHero.vue';
 export { default as StatBar } from './StatBar.vue';
 export { default as TagPicker } from './TagPicker.vue';
+export { default as SearchSelect } from './SearchSelect.vue';
 export { default as EmptyState } from './EmptyState.vue';
 export { default as ErrorState } from './ErrorState.vue';
 export { default as ErrorBoundary } from './ErrorBoundary.vue';

@@ -103,8 +103,80 @@ function groupFields(fields) {
   };
 }
 
-/** 关联字段的外键目标：按约定读 scripts/features/<key>.spec.mjs，拿到实体名与名称字段 */
-async function resolveRelations(spec) {
+/* ----------------------- 关联字段的远程搜索（spec 里声明 search 才有） ----------------------- */
+
+/** 声明了 search 的关联字段：只有它们才生成「先搜再选」 */
+function searchableRelations(fields) {
+  return fields.filter((field) => field.type === 'relation' && field.search);
+}
+
+/** 一次取多少条候选：spec 可调，默认 20，够填一屏下拉 */
+const searchPageSize = (field) =>
+  Number.isFinite(field.search?.pageSize) ? field.search.pageSize : 20;
+
+/** 一条搜索实现：关键字交给目标列表接口的 keyword，回来的行映射成 { value, label } */
+function relationSearchRun(field, indent) {
+  return `${indent}run: async (keyword: string) => {
+${indent}  const page = await ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: ${searchPageSize(field)}, keyword });
+${indent}  return page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} }));
+${indent}},`;
+}
+
+/** 搜索框与空结果两句话：spec 没写就按目标业务给默认 */
+function relationSearchCopy(field, indent) {
+  const placeholder = field.search.placeholder ?? `输入${field.related.label}名称搜索`;
+  const emptyHint = field.search.emptyHint ?? `没搜到${field.related.label}`;
+  return `${indent}placeholder: ${q(placeholder)},\n${indent}emptyHint: ${q(emptyHint)},`;
+}
+
+/** Vue 页 / 详情：权限刷新后表要跟着变，所以装成 computed */
+function vueRelationSearchBlock(fields) {
+  const list = searchableRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
+    searches.${field.key} = {
+${relationSearchRun(field, '      ')}
+${relationSearchCopy(field, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+// 关联字段的远程搜索：敲字后才请求（一次最多 ${Math.max(...list.map(searchPageSize))} 条），没有目标表的读权限就不给搜
+const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
+  const searches: Record<string, FormSelectSearch> = {};
+${body}
+  return searches;
+});
+`;
+}
+
+/** React 页 / 详情：每次渲染重算，普通对象就够 */
+function reactRelationSearchBlock(fields) {
+  const list = searchableRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth, ${field.related.readPermission})) {
+    relationSearches.${field.key} = {
+${relationSearchRun(field, '      ')}
+${relationSearchCopy(field, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+  // 关联字段的远程搜索：敲字后才请求（一次最多 ${Math.max(...list.map(searchPageSize))} 条），没有目标表的读权限就不给搜
+  const relationSearches: Record<string, FormSelectSearch> = {};
+${body}
+`;
+}
+
+/** 关联字段的外键目标：按约定读 scripts/features/<key>.spec.mjs，拿到实体名与名称字段 */ async function resolveRelations(
+  spec,
+) {
   for (const field of spec.fields ?? []) {
     if (field.type !== 'relation') continue;
     if (!field.to) throw new Error(`关联字段 ${field.key} 缺少 to（目标业务 key）`);
@@ -154,6 +226,18 @@ function normalize(spec) {
       if (!field.related) throw new Error(`关联字段 ${field.key} 没有解析到目标业务`);
       if (field.min !== undefined || field.max !== undefined)
         throw new Error(`关联字段 ${field.key} 不支持 min / max`);
+      // search 只对关联字段有意义：写了就补成对象，后面按字段取 placeholder / emptyHint / pageSize
+      if (field.search !== undefined) {
+        if (field.search !== true && (typeof field.search !== 'object' || field.search === null))
+          throw new Error(
+            `关联字段 ${field.key} 的 search 只能是 true 或 { placeholder, emptyHint, pageSize }`,
+          );
+        field.search = field.search === true ? {} : field.search;
+        if (field.search.pageSize !== undefined && !(field.search.pageSize > 0))
+          throw new Error(`关联字段 ${field.key} 的 search.pageSize 必须是正数`);
+      }
+    } else if (field.search !== undefined) {
+      throw new Error(`字段 ${field.key} 不是关联字段，不该声明 search`);
     }
     for (const bound of ['min', 'max']) {
       if (field[bound] !== undefined && !Number.isFinite(field[bound])) {
@@ -2778,12 +2862,13 @@ ${relationLoad}
 });
 `
       : '';
+  const relationSearchBlock = vueRelationSearchBlock(fields);
 
   return `<script lang="ts" setup>
 import { ListPage, TagPicker } from '@tdesignui/ui-kit/vue';
 import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
 import type {
-${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}  ListAction,
   ListBatchAction,
   ListColumn,
   QueryField,
@@ -2887,7 +2972,7 @@ watch(
 );
 `
     : ''
-}${relationBlock}
+}${relationBlock}${relationSearchBlock}
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
@@ -3400,7 +3485,7 @@ function saveAnyway(input: ${entity}Input) {
     :visible="dialogVisible"
     :item="editing"
     :names="dialogNames"
-    :relation-options="relationOptions"
+    :relation-options="relationOptions"${searchableRelations(fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}
     :submitting="saving"
     :error="saveError"
     :secondary="forceAction"
@@ -3495,13 +3580,14 @@ ${relationLoad}
   }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
 `
       : '';
+  const relationSearchBlock = reactRelationSearchBlock(n.fields);
 
   return `import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
 import type {
-${relations.length > 0 ? '  FormSelectOption,\n' : ''}  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}  ListAction,
   ListBatchAction,
   ListColumn,
   QueryField,
@@ -3629,7 +3715,7 @@ ${
 
 `
     : ''
-}${relationBlock}
+}${relationBlock}${relationSearchBlock}
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: \`\${snapshot.totalItems} ${unit}\`, theme: 'primary' },
@@ -4249,14 +4335,25 @@ const auth = useAuth();
 onMounted(async () => {
 ${relationLoad}
 });
+
+// 弹层里的下拉：详情页也要给候选项，否则编辑时只有编号、没有可选项
+const relationOptions = computed<Record<string, FormSelectOption[]>>(() => ({
+${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\n')}
+}));
 `
+      : '';
+  const relationSearchBlock = vueRelationSearchBlock(n.fields);
+  // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
+  const relationDialogProps =
+    relations.length > 0
+      ? `\n    :relation-options="relationOptions"${searchableRelations(n.fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}`
       : '';
 
   return `<script lang="ts" setup>
 import { DetailPage } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
 import type {
-  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
@@ -4290,7 +4387,7 @@ async function load() {
 }
 
 onMounted(load);
-${relationBlock}${authHook}${
+${relationBlock}${relationSearchBlock}${authHook}${
     gatedReads.length > 0
       ? `// 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
 // 旧的 item 里没有这个键，光把列放开只会显示空白
@@ -4419,7 +4516,7 @@ function saveAnyway(input: ${entity}Input) {
   <${entity}FormDialog
     :visible="dialogVisible"
     :item="editBase"
-    :names="dialogNames"
+    :names="dialogNames"${relationDialogProps}
     :submitting="saving"
     :error="saveError"
     :secondary="forceAction"
@@ -4433,7 +4530,7 @@ function saveAnyway(input: ${entity}Input) {
 }
 
 /** 弹层里的字段声明：草稿、错误、关联候选项三项由调用方给表达式，两端共用同一份映射规则 */
-function dialogFieldLiterals(n, { draft, shown, relationOptions, authExpr }) {
+function dialogFieldLiterals(n, { draft, shown, relationOptions, relationSearches, authExpr }) {
   return n.fields
     .map((field) => {
       // 字段级写权限：有权限才给改，没权限控件禁用、值原样带回（后端仍会拦）
@@ -4441,12 +4538,14 @@ function dialogFieldLiterals(n, { draft, shown, relationOptions, authExpr }) {
         ? `\n    readonly: !allows(${authExpr}, ${q(field.access.write)}),`
         : '';
       if (field.type === 'relation') {
+        // 声明了 search 的关联字段：把页面给的搜索函数透进去，组件按关键字去问
+        const searchLine = field.search ? `\n    search: ${relationSearches}.${field.key},` : '';
         return `  {
     key: ${q(field.key)},
     type: 'select',
     label: ${q(field.label)},
     value: ${draft}.${field.key},
-    options: ${relationOptions}.${field.key} ?? [],
+    options: ${relationOptions}.${field.key} ?? [],${searchLine}
     placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
     hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},${accessLine}
     error: ${shown}.${field.key},
@@ -4493,10 +4592,20 @@ import { useAuth } from '../../useAuth';
   const relationProp = `    /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
     relationOptions?: Record<string, readonly FormSelectOption[]>;
 `;
+  // 声明了 search 的关联字段才会多一个 prop：弹层不自己发请求，搜索函数也由页面给
+  const searchProp =
+    searchableRelations(n.fields).length > 0
+      ? `    /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
+    relationSearches?: Record<string, FormSelectSearch>;
+`
+      : '';
+  const searchDefault =
+    searchableRelations(n.fields).length > 0 ? '    relationSearches: () => ({}),\n' : '';
+  const searchType = searchableRelations(n.fields).length > 0 ? ', FormSelectSearch' : '';
   return `<script lang="ts" setup>
 import { Dialog } from 'tdesign-vue-next';
 import { FormSection } from '@tdesignui/ui-kit/vue';
-import type { FormField, FormSecondaryAction, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import type { FormField, FormSecondaryAction, FormSelectOption${searchType} } from '@tdesignui/ui-kit/contract';
 import {
   ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   createEmpty${entity}Draft,
@@ -4525,7 +4634,7 @@ const props = withDefaults(
     item?: ${entity}Item | null;
     /** 重名检查已占用的名称：编辑时调用方要排除自己 */
     names?: readonly string[];
-${relationProp}    submitting?: boolean;
+${relationProp}${searchProp}    submitting?: boolean;
     error?: string;
     hint?: string;
     /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
@@ -4535,7 +4644,7 @@ ${relationProp}    submitting?: boolean;
     item: null,
     names: () => [],
     relationOptions: () => ({}),
-    submitting: false,
+${searchDefault}    submitting: false,
     error: '',
     hint: '',
     secondary: undefined,
@@ -4575,6 +4684,7 @@ ${dialogFieldLiterals(n, {
   draft: 'draft.value',
   shown: 'shown.value',
   relationOptions: 'props.relationOptions',
+  relationSearches: 'props.relationSearches',
   authExpr: 'auth.value',
 })}
 ]);
@@ -4639,10 +4749,19 @@ import { useAuth } from '../../useAuth';
 `
     : '';
   const authHook = gated.length ? `  const auth = useAuth();\n` : '';
+  // 声明了 search 的关联字段才会多一个 prop：搜索函数由页面给（权限也在那边判）
+  const hasSearch = searchableRelations(n.fields).length > 0;
+  const searchProp = hasSearch
+    ? `  /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
+  relationSearches?: Record<string, FormSelectSearch>;
+`
+    : '';
+  const searchDestructure = hasSearch ? '  relationSearches = {},\n' : '';
+  const searchType = hasSearch ? ', FormSelectSearch' : '';
   return `import { useEffect, useState } from 'react';
 import { Dialog } from 'tdesign-react';
 import { FormSection } from '@tdesignui/ui-kit/react';
-import type { FormField, FormSecondaryAction, FormSelectOption } from '@tdesignui/ui-kit/contract';
+import type { FormField, FormSecondaryAction, FormSelectOption${searchType} } from '@tdesignui/ui-kit/contract';
 import {
   ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   createEmpty${entity}Draft,
@@ -4666,7 +4785,7 @@ export interface ${entity}FormDialogProps {
   names?: readonly string[];
   /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
   relationOptions?: Record<string, readonly FormSelectOption[]>;
-  submitting?: boolean;
+${searchProp}  submitting?: boolean;
   error?: string;
   hint?: string;
   /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
@@ -4684,7 +4803,7 @@ export function ${entity}FormDialog({
   visible,
   item = null,
   names = [],
-${relationDestructure}  submitting = false,
+${relationDestructure}${searchDestructure}  submitting = false,
   error = '',
   hint = '',
   secondary,
@@ -4713,6 +4832,7 @@ ${dialogFieldLiterals(n, {
   draft: 'draft',
   shown: 'shown',
   relationOptions: 'relationOptions',
+  relationSearches: 'relationSearches',
   authExpr: 'auth',
 })}
   ];
@@ -4823,7 +4943,18 @@ ${relationPermission}
   useEffect(() => {
 ${relationLoad}
   }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
+
+  // 弹层里的下拉：详情页也要给候选项，否则编辑时只有编号、没有可选项
+  const relationOptions: Record<string, FormSelectOption[]> = {
+${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
+  };
 `
+      : '';
+  const relationSearchBlock = reactRelationSearchBlock(n.fields);
+  // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
+  const relationDialogProps =
+    relations.length > 0
+      ? `\n        relationOptions={relationOptions}${searchableRelations(n.fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}`
       : '';
 
   return `import { useEffect, useState } from 'react';
@@ -4831,7 +4962,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
 import type {
-  DetailField,${relations.length > 0 ? '\n  FormSelectOption,\n  DetailStatus,' : '\n  DetailStatus,'}
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}
+  DetailStatus,
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
@@ -4860,7 +4992,7 @@ export default function ${n.entity}DetailPage({
   const [error, setError] = useState('');
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
-${relationBlock}${authHook}${
+${relationBlock}${relationSearchBlock}${authHook}${
     gatedReads.length > 0
       ? `  // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
   const permissionSig = auth.user?.permissions.join('|') ?? '';
@@ -4985,7 +5117,7 @@ ${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
       <${entity}FormDialog
         visible={dialogVisible}
         item={editBase}
-        names={dialogNames}
+        names={dialogNames}${relationDialogProps}
         submitting={saving}
         error={saveError}
         secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}

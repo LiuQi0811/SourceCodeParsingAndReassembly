@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-react';
 import type { FormInputField, FormSectionHandlers, FormSectionProps } from '../contract';
 import { TagPicker } from './TagPicker';
+import { SearchSelect } from './SearchSelect';
 
 export type { FormField, FormSectionHandlers, FormSectionProps } from '../contract';
 
@@ -90,6 +91,19 @@ export function FormSection({
               status={field.error ? 'error' : 'default'}
               tips={field.error || field.hint || ''}
               onChange={(value) => onChange(field.key, String(value))}
+            />
+          ) : field.type === 'select' && field.search ? (
+            <SearchSelect
+              key={field.key}
+              label={field.label}
+              value={field.value}
+              options={field.options}
+              search={field.search}
+              placeholder={field.placeholder}
+              hint={field.hint}
+              error={field.error}
+              readonly={field.readonly}
+              onPick={(value) => onChange(field.key, value)}
             />
           ) : field.type === 'select' ? (
             <Select
