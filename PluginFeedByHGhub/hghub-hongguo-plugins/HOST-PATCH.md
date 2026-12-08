@@ -1,0 +1,90 @@
+# HGhub 宿主 patch（CENC 解密 + WebView 登入 + 排版）
+
+Base commit: `9a2585edd21ed6117625d97894290d6c6558f2b5` (HGhub 0.0.6).
+Patch SHA256: `297EAC9EEE40DEBE7319F09A8CAF7E357AA8ADD49F06BAB3AE97428DF056B725`（17 檔，384 insertions / 30 deletions）。
+Cancel-fault patch SHA256: `B981C88CE6DEECE919A2513107E515041E9461CB0EC61EB77A1ECE44337CD1C7`（1 檔，18 insertions / 1 deletion）。
+Image-singleflight patch SHA256: `36870FAE5F580762E384F95C28A89F6DDA1CEFF74BA80FE7974EAC73353D6AC6`（以 v0.0.11 的 `media.rs` 為基準）。
+
+本插件集曾修改 HGhub host：原版不會啟用 `cenc`，青空 WebView 登入也需要把 `localStorage` token 透傳給插件。公開倉庫只附 patch 與本說明，不含修改後的 APK。
+
+## 修改範圍
+
+### 1. ClearKey CENC MP4 解密（紅果）
+
+- `src-tauri/crates/hpp/src/media/cenc.rs`（新增，202 行）：解析 MP4 sample table，用每 sample 的 8/16 位元組 IV 做 AES-128-CTR 解密，並把 encryption signalling box 改為 `free`。
+- `src-tauri/crates/hpp/src/media.rs`：新增 `MAX_CENC_RESOURCE` 128 MiB；CENC 資源跳過密文快取、走獨立 proxy 緩衝、解密後 `content_type = video/mp4`。
+- `src-tauri/crates/hpp/src/model.rs`：`playback()` 接受 `decryption: { scheme: "cenc", key: "<32 hex>" }` 並驗證 key。
+- `src-tauri/crates/hpp/src/manager.rs`：`meta.requires` 承認 `feature: cenc`。
+- `src-tauri/crates/hpp/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/crates/hpp/Cargo.lock`：加入 `aes` / `cipher` 依賴。
+- `src/plugins/protocol.ts`：`StreamBase.decryption?: { scheme: "cenc"; key: string }`。
+- `src-tauri/crates/hpp/src/prelude.js`、`docs/plugin-protocol/09-media-transport.md` §4.1、`docs/developers/status.md`：feature 宣告與協定文件。
+
+### 2. WebView 登入 localStorage 透傳（青空）
+
+- `src-tauri/crates/hpp/src/web_login.rs`：`LoginConditions` 加 `local_storage_key: Option<String>`；`LoginCompletion` 加 `local_storage: BTreeMap<String, String>`；完成條件納入 `local_storage_key`。
+- `src-tauri/crates/hpp/src/runtime.rs`：`webview.open` 回傳 `{ finalUrl, localStorage }`。
+- `src-tauri/src/windows_login.rs`：Windows 完成時回傳空的 `local_storage`。
+- `src-tauri/android/LoginWebViewActivity.kt`：用 `evaluateJavascript` 檢查完成鍵並抓取 `localStorage`（含 `sorani_auth_token` / `sorani_guest_key`），寫入 `hpp-login-$session.json` 後回到插件。
+
+> 注意：Android 登入修改必須改 `src-tauri/android/LoginWebViewActivity.kt` 原始檔；改 `gen/android` 會被 Tauri build 覆蓋。
+
+### 3. 首頁推薦分區排版
+
+- `docs/plugin-protocol/05-content-model.md` §3.1：`layout: "row"` 在推薦分區每行最多 2 張卡片。
+- `src/plugins/plugins.css`：對應樣式調整。
+
+### 4. 取消請求不再計入熔斷（`hghub-cancel-fault.patch`）
+
+`host-patch/hghub-cancel-fault.patch`（單檔 `src-tauri/crates/hpp/src/runtime.rs`，+18 / -1）：
+
+- `runtime.rs:571-593` 的失敗分支原本無條件 `failures += 1`。前端切換片源／分頁會對所有 pending request 送 `cancel`，取消使引擎中斷（interrupt handler `:67-83`）→ `pump` 失敗 → 被當成插件故障；連續 3 次即「运行时连续故障，已停止」，整個插件停擺。
+- 修法：失敗分支先判定 owner 呼叫是否已被呼叫方取消，取消則不累加 `failures`；真實例外與 1 秒 slice 超時照舊累計，3 次熔斷保留。
+- 驗證：同一工具鏈編 baseline / patched 兩份 `dev_host.exe`，各跑 8 輪「6 併發 `catalog.list`，60 ms 後全部 cancel」。baseline 第 3 輪熔斷、健康檢查 `INTERNAL 运行时连续故障`；patched 8 輪全部 1 CANCELLED + 5 REBUILT、健康檢查 rows=20 total=388210、宿主錯誤日誌 0 筆。
+- 詳細根因、證據與現場表現見 `FIXES-host-cancel-fault.md`。
+
+## Apply
+
+```powershell
+git apply --check host-patch/hghub-cenc.patch
+git apply host-patch/hghub-cenc.patch
+git apply --check host-patch/hghub-cancel-fault.patch
+git apply host-patch/hghub-cancel-fault.patch
+git apply --check host-patch/hghub-image-singleflight.patch
+git apply host-patch/hghub-image-singleflight.patch
+cargo test --manifest-path src-tauri/crates/hpp/Cargo.toml --lib
+cargo build --manifest-path src-tauri/crates/hpp/Cargo.toml --example dev_host
+```
+
+Android 請在一般 Tauri Android build 前套用完整 patch（含 `LoginWebViewActivity.kt`）。不需要伴隨伺服器或外部進程。
+
+## Verified scope
+
+- 以 `git apply --check` 在 base commit 的乾淨 worktree 驗證通過；目前修改中的 clone 以 `git apply --check --reverse` 驗證通過。
+- 真實 Hongguo HEVC/AAC CENC MP4 由 Rust host 解密；FFprobe .report HEVC 1080x1920、AAC、158.104671 秒；FFmpeg 解碼前兩秒無錯誤。
+- Host proxy 回傳正確 206 Range 與全檔 SHA256。
+- Android ARM64 APK 以 NDK 28.2、Rust aarch64 target、workspace-local libclang wheel 建置通過。
+- Android 實機（MI 8 / Android 10 / arm64-v8a）驗證真實 HEVC CENC 播放、切集、拖動、背景恢復；青空 WebView 登入與 token 保存亦於實機驗證。
+
+## Host 端：圖片磁碟快取與首頁載入（APK 0.0.8 → 0.0.11，2026-12-05）
+
+這一段改動也在 host，不在插件；只換插件 ZIP 不會生效，必須重裝 APK。
+
+- `src-tauri/crates/hpp/src/media.rs`：新增 `mod image_cache`。`kind == "image"` 且非 HEAD 的資源以 `sha256(provider\0url\0headers\0transforms)` 為 key 落盤 `<app根>/hpp/cache/images/<前2字>/<key>.img` 與 `.ct`（先寫 .tmp 再 rename）。`MAX_BYTES = 4 MiB`、`BUDGET = 256 MiB`、`TTL = 30 天`，每 64 次寫入掃目錄按 mtime 刪到 3/4 預算；命中回 `content-type`、`content-length`、`cache-control: public, max-age=86400, immutable`。`IMAGE_TRANSFERS` 由 2 提到 6。
+- `src-tauri/crates/hpp/src/manager.rs`：新增 `pub(crate) fn root(&self) -> &std::path::Path` 供 image_cache 取得 App 根目錄。
+- `src-tauri/crates/hpp/src/runtime.rs`：interrupt handler 的 slice 由 `Duration::from_secs(1)` 改 `Duration::from_secs(12)`。1 秒 slice 會把「解析 20 筆列表」這種正常工作量誤判為逾時（`error()` 一律轉成 `PluginError::timeout()`），42 源同時載入時成批中箭。呼叫預算（read 15s）不變。
+- `src/plugins/ImmersiveHome.tsx`：首頁載入由 `Promise.all` 全量 fan-out 改為 5 個 worker 輪詢佇列；單次失敗自動重試一次（250ms 後），仍失敗才記入錯誤橫幅；橫幅 15 秒無新錯誤後自動收起（`showErrors` state）。
+- `src/plugins/shell.css`：`.hpp-home-errors` 背景改 `#242426cc`、`padding:8px 10px`、`font-size:10px`、`opacity:.85`。
+
+驗證：mi8 首頁錯誤由 23 筆降到 3 筆、逾時 0 筆；縮圖 `hpp/cache/images` 滾動前後 37 → 37 不變，重啟仍命中。細節見 `FIXES-host-cache-home.md`。
+
+## Host 端：圖片 singleflight 與 detached 下載（APK 0.0.12，2026-12-05）
+
+`host-patch/hghub-image-singleflight.patch` 以已含 v0.0.11 圖片磁碟快取的 `media.rs` 為基準，不能套在原始 0.0.6。
+
+- `MediaSessions` 新增 `image_flights`，以 `Weak<watch::Sender<Option<FlightResult>>>` 記錄同 key 的在飛下載。
+- `image_cache::load` 只讓一個 task 執行上游 GET、transform、body 讀取與落盤；其他消費者共用結果。
+- 共享 task 使用 `shutdown.child_token()` 的 detached session，不再綁卡片 session。卡片 release 時等待端立即回 cancelled，背景下載繼續填快取。
+- 等待端使用 `watch::Receiver::borrow_and_update`／`changed`，避開 `OnceCell::get_or_init(|| pending())` 在 release 場景下不喚醒等待者的問題。
+- runtime timeout 錯誤另補 `method`、`phase`、`elapsedMs`，用於區分排队與執行逾時。
+
+真上游回歸：兩張併發封面只出現一次 spawn／proxy；第一張 release 後第二張仍取得 200，暖快取 24ms。完整數據見 `FIXES-v068.md`。

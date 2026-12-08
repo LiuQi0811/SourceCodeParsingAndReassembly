@@ -1,0 +1,109 @@
+# HGhub 真果鑑插件集
+
+40 條站源（v0.6.15）的 HGhub HPP 單檔插件集：既有紅果／青空／AGE／51吃瓜，加上 CoderL98 13 源、真果鑑 17 源與小果影視 6 源。移植規則與完整清單見 `SOURCES.md`。目標平台為 Android。
+
+## 需求
+
+- 已套用 `host-patch/hghub-cenc.patch`、`host-patch/hghub-cancel-fault.patch` 與 `host-patch/hghub-image-singleflight.patch` 的 HGhub；三者分別處理 CENC／WebView／首頁排版、取消請求誤熔斷，以及圖片重複下載與在飛下載被取消。
+- 宿主須宣告 `cenc` feature；未套用 host patch 時，紅果外掛會保持停用。
+- 青空登入須宿主支援 `webview` 與 `localStorageKey` 完成條件。
+- 分類首頁每類 5 項、每源 3 併發與跨重啟緩存／缓存清理需 HGhub 0.0.13；AVToday 播放修正只依 HPP 1.0。
+
+## HGhub 宿主修改
+
+本插件集曾修改 HGhub host。修改基於 commit `9a2585edd21ed6117625d97894290d6c6558f2b5`（HGhub 0.0.6），共 17 個檔案（384 insertions / 30 deletions）；完整 diff 見 `host-patch/hghub-cenc.patch`，逐檔說明見 `HOST-PATCH.md`。公開倉庫只附 patch，不含修改後的 APK。
+
+- **CENC 解密（紅果）**：`src-tauri/crates/hpp/src/media/cenc.rs`（新增 AES-128-CTR 解密）、`media.rs`（128 MiB CENC 緩衝與 proxy 分支）、`model.rs`（`decryption` 欄位驗證）、`manager.rs`（`cenc` feature）、`Cargo.toml` / 兩份 `Cargo.lock`、`src/plugins/protocol.ts`、`src-tauri/crates/hpp/src/prelude.js`、`docs/plugin-protocol/09-media-transport.md`、`docs/developers/status.md`。
+- **WebView 登入（青空）**：`src-tauri/crates/hpp/src/web_login.rs`（`local_storage_key` / `local_storage`）、`src-tauri/crates/hpp/src/runtime.rs`（回傳 `localStorage`）、`src-tauri/src/windows_login.rs`、`src-tauri/android/LoginWebViewActivity.kt`（`evaluateJavascript` 抓取 `sorani_auth_token`）。
+- **排版**：`docs/plugin-protocol/05-content-model.md` §3.1 與 `src/plugins/plugins.css`（推薦分區每行最多 2 張卡片）。
+- **取消請求不再算故障**：`host-patch/hghub-cancel-fault.patch`（單檔 `src-tauri/crates/hpp/src/runtime.rs`，+18 / -1）。前端切換片源／分頁會批量取消在飛請求，宿主把「取消造成的中斷」誤計為插件故障，連續 3 次就熔斷成「运行时连续故障，已停止」。修補後取消不計數，真實例外照舊熔斷。根因與 A/B 證據見 `FIXES-host-cancel-fault.md`。
+- **圖片 singleflight**：`host-patch/hghub-image-singleflight.patch`。同 key 封面只下載／transform 一次，共享下載脫離卡片 session，切源不取消落盤；等待端用 Tokio `watch` channel。根因與實測見 `FIXES-v068.md`。
+- **0.0.13 瀏覽與緩存**：`host-patch/hghub-v0013-complete.patch` 是相對 0.0.6 的完整工作樹 diff，已包含上述三個 patch，切勿重複套用。內容包含分類每類 5 項、每源 3 併發 FIFO、跨重啟 HTTP／metadata 緩存、設置緩存清理與 AVToday 配套 host 修正。
+
+## 安裝
+
+1. 建置：`npm run build`
+2. 將 `dist` 目錄整體傳到 Android 裝置。
+3. 在 HGhub「插件中心 → 導入與訂閱 → 選擇插件文件」直接選擇單一 JS。
+4. 確認所需來源（例如 `紅果`、`青空`、`AGE動漫`、`51吃瓜`）狀態為已就緒；其餘 40 源按需逐檔導入。
+5. 青空第一次播放前，從插件頁完成 WebView 登入。
+
+manifest 預覽導入曾出現舊版殘留；直接導入單一 JS 較可靠。若更新後仍顯示舊版，依 `TROUBLESHOOTING.md` 覆蓋 app 內部 `hpp/<plugin-id>/plugin.js`。
+
+Android app-specific 路徑：`/sdcard/Android/data/com.hghub.player/files/hghub-hongguo/`。
+
+## 驗證
+
+```powershell
+npm test
+npm run build
+npm run check
+npm run test:quickjs
+```
+
+CENC host 整合測試需額外提供真實 fixture：
+
+```powershell
+$env:HGHUB_DEV_HOST = '<patched dev_host.exe>'
+$env:HGHUB_CENC_FIXTURE = '<encrypted.mp4>'
+$env:HGHUB_CENC_EXPECTED = '<decrypted.mp4>'
+$env:HGHUB_CENC_KEY = '<32 hex key>'
+npm run test:cenc-host
+```
+
+## 已驗證
+
+- 真實上游：紅果 24 部目錄、78 集詳情、2 個 HEVC CENC variant。
+- QuickJS：工廠、catalog/search/detail/playback 與 host fetch bridge。
+- Rust host：真實 CENC MP4 解密、Range 206、全檔 SHA256。
+- FFprobe／FFmpeg：HEVC 1080x1920、AAC、158.104671 秒，前 2 秒解碼無錯誤。
+- Android ARM64 建置：NDK 28.2、Rust target、workspace portable libclang 與 Gradle 組裝通過。
+- Android 實機播放：MI 8 / Android 10 / arm64-v8a 通過，含播放、切集、拖動、背景恢復與自動連播，詳見 `ANDROID-ACCEPTANCE.md`。
+- 青空：WebView 登入、localStorage token 保存與播放已於 MI 8 實機驗證，詳見 `LOGIN-FIX.md`、`PLAYBACK-FIX.md`。
+- AGE：第三方播放器頁的明文 `Vurl` 解析為原生 HLS，使用者於 2026-12-02 確認問題已解決，詳見 `AGEDM-HLS.md`。
+- 51吃瓜：v0.2.2 修復分類縮圖誤抓廣告封面，並實機確認成功，詳見 `CG51.md`。
+- v0.2.2 回歸：32 個 unit tests、四源合約檢查、51cg 真實上游列表與封面 host 變換全過。
+- v0.3.0：58 個 unit tests、48 源合約檢查全過；真實上游 QuickJS 抽測見 `.out/smoke-*.txt`。多數新增來源可達，部分受限於上游 DNS／403／522／302 或站點改版，插件端無法修復。舊版的「16 源未通過」清單只適用 2026-12-02 時點，v0.4.0 現況見 `SOURCES.md`。
+- v0.4.0：80 個 unit tests、48/48 合約檢查全過；17 個來源的根因與修復見 `FIXES-v040.md`。48 個插件全部 import=ok，36 源取得非空目錄；其餘受限於上游 DNS／403／429／522／302、廣告跳轉或 PoW 挑戰，插件已明確回錯。全部分類名稱已移除「真果鑑·」前綴。
+- v0.6.2：再移除 saohuo／tiantian 兩源（42 源）；修復 yeguo 新 API host、wangguo 真站 DOM、hanime 泡麵番、beabox 主頁分類。80/80 unit tests、合約全過；改動見 `FIXES-v060.md`。真上游以 curl/Python 解密佐證；後續筆盒列表問題由 v0.6.3 修正並完成實機驗收。
+- v0.6.3：筆盒分類改打上游 `/vod/search`，不再用全域最新頁過濾；分類上限 24 → 64，首頁三區並行，補游標分頁與 HTML 清洗。84/84 unit tests、42/42 合約檢查；dev_host 實測 38 個分類、分類頁 20 筆。使用者於 2026-12-04 在 neo 7 實機測試後確認未發現問題。量化證據見 `FIXES-v063.md`。
+- v0.6.4：新增共用快取 helper 與 SWR 背景更新，重構六處既有快取，一般封面 ImageRef 穩定性（4 源）。91/91 unit tests、42/42 合約檢查；改動與驗證見 `FIXES-v064-cache.md`。
+- v0.6.5：41 個匿名只讀 GET 補宿主 HTTP cache 參數（`credentials: omit` + `cache` 300 秒、500 秒 SWR，stale 24 小時）；帶 token／cookie 的 GET 與 POST 不動。42 源升 0.6.5；改動見 `FIXES-v065.md`。
+- v0.6.6：修復切換到筆盒後「連續故障，已停止」—— `fetchRaw` 改為匿名 GET 才帶 cache，beabox 的 `/api/*` POST 恢復 `body`，避免宿主 runtime 連續 pump 失敗計數。91/91 unit tests、42/42 合約檢查；改動見 `FIXES-v066.md`。
+- v0.6.7：筆盒新增持久化診斷日誌（`guoapp.beabox.diag`，環形保留 150 筆、7 天 TTL），記錄請求、耗時、錯誤碼、入口呼叫與最近 5 筆上下文；插件設定可關閉。92/92 unit tests、42/42 合約檢查；改動見 `FIXES-v067.md`。
+- v0.6.8：筆盒大封面 transform 改為只解密前 4096 bytes 並分段轉 ASCII，首頁單標籤失敗不再拖垮全首頁，詳情 60 秒快取；宿主 0.0.12 增加圖片 singleflight 與 detached 下載。93/93 unit tests、42/42 合約檢查；真上游暖快取 24ms。改動見 `FIXES-v068.md`。
+- v0.6.9：AVToday 播放修正——`episodeId` 移除 `.html`、空 `m3u8_url` 回退簽名 MP4、列表改打 `/catalog` 並歸一化 `/*/` 路徑。98/98 unit tests、42/42 合約檢查；真上游 `/cht/video/DLDSS-592.html` 詳情成功、播放回 progressive MP4，HEAD 200。42 源同步 0.6.9。改動見 `FIXES-v069.md`；宿主 0.0.13 同步加入分類首頁每類 5 項、每源 3 併發與跨重啟 HTTP 緩存。
+- v0.6.10：Y700 筆盒分類修復——分類 loader 兩路來源都失敗時改拋 `UPSTREAM_ERROR`，不再把 `null` 寫進快取；讀到舊 `null`／空陣列立即 `invalidate('tags')` 後重試。104/104 unit tests、42/42 合約檢查；MI 8 與 Y700 實機均為 42 插件 v0.6.10，兩機筆盒分類各取回 38 筆（storage `at` 分別為 2026-12-05 21:07 與 20:35），Y700 舊插件組備份後刪除重建。改動見 `FIXES-v0610.md`。
+- v0.6.11：四源解析修復——牛果 jx 明文 http 端點被宿主 URL 政策擋下（報「資源地址協議或信息不合法」），改為吞掉該錯誤並把多線路假分集收斂成單集「全集」；網果換新版單檔播放模板，改抓 `data-umbra-source` 的 base64 m3u8 與 `/fastplay/<id>m1.html`；發果桌面 UA 被 403、卡片 class 被混淆，UA 改行動版並補新 class 與 base64 播放源；皮果詳情改根路徑 `/{id}`、分集錨點改 `/<id>/<line>/<ep>`。104/104 unit tests、42/42 合約檢查；dev_host 四源 list→detail→playback 全通，MI 8 與 Y700 已裝 42 插件 v0.6.11。改動見 `FIXES-v0611.md`。
+- v0.6.13：皮果 CDNLah 驗證拆兩段——先只打指紋 `/__cdnlah/fp`，被擋才做工作量驗證，且 PoW 狀態可跨呼叫續算（`cdnlah.pow`，TTL 15 分鐘，單次最多 24 秒預算），`meta.timeouts` 改 `{read: 30, playback: 60}`；網果詳情改抓 `img-box`／`hero[data-bg]` 並以 `_` 切掉站點後綴；牛果 djzy-only 片改白話錯誤並標 `retryable: false`。附帶宿主前端片源標籤改版（最近 5 顆 chip + 地球鈕每行 3 個的彈窗，APK 0.0.13 重打）。105/105 unit tests、42/42 合約檢查；MI 8 實機四源 list→detail→play 全通，djzy-only 片顯示新文案。改動見 `FIXES-v0613.md`。
+- v0.6.14：農民影視改為直連 URL-encoded m3u8（不再依賴已停止解析的 `api.nmvod.me`）；黑桃影視主目錄被上游改會員專享，新增「免費專區」分類與首頁區塊並給明確付費牆文案；ikanbot 改新版 `/play/<id>`、漸進消耗 token、`resData` 陣列解析；小紅影視判定為上游 JS 挑戰＋廣告閘門（插件如實報錯、停用重試）；依指示刪除絕對影視（42→41 源）。104/104 unit tests、41/41 合約檢查；MI 8 實機黑桃免費專區可播。改動見 `FIXES-v0614.md`。
+- v0.6.15：依指示刪除小紅影視（上游全站廣告閘門，純 HTTP 客戶端無法通過，保留只會持續報錯），站源 41→40。改動見 `FIXES-v0615.md`。
+
+## 文件
+
+- `PLUGIN-DEVELOPMENT.md`：結合 HGhub 0.0.13／HPP protocol 1 的插件開發手冊，含最小範例、資料模型、能力、快取、CENC、平台限制與驗收清單；完整範例見 [`examples/demo-source.js`](examples/demo-source.js)。
+- `SOURCES.md`：40 源清單、移植規則、驗證層級，以及 v0.3.0「16 源未通過」的逐源現況對照表。
+- `TROUBLESHOOTING.md`：完整問題根因與修復記錄。
+- `FIXES-v040.md`：v0.4.0 的 17 源修復、全量驗證與限制清單。
+- `FIXES-v050.md · FIXES-v060.md · FIXES-v061.md · FIXES-v062.md · FIXES-v063.md`：v0.6.2 四源移除與四源修復、筆盒分類與 gzip／PoW 修正、v0.6.3 筆盒列表完整性與速度的源碼改動、證據與誠實邊界。
+- `FIXES-v064-cache.md`：v0.6.4 快取 helper 與 SWR；`FIXES-v065.md`：41 個匿名只讀 GET 補 host HTTP cache 參數；`FIXES-v066.md`：筆盒熔斷修復；`FIXES-v067.md`：筆盒診斷日誌與拉取方法；`FIXES-v068.md`：筆盒縮圖／詳情修正與宿主圖片 singleflight；`FIXES-v069.md`：AVToday 播放修正；`FIXES-v0610.md`：Y700 筆盒分類 null 快取修正；`FIXES-v0611.md`：網果／發果／皮果／牛果四源解析修復；`FIXES-v0613.md`：皮果 CDNLah 兩段式驗證、網果標題／封面、牛果錯誤文案與片源標籤改版；`FIXES-v0614.md`：農民／黑桃／ikanbot 修復與絕對影視移除；`FIXES-v0615.md`：小紅影視移除。
+- `QINGKONG-TEST.md`：青空站源測試。
+- `LOGIN-AND-AGEDM.md`：青空登入設計搜尋與 AGE 加入記錄。
+- `LOGIN-FIX.md`、`PLAYBACK-FIX.md`：青空登入與播放修復。
+- `AGEDM-HLS.md`：AGE 原生 HLS 解析。
+- `CG51.md`：51吃瓜站源與封面修復。
+- `ANDROID-BUILD.md`：Android 建置。
+- `ANDROID-ACCEPTANCE.md`：實機驗收。
+- `HOST-PATCH.md`：HGhub host patch 說明（CENC、WebView 登入、排版 17 檔 + 取消熔斷 1 檔 + 圖片快取／首頁載入）。
+- `FIXES-host-cancel-fault.md`：宿主「連續故障，已停止」的根因、真機證據與 baseline/patched A/B 結果。
+- `FIXES-host-cache-home.md`：宿主圖片磁碟快取與首頁載入（APK 0.0.8 → 0.0.11）；`FIXES-v068.md`：圖片 singleflight 與大封面 transform（APK 0.0.12）。
+
+## 公開倉庫
+
+https://github.com/davncl-star/hghub-hongguo-plugins
+
+可直接從倉庫下載 `dist/*.js` 逐檔導入。首次安装後，若限制級來源未出現在插件中心，請到「設定 → 顯示成人內容」開啟；40 個插件都已寫入 app 內部 `hpp/<plugin-id>/plugin.js`。
+
+## 分發
+
+`dist` 包含 40 個單檔 JS、`manifest.json`、README、SOURCES、TROUBLESHOOTING、插件開發手冊與範例、FIXES 文件、LICENSE、NOTICE 與 host patch。`hghub-hongguo-0.6.15-docs.zip` 是含插件開發手冊與範例的交付包，SHA256 以交付時回報為準（README 本身也進 ZIP，寫死 hash 會自我失效）。ZIP 內 `SOURCES.md` 已同步 v0.6.15 口徑，不再顯示 v0.3.0 的「16 個片源不可用」舊快照。本專案不自動上傳。
