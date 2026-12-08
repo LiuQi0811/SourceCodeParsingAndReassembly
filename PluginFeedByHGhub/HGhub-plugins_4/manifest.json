@@ -1,0 +1,13 @@
+{
+  "name": "HGhub 插件集（Beihaisir）",
+  "description": "HPP 1.0 单文件源合集。相对路径以本列表 URL 为基准。",
+  "plugins": [
+    {
+      "id": "yandex",
+      "name": "俄网搜索",
+      "version": "1.6.0",
+      "url": "plugins/yandex.js",
+      "description": "Yandex 网页搜索（webview 过验证）+ Bing 回落 + 空结果诊断 + 贴链接提取视频 + VK 直链。"
+    }
+  ]
+}

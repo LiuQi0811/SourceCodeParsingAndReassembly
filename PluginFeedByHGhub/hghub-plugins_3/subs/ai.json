@@ -1,0 +1,13 @@
+{
+  "name": "黄果 AI 频道源",
+  "description": "HGhub 黄果站点源，含 AI短剧 / AI漫剧 / AI换脸 / AI魔改 四个频道。宿主默认隐藏成人源，需在设置里开启后再导入。",
+  "plugins": [
+    {
+      "id": "huangguo",
+      "name": "黄果短剧",
+      "version": "1.0.0",
+      "url": "plugins/huangguo.js",
+      "description": "黄果短剧站点源：首页、分类、搜索、详情、HLS 播放与图文。封面走站点公开的 AES-CBC 图片协议。"
+    }
+  ]
+}

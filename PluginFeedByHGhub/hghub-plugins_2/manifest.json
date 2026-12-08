@@ -1,0 +1,90 @@
+{
+  "name": "skfunghk 的 HGhub 插件集",
+  "description": "Javtiful 与 Manko 两个点播源。需要 HGhub 0.0.4 及以上，并在 设置 → 插件与内容 打开「显示成人内容」。",
+  "plugins": [
+    {
+      "id": "javtiful.source",
+      "name": "Javtiful",
+      "version": "1.1.0",
+      "description": "分区 + 分类/频道/女优目录 + 搜索 + 签名 MP4 播放",
+      "url": "plugins/javtiful.source.js"
+    },
+    {
+      "id": "manko.source",
+      "name": "Manko",
+      "version": "1.1.0",
+      "description": "分区 + 分类/类型目录 + 搜索 + HLS 播放（含字幕轨）",
+      "url": "plugins/manko.source.js"
+    },
+    {
+      "id": "local.kanju",
+      "name": "看剧AI",
+      "version": "0.1.3",
+      "description": "看剧AI（kanju44.com / kanju.ai 双线路）：分区、分类、搜索、详情与多线路播放",
+      "url": "plugins/kanju.js"
+    },
+    {
+      "id": "gimy.source",
+      "name": "Gimy TV",
+      "version": "1.0.0",
+      "description": "Gimy TV（gimytv.io）：電影/電視劇/動漫/綜藝分區、搜尋、詳情與 HLS 播放",
+      "url": "plugins/gimy.source.js"
+    },
+    {
+      "id": "cg91.source",
+      "name": "91吃瓜",
+      "version": "1.0.3",
+      "description": "91吃瓜（www.91cg1.com）：分区/分类/搜索/详情/HLS；修复：失败时如实回报 NETWORK，线路可切换",
+      "url": "plugins/cg91.source.js"
+    },
+    {
+      "id": "hlws.source",
+      "name": "51黑料",
+      "version": "1.0.1",
+      "description": "51黑料（51hlws.com）：分区/分类/搜索/详情/HLS；新增可切换线路",
+      "url": "plugins/hlws.source.js"
+    },
+    {
+      "id": "anime1.source",
+      "name": "Anime1",
+      "version": "1.1.0",
+      "description": "Anime1.me：連載中/季度片庫、搜尋、集數與 MP4 直連（data-apireq 換址）",
+      "url": "plugins/anime1.source.js"
+    },
+    {
+      "id": "girigiri.source",
+      "name": "GiriGiri",
+      "version": "1.0.0",
+      "description": "GiriGiri 動畫（ani.girigirilove.com）：最新更新、搜尋、詳情與 m3u8/mp4 直鏈",
+      "url": "plugins/girigiri.source.js"
+    },
+    {
+      "id": "ppp.source",
+      "name": "PPP.Porn",
+      "version": "1.0.0",
+      "description": "PPP.Porn 精選亞洲素人成人影片：最新上架、熱門、分類、搜尋與 HLS 直鏈（成人內容）",
+      "url": "plugins/ppp.source.js"
+    },
+    {
+      "id": "huangdou.source",
+      "name": "黄桃短剧",
+      "version": "1.0.1",
+      "description": "黄桃短剧（aihuangdou.com）AI 成人短剧/漫剧：分类、榜单、搜尋、分集与 HLS 直链（成人内容）",
+      "url": "plugins/huangdou.source.js"
+    },
+    {
+      "id": "chengguo.source",
+      "name": "橙果短剧",
+      "version": "1.0.3",
+      "description": "橙果短剧（chengguodj.com）：首页分区、频道分页、搜索、详情与 HLS 直连；接口走 AES+签名自解，封面走站点 /_img 解密代理（成人内容）",
+      "url": "plugins/chengguo.source.js"
+    },
+    {
+      "id": "supjav.source",
+      "name": "SupJav",
+      "version": "0.2.1",
+      "description": "SupJav（supjav.com）目录、搜索、详情；支持网页验证 / 粘贴 Cookie 过 Cloudflare；播放解析待定（成人内容）",
+      "url": "plugins/supjav.source.js"
+    }
+  ]
+}
