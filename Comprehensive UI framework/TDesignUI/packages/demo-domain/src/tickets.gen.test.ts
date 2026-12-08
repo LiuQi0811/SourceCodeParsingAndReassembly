@@ -603,6 +603,25 @@ describe('工单中心领域：表单校验', () => {
     });
     expect(filled.note).not.toBe('P0 工单或工时超过 12 小时，要写清楚处理备注');
   });
+
+  it('跨字段规则：战略客户的工单要写清楚交付风险', () => {
+    const base = toTicketDraft(TICKET_CATALOG[0]);
+    const fired = validateTicketDraft({ ...base, customerId: 'C-9001', note: '' }, undefined, {
+      customerId: { level: 'strategic' },
+    });
+    expect(fired.note).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案
+    // 边界值本身不该触发这条
+    const boundary = validateTicketDraft({ ...base, customerId: 'C-9001', note: '' }, undefined, {
+      customerId: { level: 'major' },
+    });
+    expect(boundary.note).not.toBe('战略客户的工单要写清楚交付风险');
+    const filled = validateTicketDraft(
+      { ...base, customerId: 'C-9001', note: '补一句说明' },
+      undefined,
+      { customerId: { level: 'strategic' } },
+    );
+    expect(filled.note).not.toBe('战略客户的工单要写清楚交付风险');
+  });
 });
 
 describe('工单中心数据源：接口回包映射', () => {

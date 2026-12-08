@@ -18,6 +18,8 @@ import {
   validateTicketDraft,
   ticketPriorityLabel,
   ticketStatusLabel,
+  getCustomer,
+  type TicketRelatedFacts,
   type TicketDraft,
   type TicketDraftErrors,
   type TicketInput,
@@ -142,6 +144,44 @@ watch(
   { immediate: true },
 );
 
+// 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
+// 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
+const RULE_RELATIONS = [{ key: 'customerId', get: getCustomer, fields: ['level'] }] as const;
+const ruleFactsCache = new Map<string, Record<string, string>>();
+let ruleFactsSeq = 0;
+
+async function resolveRuleFacts(value: TicketDraft): Promise<TicketRelatedFacts> {
+  const facts: TicketRelatedFacts = {};
+  for (const relation of RULE_RELATIONS) {
+    const id = String(value[relation.key] ?? '');
+    if (id === '') continue;
+    const cacheKey = relation.key + ':' + id;
+    let entry = ruleFactsCache.get(cacheKey);
+    if (!entry) {
+      try {
+        const row = await relation.get(id);
+        if (!row) continue;
+        const source = row as unknown as Record<string, unknown>;
+        entry = {};
+        for (const field of relation.fields) entry[field] = String(source[field] ?? '');
+        ruleFactsCache.set(cacheKey, entry);
+      } catch {
+        continue;
+      }
+    }
+    facts[relation.key] = entry;
+  }
+  return facts;
+}
+
+// 试过保存之后每次改动都重算：先取关联记录，再跑校验
+async function revalidate() {
+  const mine = ++ruleFactsSeq;
+  const facts = await resolveRuleFacts(draft.value);
+  if (mine !== ruleFactsSeq) return;
+  errors.value = validateTicketDraft(draft.value, props.names, facts);
+}
+
 const headerText = computed(() => (props.item ? '编辑工单 · ' + props.item.id : '新建工单'));
 
 const formFields = computed<FormField[]>(() => [
@@ -245,23 +285,25 @@ function onFieldChange(key: string, value: string) {
   if (!dismissedServerErrors.value.has(key)) {
     dismissedServerErrors.value = new Set([...dismissedServerErrors.value, key]);
   }
-  if (attempted.value) errors.value = validateTicketDraft(draft.value, props.names);
+  if (attempted.value) void revalidate();
 }
 
-function submit() {
+async function submit() {
   attempted.value = true;
   // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
   dismissedServerErrors.value = new Set();
-  errors.value = validateTicketDraft(draft.value, props.names);
+  const facts = await resolveRuleFacts(draft.value);
+  errors.value = validateTicketDraft(draft.value, props.names, facts);
   if (!isTicketDraftValid(errors.value)) return;
   emit('submit', toTicketInput(draft.value));
 }
 
 // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
-function submitSecondary() {
+async function submitSecondary() {
   attempted.value = true;
   dismissedServerErrors.value = new Set();
-  errors.value = validateTicketDraft(draft.value, props.names);
+  const facts = await resolveRuleFacts(draft.value);
+  errors.value = validateTicketDraft(draft.value, props.names, facts);
   if (!isTicketDraftValid(errors.value)) return;
   emit('secondary', toTicketInput(draft.value));
 }

@@ -162,6 +162,7 @@ export function CustomerFormDialog({
     setAttempted(true);
     // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
     setDismissed([]);
+
     const nextErrors = validateCustomerDraft(draft, names);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;
@@ -172,6 +173,7 @@ export function CustomerFormDialog({
   const submitSecondary = () => {
     setAttempted(true);
     setDismissed([]);
+
     const nextErrors = validateCustomerDraft(draft, names);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;

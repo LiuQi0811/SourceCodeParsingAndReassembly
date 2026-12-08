@@ -1113,10 +1113,19 @@ export function createEmptyTicketDraft(): TicketDraft {
 /**
  * 校验规则：required / min / max、「名称不重复」以及 spec.rules 的跨字段条件都在这里，页面只负责什么时候显示。
  * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。
+ * related 是跨实体规则要看的关联记录字段：弹层保存前取回来，取不到这条规则就不判。
  */
+
+/**
+ * 跨实体规则要看的关联记录字段：key 是关联字段名，value 是那条记录上的那几列。
+ * 由弹层在保存前取回来（取不到就空着，这条规则本地不判，服务端仍会拦）。
+ */
+export type TicketRelatedFacts = Partial<Record<'customerId', Record<string, string>>>;
+
 export function validateTicketDraft(
   draft: TicketDraft,
   existingNames: readonly string[] = [],
+  related: TicketRelatedFacts = {},
 ): TicketDraftErrors {
   const errors: TicketDraftErrors = {};
   const title = draft.title.trim();
@@ -1170,6 +1179,10 @@ export function validateTicketDraft(
     (draft.priority === 'p0' || (draft.hours.trim() !== '' && Number(draft.hours) >= 12))
   ) {
     errors.note = 'P0 工单或工时超过 12 小时，要写清楚处理备注';
+  }
+  // 战略客户的工单要写清楚交付风险
+  if (!errors.note && draft.note.trim() === '' && related.customerId?.['level'] === 'strategic') {
+    errors.note = '战略客户的工单要写清楚交付风险';
   }
   return errors;
 }

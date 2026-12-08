@@ -18,6 +18,8 @@ import {
   validateTicketDraft,
   ticketPriorityLabel,
   ticketStatusLabel,
+  getCustomer,
+  type TicketRelatedFacts,
   type TicketDraft,
   type TicketDraftErrors,
   type TicketInput,
@@ -135,6 +137,44 @@ export function TicketFormDialog({
     })();
   }, [relationCascades, cascadeParent]);
 
+  // 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
+  // 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
+  const RULE_RELATIONS = [{ key: 'customerId', get: getCustomer, fields: ['level'] }] as const;
+  const ruleFactsCache = useRef(new Map<string, Record<string, string>>());
+  const ruleFactsSeq = useRef(0);
+
+  const resolveRuleFacts = async (value: TicketDraft): Promise<TicketRelatedFacts> => {
+    const facts: TicketRelatedFacts = {};
+    for (const relation of RULE_RELATIONS) {
+      const id = String(value[relation.key] ?? '');
+      if (id === '') continue;
+      const cacheKey = relation.key + ':' + id;
+      let entry = ruleFactsCache.current.get(cacheKey);
+      if (!entry) {
+        try {
+          const row = await relation.get(id);
+          if (!row) continue;
+          const source = row as unknown as Record<string, unknown>;
+          entry = {};
+          for (const field of relation.fields) entry[field] = String(source[field] ?? '');
+          ruleFactsCache.current.set(cacheKey, entry);
+        } catch {
+          continue;
+        }
+      }
+      facts[relation.key] = entry;
+    }
+    return facts;
+  };
+
+  // 试过保存之后每次改动都重算：先取关联记录，再跑校验（慢的那次别覆盖新的）
+  const revalidate = async (next: TicketDraft) => {
+    const mine = ++ruleFactsSeq.current;
+    const facts = await resolveRuleFacts(next);
+    if (mine !== ruleFactsSeq.current) return;
+    setErrors(validateTicketDraft(next, names, facts));
+  };
+
   const formFields: FormField[] = [
     {
       key: 'title',
@@ -235,24 +275,26 @@ export function TicketFormDialog({
     setDraft(next);
     // 这个字段改了，服务端上一条针对它的意见就作废
     setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
-    if (attempted) setErrors(validateTicketDraft(next, names));
+    if (attempted) void revalidate(next);
   };
 
-  const submit = () => {
+  const submit = async () => {
     setAttempted(true);
     // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
     setDismissed([]);
-    const nextErrors = validateTicketDraft(draft, names);
+    const facts = await resolveRuleFacts(draft);
+    const nextErrors = validateTicketDraft(draft, names, facts);
     setErrors(nextErrors);
     if (!isTicketDraftValid(nextErrors)) return;
     onSubmit(toTicketInput(draft));
   };
 
   // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
-  const submitSecondary = () => {
+  const submitSecondary = async () => {
     setAttempted(true);
     setDismissed([]);
-    const nextErrors = validateTicketDraft(draft, names);
+    const facts = await resolveRuleFacts(draft);
+    const nextErrors = validateTicketDraft(draft, names, facts);
     setErrors(nextErrors);
     if (!isTicketDraftValid(nextErrors)) return;
     onSecondary?.(toTicketInput(draft));

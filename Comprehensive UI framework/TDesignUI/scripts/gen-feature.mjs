@@ -321,8 +321,15 @@ ${body}
       getFn: `get${entity}`,
       defaultFilter: `DEFAULT_${entity.toUpperCase()}_FILTER`,
       readPermission: `${entity.toUpperCase()}_PERMISSION_READ`,
-      // 级联时要校验「按目标实体的哪个字段筛」，留一份形状就够（只认枚举）
-      targetFields: (target.fields ?? []).map((item) => ({ key: item.key, type: item.type })),
+      idPrefix: target.idPrefix ?? `${entity.charAt(0)}-`,
+      // 级联要校验「按目标实体的哪个字段筛」，跨实体规则要对着目标字段比较，
+      // 所以每个字段的 key / type / 枚举取值都留一份（只认这三种）
+      targetFields: (target.fields ?? []).map((item) => ({
+        key: item.key,
+        type: item.type,
+        label: item.label,
+        options: (item.options ?? []).map((option) => option.value ?? option),
+      })),
     };
   }
 }
@@ -437,6 +444,8 @@ function normalize(spec) {
   const ruleOps = ['eq', 'in', 'gt', 'gte', 'lt', 'lte', 'notEmpty', 'empty'];
   const ruleLeaves = (node) =>
     node.kind === 'leaf' ? [node] : node.items.flatMap((item) => ruleLeaves(item));
+  /** 同一组里判重：跨实体的叶子用「关联字段.目标字段」，和本表的同名字段区分开 */
+  const ruleLeafKey = (leaf) => (leaf.via ? `${leaf.via}.${leaf.field}` : leaf.field);
   /** when 可以是单条件，也可以 { all: [...] } / { any: [...] }；条件本身不嵌套组 */
   const readRuleCondition = (when, where) => {
     if (!when || typeof when !== 'object' || Array.isArray(when))
@@ -452,11 +461,64 @@ function normalize(spec) {
       const items = list.map((item, index) => readRuleCondition(item, `${where}.${key}[${index}]`));
       const seen = new Set();
       for (const leaf of items.flatMap((item) => ruleLeaves(item))) {
-        if (seen.has(leaf.field))
-          throw new Error(`${where} 的 when.${key} 里同一字段最多出现一次：${leaf.field}`);
-        seen.add(leaf.field);
+        const leafKey = ruleLeafKey(leaf);
+        if (seen.has(leafKey))
+          throw new Error(`${where} 的 when.${key} 里同一字段最多出现一次：${leafKey}`);
+        seen.add(leafKey);
       }
       return { kind: key, items };
+    }
+    // 跨实体：{ via: 'customerId', field: 'level', eq: 'strategic' } —— 看关联记录上的字段
+    if (when.via !== undefined) {
+      const relation = fields.find((field) => field.key === when.via);
+      if (!relation) throw new Error(`${where} 的 when.via 不存在：${when.via}`);
+      if (relation.type !== 'relation')
+        throw new Error(`${where} 的 when.via 只能是关联字段：${when.via}`);
+      if (relation.multiple)
+        throw new Error(`${where} 的 when.via 不支持多选关联字段（「任一」还是「全部」还没定）`);
+      if (typeof when.field !== 'string' || when.field === '')
+        throw new Error(`${where} 的 when.via 要配 field（关联记录上的字段 key）`);
+      const target = relation.related.targetFields.find((item) => item.key === when.field);
+      if (!target) throw new Error(`${where} 的 ${when.via} 目标业务里没有字段：${when.field}`);
+      if (typeof target.label !== 'string' || target.label === '')
+        throw new Error(`${where} 的 ${when.via}.${when.field} 没有标签，没法写报错文案`);
+      const ops = ruleOps.filter((op) => when[op] !== undefined);
+      if (ops.length !== 1)
+        throw new Error(`${where} 的 when 必须且只能带一个条件：${ruleOps.join(' / ')}`);
+      const op = ops[0];
+      const value = when[op];
+      if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+        if (target.type !== 'number')
+          throw new Error(`${where} 的 when.${op} 只能用在数字字段上：${when.via}.${when.field}`);
+        if (!Number.isFinite(value)) throw new Error(`${where} 的 when.${op} 必须是数字`);
+      }
+      if (op === 'eq') {
+        if (target.type === 'enum' && !target.options.includes(value))
+          throw new Error(`${where} 的 when.eq 不在 ${when.via}.${when.field} 的枚举里：${value}`);
+        if (target.type === 'number' && !Number.isFinite(value))
+          throw new Error(`${where} 的 when.eq 在数字字段上必须是数字`);
+      }
+      if (op === 'in') {
+        if (target.type !== 'enum')
+          throw new Error(`${where} 的 when.in 只能用在枚举字段上：${when.via}.${when.field}`);
+        if (!Array.isArray(value) || value.length === 0)
+          throw new Error(`${where} 的 when.in 必须是非空数组`);
+        for (const item of value) {
+          if (!target.options.includes(item))
+            throw new Error(`${where} 的 when.in 里有枚举外的值：${item}`);
+        }
+      }
+      if ((op === 'notEmpty' || op === 'empty') && target.type === 'enum')
+        throw new Error(`${where} 的 when.${op} 不适合枚举字段（枚举永远有值）`);
+      return {
+        kind: 'leaf',
+        via: relation.key,
+        field: target.key,
+        op,
+        value,
+        targetType: target.type,
+        targetOptions: target.options,
+      };
     }
     const source = fields.find((field) => field.key === when.field);
     if (!source) throw new Error(`${where} 的 when.field 不存在：${when.field}`);
@@ -495,12 +557,26 @@ function normalize(spec) {
     if (!target) throw new Error(`${where} 的 require 不存在：${rule.require}`);
     if (!['text', 'textarea'].includes(target.type))
       throw new Error(`${where} 的 require 只能是文本字段（现在是 ${target.type}）`);
-    if (ruleLeaves(when).some((leaf) => leaf.field === target.key))
+    if (ruleLeaves(when).some((leaf) => leaf.via === undefined && leaf.field === target.key))
       throw new Error(`${where} 的 require 不能是 when 里出现过的字段：${target.key}`);
     if (typeof rule.message !== 'string' || rule.message.trim() === '')
       throw new Error(`${where} 缺少 message（弹层直接显示这句话）`);
     return { when, require: target.key, message: rule.message };
   });
+  // 跨实体规则要用的关联记录字段：弹层按这张表决定「取哪几列」
+  const ruleRelations = [];
+  for (const rule of rules) {
+    for (const leaf of ruleLeaves(rule.when)) {
+      if (!leaf.via) continue;
+      const relation = fields.find((field) => field.key === leaf.via);
+      let entry = ruleRelations.find((item) => item.key === leaf.via);
+      if (!entry) {
+        entry = { key: leaf.via, getFn: relation.related.getFn, fields: [] };
+        ruleRelations.push(entry);
+      }
+      if (!entry.fields.includes(leaf.field)) entry.fields.push(leaf.field);
+    }
+  }
 
   const pageComponent = `${cap(spec.key)}Page`;
   return {
@@ -520,6 +596,7 @@ function normalize(spec) {
     statusField: statusFields[0].key,
     fields,
     rules,
+    ruleRelations,
     groups: groupFields(fields),
     pageComponent,
     fileBase: spec.key,
@@ -537,6 +614,24 @@ function ruleConditionTs(when, fields) {
   if (when.kind === 'all' || when.kind === 'any') {
     const joiner = when.kind === 'all' ? ' && ' : ' || ';
     return `(${when.items.map((item) => ruleConditionTs(item, fields)).join(joiner)})`;
+  }
+  // 跨实体：条件看的是关联记录上的那一列，值由弹层取回来放在 related 里
+  if (when.via) {
+    const fact = `related.${when.via}?.[${q(when.field)}]`;
+    const text = `(${fact} ?? '')`;
+    const { op, value } = when;
+    if (op === 'in') return `${JSON.stringify(value)}.includes(${fact} ?? '')`;
+    if (op === 'eq') {
+      if (when.targetType === 'number') return `${text} !== '' && Number(${fact}) === ${value}`;
+      if (when.targetType === 'enum') return `${fact} === ${q(value)}`;
+      return `${text}.trim() === ${q(value)}`;
+    }
+    if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+      const symbol = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[op];
+      return `${text} !== '' && Number(${fact}) ${symbol} ${value}`;
+    }
+    if (op === 'notEmpty') return `${text}.trim() !== ''`;
+    return `${text}.trim() === ''`;
   }
   const field = fields.find((item) => item.key === when.field);
   const key = `draft.${when.field}`;
@@ -569,7 +664,8 @@ function ruleViolationValue(when) {
   return '';
 }
 
-/** 生成单测时用：造一组最小取值，让整棵条件成立（hit）或不成立（miss） */
+/** 生成单测时用：造一组最小取值，让整棵条件成立（hit）或不成立（miss）
+ * 本表字段进 draft，跨实体字段进 facts —— 两者一起交给 validate 才算「条件成立」 */
 function rulePatch(when, fields, mode) {
   if (when.kind === 'all' || when.kind === 'any') {
     const hitAll = mode === 'hit' ? when.kind === 'all' : when.kind === 'any';
@@ -580,16 +676,32 @@ function rulePatch(when, fields, mode) {
         );
     return mergeRulePatches(items);
   }
-  return { [when.field]: mode === 'hit' ? ruleViolationValue(when) : ruleSafeValue(when, fields) };
+  if (when.via) {
+    // 关联记录编号随便挑一个：facts 是本次测试给的，不需要库里真有这条
+    const relation = fields.find((item) => item.key === when.via);
+    const id = `${relation.related.idPrefix}9001`;
+    const fact = mode === 'hit' ? ruleViolationValue(when) : ruleSafeValue(when, fields);
+    if (fact === null) return null;
+    return {
+      draft: { [when.via]: id },
+      facts: { [when.via]: { [when.field]: String(fact) } },
+    };
+  }
+  const value = mode === 'hit' ? ruleViolationValue(when) : ruleSafeValue(when, fields);
+  if (value === null) return null;
+  return { draft: { [when.field]: value }, facts: {} };
 }
 
 function mergeRulePatches(patches) {
-  const merged = {};
+  const merged = { draft: {}, facts: {} };
   for (const patch of patches) {
     if (!patch) return null;
-    for (const [key, value] of Object.entries(patch)) {
+    for (const [key, value] of Object.entries(patch.draft)) {
       if (value === null || value === undefined) return null;
-      merged[key] = value;
+      merged.draft[key] = value;
+    }
+    for (const [key, value] of Object.entries(patch.facts)) {
+      merged.facts[key] = { ...(merged.facts[key] ?? {}), ...value };
     }
   }
   return merged;
@@ -602,10 +714,15 @@ function ruleTestBlock(rule, n, { solo = true, first = true } = {}) {
   const hit = rulePatch(rule.when, n.fields, 'hit');
   const miss = rulePatch(rule.when, n.fields, 'miss');
   const cat = `${n.entity.toUpperCase()}_CATALOG[0]`;
-  const make = (patch, text) =>
-    `validate${n.entity}Draft({ ...base, ${Object.entries(patch ?? {})
+  const make = (patch, text) => {
+    const draftEntries = Object.entries(patch?.draft ?? {})
       .map(([key, value]) => `${key}: ${q(String(value))}`)
-      .join(', ')}, ${rule.require}: ${q(text)} })`;
+      .join(', ');
+    const facts = Object.keys(patch?.facts ?? {}).length
+      ? `, undefined, ${JSON.stringify(patch.facts)}`
+      : '';
+    return `validate${n.entity}Draft({ ...base, ${draftEntries}, ${rule.require}: ${q(text)} }${facts})`;
+  };
   const message = q(rule.message);
   const firedCheck =
     solo || first
@@ -639,16 +756,15 @@ ${filledCheck}
 }
 
 function ruleSafeValue(when, fields) {
-  const field = fields.find((item) => item.key === when.field);
+  const local = when.via ? null : fields.find((item) => item.key === when.field);
+  const type = when.via ? when.targetType : local.type;
+  const options = when.via
+    ? when.targetOptions
+    : (local.options ?? []).map((option) => option.value ?? option);
   const { op, value } = when;
   if (op === 'in' || op === 'eq') {
     const avoid = op === 'in' ? value : [value];
-    if (field.type === 'enum')
-      return (
-        field.options
-          .map((option) => option.value ?? option)
-          .find((option) => !avoid.includes(option)) ?? null
-      );
+    if (type === 'enum') return options.find((option) => !avoid.includes(option)) ?? null;
     return typeof value === 'number' ? String(value + 1) : `${value}-别的`;
   }
   if (op === 'gt') return String(value);
@@ -1837,9 +1953,26 @@ function domainSource(n) {
     ' * 校验规则：required / min / max、「名称不重复」以及 spec.rules 的跨字段条件都在这里，页面只负责什么时候显示。',
   );
   lines.push(' * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。');
+  if (n.ruleRelations?.length)
+    lines.push(
+      ' * related 是跨实体规则要看的关联记录字段：弹层保存前取回来，取不到这条规则就不判。',
+    );
   lines.push(' */');
+  const relatedType = n.ruleRelations?.length
+    ? `
+/**
+ * 跨实体规则要看的关联记录字段：key 是关联字段名，value 是那条记录上的那几列。
+ * 由弹层在保存前取回来（取不到就空着，这条规则本地不判，服务端仍会拦）。
+ */
+export type ${entity}RelatedFacts = Partial<Record<${n.ruleRelations
+        .map((item) => q(item.key))
+        .join(' | ')}, Record<string, string>>>;
+`
+    : '';
+  const relatedParam = n.ruleRelations?.length ? `related: ${entity}RelatedFacts = {}` : '';
+  if (relatedType) lines.push(relatedType);
   lines.push(
-    `export function validate${entity}Draft(draft: ${entity}Draft, existingNames: readonly string[] = []): ${entity}DraftErrors {`,
+    `export function validate${entity}Draft(draft: ${entity}Draft, existingNames: readonly string[] = []${relatedParam ? `, ${relatedParam}` : ''}): ${entity}DraftErrors {`,
   );
   lines.push(`  const errors: ${entity}DraftErrors = {};`);
   // 文本 / 多行文本：必填 + 字数区间 + 名称查重
@@ -4999,9 +5132,124 @@ ${inputType}
     .join('\n');
 }
 
+/** 跨实体规则：弹层要先取回关联记录上那几列，才能判「客户是不是战略客户」这类条件 */
+function ruleRelationTable(n) {
+  return (n.ruleRelations ?? [])
+    .map(
+      (item) =>
+        `  { key: ${q(item.key)}, get: ${item.getFn}, fields: [${item.fields
+          .map((field) => q(field))
+          .join(', ')}] },`,
+    )
+    .join('\n');
+}
+
+/** 弹层要多引的领域导出：取一条的函数 + 关联字段的类型 */
+function ruleRelationImports(n) {
+  const list = n.ruleRelations ?? [];
+  if (list.length === 0) return '';
+  return `${[...new Set(list.map((item) => item.getFn))].map((name) => `${name},`).join('\n  ')}
+  type ${n.entity}RelatedFacts,`;
+}
+
+function vueRuleFactsBlock(n) {
+  const { entity } = n;
+  if (!n.ruleRelations?.length) return '';
+  return `
+// 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
+// 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
+const RULE_RELATIONS = [
+${ruleRelationTable(n)}
+] as const;
+const ruleFactsCache = new Map<string, Record<string, string>>();
+let ruleFactsSeq = 0;
+
+async function resolveRuleFacts(value: ${entity}Draft): Promise<${entity}RelatedFacts> {
+  const facts: ${entity}RelatedFacts = {};
+  for (const relation of RULE_RELATIONS) {
+    const id = String(value[relation.key] ?? '');
+    if (id === '') continue;
+    const cacheKey = relation.key + ':' + id;
+    let entry = ruleFactsCache.get(cacheKey);
+    if (!entry) {
+      try {
+        const row = await relation.get(id);
+        if (!row) continue;
+        const source = row as unknown as Record<string, unknown>;
+        entry = {};
+        for (const field of relation.fields) entry[field] = String(source[field] ?? '');
+        ruleFactsCache.set(cacheKey, entry);
+      } catch {
+        continue;
+      }
+    }
+    facts[relation.key] = entry;
+  }
+  return facts;
+}
+
+// 试过保存之后每次改动都重算：先取关联记录，再跑校验
+async function revalidate() {
+  const mine = ++ruleFactsSeq;
+  const facts = await resolveRuleFacts(draft.value);
+  if (mine !== ruleFactsSeq) return;
+  errors.value = validate${entity}Draft(draft.value, props.names, facts);
+}
+`;
+}
+
+function reactRuleFactsBlock(n) {
+  const { entity } = n;
+  if (!n.ruleRelations?.length) return '';
+  return `
+  // 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
+  // 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
+  const RULE_RELATIONS = [
+${ruleRelationTable(n)}
+  ] as const;
+  const ruleFactsCache = useRef(new Map<string, Record<string, string>>());
+  const ruleFactsSeq = useRef(0);
+
+  const resolveRuleFacts = async (value: ${entity}Draft): Promise<${entity}RelatedFacts> => {
+    const facts: ${entity}RelatedFacts = {};
+    for (const relation of RULE_RELATIONS) {
+      const id = String(value[relation.key] ?? '');
+      if (id === '') continue;
+      const cacheKey = relation.key + ':' + id;
+      let entry = ruleFactsCache.current.get(cacheKey);
+      if (!entry) {
+        try {
+          const row = await relation.get(id);
+          if (!row) continue;
+          const source = row as unknown as Record<string, unknown>;
+          entry = {};
+          for (const field of relation.fields) entry[field] = String(source[field] ?? '');
+          ruleFactsCache.current.set(cacheKey, entry);
+        } catch {
+          continue;
+        }
+      }
+      facts[relation.key] = entry;
+    }
+    return facts;
+  };
+
+  // 试过保存之后每次改动都重算：先取关联记录，再跑校验（慢的那次别覆盖新的）
+  const revalidate = async (next: ${entity}Draft) => {
+    const mine = ++ruleFactsSeq.current;
+    const facts = await resolveRuleFacts(next);
+    if (mine !== ruleFactsSeq.current) return;
+    setErrors(validate${entity}Draft(next, names, facts));
+  };
+`;
+}
+
 function vueFormDialogSource(n) {
   const { entity, entityLabel } = n;
   const enumFields = n.groups.enumFields;
+  // 有跨实体规则时弹层要先取关联记录，校验也变成异步（取回来再判）
+  const ruleImports = ruleRelationImports(n);
+  const hasRuleFacts = (n.ruleRelations ?? []).length > 0;
   // 只有真声明了字段级写权限才引权限工具与登录态，否则生成物里就是一堆没用到的 import
   const gated = n.fields.filter((field) => field.access?.write);
   const authImport = gated.length
@@ -5093,7 +5341,7 @@ import {
   to${entity}Draft,
   to${entity}Input,
   validate${entity}Draft,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},${ruleImports ? `\n  ${ruleImports}` : ''}
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Input,
@@ -5165,7 +5413,7 @@ watch(
   },
   { immediate: true },
 );
-${cascadeBlock}
+${cascadeBlock}${vueRuleFactsBlock(n)}
 const headerText = computed(() =>
   props.item ? '编辑${entityLabel} · ' + props.item.id : '新建${entityLabel}',
 );
@@ -5187,23 +5435,34 @@ function onFieldChange(key: string, value: string) {
   if (!dismissedServerErrors.value.has(key)) {
     dismissedServerErrors.value = new Set([...dismissedServerErrors.value, key]);
   }
-  if (attempted.value) errors.value = validate${entity}Draft(draft.value, props.names);
+  if (attempted.value)
+    ${hasRuleFacts ? 'void revalidate();' : `errors.value = validate${entity}Draft(draft.value, props.names);`}
 }
 
-function submit() {
+${hasRuleFacts ? 'async function submit() {' : 'function submit() {'}
   attempted.value = true;
   // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
   dismissedServerErrors.value = new Set();
-  errors.value = validate${entity}Draft(draft.value, props.names);
+  ${
+    hasRuleFacts
+      ? `const facts = await resolveRuleFacts(draft.value);
+  errors.value = validate${entity}Draft(draft.value, props.names, facts);`
+      : `errors.value = validate${entity}Draft(draft.value, props.names);`
+  }
   if (!is${entity}DraftValid(errors.value)) return;
   emit('submit', to${entity}Input(draft.value));
 }
 
 // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
-function submitSecondary() {
+${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondary() {'}
   attempted.value = true;
   dismissedServerErrors.value = new Set();
-  errors.value = validate${entity}Draft(draft.value, props.names);
+  ${
+    hasRuleFacts
+      ? `const facts = await resolveRuleFacts(draft.value);
+  errors.value = validate${entity}Draft(draft.value, props.names, facts);`
+      : `errors.value = validate${entity}Draft(draft.value, props.names);`
+  }
   if (!is${entity}DraftValid(errors.value)) return;
   emit('secondary', to${entity}Input(draft.value));
 }
@@ -5238,6 +5497,9 @@ function reactFormDialogSource(n) {
   const { entity, entityLabel } = n;
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
+  // 有跨实体规则时弹层要先取关联记录，校验也变成异步（取回来再判）
+  const ruleImports = ruleRelationImports(n);
+  const hasRuleFacts = (n.ruleRelations ?? []).length > 0;
   // 没有关联字段就别解构 relationOptions：用不到的变量 lint 会报
   const relationDestructure = relations.length > 0 ? '  relationOptions = {},\n' : '';
   // 只有真声明了字段级写权限才引权限工具与登录态
@@ -5319,8 +5581,12 @@ import { useAuth } from '../../useAuth';
 
 `
       : '';
-  // useRef 只给级联的请求序号用；没级联就别引，不然 lint 报未使用
-  const reactImports = ['useEffect', 'useState', cascaded.length > 0 ? 'useRef' : '']
+  // useRef 只给级联的请求序号 / 跨实体规则缓存用；都没用上就别引，不然 lint 报未使用
+  const reactImports = [
+    'useEffect',
+    'useState',
+    cascaded.length > 0 || hasRuleFacts ? 'useRef' : '',
+  ]
     .filter(Boolean)
     .join(', ');
   return `import { ${reactImports} } from 'react';
@@ -5334,7 +5600,7 @@ import {
   to${entity}Draft,
   to${entity}Input,
   validate${entity}Draft,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},${ruleImports ? `\n  ${ruleImports}` : ''}
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Input,
@@ -5400,7 +5666,7 @@ ${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${ent
     setAttempted(false);
     setDismissed([]);
   }, [visible, item]);
-${cascadeBlock}
+${cascadeBlock}${reactRuleFactsBlock(n)}
   const formFields: FormField[] = [
 ${dialogFieldLiterals(n, {
   draft: 'draft',
@@ -5417,24 +5683,27 @@ ${dialogFieldLiterals(n, {
     setDraft(next);
     // 这个字段改了，服务端上一条针对它的意见就作废
     setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
-    if (attempted) setErrors(validate${entity}Draft(next, names));
+    if (attempted)
+      ${hasRuleFacts ? 'void revalidate(next);' : `setErrors(validate${entity}Draft(next, names));`}
   };
 
-  const submit = () => {
+  ${hasRuleFacts ? 'const submit = async () => {' : 'const submit = () => {'}
     setAttempted(true);
     // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
     setDismissed([]);
-    const nextErrors = validate${entity}Draft(draft, names);
+    ${hasRuleFacts ? 'const facts = await resolveRuleFacts(draft);' : ''}
+    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''});
     setErrors(nextErrors);
     if (!is${entity}DraftValid(nextErrors)) return;
     onSubmit(to${entity}Input(draft));
   };
 
   // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
-  const submitSecondary = () => {
+  ${hasRuleFacts ? 'const submitSecondary = async () => {' : 'const submitSecondary = () => {'}
     setAttempted(true);
     setDismissed([]);
-    const nextErrors = validate${entity}Draft(draft, names);
+    ${hasRuleFacts ? 'const facts = await resolveRuleFacts(draft);' : ''}
+    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''});
     setErrors(nextErrors);
     if (!is${entity}DraftValid(nextErrors)) return;
     onSecondary?.(to${entity}Input(draft));

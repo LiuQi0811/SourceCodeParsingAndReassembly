@@ -204,5 +204,11 @@ export default {
       require: 'note',
       message: 'P0 工单或工时超过 12 小时，要写清楚处理备注',
     },
+    // 跨实体：条件落在关联记录上——via 是关联字段，field 是那条记录上的列
+    {
+      when: { via: 'customerId', field: 'level', eq: 'strategic' },
+      require: 'note',
+      message: '战略客户的工单要写清楚交付风险',
+    },
   ],
 };
