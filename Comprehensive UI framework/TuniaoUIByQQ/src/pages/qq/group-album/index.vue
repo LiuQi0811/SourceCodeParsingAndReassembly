@@ -594,7 +594,13 @@
 						<text
 							class="album-gallery__people-text"
 							:class="{ 'album-gallery__people-text--act': albumOnlyMe }"
-							>{{ albumOnlyMe ? '还差你 1 张' : `已传 ${uploadedCount} / ${albumBase}` }} ›</text
+							>{{
+								albumCollected
+									? '全员已交齐'
+									: albumOnlyMe
+										? '还差你 1 张'
+										: `已传 ${uploadedCount} / ${albumBase}`
+							}} ›</text
 						>
 					</view>
 				</view>
