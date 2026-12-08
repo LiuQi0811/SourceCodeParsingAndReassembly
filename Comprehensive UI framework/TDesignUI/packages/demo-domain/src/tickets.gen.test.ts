@@ -18,6 +18,7 @@ import {
   parseTicketViews,
   readTicketUrlState,
   removeTicketView,
+  renameTicketView,
   sortTickets,
   summarizeTickets,
   toTicketDraft,
@@ -1126,6 +1127,21 @@ describe('工单中心领域：URL 状态', () => {
       search: 'page=3',
     });
     expect(removeTicketView(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：改名只换名字、不动顺序；空名、超长、撞名、找不到 id 都原样返回', () => {
+    const base = parseTicketViews([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+    ]);
+    const renamed = renameTicketView(base, 'v-2', '  二号改  ');
+    expect(renamed.map((view) => view.name)).toEqual(['一号', '二号改']);
+    expect(renamed.map((view) => view.id)).toEqual(['v-1', 'v-2']);
+    expect(renamed[1].search).toBe('');
+    expect(renameTicketView(renamed, 'v-2', '   ')).toEqual(renamed);
+    expect(renameTicketView(renamed, 'v-2', 'x'.repeat(31))).toEqual(renamed);
+    expect(renameTicketView(renamed, 'v-2', '一号')).toEqual(renamed);
+    expect(renameTicketView(renamed, 'v-9', '新名')).toEqual(renamed);
   });
 
   it('视图：名字由筛选拼出来，空筛选回「全部」', () => {

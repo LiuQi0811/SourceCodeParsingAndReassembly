@@ -23,6 +23,7 @@ import {
   parseCustomerViews,
   readCustomerUrlState,
   removeCustomerView,
+  renameCustomerView,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
   upsertCustomerView,
@@ -391,6 +392,8 @@ export default function CustomersPage({
   const [viewHint, setViewHint] = useState('');
   const currentSearch = normalizeSearch(searchParams.toString());
   const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
+  // 存视图时输入框的默认名：跟着筛选走，用户想改就改
+  const defaultViewName = describeCustomerFilter(store.get().filter);
 
   useEffect(() => {
     let alive = true;
@@ -411,17 +414,22 @@ export default function CustomersPage({
     });
   };
 
-  // 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
-  const saveView = () => {
-    const name = describeCustomerFilter(store.get().filter);
-    const existing = views.find((view) => view.name === name);
+  // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+  const saveView = (name?: string) => {
+    const nextName = (name ?? '').trim() || describeCustomerFilter(store.get().filter);
+    const existing = views.find((view) => view.name === nextName);
     persistViews(
       upsertCustomerView(views, {
         id: existing?.id ?? 'view-' + String(Date.now()),
-        name,
+        name: nextName,
         search: currentSearch,
       }),
     );
+  };
+
+  // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+  const renameView = (id: string, name: string) => {
+    persistViews(renameCustomerView(views, id, name));
   };
 
   const applyView = (id: string) => {
@@ -709,9 +717,11 @@ export default function CustomersPage({
             <SavedViews
               views={views}
               activeId={activeView?.id ?? ''}
+              defaultName={defaultViewName}
               hint={viewHint}
               onApply={applyView}
               onSave={saveView}
+              onRename={renameView}
               onRemove={removeView}
             />
           </>

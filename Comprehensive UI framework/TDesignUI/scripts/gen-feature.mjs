@@ -1232,6 +1232,19 @@ function domainSource(n) {
   lines.push('  return views.filter((item) => item.id !== id);');
   lines.push('}');
   lines.push('');
+  lines.push('/** 改名：只换名字、不动顺序；空名、超长或撞上别人名字时原样返回 */');
+  lines.push(
+    `export function rename${entity}View(views: readonly ${entity}View[], id: string, name: string): ${entity}View[] {`,
+  );
+  lines.push('  const trimmed = name.trim();');
+  lines.push("  if (trimmed === '' || trimmed.length > 30) return [...views];");
+  lines.push('  if (!views.some((item) => item.id === id)) return [...views];');
+  lines.push(
+    '  if (views.some((item) => item.id !== id && item.name === trimmed)) return [...views];',
+  );
+  lines.push('  return views.map((item) => (item.id === id ? { ...item, name: trimmed } : item));');
+  lines.push('}');
+  lines.push('');
   lines.push('/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */');
   lines.push(`export function describe${entity}Filter(filter: ${entity}Filter): string {`);
   lines.push('  const parts: string[] = [];');
@@ -2703,6 +2716,7 @@ import {
   parse${entity}Views,
   read${entity}UrlState,
   remove${entity}View,
+  rename${entity}View,
   sort${entity}s,
   summarize${entity}s,
   to${entity}Draft,
@@ -3662,6 +3676,21 @@ describe('${n.title}领域：URL 状态', () => {
     expect(remove${entity}View(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
   });
 
+  it('视图：改名只换名字、不动顺序；空名、超长、撞名、找不到 id 都原样返回', () => {
+    const base = parse${entity}Views([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+    ]);
+    const renamed = rename${entity}View(base, 'v-2', '  二号改  ');
+    expect(renamed.map((view) => view.name)).toEqual(['一号', '二号改']);
+    expect(renamed.map((view) => view.id)).toEqual(['v-1', 'v-2']);
+    expect(renamed[1].search).toBe('');
+    expect(rename${entity}View(renamed, 'v-2', '   ')).toEqual(renamed);
+    expect(rename${entity}View(renamed, 'v-2', 'x'.repeat(31))).toEqual(renamed);
+    expect(rename${entity}View(renamed, 'v-2', '一号')).toEqual(renamed);
+    expect(rename${entity}View(renamed, 'v-9', '新名')).toEqual(renamed);
+  });
+
   it('视图：名字由筛选拼出来，空筛选回「全部」', () => {
     expect(describe${entity}Filter(DEFAULT_${n.entity.toUpperCase()}_FILTER)).toBe(
       '全部${n.entityLabel}',
@@ -3760,6 +3789,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
   parse${entity}Views,
   read${entity}UrlState,
   remove${entity}View,
+  rename${entity}View,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
@@ -4136,6 +4166,8 @@ const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1
 const activeView = computed(() =>
   views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
 );
+// 存视图时输入框的默认名：跟着筛选走，用户想改就改
+const defaultViewName = computed(() => describe${entity}Filter(store.get().filter));
 
 void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
   views.value = parse${entity}Views(raw);
@@ -4150,17 +4182,22 @@ function persistViews(next: ${entity}View[]) {
   );
 }
 
-// 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
-function saveView() {
-  const name = describe${entity}Filter(store.get().filter);
-  const existing = views.value.find((view) => view.name === name);
+// 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+function saveView(name?: string) {
+  const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter);
+  const existing = views.value.find((view) => view.name === nextName);
   persistViews(
     upsert${entity}View(views.value, {
       id: existing?.id ?? 'view-' + String(Date.now()),
-      name,
+      name: nextName,
       search: currentSearch.value,
     }),
   );
+}
+
+// 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+function renameView(id: string, name: string) {
+  persistViews(rename${entity}View(views.value, id, name));
 }
 
 function applyView(id: string) {
@@ -4430,9 +4467,11 @@ function saveAnyway(input: ${entity}Input) {
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"
+        :default-name="defaultViewName"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"
+        @rename="renameView"
         @remove="removeView"
       />
     </template>
@@ -4565,6 +4604,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
   parse${entity}Views,
   read${entity}UrlState,
   remove${entity}View,
+  rename${entity}View,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
@@ -4922,6 +4962,8 @@ ${
   const [viewHint, setViewHint] = useState('');
   const currentSearch = normalizeSearch(searchParams.toString());
   const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
+  // 存视图时输入框的默认名：跟着筛选走，用户想改就改
+  const defaultViewName = describe${entity}Filter(store.get().filter);
 
   useEffect(() => {
     let alive = true;
@@ -4944,17 +4986,22 @@ ${
     );
   };
 
-  // 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
-  const saveView = () => {
-    const name = describe${entity}Filter(store.get().filter);
-    const existing = views.find((view) => view.name === name);
+  // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+  const saveView = (name?: string) => {
+    const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter);
+    const existing = views.find((view) => view.name === nextName);
     persistViews(
       upsert${entity}View(views, {
         id: existing?.id ?? 'view-' + String(Date.now()),
-        name,
+        name: nextName,
         search: currentSearch,
       }),
     );
+  };
+
+  // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+  const renameView = (id: string, name: string) => {
+    persistViews(rename${entity}View(views, id, name));
   };
 
   const applyView = (id: string) => {
@@ -5253,9 +5300,11 @@ ${enumFields
             <SavedViews
               views={views}
               activeId={activeView?.id ?? ''}
+              defaultName={defaultViewName}
               hint={viewHint}
               onApply={applyView}
               onSave={saveView}
+              onRename={renameView}
               onRemove={removeView}
             />
           </>

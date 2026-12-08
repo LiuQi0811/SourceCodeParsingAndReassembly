@@ -362,6 +362,19 @@ export function removeTicketView(views: readonly TicketView[], id: string): Tick
   return views.filter((item) => item.id !== id);
 }
 
+/** 改名：只换名字、不动顺序；空名、超长或撞上别人名字时原样返回 */
+export function renameTicketView(
+  views: readonly TicketView[],
+  id: string,
+  name: string,
+): TicketView[] {
+  const trimmed = name.trim();
+  if (trimmed === '' || trimmed.length > 30) return [...views];
+  if (!views.some((item) => item.id === id)) return [...views];
+  if (views.some((item) => item.id !== id && item.name === trimmed)) return [...views];
+  return views.map((item) => (item.id === id ? { ...item, name: trimmed } : item));
+}
+
 /** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */
 export function describeTicketFilter(filter: TicketFilter): string {
   const parts: string[] = [];

@@ -577,6 +577,15 @@
   width: 190px;
 }
 
+/* 改名 / 存视图的内联输入与下拉同宽，一行放得下 */
+.tds-views .tds-views-input {
+  width: 190px;
+}
+
+.tds-views .tds-hint-error {
+  color: var(--tds-color-error);
+}
+
 /* 错误提示与重试按钮同一行；加载中与空态各自占一块 */
 .tds-alert-row {
   display: flex;

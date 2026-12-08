@@ -1170,30 +1170,66 @@ describe('DetailPage', () => {
 });
 
 describe('SavedViews', () => {
-  it('没有视图时不给下拉；点存为视图回调；没选中时删除按不动', () => {
-    const saves: number[] = [];
+  it('没有视图时不给下拉；点存为视图先出输入框，重命名与删除都没得选', () => {
+    const saves: string[] = [];
     const removes: number[] = [];
     const { container } = render(
       <SavedViews
         views={[]}
-        onSave={() => saves.push(1)}
+        defaultName="全部客户"
+        onSave={(name) => saves.push(name)}
         onApply={() => undefined}
+        onRename={() => undefined}
         onRemove={() => removes.push(1)}
       />,
     );
     expect(container.querySelector('.t-select')).toBeNull();
-    fireEvent.click(screen.getByText('存为视图'));
-    expect(saves).toHaveLength(1);
-
+    // 没有选中项时「重命名」「删除视图」都点不动
+    const rename = screen.getByText('重命名').closest('.t-button') as HTMLElement;
     const remove = screen.getByText('删除视图').closest('.t-button') as HTMLElement;
-    // 禁用的 TDesign 按钮渲染成 div，语义只能看类名
+    expect(rename.className).toContain('t-is-disabled');
     expect(remove.className).toContain('t-is-disabled');
-    fireEvent.click(remove);
-    expect(removes).toHaveLength(0);
+
+    fireEvent.click(screen.getByText('存为视图'));
+    // 存视图改成内联输入：默认名预填好，还没提交
+    const input = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe('全部客户');
+    expect(saves).toHaveLength(0);
+    expect(screen.getByText('保存')).toBeTruthy();
+    fireEvent.click(screen.getByText('取消'));
+    expect(container.querySelector('.tds-views-input')).toBeNull();
   });
 
-  it('有视图时下拉列出名字，选一条回调 id；选中后能删', async () => {
+  it('存视图：名字 trim 后回调，空名提示且不提交', () => {
+    const saves: string[] = [];
+    const { container } = render(
+      <SavedViews
+        views={[]}
+        defaultName="全部客户"
+        onSave={(name) => saves.push(name)}
+        onApply={() => undefined}
+        onRename={() => undefined}
+        onRemove={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText('存为视图'));
+    const input = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '  我的客户  ' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(saves).toEqual(['我的客户']);
+
+    fireEvent.click(screen.getByText('存为视图'));
+    const again = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    fireEvent.change(again, { target: { value: '   ' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(container.textContent).toContain('名字不能为空');
+    expect(saves).toHaveLength(1);
+  });
+
+  it('有视图时下拉列出名字，选一条回调 id；选中后可删、可改名，撞名提示', async () => {
     const applied: string[] = [];
+    const renames: string[] = [];
     const removes: number[] = [];
     const { container } = render(
       <SavedViews
@@ -1205,6 +1241,7 @@ describe('SavedViews', () => {
         hint="已同步到账号"
         onApply={(id) => applied.push(id)}
         onSave={() => undefined}
+        onRename={(id, name) => renames.push(`${id}:${name}`)}
         onRemove={() => removes.push(1)}
       />,
     );
@@ -1213,9 +1250,8 @@ describe('SavedViews', () => {
     const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
     expect(shown.value).toBe('合作中 / 已暂停');
 
-    const input = container.querySelector('.t-select .t-input__inner') as Element;
-    fireEvent.mouseDown(input);
-    fireEvent.click(input);
+    fireEvent.mouseDown(shown);
+    fireEvent.click(shown);
     await new Promise((resolve) => setTimeout(resolve, 50));
     const option = Array.from(document.querySelectorAll('.t-select-option')).find((node) =>
       node.textContent?.includes('全部客户'),
@@ -1228,5 +1264,17 @@ describe('SavedViews', () => {
     expect(remove.className).not.toContain('t-is-disabled');
     fireEvent.click(remove);
     expect(removes).toHaveLength(1);
+
+    fireEvent.click(screen.getByText('重命名'));
+    const input = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    expect(input.value).toBe('合作中 / 已暂停');
+    fireEvent.change(input, { target: { value: '全部客户' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(container.textContent).toContain('已有同名视图');
+    expect(renames).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: '常用客户' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(renames).toEqual(['v-2:常用客户']);
   });
 });

@@ -1,33 +1,82 @@
 <script setup lang="ts">
-import { Button, Select } from 'tdesign-vue-next';
+import { ref } from 'vue';
+import { Button, Input, Select } from 'tdesign-vue-next';
 
-// 视图条：选一个存过的视图，或者把眼前这屏存下来。查询串怎么用、存到哪，组件都不管
+// 视图条：选一个存过的视图、把眼前这屏存下来、改名或删掉。查询串怎么用、存到哪，组件都不管
 // props 就地声明（不从 contract 引类型）：Vue 的 SFC 编译器解析不了跨文件的 readonly 数组
 const props = withDefaults(
   defineProps<{
     views: readonly { id: string; name: string }[];
     activeId?: string;
     placeholder?: string;
+    defaultName?: string;
     saveLabel?: string;
+    renameLabel?: string;
     deleteLabel?: string;
     hint?: string;
   }>(),
   {
     activeId: '',
     placeholder: '选择视图',
+    defaultName: '',
     saveLabel: '存为视图',
+    renameLabel: '重命名',
     deleteLabel: '删除视图',
     hint: '',
   },
 );
 
-const emit = defineEmits<{ apply: [id: string]; save: []; remove: [] }>();
+const emit = defineEmits<{
+  apply: [id: string];
+  save: [name: string];
+  rename: [id: string, name: string];
+  remove: [];
+}>();
+
+// 改名与存视图共用一行内联输入：默认名照筛选拼，回车或点「保存」提交
+const editing = ref<'' | 'save' | 'rename'>('');
+const draft = ref('');
+const nameError = ref('');
+
+function begin(mode: 'save' | 'rename') {
+  if (mode === 'rename' && !props.activeId) return;
+  editing.value = mode;
+  draft.value =
+    mode === 'save'
+      ? props.defaultName
+      : (props.views.find((view) => view.id === props.activeId)?.name ?? '');
+  nameError.value = '';
+}
+
+function submit() {
+  const name = draft.value.trim();
+  if (name === '') {
+    nameError.value = '名字不能为空';
+    return;
+  }
+  if (name.length > 30) {
+    nameError.value = '名字最多 30 字';
+    return;
+  }
+  // 存视图允许和旧名相同（页面会覆盖同名那条）；改名不许撞上别人，否则两条视图分不清
+  if (
+    editing.value === 'rename' &&
+    props.views.some((view) => view.name === name && view.id !== props.activeId)
+  ) {
+    nameError.value = '已有同名视图';
+    return;
+  }
+  if (editing.value === 'save') emit('save', name);
+  else emit('rename', props.activeId, name);
+  editing.value = '';
+  nameError.value = '';
+}
 </script>
 
 <template>
   <div class="tds-views">
     <Select
-      v-if="props.views.length > 0"
+      v-if="props.views.length > 0 && !editing"
       :value="props.activeId"
       :options="props.views.map((view) => ({ label: view.name, value: view.id }))"
       :placeholder="props.placeholder"
@@ -35,10 +84,29 @@ const emit = defineEmits<{ apply: [id: string]; save: []; remove: [] }>();
       clearable
       @change="(value: string | undefined) => value && emit('apply', value)"
     />
-    <Button size="small" variant="outline" @click="emit('save')">{{ props.saveLabel }}</Button>
-    <Button size="small" variant="outline" :disabled="!props.activeId" @click="emit('remove')">
-      {{ props.deleteLabel }}
-    </Button>
-    <span v-if="props.hint" class="tds-hint">{{ props.hint }}</span>
+    <template v-if="editing">
+      <Input
+        v-model="draft"
+        size="small"
+        class="tds-views-input"
+        placeholder="视图名字"
+        autofocus
+        @enter="submit"
+      />
+      <Button size="small" theme="primary" variant="base" @click="submit">保存</Button>
+      <Button size="small" variant="outline" @click="editing = ''">取消</Button>
+    </template>
+    <template v-else>
+      <Button size="small" variant="outline" @click="begin('save')">{{ props.saveLabel }}</Button>
+      <Button size="small" variant="outline" :disabled="!props.activeId" @click="begin('rename')">
+        {{ props.renameLabel }}
+      </Button>
+      <Button size="small" variant="outline" :disabled="!props.activeId" @click="emit('remove')">
+        {{ props.deleteLabel }}
+      </Button>
+    </template>
+    <span v-if="nameError || props.hint" class="tds-hint" :class="{ 'tds-hint-error': nameError }">
+      {{ nameError || props.hint }}
+    </span>
   </div>
 </template>

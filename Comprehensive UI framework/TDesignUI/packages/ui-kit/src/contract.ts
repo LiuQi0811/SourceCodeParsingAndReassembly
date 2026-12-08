@@ -114,7 +114,10 @@ export interface SavedViewsProps {
   /** 当前查询串正好等于某个视图时，把它标成选中 */
   activeId?: string;
   placeholder?: string;
+  /** 点「存为视图」时输入框里预填的名字（页面按当前筛选拼好传进来） */
+  defaultName?: string;
   saveLabel?: string;
+  renameLabel?: string;
   deleteLabel?: string;
   hint?: string;
 }

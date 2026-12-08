@@ -1036,18 +1036,36 @@ describe('DetailPage', () => {
 });
 
 describe('SavedViews', () => {
-  it('没有视图时不给下拉；存为视图照常可用，删除要选中一条才亮', async () => {
-    const wrapper = mount(SavedViews, { props: { views: [] } });
+  it('没有视图时不给下拉；重命名和删除要先选中，存视图先出输入框', async () => {
+    const wrapper = mount(SavedViews, { props: { views: [], defaultName: '全部客户' } });
     expect(wrapper.find('.t-select').exists()).toBe(false);
     const buttons = wrapper.findAll('button');
-    expect(buttons.map((button) => button.text())).toEqual(['存为视图', '删除视图']);
-    await buttons[0]!.trigger('click');
-    expect(wrapper.emitted('save')).toHaveLength(1);
-    // 没有选中项时「删除视图」点不动
+    expect(buttons.map((button) => button.text())).toEqual(['存为视图', '重命名', '删除视图']);
+    // 没有选中项时「重命名」「删除视图」都点不动
     expect(buttons[1]!.attributes('disabled')).toBeDefined();
+    expect(buttons[2]!.attributes('disabled')).toBeDefined();
+    await buttons[0]!.trigger('click');
+    // 存视图改成内联输入：默认名预填好，还没提交
+    expect(wrapper.find('input').element.value).toBe('全部客户');
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['保存', '取消']);
+    expect(wrapper.emitted('save')).toBeUndefined();
   });
 
-  it('有视图时下拉列出名字，选一条 emit apply，点删除 emit remove', async () => {
+  it('存视图：名字 trim 后 emit save，空名提示且不提交', async () => {
+    const wrapper = mount(SavedViews, { props: { views: [], defaultName: '全部客户' } });
+    await wrapper.findAll('button')[0]!.trigger('click');
+    await wrapper.find('input').setValue('  我的客户  ');
+    await wrapper.findAll('button')[0]!.trigger('click');
+    expect(wrapper.emitted('save')?.[0]).toEqual(['我的客户']);
+
+    await wrapper.findAll('button')[0]!.trigger('click');
+    await wrapper.find('input').setValue('   ');
+    await wrapper.findAll('button')[0]!.trigger('click');
+    expect(wrapper.text()).toContain('名字不能为空');
+    expect(wrapper.emitted('save')).toHaveLength(1);
+  });
+
+  it('有视图时下拉、apply、hint、删除都在；重命名预填当前名，撞名提示', async () => {
     const views = [
       { id: 'v-1', name: '全部客户' },
       { id: 'v-2', name: '合作中 / 已暂停' },
@@ -1067,5 +1085,16 @@ describe('SavedViews', () => {
     expect(remove.attributes('disabled')).toBeUndefined();
     await remove.trigger('click');
     expect(wrapper.emitted('remove')).toHaveLength(1);
+
+    await wrapper.findAll('button')[1]!.trigger('click');
+    expect(wrapper.find('input').element.value).toBe('全部客户');
+    await wrapper.find('input').setValue('合作中 / 已暂停');
+    await wrapper.findAll('button')[0]!.trigger('click');
+    expect(wrapper.text()).toContain('已有同名视图');
+    expect(wrapper.emitted('rename')).toBeUndefined();
+
+    await wrapper.find('input').setValue('常用客户');
+    await wrapper.findAll('button')[0]!.trigger('click');
+    expect(wrapper.emitted('rename')?.[0]).toEqual(['v-1', '常用客户']);
   });
 });

@@ -29,6 +29,7 @@ import {
   parseTicketViews,
   readTicketUrlState,
   removeTicketView,
+  renameTicketView,
   toTicketUrlQuery,
   toTicketUrlSearch,
   upsertTicketView,
@@ -456,6 +457,8 @@ const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1
 const activeView = computed(() =>
   views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
 );
+// 存视图时输入框的默认名：跟着筛选走，用户想改就改
+const defaultViewName = computed(() => describeTicketFilter(store.get().filter));
 
 void readRemotePreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION).then((raw) => {
   views.value = parseTicketViews(raw);
@@ -468,17 +471,22 @@ function persistViews(next: TicketView[]) {
   });
 }
 
-// 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
-function saveView() {
-  const name = describeTicketFilter(store.get().filter);
-  const existing = views.value.find((view) => view.name === name);
+// 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+function saveView(name?: string) {
+  const nextName = (name ?? '').trim() || describeTicketFilter(store.get().filter);
+  const existing = views.value.find((view) => view.name === nextName);
   persistViews(
     upsertTicketView(views.value, {
       id: existing?.id ?? 'view-' + String(Date.now()),
-      name,
+      name: nextName,
       search: currentSearch.value,
     }),
   );
+}
+
+// 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+function renameView(id: string, name: string) {
+  persistViews(renameTicketView(views.value, id, name));
 }
 
 function applyView(id: string) {
@@ -743,9 +751,11 @@ function saveAnyway(input: TicketInput) {
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"
+        :default-name="defaultViewName"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"
+        @rename="renameView"
         @remove="removeView"
       />
     </template>
