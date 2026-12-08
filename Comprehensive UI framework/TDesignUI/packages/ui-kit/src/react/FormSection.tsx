@@ -75,6 +75,9 @@ export function FormSection({
                 clearable
                 status={field.error ? 'error' : 'default'}
                 tips={field.error || field.hint || ''}
+                // 面板默认挂在弹层内部，坐标按文档算，会被滚动容器推到看不见的地方；
+                // 挂到 body 上、z-index 抬到弹窗之上，点日期格才点得中
+                popupProps={{ attach: 'body', zIndex: 6000 }}
                 onChange={(value) => onChange(field.key, value ? String(value) : '')}
               />
             );

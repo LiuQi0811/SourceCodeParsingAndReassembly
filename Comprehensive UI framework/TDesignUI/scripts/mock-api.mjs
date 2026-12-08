@@ -184,13 +184,15 @@ const customerSeed = [
 ];
 
 /* ------------------------------- 集合配置 ------------------------------- */
-// texts / numbers 决定写接口怎么收字段；enums 里 status: true 的那一项用于顶部统计；
+// texts / numbers / dates 决定写接口怎么收字段；enums 里 status: true 的那一项用于顶部统计；
 // searchKeys 是关键字搜索聊覆盖的列，filters 是允许出现在查询串里的枚举参数。
+// 日期字段要单独列在 dates 里：当成 texts 存会让空串原样落库，当成 numbers 会被 Number() 变成 0。
 const collections = {
   tickets: {
     idPrefix: 'T-',
     texts: ['title', 'owner', 'note', 'customerId', 'ccCustomerIds'],
     numbers: ['hours'],
+    dates: ['dueAt'],
     enums: [
       { key: 'priority', fallback: 'p0', values: ['p0', 'p1', 'p2'] },
       { key: 'status', fallback: 'open', status: true, values: ['open', 'doing', 'done'] },
@@ -351,6 +353,10 @@ const pick = (config, body, base = {}) => {
   }
   for (const key of config.numbers) {
     record[key] = body[key] === undefined ? (base[key] ?? 0) : Number(body[key]) || 0;
+  }
+  // 日期是字符串（YYYY-MM-DD），不参与 trim 以外的任何转换；不传就保持原值
+  for (const key of config.dates ?? []) {
+    record[key] = body[key] === undefined ? (base[key] ?? '') : String(body[key]).trim();
   }
   for (const item of config.enums) {
     const value = body[item.key];
