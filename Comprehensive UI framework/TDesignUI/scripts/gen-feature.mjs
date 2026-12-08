@@ -1245,6 +1245,18 @@ function domainSource(n) {
   lines.push('  return views.map((item) => (item.id === id ? { ...item, name: trimmed } : item));');
   lines.push('}');
   lines.push('');
+  lines.push('/** 挪一位：-1 上移、+1 下移；到边界或找不到 id 就原样返回 */');
+  lines.push(
+    `export function move${entity}View(views: readonly ${entity}View[], id: string, offset: number): ${entity}View[] {`,
+  );
+  lines.push('  const from = views.findIndex((item) => item.id === id);');
+  lines.push('  const to = from + Math.sign(offset);');
+  lines.push('  if (from < 0 || to < 0 || to >= views.length || offset === 0) return [...views];');
+  lines.push('  const next = [...views];');
+  lines.push('  [next[from], next[to]] = [next[to], next[from]];');
+  lines.push('  return next;');
+  lines.push('}');
+  lines.push('');
   lines.push('/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */');
   lines.push(`export function describe${entity}Filter(filter: ${entity}Filter): string {`);
   lines.push('  const parts: string[] = [];');
@@ -2712,6 +2724,7 @@ import {
   describe${entity}Filter,
   is${entity}DraftValid,
   match${entity},
+  move${entity}View,
   next${entity}Id,
   parse${entity}Views,
   read${entity}UrlState,
@@ -3691,6 +3704,34 @@ describe('${n.title}领域：URL 状态', () => {
     expect(rename${entity}View(renamed, 'v-9', '新名')).toEqual(renamed);
   });
 
+  it('视图：挪一位只和邻居换位置，到边界或找不到 id 原样返回', () => {
+    const base = parse${entity}Views([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+      { id: 'v-3', name: '三号', search: 'keyword=a' },
+    ]);
+    expect(move${entity}View(base, 'v-2', -1).map((view) => view.id)).toEqual([
+      'v-2',
+      'v-1',
+      'v-3',
+    ]);
+    expect(move${entity}View(base, 'v-2', 1).map((view) => view.id)).toEqual([
+      'v-1',
+      'v-3',
+      'v-2',
+    ]);
+    // 内容跟着走，名字和查询串都不丢
+    expect(move${entity}View(base, 'v-2', -1)[0]).toEqual({
+      id: 'v-2',
+      name: '二号',
+      search: '',
+    });
+    expect(move${entity}View(base, 'v-1', -1)).toEqual(base);
+    expect(move${entity}View(base, 'v-3', 1)).toEqual(base);
+    expect(move${entity}View(base, 'v-9', 1)).toEqual(base);
+    expect(move${entity}View(base, 'v-2', 0)).toEqual(base);
+  });
+
   it('视图：名字由筛选拼出来，空筛选回「全部」', () => {
     expect(describe${entity}Filter(DEFAULT_${n.entity.toUpperCase()}_FILTER)).toBe(
       '全部${n.entityLabel}',
@@ -3790,6 +3831,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
+  move${entity}View,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
@@ -4166,8 +4208,11 @@ const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1
 const activeView = computed(() =>
   views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
 );
-// 存视图时输入框的默认名：跟着筛选走，用户想改就改
-const defaultViewName = computed(() => describe${entity}Filter(store.get().filter));
+// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）重算
+const defaultViewName = ref(describe${entity}Filter(store.get().filter));
+watch(currentSearch, () => {
+  defaultViewName.value = describe${entity}Filter(store.get().filter);
+});
 
 void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
   views.value = parse${entity}Views(raw);
@@ -4198,6 +4243,11 @@ function saveView(name?: string) {
 // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
 function renameView(id: string, name: string) {
   persistViews(rename${entity}View(views.value, id, name));
+}
+
+// 挪一位：到边界不动，顺序按账号同步
+function moveView(id: string, offset: number) {
+  persistViews(move${entity}View(views.value, id, offset));
 }
 
 function applyView(id: string) {
@@ -4472,6 +4522,7 @@ function saveAnyway(input: ${entity}Input) {
         @apply="applyView"
         @save="saveView"
         @rename="renameView"
+        @move="moveView"
         @remove="removeView"
       />
     </template>
@@ -4605,6 +4656,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
+  move${entity}View,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
@@ -5004,6 +5056,11 @@ ${
     persistViews(rename${entity}View(views, id, name));
   };
 
+  // 挪一位：到边界不动，顺序按账号同步
+  const moveView = (id: string, offset: number) => {
+    persistViews(move${entity}View(views, id, offset));
+  };
+
   const applyView = (id: string) => {
     const view = views.find((item) => item.id === id);
     if (!view) return;
@@ -5305,6 +5362,7 @@ ${enumFields
               onApply={applyView}
               onSave={saveView}
               onRename={renameView}
+              onMove={moveView}
               onRemove={removeView}
             />
           </>

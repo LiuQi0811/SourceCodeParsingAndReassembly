@@ -1180,6 +1180,7 @@ describe('SavedViews', () => {
         onSave={(name) => saves.push(name)}
         onApply={() => undefined}
         onRename={() => undefined}
+        onMove={() => undefined}
         onRemove={() => removes.push(1)}
       />,
     );
@@ -1210,6 +1211,7 @@ describe('SavedViews', () => {
         onSave={(name) => saves.push(name)}
         onApply={() => undefined}
         onRename={() => undefined}
+        onMove={() => undefined}
         onRemove={() => undefined}
       />,
     );
@@ -1230,6 +1232,7 @@ describe('SavedViews', () => {
   it('有视图时下拉列出名字，选一条回调 id；选中后可删、可改名，撞名提示', async () => {
     const applied: string[] = [];
     const renames: string[] = [];
+    const moves: string[] = [];
     const removes: number[] = [];
     const { container } = render(
       <SavedViews
@@ -1242,10 +1245,18 @@ describe('SavedViews', () => {
         onApply={(id) => applied.push(id)}
         onSave={() => undefined}
         onRename={(id, name) => renames.push(`${id}:${name}`)}
+        onMove={(id, offset) => moves.push(`${id}:${offset}`)}
         onRemove={() => removes.push(1)}
       />,
     );
     expect(container.textContent).toContain('已同步到账号');
+    // 选中最后一条：上移可点、下移到边界就灰
+    const up = screen.getByText('上移').closest('.t-button') as HTMLElement;
+    const down = screen.getByText('下移').closest('.t-button') as HTMLElement;
+    expect(up.className).not.toContain('t-is-disabled');
+    expect(down.className).toContain('t-is-disabled');
+    fireEvent.click(up);
+    expect(moves).toEqual(['v-2:-1']);
     // 选中的名字落在输入框的 value 上，不在文本节点里
     const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
     expect(shown.value).toBe('合作中 / 已暂停');

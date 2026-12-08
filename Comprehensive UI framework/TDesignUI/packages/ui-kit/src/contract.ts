@@ -118,6 +118,8 @@ export interface SavedViewsProps {
   defaultName?: string;
   saveLabel?: string;
   renameLabel?: string;
+  moveUpLabel?: string;
+  moveDownLabel?: string;
   deleteLabel?: string;
   hint?: string;
 }

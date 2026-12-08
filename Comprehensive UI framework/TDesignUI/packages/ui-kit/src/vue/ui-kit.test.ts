@@ -1040,10 +1040,18 @@ describe('SavedViews', () => {
     const wrapper = mount(SavedViews, { props: { views: [], defaultName: '全部客户' } });
     expect(wrapper.find('.t-select').exists()).toBe(false);
     const buttons = wrapper.findAll('button');
-    expect(buttons.map((button) => button.text())).toEqual(['存为视图', '重命名', '删除视图']);
-    // 没有选中项时「重命名」「删除视图」都点不动
+    expect(buttons.map((button) => button.text())).toEqual([
+      '存为视图',
+      '重命名',
+      '上移',
+      '下移',
+      '删除视图',
+    ]);
+    // 没有选中项时「重命名」「上移」「下移」「删除视图」都点不动
     expect(buttons[1]!.attributes('disabled')).toBeDefined();
     expect(buttons[2]!.attributes('disabled')).toBeDefined();
+    expect(buttons[3]!.attributes('disabled')).toBeDefined();
+    expect(buttons[4]!.attributes('disabled')).toBeDefined();
     await buttons[0]!.trigger('click');
     // 存视图改成内联输入：默认名预填好，还没提交
     expect(wrapper.find('input').element.value).toBe('全部客户');
@@ -1081,6 +1089,13 @@ describe('SavedViews', () => {
     expect(wrapper.emitted('apply')?.[0]).toEqual(['v-2']);
 
     expect(wrapper.text()).toContain('已同步到账号');
+    // 选中第一条：上移到边界就灰，下移可点
+    const up = wrapper.findAll('button')[2]!;
+    const down = wrapper.findAll('button')[3]!;
+    expect(up.attributes('disabled')).toBeDefined();
+    expect(down.attributes('disabled')).toBeUndefined();
+    await down.trigger('click');
+    expect(wrapper.emitted('move')?.[0]).toEqual(['v-1', 1]);
     const remove = wrapper.findAll('button').at(-1)!;
     expect(remove.attributes('disabled')).toBeUndefined();
     await remove.trigger('click');

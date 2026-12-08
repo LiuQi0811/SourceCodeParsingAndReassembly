@@ -23,6 +23,7 @@ import {
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
+  moveCustomerView,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
   upsertCustomerView,
@@ -416,8 +417,11 @@ const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1
 const activeView = computed(() =>
   views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
 );
-// 存视图时输入框的默认名：跟着筛选走，用户想改就改
-const defaultViewName = computed(() => describeCustomerFilter(store.get().filter));
+// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）重算
+const defaultViewName = ref(describeCustomerFilter(store.get().filter));
+watch(currentSearch, () => {
+  defaultViewName.value = describeCustomerFilter(store.get().filter);
+});
 
 void readRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
   views.value = parseCustomerViews(raw);
@@ -446,6 +450,11 @@ function saveView(name?: string) {
 // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
 function renameView(id: string, name: string) {
   persistViews(renameCustomerView(views.value, id, name));
+}
+
+// 挪一位：到边界不动，顺序按账号同步
+function moveView(id: string, offset: number) {
+  persistViews(moveCustomerView(views.value, id, offset));
 }
 
 function applyView(id: string) {
@@ -712,6 +721,7 @@ function saveAnyway(input: CustomerInput) {
         @apply="applyView"
         @save="saveView"
         @rename="renameView"
+        @move="moveView"
         @remove="removeView"
       />
     </template>

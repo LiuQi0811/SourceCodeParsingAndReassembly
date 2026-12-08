@@ -14,6 +14,7 @@ import {
   describeCustomerFilter,
   isCustomerDraftValid,
   matchCustomer,
+  moveCustomerView,
   nextCustomerId,
   parseCustomerViews,
   readCustomerUrlState,
@@ -1048,6 +1049,26 @@ describe('客户中心领域：URL 状态', () => {
     expect(renameCustomerView(renamed, 'v-2', 'x'.repeat(31))).toEqual(renamed);
     expect(renameCustomerView(renamed, 'v-2', '一号')).toEqual(renamed);
     expect(renameCustomerView(renamed, 'v-9', '新名')).toEqual(renamed);
+  });
+
+  it('视图：挪一位只和邻居换位置，到边界或找不到 id 原样返回', () => {
+    const base = parseCustomerViews([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+      { id: 'v-3', name: '三号', search: 'keyword=a' },
+    ]);
+    expect(moveCustomerView(base, 'v-2', -1).map((view) => view.id)).toEqual(['v-2', 'v-1', 'v-3']);
+    expect(moveCustomerView(base, 'v-2', 1).map((view) => view.id)).toEqual(['v-1', 'v-3', 'v-2']);
+    // 内容跟着走，名字和查询串都不丢
+    expect(moveCustomerView(base, 'v-2', -1)[0]).toEqual({
+      id: 'v-2',
+      name: '二号',
+      search: '',
+    });
+    expect(moveCustomerView(base, 'v-1', -1)).toEqual(base);
+    expect(moveCustomerView(base, 'v-3', 1)).toEqual(base);
+    expect(moveCustomerView(base, 'v-9', 1)).toEqual(base);
+    expect(moveCustomerView(base, 'v-2', 0)).toEqual(base);
   });
 
   it('视图：名字由筛选拼出来，空筛选回「全部」', () => {

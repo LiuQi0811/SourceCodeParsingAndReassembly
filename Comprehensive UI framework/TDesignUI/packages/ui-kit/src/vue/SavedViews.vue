@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Button, Input, Select } from 'tdesign-vue-next';
 
 // 视图条：选一个存过的视图、把眼前这屏存下来、改名或删掉。查询串怎么用、存到哪，组件都不管
@@ -12,6 +12,8 @@ const props = withDefaults(
     defaultName?: string;
     saveLabel?: string;
     renameLabel?: string;
+    moveUpLabel?: string;
+    moveDownLabel?: string;
     deleteLabel?: string;
     hint?: string;
   }>(),
@@ -21,6 +23,8 @@ const props = withDefaults(
     defaultName: '',
     saveLabel: '存为视图',
     renameLabel: '重命名',
+    moveUpLabel: '上移',
+    moveDownLabel: '下移',
     deleteLabel: '删除视图',
     hint: '',
   },
@@ -30,8 +34,11 @@ const emit = defineEmits<{
   apply: [id: string];
   save: [name: string];
   rename: [id: string, name: string];
+  move: [id: string, offset: number];
   remove: [];
 }>();
+
+const activeIndex = computed(() => props.views.findIndex((view) => view.id === props.activeId));
 
 // 改名与存视图共用一行内联输入：默认名照筛选拼，回车或点「保存」提交
 const editing = ref<'' | 'save' | 'rename'>('');
@@ -100,6 +107,22 @@ function submit() {
       <Button size="small" variant="outline" @click="begin('save')">{{ props.saveLabel }}</Button>
       <Button size="small" variant="outline" :disabled="!props.activeId" @click="begin('rename')">
         {{ props.renameLabel }}
+      </Button>
+      <Button
+        size="small"
+        variant="outline"
+        :disabled="!props.activeId || activeIndex <= 0"
+        @click="emit('move', props.activeId, -1)"
+      >
+        {{ props.moveUpLabel }}
+      </Button>
+      <Button
+        size="small"
+        variant="outline"
+        :disabled="activeIndex < 0 || activeIndex >= props.views.length - 1"
+        @click="emit('move', props.activeId, 1)"
+      >
+        {{ props.moveDownLabel }}
       </Button>
       <Button size="small" variant="outline" :disabled="!props.activeId" @click="emit('remove')">
         {{ props.deleteLabel }}

@@ -7,6 +7,7 @@ export interface SavedViewsReactProps extends SavedViewsProps {
   onApply: (id: string) => void;
   onSave: (name: string) => void;
   onRename: (id: string, name: string) => void;
+  onMove: (id: string, offset: number) => void;
   onRemove: () => void;
 }
 
@@ -17,17 +18,21 @@ export function SavedViews({
   defaultName = '',
   saveLabel = '存为视图',
   renameLabel = '重命名',
+  moveUpLabel = '上移',
+  moveDownLabel = '下移',
   deleteLabel = '删除视图',
   hint = '',
   onApply,
   onSave,
   onRename,
+  onMove,
   onRemove,
 }: SavedViewsReactProps) {
   // 改名与存视图共用一行内联输入：默认名照筛选拼，回车或点「保存」提交
   const [editing, setEditing] = useState<'' | 'save' | 'rename'>('');
   const [draft, setDraft] = useState('');
   const [nameError, setNameError] = useState('');
+  const activeIndex = views.findIndex((view) => view.id === activeId);
 
   const begin = (mode: 'save' | 'rename') => {
     if (mode === 'rename' && activeId === '') return;
@@ -103,6 +108,22 @@ export function SavedViews({
             onClick={() => begin('rename')}
           >
             {renameLabel}
+          </Button>
+          <Button
+            size="small"
+            variant="outline"
+            disabled={activeId === '' || activeIndex <= 0}
+            onClick={() => onMove(activeId, -1)}
+          >
+            {moveUpLabel}
+          </Button>
+          <Button
+            size="small"
+            variant="outline"
+            disabled={activeIndex < 0 || activeIndex >= views.length - 1}
+            onClick={() => onMove(activeId, 1)}
+          >
+            {moveDownLabel}
           </Button>
           <Button size="small" variant="outline" disabled={activeId === ''} onClick={onRemove}>
             {deleteLabel}

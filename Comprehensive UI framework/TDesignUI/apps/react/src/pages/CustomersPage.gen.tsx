@@ -24,6 +24,7 @@ import {
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
+  moveCustomerView,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
   upsertCustomerView,
@@ -432,6 +433,11 @@ export default function CustomersPage({
     persistViews(renameCustomerView(views, id, name));
   };
 
+  // 挪一位：到边界不动，顺序按账号同步
+  const moveView = (id: string, offset: number) => {
+    persistViews(moveCustomerView(views, id, offset));
+  };
+
   const applyView = (id: string) => {
     const view = views.find((item) => item.id === id);
     if (!view) return;
@@ -722,6 +728,7 @@ export default function CustomersPage({
               onApply={applyView}
               onSave={saveView}
               onRename={renameView}
+              onMove={moveView}
               onRemove={removeView}
             />
           </>

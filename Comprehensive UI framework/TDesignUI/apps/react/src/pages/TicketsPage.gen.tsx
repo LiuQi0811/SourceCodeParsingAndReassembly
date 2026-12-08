@@ -31,6 +31,7 @@ import {
   readTicketUrlState,
   removeTicketView,
   renameTicketView,
+  moveTicketView,
   toTicketUrlQuery,
   toTicketUrlSearch,
   upsertTicketView,
@@ -492,6 +493,11 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     persistViews(renameTicketView(views, id, name));
   };
 
+  // 挪一位：到边界不动，顺序按账号同步
+  const moveView = (id: string, offset: number) => {
+    persistViews(moveTicketView(views, id, offset));
+  };
+
   const applyView = (id: string) => {
     const view = views.find((item) => item.id === id);
     if (!view) return;
@@ -785,6 +791,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
               onApply={applyView}
               onSave={saveView}
               onRename={renameView}
+              onMove={moveView}
               onRemove={removeView}
             />
           </>
