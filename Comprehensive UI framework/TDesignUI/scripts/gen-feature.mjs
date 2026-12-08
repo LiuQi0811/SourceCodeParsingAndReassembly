@@ -555,13 +555,44 @@ function normalize(spec) {
     const when = readRuleCondition(rule.when, where);
     const target = fields.find((field) => field.key === rule.require);
     if (!target) throw new Error(`${where} 的 require 不存在：${rule.require}`);
-    if (!['text', 'textarea'].includes(target.type))
-      throw new Error(`${where} 的 require 只能是文本字段（现在是 ${target.type}）`);
+    if (!['text', 'textarea', 'number', 'date'].includes(target.type))
+      throw new Error(`${where} 的 require 只能是文本 / 数字 / 日期字段（现在是 ${target.type}）`);
+    const typed = target.type === 'number' || target.type === 'date';
+    const hasMin = rule.min !== undefined;
+    const hasMax = rule.max !== undefined;
+    if (typed && !hasMin && !hasMax)
+      throw new Error(
+        `${where} 的 require 是${target.type === 'number' ? '数字' : '日期'}字段，要配 min / max 才有意义`,
+      );
+    if (!typed && (hasMin || hasMax))
+      throw new Error(`${where} 的 min / max 只能用在数字 / 日期字段上：${target.key}`);
+    if (typed) {
+      if (target.type === 'number') {
+        if (hasMin && !Number.isFinite(rule.min))
+          throw new Error(`${where} 的 min 在数字字段上必须是数字`);
+        if (hasMax && !Number.isFinite(rule.max))
+          throw new Error(`${where} 的 max 在数字字段上必须是数字`);
+      } else {
+        const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+        if (hasMin && !isoDate.test(rule.min ?? ''))
+          throw new Error(`${where} 的 min 在日期字段上要写成 2026-12-01`);
+        if (hasMax && !isoDate.test(rule.max ?? ''))
+          throw new Error(`${where} 的 max 在日期字段上要写成 2026-12-01`);
+      }
+      if (hasMin && hasMax && rule.min > rule.max) throw new Error(`${where} 的 min 不能大于 max`);
+    }
     if (ruleLeaves(when).some((leaf) => leaf.via === undefined && leaf.field === target.key))
       throw new Error(`${where} 的 require 不能是 when 里出现过的字段：${target.key}`);
     if (typeof rule.message !== 'string' || rule.message.trim() === '')
       throw new Error(`${where} 缺少 message（弹层直接显示这句话）`);
-    return { when, require: target.key, message: rule.message };
+    return {
+      when,
+      require: target.key,
+      requireType: target.type,
+      min: hasMin ? rule.min : undefined,
+      max: hasMax ? rule.max : undefined,
+      message: rule.message,
+    };
   });
   // 跨实体规则要用的关联记录字段：弹层按这张表决定「取哪几列」
   const ruleRelations = [];
@@ -714,14 +745,17 @@ function ruleTestBlock(rule, n, { solo = true, first = true } = {}) {
   const hit = rulePatch(rule.when, n.fields, 'hit');
   const miss = rulePatch(rule.when, n.fields, 'miss');
   const cat = `${n.entity.toUpperCase()}_CATALOG[0]`;
-  const make = (patch, text) => {
+  // 被要求的字段给什么值：文本写一句话，数字 / 日期要刚好踩到区间里 / 掉出区间
+  const violate = ruleRequireValue(rule, 'violate');
+  const satisfy = ruleRequireValue(rule, 'satisfy');
+  const make = (patch, value) => {
     const draftEntries = Object.entries(patch?.draft ?? {})
-      .map(([key, value]) => `${key}: ${q(String(value))}`)
+      .map(([key, val]) => `${key}: ${q(String(val))}`)
       .join(', ');
     const facts = Object.keys(patch?.facts ?? {}).length
       ? `, undefined, ${JSON.stringify(patch.facts)}`
       : '';
-    return `validate${n.entity}Draft({ ...base, ${draftEntries}, ${rule.require}: ${q(text)} }${facts})`;
+    return `validate${n.entity}Draft({ ...base, ${draftEntries}, ${rule.require}: ${q(value)} }${facts})`;
   };
   const message = q(rule.message);
   const firedCheck =
@@ -740,19 +774,34 @@ function ruleTestBlock(rule, n, { solo = true, first = true } = {}) {
   return `
   it(${q(`跨字段规则：${rule.message}`)}, () => {
     const base = to${n.entity}Draft(${cat});
-    const fired = ${make(hit, '')};
+    const fired = ${make(hit, violate)};
     ${firedCheck}
 ${
   miss === null
     ? ''
     : `    // 边界值本身不该触发这条
-    const boundary = ${make(miss, '')};
+    const boundary = ${make(miss, violate)};
 ${boundaryCheck}
 `
-}    const filled = ${make(hit, '补一句说明')};
+}    const filled = ${make(hit, satisfy)};
 ${filledCheck}
   });
 `;
+}
+
+/** 生成单测时用：require 是数字 / 日期时要给「刚好违规」和「刚好合规」两个值 */
+function ruleRequireValue(rule, mode) {
+  if (rule.requireType === 'text' || rule.requireType === 'textarea')
+    return mode === 'violate' ? '' : '补一句说明';
+  if (rule.requireType === 'number') {
+    if (mode === 'violate') {
+      return rule.min !== undefined ? String(rule.min - 1) : String(rule.max + 1);
+    }
+    return String(rule.min ?? rule.max);
+  }
+  // 日期：ISO 字符串比大小，给一个一定早于 min / 晚于 max 的日子
+  if (mode === 'violate') return rule.min !== undefined ? '1999-01-01' : '2999-12-31';
+  return rule.min ?? rule.max;
 }
 
 function ruleSafeValue(when, fields) {
@@ -2064,10 +2113,33 @@ export type ${entity}RelatedFacts = Partial<Record<${n.ruleRelations
   // 跨字段规则：spec.rules 一条一句；错误挂到「被要求填」的字段上，弹层直接显示在它下面
   for (const rule of n.rules ?? []) {
     lines.push(`  // ${rule.message}`);
+    const condition = ruleConditionTs(rule.when, fields);
+    if (rule.requireType === 'text' || rule.requireType === 'textarea') {
+      lines.push(
+        `  if (!errors.${rule.require} && draft.${rule.require}.trim() === '' && ${condition}) {`,
+      );
+      lines.push(`    errors.${rule.require} = ${q(rule.message)};`);
+      lines.push('  }');
+      continue;
+    }
+    // 数字 / 日期：条件成立时不能为空，也不能掉出区间（日期按字符串比，ISO 写法天然有序）
+    const checks = [];
+    if (rule.min !== undefined)
+      checks.push(
+        rule.requireType === 'number'
+          ? `Number(${rule.require}) < ${rule.min}`
+          : `${rule.require} < ${q(rule.min)}`,
+      );
+    if (rule.max !== undefined)
+      checks.push(
+        rule.requireType === 'number'
+          ? `Number(${rule.require}) > ${rule.max}`
+          : `${rule.require} > ${q(rule.max)}`,
+      );
+    lines.push(`  if (!errors.${rule.require} && (${condition})) {`);
     lines.push(
-      `  if (!errors.${rule.require} && draft.${rule.require}.trim() === '' && ${ruleConditionTs(rule.when, fields)}) {`,
+      `    if (${rule.require} === '' || ${checks.join(' || ')}) errors.${rule.require} = ${q(rule.message)};`,
     );
-    lines.push(`    errors.${rule.require} = ${q(rule.message)};`);
     lines.push('  }');
   }
   lines.push('  return errors;');

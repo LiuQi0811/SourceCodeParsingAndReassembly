@@ -622,6 +622,28 @@ describe('工单中心领域：表单校验', () => {
     );
     expect(filled.note).not.toBe('战略客户的工单要写清楚交付风险');
   });
+
+  it('跨字段规则：P0 工单至少排 3 小时', () => {
+    const base = toTicketDraft(TICKET_CATALOG[0]);
+    const fired = validateTicketDraft({ ...base, priority: 'p0', hours: '2' });
+    expect(fired.hours).toBe('P0 工单至少排 3 小时');
+    // 边界值本身不该触发这条
+    const boundary = validateTicketDraft({ ...base, priority: 'p1', hours: '2' });
+    expect(boundary.hours).toBeUndefined();
+    const filled = validateTicketDraft({ ...base, priority: 'p0', hours: '3' });
+    expect(filled.hours).toBeUndefined();
+  });
+
+  it('跨字段规则：已完成的工单截止日期不能晚于 2026-12-20', () => {
+    const base = toTicketDraft(TICKET_CATALOG[0]);
+    const fired = validateTicketDraft({ ...base, status: 'done', dueAt: '2999-12-31' });
+    expect(fired.dueAt).toBe('已完成的工单截止日期不能晚于 2026-12-20');
+    // 边界值本身不该触发这条
+    const boundary = validateTicketDraft({ ...base, status: 'open', dueAt: '2999-12-31' });
+    expect(boundary.dueAt).toBeUndefined();
+    const filled = validateTicketDraft({ ...base, status: 'done', dueAt: '2026-12-20' });
+    expect(filled.dueAt).toBeUndefined();
+  });
 });
 
 describe('工单中心数据源：接口回包映射', () => {

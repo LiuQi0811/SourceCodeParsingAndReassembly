@@ -210,5 +210,19 @@ export default {
       require: 'note',
       message: '战略客户的工单要写清楚交付风险',
     },
+    // 数字字段也能当 require：条件成立时它必须落在区间里
+    {
+      when: { field: 'priority', eq: 'p0' },
+      require: 'hours',
+      min: 3,
+      message: 'P0 工单至少排 3 小时',
+    },
+    // 日期同理：ISO 字符串比大小，max 就是「不能晚于这一天」
+    {
+      when: { field: 'status', eq: 'done' },
+      require: 'dueAt',
+      max: '2026-12-20',
+      message: '已完成的工单截止日期不能晚于 2026-12-20',
+    },
   ],
 };

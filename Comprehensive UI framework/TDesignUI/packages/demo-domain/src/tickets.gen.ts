@@ -1184,6 +1184,15 @@ export function validateTicketDraft(
   if (!errors.note && draft.note.trim() === '' && related.customerId?.['level'] === 'strategic') {
     errors.note = '战略客户的工单要写清楚交付风险';
   }
+  // P0 工单至少排 3 小时
+  if (!errors.hours && draft.priority === 'p0') {
+    if (hours === '' || Number(hours) < 3) errors.hours = 'P0 工单至少排 3 小时';
+  }
+  // 已完成的工单截止日期不能晚于 2026-12-20
+  if (!errors.dueAt && draft.status === 'done') {
+    if (dueAt === '' || dueAt > '2026-12-20')
+      errors.dueAt = '已完成的工单截止日期不能晚于 2026-12-20';
+  }
   return errors;
 }
 
