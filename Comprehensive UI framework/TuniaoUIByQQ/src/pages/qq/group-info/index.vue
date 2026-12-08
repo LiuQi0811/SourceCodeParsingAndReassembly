@@ -104,6 +104,12 @@
 	const todoOnlyMe = computed(
 		() => groupTodosOf(convId.value).filter((t) => t.assigneeId === 'me' && todoWaitsOnlyMe(t)).length
 	)
+	/** 投票里只差我一票的个数：和待办同一套优先级，先于「今天截止」 */
+	const voteOnlyMe = computed(
+		() =>
+			groupVotesOf(convId.value).filter((v) => !v.closed && v.assigneeId === 'me' && voteWaitsOnlyMe(v))
+				.length
+	)
 	/** 顶部汇总条：同一套口径里真正需要动手的几件事（待办 / 投票 / 相册 / 签到），最多四条，放不下可横滑 */
 	type AlertChip = { key: string; kind: 'late' | 'today' | 'onlyme'; text: string; go: () => void }
 	const alertChips = computed<AlertChip[]>(() => {
@@ -138,6 +144,13 @@
 				kind: 'late',
 				text: `投票 ${voteLate.value} 个过点`,
 				go: () => goGroupVote(convId.value, 'late')
+			})
+		} else if (voteOnlyMe.value) {
+			chips.push({
+				key: 'vote-onlyme',
+				kind: 'onlyme',
+				text: `投票 ${voteOnlyMe.value} 个只差你`,
+				go: () => goGroupVote(convId.value, 'onlyme')
 			})
 		} else if (voteToday.value) {
 			chips.push({

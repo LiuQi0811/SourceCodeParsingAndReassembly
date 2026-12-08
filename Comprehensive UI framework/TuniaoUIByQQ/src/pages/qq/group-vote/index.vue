@@ -47,7 +47,7 @@
 	const votes = computed(() => groupVotesOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
-	const tab = ref<'active' | 'closed' | 'assigned' | 'late' | 'today'>('active')
+	const tab = ref<'active' | 'closed' | 'assigned' | 'late' | 'today' | 'onlyme'>('active')
 
 	const createShow = ref(false)
 	const endTarget = ref<QQGroupVote | null>(null)
@@ -64,7 +64,7 @@
 		if (!ensureGroup()) return
 		// 群信息页提示条带 tab 进来，直接停在「已超时 / 今天截止」那一档
 		const want = options?.tab
-		if (want === 'late' || want === 'today' || want === 'closed' || want === 'assigned') {
+		if (want === 'late' || want === 'today' || want === 'closed' || want === 'assigned' || want === 'onlyme') {
 			tab.value = want
 		}
 		if (options?.open) {
@@ -88,6 +88,10 @@
 	const todayVotes = computed(() =>
 		activeVotes.value.filter((v) => !isOverdue(v.deadline) && dueToday(v.deadline))
 	)
+	/** 我负责、别人都投了、只剩我这一票：和群信息那枚橙标同一套判定 */
+	const onlyMeVotes = computed(() =>
+		activeVotes.value.filter((v) => v.assigneeId === 'me' && voteWaitsOnlyMe(v))
+	)
 	// 「我负责的」只有接手过投票才出现，避免空标签；超时 / 今天截止只在有货时出现
 	// 和群待办同一套收放：「进行中」有货才站，全结束了就让位给「已结束」；其余 0 件不占位
 	const tabs = computed(() => {
@@ -97,6 +101,7 @@
 			...(active || !closed ? [{ key: 'active', label: '进行中' }] : []),
 			...(lateVotes.value.length ? [{ key: 'late', label: '已超时' }] : []),
 			...(todayVotes.value.length ? [{ key: 'today', label: '今天截止' }] : []),
+			...(onlyMeVotes.value.length ? [{ key: 'onlyme', label: '只差你' }] : []),
 			...(closed ? [{ key: 'closed', label: '已结束' }] : []),
 			...(assignedVotes.value.length ? [{ key: 'assigned', label: '我负责的' }] : []),
 		]
@@ -104,9 +109,12 @@
 
 	// 当前档位被清空（比如最后一个进行中投票结束）就自动挪回一个还在的档
 	// immediate：进来时就可能没有「进行中」（全结束了 / 从群信息带 tab 进来落到空档）
+	// 同时盯 tab：onLoad 是晚于 setup 的现实，URL 带一个已经被清空的档（比如只差你投完了）
+	// 时只 watch(tabs) 不会重算，会停在一条空列表上
 	watch(
-		tabs,
-		(list) => {
+		[tabs, tab],
+		() => {
+			const list = tabs.value
 			if (list.some((t) => t.key === tab.value)) return
 			tab.value = (list[0]?.key || 'active') as typeof tab.value
 		},
@@ -115,12 +123,14 @@
 	const countOf = (key: string) => {
 		if (key === 'late') return lateVotes.value.length
 		if (key === 'today') return todayVotes.value.length
+		if (key === 'onlyme') return onlyMeVotes.value.length
 		if (key === 'assigned') return assignedVotes.value.length
 		return key === 'active' ? activeVotes.value.length : closedVotes.value.length
 	}
 	const shown = computed(() => {
 		if (tab.value === 'late') return lateVotes.value
 		if (tab.value === 'today') return todayVotes.value
+		if (tab.value === 'onlyme') return onlyMeVotes.value
 		if (tab.value === 'assigned') return assignedVotes.value
 		return tab.value === 'active' ? activeVotes.value : closedVotes.value
 	})
@@ -158,8 +168,9 @@
 	const votedAllOf = (vote: QQGroupVote) => pendingCountOf(vote) === 0
 	/** 卡片行尾的参与入口：只差我时直接点我；全员投完改口；否则报还差几人 */
 	const partLabelOf = (vote: QQGroupVote) =>
+		// 只差我这一票时票数已经被群人数封顶，「128 / 128 · 只差你」自相矛盾，直接报人数
 		voteWaitsOnlyMe(vote)
-			? `已投 ${votedCountOf(vote)} / ${baseOf(vote)} · 只差你`
+			? `${Math.max(0, baseOf(vote) - 1)} 人已投 · 只差你`
 			: votedAllOf(vote)
 				? `全员已投 ${votedCountOf(vote)} 人`
 				: `已投 ${votedCountOf(vote)} / ${baseOf(vote)} · 还差 ${pendingCountOf(vote)} 人`
@@ -621,6 +632,7 @@
 					'vote-tab--active': tab === item.key,
 					'vote-tab--late': item.key === 'late',
 					'vote-tab--today': item.key === 'today',
+					'vote-tab--onlyme': item.key === 'onlyme',
 				}"
 				@tap="selectTab(item.key)"
 			>
@@ -740,7 +752,13 @@
 			v-else
 			icon="comment"
 			:title="
-				tab === 'active' ? '还没有进行中的投票' : tab === 'closed' ? '还没有已结束的投票' : '还没有你负责的投票'
+				tab === 'active'
+					? '还没有进行中的投票'
+					: tab === 'closed'
+						? '还没有已结束的投票'
+						: tab === 'onlyme'
+							? '没有只差你一票的投票'
+							: '还没有你负责的投票'
 			"
 			sub="发起一个投票，听听大家的想法，也能在参与情况里指派负责人"
 			action-text="发起投票"
@@ -1067,10 +1085,13 @@
 
 	.vote-tab {
 		display: flex;
+		/* 五枚胶囊挤到 375 时会被 flex 压缩把「进行中」折成两行，这里钉住内容宽 */
+		flex: none;
 		align-items: center;
 		height: 29px;
 		padding: 0 12px;
 		border-radius: 14.5px;
+		white-space: nowrap;
 		background-color: var(--qq-card);
 	}
 
@@ -1131,6 +1152,19 @@
 
 	.vote-tab--today.vote-tab--active {
 		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.vote-tab--onlyme .vote-tab__text,
+	.vote-tab--onlyme .vote-tab__count {
+		color: #ff8f1a;
+	}
+
+	.vote-tab--onlyme .vote-tab__count {
+		background-color: rgba(255, 143, 26, 0.14);
+	}
+
+	.vote-tab--onlyme.vote-tab--active {
+		background-color: rgba(255, 143, 26, 0.12);
 	}
 
 	.vote-list {
