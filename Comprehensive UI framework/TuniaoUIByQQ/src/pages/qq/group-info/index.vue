@@ -160,23 +160,28 @@
 				go: () => goGroupVote(convId.value, 'today')
 			})
 		}
-		// 相册也进汇总：和格子同一口径，过点优先，点进去直接停在那一档
-		if (albumLate.value || albumToday.value) {
-			chips.push(
-				albumLate.value
-					? {
-							key: 'album-late',
-							kind: 'late',
-							text: `相册 ${albumLate.value} 本过点`,
-							go: () => goGroupAlbum(convId.value, 'late'),
-					  }
-					: {
-							key: 'album-today',
-							kind: 'today',
-							text: `相册 ${albumToday.value} 本今天截止`,
-							go: () => goGroupAlbum(convId.value, 'today'),
-					  }
-			)
+		// 相册也进汇总：和格子同一口径，过点优先、其次只差我这一张，最后才是今天截止
+		if (albumLate.value) {
+			chips.push({
+				key: 'album-late',
+				kind: 'late',
+				text: `相册 ${albumLate.value} 本过点`,
+				go: () => goGroupAlbum(convId.value, 'late')
+			})
+		} else if (albumOnlyMe.value) {
+			chips.push({
+				key: 'album-onlyme',
+				kind: 'onlyme',
+				text: `相册 ${albumOnlyMe.value} 本只差你`,
+				go: () => goGroupAlbum(convId.value, 'onlyme')
+			})
+		} else if (albumToday.value) {
+			chips.push({
+				key: 'album-today',
+				kind: 'today',
+				text: `相册 ${albumToday.value} 本今天截止`,
+				go: () => goGroupAlbum(convId.value, 'today')
+			})
 		}
 		if (!checkin.value.checked) {
 			chips.push({ key: 'checkin', kind: 'today', text: '今天还没签', go: onCheckin })
@@ -231,6 +236,10 @@
 			groupAlbumsOf(convId.value).filter(
 				(a) => !!a.due && isOverdue(a.due) && !albumAllUploaded(a)
 			).length
+	)
+	/** 相册里只差我一张的：页头胶囊先于「今天截止」说这件事 */
+	const albumOnlyMe = computed(
+		() => groupAlbumsOf(convId.value).filter((a) => a.assigneeId === 'me' && albumWaitsOnlyMe(a)).length
 	)
 	const albumToday = computed(
 		() =>

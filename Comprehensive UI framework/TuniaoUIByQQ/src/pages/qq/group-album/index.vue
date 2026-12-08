@@ -85,7 +85,13 @@
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
 		const filter = options?.filter
-		if (filter === 'late' || filter === 'today' || filter === 'mine' || filter === 'all') {
+		if (
+			filter === 'late' ||
+			filter === 'today' ||
+			filter === 'mine' ||
+			filter === 'all' ||
+			filter === 'onlyme'
+		) {
 			albumFilter.value = filter
 		}
 		if (options?.open) activeId.value = options.open
@@ -258,12 +264,17 @@
 			(a) => !!a.due && !isOverdue(a.due) && dueToday(a.due) && !albumAllUploaded(a)
 		)
 	)
-	type AlbumFilter = 'all' | 'mine' | 'late' | 'today'
+	/** 我负责、别人都传了、只差我这一张：和群信息那枚橙标、页头胶囊同一套判定 */
+	const onlyMeAlbums = computed(() =>
+		albums.value.filter((a) => a.assigneeId === 'me' && albumWaitsOnlyMe(a))
+	)
+	type AlbumFilter = 'all' | 'mine' | 'late' | 'today' | 'onlyme'
 	const albumFilter = ref<AlbumFilter>('all')
 	const visibleAlbums = computed(() => {
 		if (albumFilter.value === 'mine') return mineAlbums.value
 		if (albumFilter.value === 'late') return lateAlbums.value
 		if (albumFilter.value === 'today') return todayAlbums.value
+		if (albumFilter.value === 'onlyme') return onlyMeAlbums.value
 		return albums.value
 	})
 	function selectAlbumFilter(key: AlbumFilter) {
@@ -494,7 +505,7 @@
 		</view>
 
 		<view
-			v-if="mineAlbums.length || lateAlbums.length || todayAlbums.length"
+			v-if="mineAlbums.length || lateAlbums.length || todayAlbums.length || onlyMeAlbums.length"
 			class="album-filter"
 		>
 			<view
@@ -527,6 +538,14 @@
 				@tap="selectAlbumFilter('today')"
 			>
 				<text class="album-filter__text">今天截止 {{ todayAlbums.length }}</text>
+			</view>
+			<view
+				v-if="onlyMeAlbums.length"
+				class="album-filter__item album-filter__item--onlyme"
+				:class="{ 'album-filter__item--on': albumFilter === 'onlyme' }"
+				@tap="selectAlbumFilter('onlyme')"
+			>
+				<text class="album-filter__text">只差你 {{ onlyMeAlbums.length }}</text>
 			</view>
 		</view>
 
@@ -1001,6 +1020,14 @@
 		background-color: rgba(255, 141, 26, 0.12);
 	}
 
+	.album-filter__item--onlyme .album-filter__text {
+		color: #ff8f1a;
+	}
+
+	.album-filter__item--onlyme.album-filter__item--on {
+		background-color: rgba(255, 143, 26, 0.12);
+	}
+
 	.album-filter__text {
 		font-size: 11px;
 		color: var(--qq-text-3);
@@ -1019,6 +1046,10 @@
 
 	.album-filter__item--today.album-filter__item--on .album-filter__text {
 		color: #ff8d1a;
+	}
+
+	.album-filter__item--onlyme.album-filter__item--on .album-filter__text {
+		color: #ff8f1a;
 	}
 
 	.album-card__owner {
