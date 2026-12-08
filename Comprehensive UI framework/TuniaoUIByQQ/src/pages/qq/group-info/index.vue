@@ -21,6 +21,10 @@
 		remindTodoPendingCount,
 		remindAlbumPendingCount,
 		albumAllUploaded,
+		albumWaitsOnlyMe,
+		todoWaitsOnlyMe,
+		voteWaitsOnlyMe,
+		checkinWaitsOnlyMe,
 		todoAllDone,
 		removeConversation,
 	} from '@/qq/store'
@@ -452,6 +456,22 @@
 		)
 	})
 
+	/** 我负责的件里缺口只剩自己的有几件：卡头在「你负责 N 项」旁点一句 */
+	const myOnlyMeCount = computed(() => {
+		const todos = groupTodosOf(convId.value).filter(
+			(t) => t.assigneeId === 'me' && !t.joined && todoWaitsOnlyMe(t)
+		).length
+		const votes = groupVotesOf(convId.value).filter(
+			(v) => !v.closed && v.assigneeId === 'me' && voteWaitsOnlyMe(v)
+		).length
+		const albums = groupAlbumsOf(convId.value).filter(
+			(a) => a.assigneeId === 'me' && albumWaitsOnlyMe(a)
+		).length
+		const checkin =
+			groupCheckinOf(convId.value).assigneeId === 'me' && checkinWaitsOnlyMe(convId.value) ? 1 : 0
+		return todos + votes + albums + checkin
+	})
+
 	function onTodo() {
 		goGroupTodo(convId.value)
 	}
@@ -749,6 +769,10 @@
 				>
 					<text v-if="myNudgeCount" class="group-card__overdue">{{ myNudgeCount }} 项待催</text>
 					<text v-else-if="myOverdueCount" class="group-card__overdue">{{ myOverdueCount }} 项超时</text>
+					<!-- 待催 / 超时已经占了红标位，就别再挤一枚橙标 -->
+					<text v-else-if="myOnlyMeCount" class="group-card__onlyme"
+						>{{ myOnlyMeCount }} 项只差你</text
+					>
 					<view class="group-card__hint group-card__hint--mine">
 						<text>你负责 {{ myOwnerCount }} 项</text>
 						<tn-icon name="right" size="10px" color="#32c48d" />
@@ -1012,6 +1036,16 @@
 		color: #fa5151;
 	}
 
+	.group-card__onlyme {
+		flex: none;
+		padding: 1px 5px;
+		border-radius: 4px;
+		font-size: 9.5px;
+		font-weight: 600;
+		color: #ff8f1a;
+		background-color: rgba(255, 143, 26, 0.12);
+	}
+
 	.group-card__hint {
 		margin-left: auto;
 		font-size: 10.5px;
@@ -1021,6 +1055,8 @@
 	.group-card__hint--mine {
 		display: flex;
 		align-items: center;
+		flex: none;
+		white-space: nowrap;
 		gap: 1px;
 		font-weight: 600;
 		color: #32c48d;
