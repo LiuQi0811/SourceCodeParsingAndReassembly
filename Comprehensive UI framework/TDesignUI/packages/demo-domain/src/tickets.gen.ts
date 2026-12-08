@@ -1117,10 +1117,13 @@ export function createEmptyTicketDraft(): TicketDraft {
  */
 
 /**
- * 跨实体规则要看的关联记录字段：key 是关联字段名，value 是那条记录上的那几列。
- * 由弹层在保存前取回来（取不到就空着，这条规则本地不判，服务端仍会拦）。
+ * 跨实体规则要看的关联记录字段：key 是关联字段名，value 是「记录编号 → 那条记录上的那几列」。
+ * 单选关联里只会有选中的那一份；多选关联里是选中的每一份（取不到的那条不在里面）。
+ * 由弹层在保存前取回来（一条都取不回来这条规则本地不判，服务端仍会拦）。
  */
-export type TicketRelatedFacts = Partial<Record<'customerId', Record<string, string>>>;
+export type TicketRelatedFacts = Partial<
+  Record<'customerId' | 'ccCustomerIds', Record<string, Record<string, string>>>
+>;
 
 export function validateTicketDraft(
   draft: TicketDraft,
@@ -1181,8 +1184,29 @@ export function validateTicketDraft(
     errors.note = 'P0 工单或工时超过 12 小时，要写清楚处理备注';
   }
   // 战略客户的工单要写清楚交付风险
-  if (!errors.note && draft.note.trim() === '' && related.customerId?.['level'] === 'strategic') {
+  if (
+    !errors.note &&
+    draft.note.trim() === '' &&
+    related.customerId?.[draft.customerId]?.['level'] === 'strategic'
+  ) {
     errors.note = '战略客户的工单要写清楚交付风险';
+  }
+  // 抄送了战略客户，要写清楚对客户的交代
+  if (
+    !errors.note &&
+    draft.note.trim() === '' &&
+    Object.values(related.ccCustomerIds ?? {}).some((item) => item?.['level'] === 'strategic')
+  ) {
+    errors.note = '抄送了战略客户，要写清楚对客户的交代';
+  }
+  // 抄送的客户全是战略客户，截止日期不能晚于 2026-12-15
+  if (
+    !errors.dueAt &&
+    Object.values(related.ccCustomerIds ?? {}).length > 0 &&
+    Object.values(related.ccCustomerIds ?? {}).every((item) => item?.['level'] === 'strategic')
+  ) {
+    if (dueAt === '' || dueAt > '2026-12-15')
+      errors.dueAt = '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15';
   }
   // P0 工单至少排 3 小时
   if (!errors.hours && draft.priority === 'p0') {

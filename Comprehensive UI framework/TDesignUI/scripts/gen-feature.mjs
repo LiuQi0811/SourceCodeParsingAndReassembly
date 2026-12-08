@@ -474,8 +474,14 @@ function normalize(spec) {
       if (!relation) throw new Error(`${where} 的 when.via 不存在：${when.via}`);
       if (relation.type !== 'relation')
         throw new Error(`${where} 的 when.via 只能是关联字段：${when.via}`);
-      if (relation.multiple)
-        throw new Error(`${where} 的 when.via 不支持多选关联字段（「任一」还是「全部」还没定）`);
+      // 多选关联：抄送好几位客户时得说清「任一命中」还是「全部命中」，单选字段写 match 没意义
+      if (relation.multiple) {
+        if (when.match !== undefined && !['any', 'all'].includes(when.match))
+          throw new Error(`${where} 的 when.match 只能是 any 或 all：${when.match}`);
+        when.match = when.match ?? 'any';
+      } else if (when.match !== undefined) {
+        throw new Error(`${where} 的 when.match 只能写在多选关联上：${when.via}`);
+      }
       if (typeof when.field !== 'string' || when.field === '')
         throw new Error(`${where} 的 when.via 要配 field（关联记录上的字段 key）`);
       const target = relation.related.targetFields.find((item) => item.key === when.field);
@@ -518,6 +524,8 @@ function normalize(spec) {
         value,
         targetType: target.type,
         targetOptions: target.options,
+        multiple: Boolean(relation.multiple),
+        match: relation.multiple ? when.match : undefined,
       };
     }
     const source = fields.find((field) => field.key === when.field);
@@ -602,7 +610,12 @@ function normalize(spec) {
       const relation = fields.find((field) => field.key === leaf.via);
       let entry = ruleRelations.find((item) => item.key === leaf.via);
       if (!entry) {
-        entry = { key: leaf.via, getFn: relation.related.getFn, fields: [] };
+        entry = {
+          key: leaf.via,
+          getFn: relation.related.getFn,
+          multiple: Boolean(relation.multiple),
+          fields: [],
+        };
         ruleRelations.push(entry);
       }
       if (!entry.fields.includes(leaf.field)) entry.fields.push(leaf.field);
@@ -640,6 +653,25 @@ function normalize(spec) {
 
 const THEME_UNION = `'default' | 'primary' | 'success' | 'warning' | 'danger'`;
 
+/** 跨实体叶子：`expr` 是「这条关联记录的字段表」表达式（单选直接取，多选在 some/every 里取） */
+function viaLeafTs(leaf, expr) {
+  const access = `${expr}?.[${q(leaf.field)}]`;
+  const text = `(${access} ?? '')`;
+  const { op, value } = leaf;
+  if (op === 'in') return `${JSON.stringify(value)}.includes(${access} ?? '')`;
+  if (op === 'eq') {
+    if (leaf.targetType === 'number') return `${text} !== '' && Number(${access}) === ${value}`;
+    if (leaf.targetType === 'enum') return `${access} === ${q(value)}`;
+    return `${text}.trim() === ${q(value)}`;
+  }
+  if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+    const symbol = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[op];
+    return `${text} !== '' && Number(${access}) ${symbol} ${value}`;
+  }
+  if (op === 'notEmpty') return `${text}.trim() !== ''`;
+  return `${text}.trim() === ''`;
+}
+
 /** 跨字段规则：把 spec 的 when 翻成一句 TS 条件（数字字段先挡空串，别把 '' 当 0） */
 function ruleConditionTs(when, fields) {
   if (when.kind === 'all' || when.kind === 'any') {
@@ -648,21 +680,15 @@ function ruleConditionTs(when, fields) {
   }
   // 跨实体：条件看的是关联记录上的那一列，值由弹层取回来放在 related 里
   if (when.via) {
-    const fact = `related.${when.via}?.[${q(when.field)}]`;
-    const text = `(${fact} ?? '')`;
-    const { op, value } = when;
-    if (op === 'in') return `${JSON.stringify(value)}.includes(${fact} ?? '')`;
-    if (op === 'eq') {
-      if (when.targetType === 'number') return `${text} !== '' && Number(${fact}) === ${value}`;
-      if (when.targetType === 'enum') return `${fact} === ${q(value)}`;
-      return `${text}.trim() === ${q(value)}`;
+    if (when.multiple) {
+      // 多选关联：facts 里是「记录编号 → 那几列」；一个都没取回来时 any 不成立、all 也不成立
+      const values = `Object.values(related.${when.via} ?? {})`;
+      const inner = viaLeafTs(when, 'item');
+      return when.match === 'all'
+        ? `${values}.length > 0 && ${values}.every((item) => ${inner})`
+        : `${values}.some((item) => ${inner})`;
     }
-    if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
-      const symbol = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[op];
-      return `${text} !== '' && Number(${fact}) ${symbol} ${value}`;
-    }
-    if (op === 'notEmpty') return `${text}.trim() !== ''`;
-    return `${text}.trim() === ''`;
+    return viaLeafTs(when, `related.${when.via}?.[draft.${when.via}]`);
   }
   const field = fields.find((item) => item.key === when.field);
   const key = `draft.${when.field}`;
@@ -708,14 +734,26 @@ function rulePatch(when, fields, mode) {
     return mergeRulePatches(items);
   }
   if (when.via) {
-    // 关联记录编号随便挑一个：facts 是本次测试给的，不需要库里真有这条
+    // 关联记录编号随便挑几个：facts 是本次测试给的，不需要库里真有这些记录
     const relation = fields.find((item) => item.key === when.via);
-    const id = `${relation.related.idPrefix}9001`;
-    const fact = mode === 'hit' ? ruleViolationValue(when) : ruleSafeValue(when, fields);
-    if (fact === null) return null;
+    const prefix = relation.related.idPrefix;
+    const ids = when.multiple ? [`${prefix}9001`, `${prefix}9002`] : [`${prefix}9001`];
+    const hit = ruleViolationValue(when);
+    const safe = ruleSafeValue(when, fields);
+    if (safe === null) return null;
+    // 单选一份记录就够；多选里 any 只让第一条命中、all 要每一份都命中，
+    // 所以「条件不成立」那组反而得留一条命中，才证明 all 真的在逐条判
+    const perRecord = ids.map((id, index) => {
+      let fact = mode === 'hit' ? hit : safe;
+      if (when.multiple) {
+        if (when.match === 'all') fact = mode === 'miss' && index > 0 ? safe : hit;
+        else fact = mode === 'hit' && index === 0 ? hit : safe;
+      }
+      return [id, { [when.field]: String(fact) }];
+    });
     return {
-      draft: { [when.via]: id },
-      facts: { [when.via]: { [when.field]: String(fact) } },
+      draft: { [when.via]: ids.join(',') },
+      facts: { [when.via]: Object.fromEntries(perRecord) },
     };
   }
   const value = mode === 'hit' ? ruleViolationValue(when) : ruleSafeValue(when, fields);
@@ -2010,12 +2048,13 @@ function domainSource(n) {
   const relatedType = n.ruleRelations?.length
     ? `
 /**
- * 跨实体规则要看的关联记录字段：key 是关联字段名，value 是那条记录上的那几列。
- * 由弹层在保存前取回来（取不到就空着，这条规则本地不判，服务端仍会拦）。
+ * 跨实体规则要看的关联记录字段：key 是关联字段名，value 是「记录编号 → 那条记录上的那几列」。
+ * 单选关联里只会有选中的那一份；多选关联里是选中的每一份（取不到的那条不在里面）。
+ * 由弹层在保存前取回来（一条都取不回来这条规则本地不判，服务端仍会拦）。
  */
-export type ${entity}RelatedFacts = Partial<Record<${n.ruleRelations
-        .map((item) => q(item.key))
-        .join(' | ')}, Record<string, string>>>;
+export type ${entity}RelatedFacts = Partial<
+  Record<${n.ruleRelations.map((item) => q(item.key)).join(' | ')}, Record<string, Record<string, string>>>
+>;
 `
     : '';
   const relatedParam = n.ruleRelations?.length ? `related: ${entity}RelatedFacts = {}` : '';
@@ -5209,7 +5248,7 @@ function ruleRelationTable(n) {
   return (n.ruleRelations ?? [])
     .map(
       (item) =>
-        `  { key: ${q(item.key)}, get: ${item.getFn}, fields: [${item.fields
+        `  { key: ${q(item.key)}, multiple: ${Boolean(item.multiple)}, get: ${item.getFn}, fields: [${item.fields
           .map((field) => q(field))
           .join(', ')}] },`,
     )
@@ -5236,26 +5275,45 @@ ${ruleRelationTable(n)}
 const ruleFactsCache = new Map<string, Record<string, string>>();
 let ruleFactsSeq = 0;
 
+// 取一条记录上规则要看的那几列；失败就返回 undefined，调用方跳过这条规则（宁可漏报不误报）
+async function loadRuleRecord(
+  key: string,
+  id: string,
+  get: (id: string) => Promise<unknown>,
+  fields: readonly string[],
+): Promise<Record<string, string> | undefined> {
+  const cacheKey = key + ':' + id;
+  const cached = ruleFactsCache.get(cacheKey);
+  if (cached) return cached;
+  try {
+    const row = await get(id);
+    if (!row) return undefined;
+    const source = row as unknown as Record<string, unknown>;
+    const entry: Record<string, string> = {};
+    for (const field of fields) entry[field] = String(source[field] ?? '');
+    ruleFactsCache.set(cacheKey, entry);
+    return entry;
+  } catch {
+    return undefined;
+  }
+}
+
 async function resolveRuleFacts(value: ${entity}Draft): Promise<${entity}RelatedFacts> {
   const facts: ${entity}RelatedFacts = {};
   for (const relation of RULE_RELATIONS) {
-    const id = String(value[relation.key] ?? '');
-    if (id === '') continue;
-    const cacheKey = relation.key + ':' + id;
-    let entry = ruleFactsCache.get(cacheKey);
-    if (!entry) {
-      try {
-        const row = await relation.get(id);
-        if (!row) continue;
-        const source = row as unknown as Record<string, unknown>;
-        entry = {};
-        for (const field of relation.fields) entry[field] = String(source[field] ?? '');
-        ruleFactsCache.set(cacheKey, entry);
-      } catch {
-        continue;
-      }
+    const raw = String(value[relation.key] ?? '').trim();
+    if (raw === '') continue;
+    // 单选就是那一份；多选是逗号分隔的编号串，逐个取回来拼成「编号 → 那几列」
+    const ids = relation.multiple
+      ? raw.split(',').map((id) => id.trim()).filter((id) => id !== '')
+      : [raw];
+    const selected: Record<string, Record<string, string>> = {};
+    for (const id of ids) {
+      const entry = await loadRuleRecord(relation.key, id, relation.get, relation.fields);
+      if (entry) selected[id] = entry;
     }
-    facts[relation.key] = entry;
+    if (Object.keys(selected).length === 0) continue;
+    facts[relation.key] = selected;
   }
   return facts;
 }
@@ -5282,26 +5340,45 @@ ${ruleRelationTable(n)}
   const ruleFactsCache = useRef(new Map<string, Record<string, string>>());
   const ruleFactsSeq = useRef(0);
 
+  // 取一条记录上规则要看的那几列；失败就返回 undefined，调用方跳过这条规则（宁可漏报不误报）
+  const loadRuleRecord = async (
+    key: string,
+    id: string,
+    get: (id: string) => Promise<unknown>,
+    fields: readonly string[],
+  ): Promise<Record<string, string> | undefined> => {
+    const cacheKey = key + ':' + id;
+    const cached = ruleFactsCache.current.get(cacheKey);
+    if (cached) return cached;
+    try {
+      const row = await get(id);
+      if (!row) return undefined;
+      const source = row as unknown as Record<string, unknown>;
+      const entry: Record<string, string> = {};
+      for (const field of fields) entry[field] = String(source[field] ?? '');
+      ruleFactsCache.current.set(cacheKey, entry);
+      return entry;
+    } catch {
+      return undefined;
+    }
+  };
+
   const resolveRuleFacts = async (value: ${entity}Draft): Promise<${entity}RelatedFacts> => {
     const facts: ${entity}RelatedFacts = {};
     for (const relation of RULE_RELATIONS) {
-      const id = String(value[relation.key] ?? '');
-      if (id === '') continue;
-      const cacheKey = relation.key + ':' + id;
-      let entry = ruleFactsCache.current.get(cacheKey);
-      if (!entry) {
-        try {
-          const row = await relation.get(id);
-          if (!row) continue;
-          const source = row as unknown as Record<string, unknown>;
-          entry = {};
-          for (const field of relation.fields) entry[field] = String(source[field] ?? '');
-          ruleFactsCache.current.set(cacheKey, entry);
-        } catch {
-          continue;
-        }
+      const raw = String(value[relation.key] ?? '').trim();
+      if (raw === '') continue;
+      // 单选就是那一份；多选是逗号分隔的编号串，逐个取回来拼成「编号 → 那几列」
+      const ids = relation.multiple
+        ? raw.split(',').map((id) => id.trim()).filter((id) => id !== '')
+        : [raw];
+      const selected: Record<string, Record<string, string>> = {};
+      for (const id of ids) {
+        const entry = await loadRuleRecord(relation.key, id, relation.get, relation.fields);
+        if (entry) selected[id] = entry;
       }
-      facts[relation.key] = entry;
+      if (Object.keys(selected).length === 0) continue;
+      facts[relation.key] = selected;
     }
     return facts;
   };

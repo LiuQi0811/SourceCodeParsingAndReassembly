@@ -139,30 +139,55 @@ export function TicketFormDialog({
 
   // 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
   // 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
-  const RULE_RELATIONS = [{ key: 'customerId', get: getCustomer, fields: ['level'] }] as const;
+  const RULE_RELATIONS = [
+    { key: 'customerId', multiple: false, get: getCustomer, fields: ['level'] },
+    { key: 'ccCustomerIds', multiple: true, get: getCustomer, fields: ['level'] },
+  ] as const;
   const ruleFactsCache = useRef(new Map<string, Record<string, string>>());
   const ruleFactsSeq = useRef(0);
+
+  // 取一条记录上规则要看的那几列；失败就返回 undefined，调用方跳过这条规则（宁可漏报不误报）
+  const loadRuleRecord = async (
+    key: string,
+    id: string,
+    get: (id: string) => Promise<unknown>,
+    fields: readonly string[],
+  ): Promise<Record<string, string> | undefined> => {
+    const cacheKey = key + ':' + id;
+    const cached = ruleFactsCache.current.get(cacheKey);
+    if (cached) return cached;
+    try {
+      const row = await get(id);
+      if (!row) return undefined;
+      const source = row as unknown as Record<string, unknown>;
+      const entry: Record<string, string> = {};
+      for (const field of fields) entry[field] = String(source[field] ?? '');
+      ruleFactsCache.current.set(cacheKey, entry);
+      return entry;
+    } catch {
+      return undefined;
+    }
+  };
 
   const resolveRuleFacts = async (value: TicketDraft): Promise<TicketRelatedFacts> => {
     const facts: TicketRelatedFacts = {};
     for (const relation of RULE_RELATIONS) {
-      const id = String(value[relation.key] ?? '');
-      if (id === '') continue;
-      const cacheKey = relation.key + ':' + id;
-      let entry = ruleFactsCache.current.get(cacheKey);
-      if (!entry) {
-        try {
-          const row = await relation.get(id);
-          if (!row) continue;
-          const source = row as unknown as Record<string, unknown>;
-          entry = {};
-          for (const field of relation.fields) entry[field] = String(source[field] ?? '');
-          ruleFactsCache.current.set(cacheKey, entry);
-        } catch {
-          continue;
-        }
+      const raw = String(value[relation.key] ?? '').trim();
+      if (raw === '') continue;
+      // 单选就是那一份；多选是逗号分隔的编号串，逐个取回来拼成「编号 → 那几列」
+      const ids = relation.multiple
+        ? raw
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id !== '')
+        : [raw];
+      const selected: Record<string, Record<string, string>> = {};
+      for (const id of ids) {
+        const entry = await loadRuleRecord(relation.key, id, relation.get, relation.fields);
+        if (entry) selected[id] = entry;
       }
-      facts[relation.key] = entry;
+      if (Object.keys(selected).length === 0) continue;
+      facts[relation.key] = selected;
     }
     return facts;
   };

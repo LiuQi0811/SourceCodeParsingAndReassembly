@@ -607,20 +607,66 @@ describe('工单中心领域：表单校验', () => {
   it('跨字段规则：战略客户的工单要写清楚交付风险', () => {
     const base = toTicketDraft(TICKET_CATALOG[0]);
     const fired = validateTicketDraft({ ...base, customerId: 'C-9001', note: '' }, undefined, {
-      customerId: { level: 'strategic' },
+      customerId: { 'C-9001': { level: 'strategic' } },
     });
     expect(fired.note).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案
     // 边界值本身不该触发这条
     const boundary = validateTicketDraft({ ...base, customerId: 'C-9001', note: '' }, undefined, {
-      customerId: { level: 'major' },
+      customerId: { 'C-9001': { level: 'major' } },
     });
     expect(boundary.note).not.toBe('战略客户的工单要写清楚交付风险');
     const filled = validateTicketDraft(
       { ...base, customerId: 'C-9001', note: '补一句说明' },
       undefined,
-      { customerId: { level: 'strategic' } },
+      { customerId: { 'C-9001': { level: 'strategic' } } },
     );
     expect(filled.note).not.toBe('战略客户的工单要写清楚交付风险');
+  });
+
+  it('跨字段规则：抄送了战略客户，要写清楚对客户的交代', () => {
+    const base = toTicketDraft(TICKET_CATALOG[0]);
+    const fired = validateTicketDraft(
+      { ...base, ccCustomerIds: 'C-9001,C-9002', note: '' },
+      undefined,
+      { ccCustomerIds: { 'C-9001': { level: 'strategic' }, 'C-9002': { level: 'major' } } },
+    );
+    expect(fired.note).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案
+    // 边界值本身不该触发这条
+    const boundary = validateTicketDraft(
+      { ...base, ccCustomerIds: 'C-9001,C-9002', note: '' },
+      undefined,
+      { ccCustomerIds: { 'C-9001': { level: 'major' }, 'C-9002': { level: 'major' } } },
+    );
+    expect(boundary.note).not.toBe('抄送了战略客户，要写清楚对客户的交代');
+    const filled = validateTicketDraft(
+      { ...base, ccCustomerIds: 'C-9001,C-9002', note: '补一句说明' },
+      undefined,
+      { ccCustomerIds: { 'C-9001': { level: 'strategic' }, 'C-9002': { level: 'major' } } },
+    );
+    expect(filled.note).not.toBe('抄送了战略客户，要写清楚对客户的交代');
+  });
+
+  it('跨字段规则：抄送的客户全是战略客户，截止日期不能晚于 2026-12-15', () => {
+    const base = toTicketDraft(TICKET_CATALOG[0]);
+    const fired = validateTicketDraft(
+      { ...base, ccCustomerIds: 'C-9001,C-9002', dueAt: '2999-12-31' },
+      undefined,
+      { ccCustomerIds: { 'C-9001': { level: 'strategic' }, 'C-9002': { level: 'strategic' } } },
+    );
+    expect(fired.dueAt).toBe('抄送的客户全是战略客户，截止日期不能晚于 2026-12-15');
+    // 边界值本身不该触发这条
+    const boundary = validateTicketDraft(
+      { ...base, ccCustomerIds: 'C-9001,C-9002', dueAt: '2999-12-31' },
+      undefined,
+      { ccCustomerIds: { 'C-9001': { level: 'strategic' }, 'C-9002': { level: 'major' } } },
+    );
+    expect(boundary.dueAt).not.toBe('抄送的客户全是战略客户，截止日期不能晚于 2026-12-15');
+    const filled = validateTicketDraft(
+      { ...base, ccCustomerIds: 'C-9001,C-9002', dueAt: '2026-12-15' },
+      undefined,
+      { ccCustomerIds: { 'C-9001': { level: 'strategic' }, 'C-9002': { level: 'strategic' } } },
+    );
+    expect(filled.dueAt).not.toBe('抄送的客户全是战略客户，截止日期不能晚于 2026-12-15');
   });
 
   it('跨字段规则：P0 工单至少排 3 小时', () => {
@@ -637,12 +683,12 @@ describe('工单中心领域：表单校验', () => {
   it('跨字段规则：已完成的工单截止日期不能晚于 2026-12-20', () => {
     const base = toTicketDraft(TICKET_CATALOG[0]);
     const fired = validateTicketDraft({ ...base, status: 'done', dueAt: '2999-12-31' });
-    expect(fired.dueAt).toBe('已完成的工单截止日期不能晚于 2026-12-20');
+    expect(fired.dueAt).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案
     // 边界值本身不该触发这条
     const boundary = validateTicketDraft({ ...base, status: 'open', dueAt: '2999-12-31' });
-    expect(boundary.dueAt).toBeUndefined();
+    expect(boundary.dueAt).not.toBe('已完成的工单截止日期不能晚于 2026-12-20');
     const filled = validateTicketDraft({ ...base, status: 'done', dueAt: '2026-12-20' });
-    expect(filled.dueAt).toBeUndefined();
+    expect(filled.dueAt).not.toBe('已完成的工单截止日期不能晚于 2026-12-20');
   });
 });
 

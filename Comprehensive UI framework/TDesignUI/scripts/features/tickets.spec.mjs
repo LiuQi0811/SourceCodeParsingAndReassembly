@@ -210,6 +210,18 @@ export default {
       require: 'note',
       message: '战略客户的工单要写清楚交付风险',
     },
+    // 多选关联：抄送好几位客户时，match 说清是「任一」还是「全部」命中
+    {
+      when: { via: 'ccCustomerIds', field: 'level', eq: 'strategic', match: 'any' },
+      require: 'note',
+      message: '抄送了战略客户，要写清楚对客户的交代',
+    },
+    {
+      when: { via: 'ccCustomerIds', field: 'level', eq: 'strategic', match: 'all' },
+      require: 'dueAt',
+      max: '2026-12-15',
+      message: '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15',
+    },
     // 数字字段也能当 require：条件成立时它必须落在区间里
     {
       when: { field: 'priority', eq: 'p0' },
