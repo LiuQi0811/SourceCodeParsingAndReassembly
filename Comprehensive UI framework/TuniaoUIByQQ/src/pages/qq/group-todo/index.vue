@@ -34,10 +34,14 @@
 	const todos = computed(() => groupTodosOf(convId.value))
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
-	const filter = ref<'all' | 'todo' | 'done' | 'mine' | 'assigned' | 'today' | 'urgent'>('all')
+	const filter = ref<'all' | 'todo' | 'done' | 'mine' | 'assigned' | 'today' | 'urgent' | 'onlyme'>('all')
 	const assignedCount = computed(() => todos.value.filter((t) => t.assigneeId === 'me').length)
 	/** 今天就要到点、还没完成的条数：顶部胶囊和橙标共用一套判定 */
 	const todayCount = computed(() => todos.value.filter((t) => !t.joined && dueToday(t.due)).length)
+	/** 我负责、别人都勾了、只剩我一件：顶部这枚橙胶囊跳进来就落在这一档 */
+	const onlyMeCount = computed(
+		() => todos.value.filter((t) => t.assigneeId === 'me' && todoWaitsOnlyMe(t)).length
+	)
 	/** 别人负责、已过点、还没催过：和消息列表红标、群信息红点同一套判定 */
 	const urgentCount = computed(
 		() =>
@@ -59,6 +63,7 @@
 		if (key === 'mine') return mineCount.value
 		if (key === 'urgent') return urgentCount.value
 		if (key === 'today') return todayCount.value
+		if (key === 'onlyme') return onlyMeCount.value
 		return assignedCount.value
 	}
 	// 只有「全部」永远在；其余档位 0 件时不占位，窄屏那排胶囊能少滑一屏
@@ -75,6 +80,7 @@
 			...(mine ? [{ key: 'mine', label: '我发起的' }] : []),
 			...(urgentCount.value ? [{ key: 'urgent', label: '待催', tone: 'urgent' as const }] : []),
 			...(todayCount.value ? [{ key: 'today', label: '今天截止', tone: 'today' as const }] : []),
+			...(onlyMeCount.value ? [{ key: 'onlyme', label: '只差你', tone: 'onlyme' as const }] : []),
 			...(assignedCount.value ? [{ key: 'assigned', label: '我负责的' }] : []),
 		]
 	})
@@ -98,7 +104,7 @@
 		if (!ensureGroup()) return
 		// 群信息页的橙色/红色提示条带 filter 进来，落地就是那一档，不用再手点
 		const want = options?.filter
-		if (want === 'urgent' || want === 'today' || want === 'assigned' || want === 'todo') {
+		if (want === 'urgent' || want === 'today' || want === 'assigned' || want === 'todo' || want === 'onlyme') {
 			filter.value = want
 		}
 		if (options?.open) {
@@ -123,6 +129,8 @@
 		if (filter.value === 'mine') return todos.value.filter((t) => t.creatorId === 'me')
 		if (filter.value === 'assigned') return todos.value.filter((t) => t.assigneeId === 'me')
 		if (filter.value === 'today') return todos.value.filter((t) => !t.joined && dueToday(t.due))
+		if (filter.value === 'onlyme')
+			return todos.value.filter((t) => t.assigneeId === 'me' && todoWaitsOnlyMe(t))
 		if (filter.value === 'urgent')
 			return todos.value.filter(
 				(t) =>
@@ -584,6 +592,7 @@
 		if (filter.value === 'todo') return '当前没有待完成的待办'
 		if (filter.value === 'today') return '今天没有要到点的待办'
 		if (filter.value === 'urgent') return '没有等着催的件'
+		if (filter.value === 'onlyme') return '没有只差你一件的待办'
 		return '群里还没有待办'
 	})
 </script>
@@ -631,6 +640,7 @@
 					'todo-tab--active': filter === tab.key,
 					'todo-tab--urgent': tab.tone === 'urgent',
 					'todo-tab--today': tab.tone === 'today',
+					'todo-tab--onlyme': tab.tone === 'onlyme',
 				}"
 				@tap="selectFilter(tab.key)"
 			>
@@ -1122,6 +1132,27 @@
 
 	.todo-tab--today.todo-tab--active {
 		background-color: rgba(255, 141, 26, 0.1);
+	}
+
+	.todo-tab--onlyme .todo-tab__count {
+		color: #ff8f1a;
+		background-color: rgba(255, 143, 26, 0.14);
+	}
+
+	.todo-tab--onlyme.todo-tab--active .todo-tab__count {
+		color: #ff8f1a;
+	}
+
+	.todo-tab--onlyme .todo-tab__text {
+		color: #ff8f1a;
+	}
+
+	.todo-tab--onlyme.todo-tab--active {
+		background-color: rgba(255, 143, 26, 0.1);
+	}
+
+	.todo-tab--onlyme.todo-tab--active .todo-tab__text {
+		color: #ff8f1a;
 	}
 
 	.todo-tab--today.todo-tab--active .todo-tab__text {

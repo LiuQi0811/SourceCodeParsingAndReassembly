@@ -100,8 +100,12 @@
 				(t) => !todoAllDone(t) && !t.joined && !isOverdue(t.due) && dueToday(t.due)
 			).length
 	)
+	/** 待办里只差我一件的条数：顶部胶囊先用这个口径，再轮到「今天截止」 */
+	const todoOnlyMe = computed(
+		() => groupTodosOf(convId.value).filter((t) => t.assigneeId === 'me' && todoWaitsOnlyMe(t)).length
+	)
 	/** 顶部汇总条：同一套口径里真正需要动手的几件事（待办 / 投票 / 相册 / 签到），最多四条，放不下可横滑 */
-	type AlertChip = { key: string; kind: 'late' | 'today'; text: string; go: () => void }
+	type AlertChip = { key: string; kind: 'late' | 'today' | 'onlyme'; text: string; go: () => void }
 	const alertChips = computed<AlertChip[]>(() => {
 		if (conv.value?.left) return []
 		const chips: AlertChip[] = []
@@ -111,6 +115,14 @@
 				kind: 'late',
 				text: `待办 ${todoLate.value} 项超时`,
 				go: () => goGroupTodo(convId.value, 'urgent')
+			})
+		} else if (todoOnlyMe.value) {
+			// 别人都勾了、只剩我这一件：说「只差你」比说「今天截止」更该动手
+			chips.push({
+				key: 'todo-onlyme',
+				kind: 'onlyme',
+				text: `待办 ${todoOnlyMe.value} 项只差你`,
+				go: () => goGroupTodo(convId.value, 'onlyme')
 			})
 		} else if (todoToday.value) {
 			chips.push({
@@ -998,6 +1010,18 @@
 
 	.group-alert__chip--today {
 		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.group-alert__chip--onlyme {
+		background-color: rgba(255, 143, 26, 0.12);
+	}
+
+	.group-alert__chip--onlyme .group-alert__dot {
+		background-color: #ff8f1a;
+	}
+
+	.group-alert__chip--onlyme .group-alert__text {
+		color: #ff8f1a;
 	}
 
 	.group-alert__dot {
