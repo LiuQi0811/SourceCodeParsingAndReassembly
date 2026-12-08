@@ -1021,17 +1021,21 @@
 	.group-alert {
 		margin: 10px 12px 0;
 		display: flex;
-		gap: 6px;
+		gap: 4px;
+		// 窄屏放不下四枚时换行而不是藏进横滑里，免得第四枚「只差你签」只露半截
+		flex-wrap: wrap;
 		overflow-x: auto;
 	}
 
+	/* 四枚胶囊（待办 / 投票 / 相册 / 签到）同屏时 430 下会顶到右缘外，
+	   这里收紧内边距与点字间距，四枚刚好落在 406 里，不再需要横滑 */
 	.group-alert__chip {
 		flex: none;
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+		gap: 3px;
 		height: 26px;
-		padding: 0 10px;
+		padding: 0 9px;
 		border-radius: 13px;
 		background-color: rgba(250, 81, 81, 0.1);
 	}
