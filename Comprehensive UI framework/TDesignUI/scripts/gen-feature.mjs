@@ -459,9 +459,12 @@ function normalize(spec) {
       if (!Array.isArray(list) || list.length < 2)
         throw new Error(`${where} 的 when.${key} 至少要有两个条件`);
       const items = list.map((item, index) => readRuleCondition(item, `${where}.${key}[${index}]`));
+      // 判重只看同一层的叶子：组里套组时，不同分支用同一个字段（比如 priority 两种取值）是合法的，
+      // 那是互斥的两条路，不该被当成写重了
       const seen = new Set();
-      for (const leaf of items.flatMap((item) => ruleLeaves(item))) {
-        const leafKey = ruleLeafKey(leaf);
+      for (const item of items) {
+        if (item.kind !== 'leaf') continue;
+        const leafKey = ruleLeafKey(item);
         if (seen.has(leafKey))
           throw new Error(`${where} 的 when.${key} 里同一字段最多出现一次：${leafKey}`);
         seen.add(leafKey);
@@ -725,6 +728,9 @@ function ruleViolationValue(when) {
  * 本表字段进 draft，跨实体字段进 facts —— 两者一起交给 validate 才算「条件成立」 */
 function rulePatch(when, fields, mode) {
   if (when.kind === 'all' || when.kind === 'any') {
+    // any 命中时只要一条分支成立，挑第一条就够——把每条分支的取值合到一起会互相覆盖，
+    // 反而可能把刚触发的那条改回不触发（组里套组时尤其明显）
+    if (when.kind === 'any' && mode === 'hit') return rulePatch(when.items[0], fields, 'hit');
     const hitAll = mode === 'hit' ? when.kind === 'all' : when.kind === 'any';
     const items = hitAll
       ? when.items.map((item) => rulePatch(item, fields, mode))

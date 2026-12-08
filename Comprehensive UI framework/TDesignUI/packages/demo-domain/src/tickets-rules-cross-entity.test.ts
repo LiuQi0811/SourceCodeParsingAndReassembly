@@ -8,8 +8,11 @@ import { TICKET_CATALOG, toTicketDraft, validateTicketDraft } from './tickets.ge
  */
 const MESSAGE = '战略客户的工单要写清楚交付风险';
 
-/** T-4：p1 / 1 小时 / 客户 C-1004（战略），不会撞上「P0 或工时 ≥12」那两条规则 */
-const base = toTicketDraft(TICKET_CATALOG[3]);
+/*
+ * 取 T-3003（p2 / 处理中 / 8 小时）当底稿：它不会撞上「工时 > 8」「P0」「已完成 + P1 / 排期 ≤ 2」
+ * 这几条只看本地字段的 note 规则，下面每条用例都只把 note 交给跨实体规则判。
+ */
+const base = toTicketDraft(TICKET_CATALOG[2]);
 
 describe('跨实体规则：按关联记录的字段判断', () => {
   it('关联客户是战略客户、备注为空时拦下来', () => {

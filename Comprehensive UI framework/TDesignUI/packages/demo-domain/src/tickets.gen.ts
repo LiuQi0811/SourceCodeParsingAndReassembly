@@ -1217,6 +1217,15 @@ export function validateTicketDraft(
     if (dueAt === '' || dueAt > '2026-12-20')
       errors.dueAt = '已完成的工单截止日期不能晚于 2026-12-20';
   }
+  // 已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注
+  if (
+    !errors.note &&
+    draft.note.trim() === '' &&
+    ((draft.status === 'done' && draft.priority === 'p1') ||
+      (draft.status === 'done' && draft.hours.trim() !== '' && Number(draft.hours) <= 2))
+  ) {
+    errors.note = '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注';
+  }
   return errors;
 }
 

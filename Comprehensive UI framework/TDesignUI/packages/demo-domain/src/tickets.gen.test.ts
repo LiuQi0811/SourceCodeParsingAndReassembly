@@ -590,17 +590,12 @@ describe('工单中心领域：表单校验', () => {
 
   it('跨字段规则：P0 工单或工时超过 12 小时，要写清楚处理备注', () => {
     const base = toTicketDraft(TICKET_CATALOG[0]);
-    const fired = validateTicketDraft({ ...base, priority: 'p0', hours: '11', note: '' });
+    const fired = validateTicketDraft({ ...base, priority: 'p0', note: '' });
     expect(fired.note).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案
     // 边界值本身不该触发这条
     const boundary = validateTicketDraft({ ...base, priority: 'p1', hours: '11', note: '' });
     expect(boundary.note).not.toBe('P0 工单或工时超过 12 小时，要写清楚处理备注');
-    const filled = validateTicketDraft({
-      ...base,
-      priority: 'p0',
-      hours: '11',
-      note: '补一句说明',
-    });
+    const filled = validateTicketDraft({ ...base, priority: 'p0', note: '补一句说明' });
     expect(filled.note).not.toBe('P0 工单或工时超过 12 小时，要写清楚处理备注');
   });
 
@@ -689,6 +684,28 @@ describe('工单中心领域：表单校验', () => {
     expect(boundary.dueAt).not.toBe('已完成的工单截止日期不能晚于 2026-12-20');
     const filled = validateTicketDraft({ ...base, status: 'done', dueAt: '2026-12-20' });
     expect(filled.dueAt).not.toBe('已完成的工单截止日期不能晚于 2026-12-20');
+  });
+
+  it('跨字段规则：已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注', () => {
+    const base = toTicketDraft(TICKET_CATALOG[0]);
+    const fired = validateTicketDraft({ ...base, status: 'done', priority: 'p1', note: '' });
+    expect(fired.note).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案
+    // 边界值本身不该触发这条
+    const boundary = validateTicketDraft({
+      ...base,
+      status: 'open',
+      priority: 'p1',
+      hours: '2',
+      note: '',
+    });
+    expect(boundary.note).not.toBe('已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注');
+    const filled = validateTicketDraft({
+      ...base,
+      status: 'done',
+      priority: 'p1',
+      note: '补一句说明',
+    });
+    expect(filled.note).not.toBe('已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注');
   });
 });
 

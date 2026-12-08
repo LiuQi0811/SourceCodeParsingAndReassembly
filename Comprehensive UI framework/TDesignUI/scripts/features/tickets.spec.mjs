@@ -236,5 +236,26 @@ export default {
       max: '2026-12-20',
       message: '已完成的工单截止日期不能晚于 2026-12-20',
     },
+    // 组里还能再套组：any 的每一项都可以是 all，就是「这几档里任意一档成立」
+    {
+      when: {
+        any: [
+          {
+            all: [
+              { field: 'status', eq: 'done' },
+              { field: 'priority', eq: 'p1' },
+            ],
+          },
+          {
+            all: [
+              { field: 'status', eq: 'done' },
+              { field: 'hours', lte: 2 },
+            ],
+          },
+        ],
+      },
+      require: 'note',
+      message: '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注',
+    },
   ],
 };
