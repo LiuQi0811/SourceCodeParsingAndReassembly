@@ -89,18 +89,26 @@
 		uni.showToast({ title: `${day.date} 日 · ${day.done ? '已签到' : '未签到'}`, icon: 'none' })
 	}
 
-	const rankRows = computed(() =>
+	/** 今日签到榜原始顺序：按签到时间升序，早签的在前，名次才对得上「按签到时间排序」 */
+	const boardSorted = computed(() =>
 		state.value.board
 			// 已移出群聊的成员不再出现在今日签到榜，避免旧成员留在当前名次里
 			.filter((entry) => !groupMetaOf(convId.value).removed.includes(entry.userId))
-			.slice(0, 10)
-			.map((entry, index) => ({
-				...entry,
-				rank: index + 1,
-				user: findUser(entry.userId),
-				isMe: entry.userId === 'me',
-			}))
+			.slice()
+			.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
 	)
+	/** 全员名次（含我）：榜单里别人跳过我的位置继续排，我的名次单独显示在置顶那行 */
+	const rankedAll = computed(() =>
+		boardSorted.value.map((entry, index) => ({
+			...entry,
+			rank: index + 1,
+			user: findUser(entry.userId),
+			isMe: entry.userId === 'me',
+		}))
+	)
+	/** 我签到后不再挤进榜单名次里，而是单独一条置顶，名字和「第 N 名」都看得见 */
+	const meRankRow = computed(() => rankedAll.value.find((row) => row.isMe) || null)
+	const rankRows = computed(() => rankedAll.value.filter((row) => !row.isMe).slice(0, 10))
 
 	/** 点榜单某一行，看这个人的签到小档案 */
 	const profile = ref<{
@@ -570,11 +578,23 @@
 				<text class="checkin-card__sub">按签到时间排序</text>
 			</view>
 			<view class="rank-list">
+				<view v-if="meRankRow" class="rank-row rank-row--me" @tap="openProfile(meRankRow)">
+					<view class="rank-no rank-no--me"><text>我</text></view>
+					<qq-avatar name="我" from="#12B7F5" to="#4776E6" :size="30" />
+					<view class="rank-main">
+						<text class="rank-name">
+							我
+							<text class="rank-me">刚签</text>
+						</text>
+						<text class="rank-sub">连续签到 {{ meRankRow.streak }} 天 · 今日第 {{ meRankRow.rank }} 名</text>
+					</view>
+					<text class="rank-time">{{ meRankRow.time }}</text>
+					<text class="rank-go">›</text>
+				</view>
 				<view
 					v-for="row in rankRows"
 					:key="row.userId + row.rank"
 					class="rank-row"
-					:class="{ 'rank-row--me': row.isMe }"
 					@tap="openProfile(row)"
 				>
 					<view class="rank-no" :class="'rank-no--' + row.rank">
@@ -1086,14 +1106,16 @@
 		border-bottom: none;
 	}
 
+	/* 我这条单独置顶：橙底表示「我的收尾」，不再借用蓝色底 */
 	.rank-row--me {
 		margin: 0 -6px;
 		padding-left: 6px;
 		padding-right: 6px;
 		border-radius: 9px;
 		border-bottom-color: transparent;
-		background-color: var(--qq-blue-light);
+		background-color: rgba(255, 143, 26, 0.1);
 	}
+
 
 	.rank-no {
 		display: flex;
@@ -1125,6 +1147,13 @@
 		color: #6a4527;
 	}
 
+	/* 「我」那枚名次位：橙底橙字，和榜首金银铜三档区分开 */
+	.rank-no--me {
+		background-color: rgba(255, 143, 26, 0.16);
+		font-size: 9px;
+		color: #ff8f1a;
+	}
+
 	.rank-main {
 		flex: 1;
 		min-width: 0;
@@ -1141,10 +1170,10 @@
 		margin-left: 4px;
 		padding: 0 3px;
 		border-radius: 3px;
-		background-color: rgba(18, 183, 245, 0.14);
+		background-color: rgba(255, 143, 26, 0.14);
 		font-size: 8.5px;
 		font-weight: 600;
-		color: #12b7f5;
+		color: #ff8f1a;
 	}
 
 	.rank-sub {
