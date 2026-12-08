@@ -122,7 +122,7 @@ export function goGroupCheckin(convId: string) {
 }
 
 /** 我负责的事：四条活动线的指派汇总页 */
-export function goMyGroupTasks(convId: string, filter?: 'nudge' | 'late' | 'today') {
+export function goMyGroupTasks(convId: string, filter?: 'nudge' | 'late' | 'today' | 'onlyme') {
 	const tail = filter ? `&filter=${filter}` : ''
 	uni.navigateTo({ url: `/pages/qq/my-tasks/index?id=${convId}${tail}` })
 }

@@ -769,8 +769,11 @@
 				>
 					<text v-if="myNudgeCount" class="group-card__overdue">{{ myNudgeCount }} 项待催</text>
 					<text v-else-if="myOverdueCount" class="group-card__overdue">{{ myOverdueCount }} 项超时</text>
-					<!-- 待催 / 超时已经占了红标位，就别再挤一枚橙标 -->
-					<text v-else-if="myOnlyMeCount" class="group-card__onlyme"
+					<!-- 待催 / 超时已经占了红标位，就别再挤一枚橙标；这枚可以单独点，直达「只差你」那一档 -->
+					<text
+						v-else-if="myOnlyMeCount"
+						class="group-card__onlyme"
+						@tap.stop="goMyGroupTasks(convId, 'onlyme')"
 						>{{ myOnlyMeCount }} 项只差你</text
 					>
 					<view class="group-card__hint group-card__hint--mine">

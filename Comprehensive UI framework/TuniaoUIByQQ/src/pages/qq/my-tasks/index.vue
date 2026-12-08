@@ -27,11 +27,16 @@
 	const convId = ref('')
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	/** 从群信息「N 项待催」进来时带上的档位，落到顶部 tab 上 */
-	const wantedTab = ref<'all' | 'late' | 'today' | 'nudge'>('all')
+	const wantedTab = ref<'all' | 'late' | 'today' | 'nudge' | 'onlyme'>('all')
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
-		if (options?.filter === 'nudge' || options?.filter === 'late' || options?.filter === 'today') {
+		if (
+			options?.filter === 'nudge' ||
+			options?.filter === 'late' ||
+			options?.filter === 'today' ||
+			options?.filter === 'onlyme'
+		) {
 			wantedTab.value = options.filter
 		}
 		if (!ensureGroup()) return
@@ -358,7 +363,7 @@
 	})
 
 	/** 顶部压力筛选：全部 / 待我催办 / 已超时 / 今天到期，有对应件时才出这一档 */
-	const tab = ref<'all' | 'late' | 'today' | 'nudge'>('all')
+	const tab = ref<'all' | 'late' | 'today' | 'nudge' | 'onlyme'>('all')
 
 	/** 该催还没催的件：行内能催（待办、相册）、到点（过点或今天），但一次都没催过 */
 	const canNudgeNow = (row: TaskRow) => row.canNudge && !row.nudged
@@ -379,7 +384,9 @@
 					? row.soon === 'today'
 					: tab.value === 'nudge'
 						? canNudgeNow(row)
-						: true
+						: tab.value === 'onlyme'
+							? row.onlyMe
+							: true
 		return groups.value
 			.map((section) => ({ ...section, rows: section.rows.filter(hit) }))
 			.filter((section) => section.rows.length)
@@ -387,11 +394,17 @@
 
 	const shownTotal = computed(() => shownGroups.value.reduce((n, section) => n + section.rows.length, 0))
 
+	/** 手上这些件里，缺口只剩自己一个人的有几件 */
+	const onlyMeTotal = computed(() =>
+		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.onlyMe).length, 0)
+	)
+
 	// 当前这档被催空 / 被清空时，自动回到「全部」，避免停在一个消失了 tab 的空列表上
 	const healTab = () => {
 		if (tab.value === 'nudge' && !nudgeTotal.value) tab.value = 'all'
 		else if (tab.value === 'late' && !lateTotal.value) tab.value = 'all'
 		else if (tab.value === 'today' && !todayTotal.value) tab.value = 'all'
+		else if (tab.value === 'onlyme' && !onlyMeTotal.value) tab.value = 'all'
 	}
 	// 深链带档位进来时先落档，再当场校验这一档有没有货：被催空的档位没有「变化」可等，不能只靠计数 watch
 	/** 深链落档后，最急的那条闪一下，免得进来只看到一片列表还得自己找 */
@@ -423,12 +436,8 @@
 		{ immediate: true }
 	)
 	// 催空一件后计数会变，这时再把停在空档上的 tab 收回来
-	watch([lateTotal, todayTotal, nudgeTotal], healTab)
+	watch([lateTotal, todayTotal, nudgeTotal, onlyMeTotal], healTab)
 
-	/** 手上这些件里，缺口只剩自己一个人的有几件 */
-	const onlyMeTotal = computed(() =>
-		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.onlyMe).length, 0)
-	)
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'
 		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
@@ -455,7 +464,7 @@
 			>
 		</view>
 
-		<view v-if="lateTotal || todayTotal || nudgeTotal" class="tasks-tabs">
+		<view v-if="lateTotal || todayTotal || nudgeTotal || onlyMeTotal" class="tasks-tabs">
 			<view class="tasks-tab" :class="{ 'tasks-tab--on': tab === 'all' }" @tap="tab = 'all'">
 				<text class="tasks-tab__text">全部 {{ total }}</text>
 			</view>
@@ -482,6 +491,14 @@
 				@tap="tab = 'today'"
 			>
 				<text class="tasks-tab__text">今天截止 {{ todayTotal }}</text>
+			</view>
+			<view
+				v-if="onlyMeTotal"
+				class="tasks-tab tasks-tab--onlyme"
+				:class="{ 'tasks-tab--on': tab === 'onlyme' }"
+				@tap="tab = 'onlyme'"
+			>
+				<text class="tasks-tab__text">只差你 {{ onlyMeTotal }}</text>
 			</view>
 		</view>
 
@@ -619,6 +636,7 @@
 
 	.tasks-tabs {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 		margin: 10px 12px 0;
@@ -671,6 +689,19 @@
 	}
 
 	.tasks-tab--nudge.tasks-tab--on .tasks-tab__text {
+		color: #ffffff;
+	}
+
+	.tasks-tab--onlyme .tasks-tab__text {
+		color: #ff8f1a;
+		font-weight: 600;
+	}
+
+	.tasks-tab--onlyme.tasks-tab--on {
+		background-color: #ff8f1a;
+	}
+
+	.tasks-tab--onlyme.tasks-tab--on .tasks-tab__text {
 		color: #ffffff;
 	}
 
