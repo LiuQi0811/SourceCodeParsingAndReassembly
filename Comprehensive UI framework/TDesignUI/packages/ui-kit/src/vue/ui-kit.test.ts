@@ -86,6 +86,46 @@ describe('TagPicker', () => {
     expect(wrapper.emitted('pick')?.[0]).toEqual(['paid']);
   });
 
+  it('多选：点一下加上、再点一下去掉，回传逗号串；点「全部」清空', async () => {
+    const add = mount(TagPicker, {
+      props: {
+        label: '状态',
+        options: ['all', 'active', 'paused'],
+        selected: 'active',
+        multiple: true,
+      },
+    });
+    await add.findAll('.tds-pickable')[2]!.trigger('click');
+    expect(add.emitted('pick')?.[0]).toEqual(['active,paused']);
+    // 「全部」不再是普通选项：点它等于清空
+    await add.findAll('.tds-pickable')[0]!.trigger('click');
+    expect(add.emitted('pick')?.[1]).toEqual(['all']);
+
+    const remove = mount(TagPicker, {
+      props: {
+        label: '状态',
+        options: ['all', 'active', 'paused'],
+        selected: 'active,paused',
+        multiple: true,
+      },
+    });
+    expect(remove.findAll('.tds-pickable').map((tag) => tag.classes().join(' '))).toEqual([
+      expect.stringContaining('default'),
+      expect.stringContaining('primary'),
+      expect.stringContaining('primary'),
+    ]);
+    // 去掉一个还剩另一个：回传的仍是逗号串
+    await remove.findAll('.tds-pickable')[1]!.trigger('click');
+    expect(remove.emitted('pick')?.[0]).toEqual(['paused']);
+
+    // 去掉最后一个选中值就回到「全部」
+    const last = mount(TagPicker, {
+      props: { label: '状态', options: ['all', 'active'], selected: 'active', multiple: true },
+    });
+    await last.findAll('.tds-pickable')[1]!.trigger('click');
+    expect(last.emitted('pick')?.[0]).toEqual(['all']);
+  });
+
   it('有 error 才显示红字，inline 才加一行类名', () => {
     const wrapper = mount(TagPicker, {
       props: {

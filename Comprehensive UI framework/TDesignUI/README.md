@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，509 个用例）
+npm test                          # 跑全部单测（三个 project，515 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -129,6 +129,8 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 
 `relation` 是唯一需要「另一张表」的字段：spec 里写 `to: 'customers'`，生成器按约定去读 `scripts/features/customers.spec.mjs`，拿到实体名、名称字段与读权限名，再把「拉候选项 → 映射成 `{value, label}`」这段写进两端页面。值本身仍是一个字符串编号，所以领域层、API、单测都不需要知道关系；后端存 `customerId` 就够。
 
+`enum` 想一次筛好几个取值，在字段上加一句 `filterMultiple: true`（只能加在枚举上），筛选值就从单值变成数组、URL 与后端查询串都用逗号串（见「一个筛选不够用」一节）。
+
 ```js
 { key: 'customerId', label: '客户', type: 'relation', to: 'customers', hint: '可不填' }
 ```
@@ -201,6 +203,29 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 
 - 单测不增：级联逻辑落在生成物弹层，`apps` 里没有组件测试（与远程搜索同口径），靠上面两端实测覆盖；`ui-kit` 的契约只多了类型。
 
+#### 一个筛选不够用：一句 `filterMultiple` 变多选筛选
+
+「合作中 + 已暂停」这种组合以前只能筛两次、记两次结果。筛选本来就是查询参数的一部分，让它接受多个值比再加一个筛选项更省事——spec 在枚举字段上加一句 `filterMultiple: true`：
+
+```js
+{
+  key: 'status',
+  label: '合作状态',
+  type: 'enum',
+  status: true,
+  filterMultiple: true,
+  options: [...],
+}
+```
+
+- 生成侧的四处跟着变：`<Entity>Filter.status` 从 `CustomerStatus` 变成 `readonly CustomerStatus[]`，`DEFAULT` 是 `[]`（空数组就是「全部」，不再借用 `all` 这个占位词）；读链接用 `parseCustomerStatusFilter` 把 `active,paused` 拆开（带 `all`、空串都当全部，非法值与重复丢掉）；写链接与发给后端的查询串都是 `join(',')`，所以 URL 是 `?status=active,paused`、`GET /customers?status=active,paused`；`matchCustomer` 从 `===` 换成 `length === 0 || includes(...)`。
+- store 的 setter 收的仍是**界面上那串逗号值**（`setStatus('active,paused')`），拆分由领域层做；页面 `onFilter` 因此不用关心单选还是多选，直接把值透传。
+- `ui-kit` 只多两个可选 prop：`QueryTagsField.multiple` 与 `allValue`，`TagPicker` 点选项是「加上 / 去掉」，点「全部」等于清空，回传始终是逗号串。没声明 `multiple` 的字段完全走老路径，单选语义不变。
+- 假后端也要认这个口径：集合配置多一个 `multiFilters: ['status']`，`filterRows` 把该字段的查询串按逗号拆开、命中任一即算——否则前端筛 5 条、后端仍按 `status=active,paused` 全文比较，一条都匹配不上。
+- 单测：生成物每条多选字段多 4 条（逗号串还原 / 非法值丢弃、`all` 与空串回「全部」、URL 只写选中值、`includes` 命中与空数组不过滤），`ui-kit` 两端各多 1 条组件用例（多选切换与「全部」清空）；tickets 不受影响（没声明 `filterMultiple`，filter 类型与老用例原样）。全量 515。
+
+实测（React 5190）：`/customers` 点「合作中」+「已暂停」→ 地址栏 `?status=active,paused`，匹配结果 4 + 1 合计 5 条，概览里「待签约」变 0；再点一次「已暂停」→ 只剩 `?status=active`、4 条；点「全部合作状态」→ 回到干净的 `/customers`、6 条。`GET /api/customers/export?status=active,paused` 同样回 5 条，列表与导出用的是同一套筛选。Vue 5180 走一遍结果一致（`?status=active,paused`、5 条、「待签约」0）。
+
 #### 工时超过 8 小时，备注不能空：一句 `rules` 做跨字段校验
 
 单字段校验（必填、长度、数字范围）挂在字段自己身上就够，但「工时大就得写备注」这种规则横跨两个字段，写成组件 prop 或页面里的 `if` 都会在第二个实体上重写一遍。spec 上给一条 `rules`，生成器把它编进校验函数；一个条件不够用时用 `all` / `any` 把几条拼起来：
@@ -246,7 +271,7 @@ rules: [
 - 数字 / 日期当 `require` 时生成的不是「必填」而是区间判断：`if (!errors.hours && draft.priority === 'p0') { if (hours === '' || Number(hours) < 3) errors.hours = '…' }`；日期按 ISO 字符串比大小（`'2026-12-21' > '2026-12-20'` 天然成立），所以 `max` 就是「不能晚于这一天」。这类 `require` 必须给 `min` 或 `max`，否则规则等于永远不生效，生成阶段直接 `✗`；文本字段反过来不接受 `min` / `max`。
 - 生成的是 TS 条件表达式而不是解释器：数字字段先挡空串再 `Number()`，枚举直接比较，`in` 用数组 `includes`，`all` 拼 `&&`、`any` 拼 `||` 并各自加括号；整段落在 `validateXxxDraft` 末尾 —— `if (!errors.note && draft.note.trim() === '' && (<条件>)) errors.note = '<message>'`。错误挂在**被要求的字段**上，所以红框和提示就落在备注输入框，而不是飘在工时上。
 - 规格在生成阶段就查死：`when` 多一个算子、`all` 和 `any` 同时出现、组里只有一条、同组字段重复、把 `gt` 写到枚举上、`eq` / `in` 的值不在 options 里、`require` 出现在条件里、数字 / 日期漏了 `min` / `max`、文本字段写了 `min` / `max`、日期区间写成 `2026/12/01`、`min > max`、`message` 为空——全部 `✗` 报错，不生成半截代码。
-- 用例自动长出来：`*.gen.test.ts` 的「表单校验」里每条规则多一条，生成器按规则树推出「刚好触发」和「刚好不触发」两组取值（`all` 要求每条都命中，`any` 只让第一条命中、其余压到边界值），断言「触发值报错 → 边界值不报 → 补上文字就通过」。数字 / 日期当 `require` 时这三个值换成「刚好掉出区间 / 区间端点 / 区间内」：`min - 1`、`min`、`2999-12-31` 这类。tickets 生成物因此到 57 条用例、customers 50 条，全量 509。同一个 `require` 上挂多条规则时，只有第一条断言精确文案，后面的只断言「报了 / 不是这条」，否则前一条的文案会盖住后一条。
+- 用例自动长出来：`*.gen.test.ts` 的「表单校验」里每条规则多一条，生成器按规则树推出「刚好触发」和「刚好不触发」两组取值（`all` 要求每条都命中，`any` 只让第一条命中、其余压到边界值），断言「触发值报错 → 边界值不报 → 补上文字就通过」。数字 / 日期当 `require` 时这三个值换成「刚好掉出区间 / 区间端点 / 区间内」：`min - 1`、`min`、`2999-12-31` 这类。tickets 生成物因此到 57 条用例、customers 54 条（其中 4 条给多选筛选），全量 515。同一个 `require` 上挂多条规则时，只有第一条断言精确文案，后面的只断言「报了 / 不是这条」，否则前一条的文案会盖住后一条。
 - 顺手修掉一个真 bug：Vue 端 `FormSection` 的数字输入把 TDesign `Input` 回传的 `number` 原样 emit，而草稿契约是 `string`，一点保存就 `draft.hours.trim is not a function`，整页被错误边界兜成「这一页没能渲染出来」。现在这一支统一 `String(value ?? '')`，与 React 侧的 `String(value)` 对齐。顺带把枚举选项的比较从 `options.includes` 改成按 `value` 取（spec 里 options 是对象，原来那条只对数字字段生效的路径没被发现）。
 
 实测（`any`）：React `T-2`（P1、工时 3.5、备注空）→ 优先级改成 P0 保存 → 提示「P0 工单或工时超过 12 小时，要写清楚处理备注」，弹层不关；补一句备注再保存 → 通过，`GET /tickets/T-2` 回 `priority: "p0"` 与新备注。实测（`all`）：Vue `C-1002`（重点客户、额度 80 万、备注空）→ 等级改成战略客户保存 → 提示「战略客户额度到 50 万要补授信说明」；补授信说明后保存 → 回包 `level: "strategic"` 加新备注；再改回重点客户、清空备注 → 保存通过，回包 `level: "major", note: ""`（两个条件缺一个就不触发）。种子数据也改过：mock 里「P0 或工时 12」的工单自带备注，否则演示一打开就是个违规值。
@@ -298,7 +323,7 @@ rules: [
 - 生成的条件还是一句 TS：单选是 `related.customerId?.[draft.customerId]?.['level'] === 'strategic'`，多选拼成 `Object.values(related.ccCustomerIds ?? {}).some((item) => item?.['level'] === 'strategic')`；`all` 多一层 `length > 0 && …every(...)`，抄送为空时 any / all 都不成立。「取不到的那条」在两侧都按不命中算，所以宁可漏报，不会凭空报错。`in` 走 `[...].includes(...)`、数字比较先挡空串。`validate<Entity>Draft` 因此多一个第三参 `related: <Entity>RelatedFacts = {}`（`Partial<Record<'customerId' | 'ccCustomerIds', Record<string, Record<string, string>>>>`，key 是关联字段名、里面是「记录编号 → 那条记录上的那几列」），不传就是「没有这些事实」，这条规则不判。
 - 事实由**弹层自己取**：生成物里多一张 `RULE_RELATIONS`（`{ key, multiple, get: getCustomer, fields: ['level'] }`），保存前按当前草稿里的 id 调 `getCustomer(id)`，把列值 `String()` 进 `facts` 并按 `customerId:id` 缓存。多选字段的值本来就是逗号分隔的编号串，逐个取回来拼成「编号 → 列值」；一条都取不回来就整条跳过——本地不判，服务端仍会拦，422 会照常回填到字段上。
 - 由此 `submit` / `submitSecondary` 变成 `async`，先 `await resolveRuleFacts(draft)` 再校验；点过保存之后每次改字段也走同一条异步重算，带请求序号（Vue 自增变量、React `useRef`），慢了半拍的旧结果不会覆盖新结果。级联、远程搜索都没有改动，事实不经过 ui-kit。
-- 单测：生成物多两条（`fired / boundary / filled` 三份草稿，第二份直接传 `{ customerId: { 'C-1002': { level: 'major' } } }`）；多选那两条会造两份记录，`any` 的「不触发」是两份都不命中、`all` 的「不触发」是留一份命中，否则验不出 `.every` 真的在逐条判。另外补了两份手写用例：`tickets-rules-cross-entity.test.ts` 5 条（精确文案 / 非战略客户放行 / 备注写了不报 / 没传 facts 不判 / 记录上没有这一列不判）、`tickets-rules-multi-relation.test.ts` 6 条（任一命中 / 全普通放行 / 全战略时两条规则同时命中 / 混一位普通则 `all` 不成立 / 抄送为空都不判 / 只取回一条就按那一条判）。全量 509。
+- 单测：生成物多两条（`fired / boundary / filled` 三份草稿，第二份直接传 `{ customerId: { 'C-1002': { level: 'major' } } }`）；多选那两条会造两份记录，`any` 的「不触发」是两份都不命中、`all` 的「不触发」是留一份命中，否则验不出 `.every` 真的在逐条判。另外补了两份手写用例：`tickets-rules-cross-entity.test.ts` 5 条（精确文案 / 非战略客户放行 / 备注写了不报 / 没传 facts 不判 / 记录上没有这一列不判）、`tickets-rules-multi-relation.test.ts` 6 条（任一命中 / 全普通放行 / 全战略时两条规则同时命中 / 混一位普通则 `all` 不成立 / 抄送为空都不判 / 只取回一条就按那一条判）。全量 515。
 
 实测：React `T-4`（P1、工时 1、客户「南京恒晟建材集团」= 战略、备注已填）→ 清空处理备注点保存，红字「战略客户的工单要写清楚交付风险」，弹层不关；把客户改成「苏州蓝湾商贸」（major），**还没保存红字就消失**（改字段即重算），再保存通过、`GET /tickets/T-4` 回 `customerId: "C-1002"`。Vue 端同一条记录走一遍结果一致（切客户后提示退回「多行文本，可不填」，保存后回包换成 `C-1002`）。种子数据同步改过：战略客户的工单（`T-1` / `T-4` / `T-7` / `T-10` / `T-13`）本来就带备注，避免演示一打开先看到一条违规值。
 
@@ -315,7 +340,7 @@ rules: [
 - store 的 snapshot 多一个 `fieldErrors`：`failWrite` 里只有 `status === 422` 才解析，别的错误一律清空；`okWrite` 清零，成功写之后弹层不会挂着上一次的红字。
 - 弹层新增可选 prop `fieldErrors`（默认 `{}`）：`shown = attempted ? { ...serverErrors, ...errors } : {}`，本地错误优先、服务端错误补位；改某个字段就把它记进 dismissed，服务端那条立即消失，不用等下一次保存。**每次点保存又会把 dismissed 清空**——不这么做的话，「先改字段、服务端后回错误」的顺序会让刚回来的错误被记成「已撤掉」，实测就是卡在这里。
 - 详情页没有 store，自己留一份 `saveFieldErrors`：打开编辑、关闭弹层、每次保存开始都清空，catch 里只有 422 才填。有字段级错误时顶部不再显示「PUT … 失败：HTTP 422」，同一件事不说两遍。
-- 单测加一条 `readFieldErrors`（两种形状 + trim + 非字符串与空值丢弃），总数 509。
+- 单测加一条 `readFieldErrors`（两种形状 + trim + 非字符串与空值丢弃），总数 515。
 
 实测（React 列表）：`T-1` 编辑框里填一个还没人用的标题，先在别处用 REST 建一条同名记录（列表里的名字还没刷新，客户端校验放行）→ 点保存，标题输入框下面出现「工单标题「…」已经有人在用了」、弹层不关、顶部没有笼统报错；把标题改掉，红字立刻变回灰提示。Vue 列表用 customers 走一遍同样的流程（`name` 唯一），4 个界面（列表 / 详情 × Vue / React）都验过；详情页那次错误同样只落在标题框上。
 
@@ -910,7 +935,7 @@ VITE_API_BASE=http://localhost:8080/api
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | `PageHero`      | `title` / `subtitle?`                                                                                                                                                             | 三个页面的标题区                                         |
 | `StatBar`       | `items: StatItem[]`（`key` / `label` / `value` / `theme?` / `variant?`）                                                                                                          | 页面顶部的数字概览（一栏多块）                           |
-| `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` + 选择回调                                                                                      | 筛选区、新建页、编辑弹层的分类与状态                     |
+| `TagPicker`     | `label` / `options` / `selected` / `text?` / `error?` / `labelClass?` / `inline?` / `multiple?` / `allValue?` + 选择回调                                                          | 筛选区、新建页、编辑弹层的分类与状态                     |
 | `SearchSelect`  | `label` / `value` / `options`（兜底候选）/ `search`（`run(keyword)` + 两句文案）/ `placeholder?` / `hint?` / `error?` / `readonly?` + 选择回调（空串 = 清除）                     | 关联字段的先搜再选（防抖、加载、空结果都在组件里）       |
 | `EmptyState`    | `description`                                                                                                                                                                     | 列表空态 / 加载失败的兜底文案                            |
 | `ErrorState`    | `title?` / `description?` / `detail?` / `actionLabel?` + 操作回调                                                                                                                 | 404 页、渲染崩溃页                                       |
@@ -1101,19 +1126,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1128 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3332 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3344 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（12 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2730 | props 契约单一来源，渲染各写一份 |
-| 单测（28 个 test 文件，509 个用例：领域 + 两端组件 + 生成物）                                                                                       | 6227 | 只测 packages，两端共用          |
+| ui-kit（12 组件的 Vue + React 两份实现 + contract）                                                                                                 | 2800 | props 契约单一来源，渲染各写一份 |
+| 单测（28 个 test 文件，515 个用例：领域 + 两端组件 + 生成物）                                                                                       | 6324 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 884  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3010 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3049 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3011 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3050 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6464 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）8309 行 + 6227 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6466 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）8396 行 + 6324 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 124 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 107 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 126 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 111 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。）
 
@@ -1141,7 +1166,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是 refresh token、i18n、e2e，以及读权限还没参与「筛选」校验；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备。
+- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是 refresh token、i18n、e2e，以及读权限还没参与「筛选」校验；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
 - **服务端导出**已接上（`GET /<集合>/export` + `exportSource`），但产物仍是前端拼的 CSV：后端要直接出带中文表头的文件，得先定字段标签协议并把列设置传过去；几十万行还要改成异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页只读，改仍在列表弹层。
 - 日期面板的视觉复核还差一次真实浏览器：验收用的内置浏览器把动画时间线冻在 0，TDesign 弹层的进场动画停在第一帧（`opacity: 0`），面板看得见节点但点不动；本轮是 `getAnimations().forEach((a) => a.finish())` 之后才点中日期格，真实浏览器不会有这一步。

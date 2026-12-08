@@ -216,6 +216,8 @@ const collections = {
       { key: 'status', fallback: 'pending', status: true, values: ['active', 'pending', 'paused'] },
     ],
     filters: ['level', 'status'],
+    // 多选筛选：这个字段的查询串是逗号串（status=active,pending），命中其中任一即算
+    multiFilters: ['status'],
     searchKeys: ['name', 'owner', 'note'],
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
     fieldReadPermissions: { creditLimit: 'customers:credit' },
@@ -280,9 +282,22 @@ const statusEnum = (config) => config.enums.find((item) => item.status) ?? confi
 
 const filterRows = (config, rows, params) => {
   const keyword = (params.get('keyword') ?? '').trim().toLowerCase();
+  const multi = config.multiFilters ?? [];
   const wanted = config.filters
     .map((key) => [key, params.get(key) ?? ALL])
-    .filter(([, value]) => value !== ALL);
+    .filter(([, value]) => value !== ALL)
+    // 多选字段按逗号拆开：与前端数组语义一致（命中其中一个取值就算）
+    .map(([key, value]) =>
+      multi.includes(key)
+        ? [
+            key,
+            value
+              .split(',')
+              .map((item) => item.trim())
+              .filter((item) => item !== ''),
+          ]
+        : [key, value],
+    );
   return rows.filter((row) => {
     if (keyword) {
       const haystack = config.searchKeys
@@ -291,7 +306,9 @@ const filterRows = (config, rows, params) => {
         .toLowerCase();
       if (!haystack.includes(keyword)) return false;
     }
-    return wanted.every(([key, value]) => row[key] === value);
+    return wanted.every(([key, value]) =>
+      Array.isArray(value) ? value.includes(row[key]) : row[key] === value,
+    );
   });
 };
 

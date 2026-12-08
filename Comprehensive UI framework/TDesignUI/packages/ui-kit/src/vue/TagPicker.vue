@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Space, Tag } from 'tdesign-vue-next';
 
 const props = defineProps<{
@@ -15,15 +16,44 @@ const props = defineProps<{
   inline?: boolean;
   /** 只读：标签照常显示，点了不改（字段级权限用） */
   disabled?: boolean;
+  /** 多选：点一下加上，再点一下去掉；回传值始终是逗号串 */
+  multiple?: boolean;
+  /** 多选时代表「全部」的那个值，点它等于清空；不传按 'all' */
+  allValue?: string;
 }>();
 
 const emit = defineEmits<{ pick: [value: string] }>();
 
 const textOf = (option: string) => (props.text ? props.text(option) : option);
+// 多选的值是逗号串：`active,paused`。空串 / 只有 all 都等于「全部没选」
+const picked = computed(() =>
+  (props.selected ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '' && item !== (props.allValue ?? 'all')),
+);
+
+function isActive(option: string): boolean {
+  if (!props.multiple) return props.selected === option;
+  if (option === (props.allValue ?? 'all')) return picked.value.length === 0;
+  return picked.value.includes(option);
+}
 
 function pick(option: string) {
   if (props.disabled) return;
-  emit('pick', option);
+  if (!props.multiple) {
+    emit('pick', option);
+    return;
+  }
+  const all = props.allValue ?? 'all';
+  if (option === all) {
+    emit('pick', all);
+    return;
+  }
+  const next = picked.value.includes(option)
+    ? picked.value.filter((item) => item !== option)
+    : [...picked.value, option];
+  emit('pick', next.length === 0 ? all : next.join(','));
 }
 </script>
 
@@ -36,8 +66,8 @@ function pick(option: string) {
         :key="item"
         class="tds-pickable"
         :class="{ 'is-disabled': props.disabled }"
-        :theme="props.selected === item ? 'primary' : 'default'"
-        :variant="props.selected === item ? 'light' : 'outline'"
+        :theme="isActive(item) ? 'primary' : 'default'"
+        :variant="isActive(item) ? 'light' : 'outline'"
         @click="pick(item)"
       >
         {{ textOf(item) }}

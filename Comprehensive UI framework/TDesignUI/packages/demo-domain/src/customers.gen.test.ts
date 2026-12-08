@@ -58,8 +58,35 @@ describe('客户中心领域：筛选', () => {
   });
 
   it('全部取值不过滤', () => {
-    const filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER, status: CUSTOMER_ALL };
+    const filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER, status: [] };
     expect(matchCustomer(first, filter)).toBe(true);
+  });
+
+  it('多选筛选：逗号串还原成数组，重复与非法值丢掉', () => {
+    expect(readCustomerUrlState({ status: 'active,active,bogus,pending' }).status).toEqual([
+      'active',
+      'pending',
+    ]);
+  });
+
+  it('多选筛选：带 all 或压根没带都是「全部」', () => {
+    expect(readCustomerUrlState({ status: CUSTOMER_ALL }).status).toEqual([]);
+    expect(readCustomerUrlState({}).status).toEqual([]);
+  });
+
+  it('多选筛选：URL 只写选中的值，空了就不写', () => {
+    const picked = { ...readCustomerUrlState({}), status: ['pending', 'active'] };
+    expect(toCustomerUrlQuery(picked).status).toBe('pending,active');
+    expect(
+      toCustomerUrlQuery(readCustomerUrlState({ status: CUSTOMER_ALL })).status,
+    ).toBeUndefined();
+  });
+
+  it('多选筛选：命中其中任一取值，空数组不过滤', () => {
+    expect(matchCustomer(first, { ...DEFAULT_CUSTOMER_FILTER, status: ['pending'] })).toBe(
+      first.status === 'pending',
+    );
+    expect(matchCustomer(first, { ...DEFAULT_CUSTOMER_FILTER, status: [] })).toBe(true);
   });
 });
 
@@ -747,7 +774,7 @@ describe('客户中心领域：URL 状态', () => {
     });
     expect(state.keyword).toBe('导出');
     expect(state.level).toBe(CUSTOMER_ALL);
-    expect(state.status).toBe('active');
+    expect(state.status).toEqual(['active']);
     expect(state.page).toBe(1);
     expect(state.sorts).toEqual([]);
   });
@@ -763,7 +790,7 @@ describe('客户中心领域：URL 状态', () => {
     const state = {
       ...DEFAULT_CUSTOMER_FILTER,
       keyword: '导出',
-      status: 'active',
+      status: ['active'],
       page: 3,
       sorts: [{ key: 'creditLimit' as const, order: 'desc' as const }],
     };

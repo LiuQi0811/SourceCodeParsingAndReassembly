@@ -85,9 +85,17 @@ export interface QueryTagsField {
   type: 'tags';
   label: string;
   options: readonly string[];
+  /** 单选：选中值本身；多选：逗号分隔的若干值（空串等于没选） */
   value: string;
   /** 选项的展示文案；不传就直接显示原值 */
   text?: (option: string) => string;
+  /**
+   * 多选：点选项是「加上 / 去掉」，一次能看好几个取值。
+   * 回传的仍是逗号串（如 `active,paused`），与 URL、后端查询串同一套写法。
+   */
+  multiple?: boolean;
+  /** 多选时代表「全部」的那个值，点它等于清空；不传按 'all' */
+  allValue?: string;
 }
 
 export type QueryField = QueryInputField | QueryTagsField;

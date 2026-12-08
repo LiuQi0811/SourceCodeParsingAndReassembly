@@ -48,6 +48,8 @@ export default {
       label: '合作状态',
       type: 'enum',
       status: true,
+      // 筛选多选：一次能看「合作中 + 待签约」这种组合，URL 里是 status=active,pending
+      filterMultiple: true,
       options: [
         { value: 'active', label: '合作中', theme: 'success' },
         { value: 'pending', label: '待签约', theme: 'warning' },

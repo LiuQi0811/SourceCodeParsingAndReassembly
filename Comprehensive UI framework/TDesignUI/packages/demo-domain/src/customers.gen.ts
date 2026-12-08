@@ -124,8 +124,9 @@ export const CUSTOMER_LEVEL_FILTER_OPTIONS: readonly CustomerLevelFilter[] = [
   'normal',
 ];
 
-export type CustomerStatusFilter = CustomerStatus | typeof CUSTOMER_ALL;
-export const CUSTOMER_STATUS_FILTER_OPTIONS: readonly CustomerStatusFilter[] = [
+export type CustomerStatusFilter = readonly CustomerStatus[];
+/** 多选的选项目录：第一个是「全部」占位词，点它等于清空 */
+export const CUSTOMER_STATUS_FILTER_OPTIONS: readonly string[] = [
   CUSTOMER_ALL,
   'active',
   'pending',
@@ -141,7 +142,7 @@ export interface CustomerFilter {
 export const DEFAULT_CUSTOMER_FILTER: CustomerFilter = {
   keyword: '',
   level: CUSTOMER_ALL,
-  status: CUSTOMER_ALL,
+  status: [],
 };
 
 /** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
@@ -244,6 +245,19 @@ function urlText(value: unknown): string {
   return typeof raw === 'string' ? raw : '';
 }
 
+/** 多选还原：`active,paused` 这样的逗号串 → 数组；带 all 或空串就是「全部」，非法值与重复丢掉 */
+function parseCustomerStatusFilter(raw: string): CustomerStatusFilter {
+  const parts = raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+  if (parts.length === 0 || parts.includes(CUSTOMER_ALL)) return [];
+  const kept = parts.filter((item) =>
+    (['active', 'pending', 'paused'] as readonly string[]).includes(item),
+  );
+  return [...new Set(kept)] as readonly CustomerStatus[];
+}
+
 /** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */
 export function readCustomerUrlState(query: Record<string, unknown>): CustomerUrlState {
   const page = Number(urlText(query.page));
@@ -252,9 +266,7 @@ export function readCustomerUrlState(query: Record<string, unknown>): CustomerUr
     level: (CUSTOMER_LEVEL_FILTER_OPTIONS as readonly string[]).includes(urlText(query.level))
       ? (urlText(query.level) as CustomerLevelFilter)
       : CUSTOMER_ALL,
-    status: (CUSTOMER_STATUS_FILTER_OPTIONS as readonly string[]).includes(urlText(query.status))
-      ? (urlText(query.status) as CustomerStatusFilter)
-      : CUSTOMER_ALL,
+    status: parseCustomerStatusFilter(urlText(query.status)),
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: normalizeCustomerPageSize(Number(urlText(query.pageSize))),
     sorts: parseCustomerSorts(urlText(query.sort), urlText(query.order)),
@@ -266,7 +278,7 @@ export function toCustomerUrlQuery(state: CustomerUrlState): Record<string, stri
   const query: Record<string, string> = {};
   if (state.keyword) query.keyword = state.keyword;
   if (state.level !== CUSTOMER_ALL) query.level = state.level;
-  if (state.status !== CUSTOMER_ALL) query.status = state.status;
+  if (state.status.length > 0) query.status = state.status.join(',');
   if (state.sorts.length > 0) query.sort = toCustomerSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
   if (state.pageSize && state.pageSize !== CUSTOMER_PAGE_SIZE) {
@@ -314,7 +326,8 @@ export function matchCustomer(item: CustomerItem, filter: CustomerFilter): boole
     item.owner.toLowerCase().includes(keyword) ||
     item.note.toLowerCase().includes(keyword);
   const hitLevel = filter.level === CUSTOMER_ALL || item.level === filter.level;
-  const hitStatus = filter.status === CUSTOMER_ALL || item.status === filter.status;
+  const hitStatus =
+    filter.status.length === 0 || (filter.status as readonly string[]).includes(item.status);
   return hitKeyword && hitLevel && hitStatus;
 }
 
@@ -421,7 +434,7 @@ export interface CustomerListStore {
   names: (excludeId?: string) => string[];
   setKeyword: (keyword: string) => void;
   setLevel: (value: CustomerLevelFilter) => void;
-  setStatus: (value: CustomerStatusFilter) => void;
+  setStatus: (value: string) => void;
   setPage: (page: number) => void;
   /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */
   setPageSize: (pageSize: number) => void;
@@ -773,7 +786,7 @@ export function createCustomerListStore(
       reloadNow();
     },
     setStatus: (value) => {
-      filter = { ...filter, status: value };
+      filter = { ...filter, status: parseCustomerStatusFilter(value) };
       resetPage();
       emit();
       reloadNow();

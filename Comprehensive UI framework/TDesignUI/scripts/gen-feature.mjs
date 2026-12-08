@@ -357,6 +357,13 @@ function normalize(spec) {
     if (field.type !== 'enum' && field.options) {
       throw new Error(`字段 ${field.key} 不是枚举，不该有 options`);
     }
+    // 筛选多选：枚举字段才能一次选好几个值（URL 与后端都用逗号串）
+    if (field.filterMultiple !== undefined) {
+      if (field.type !== 'enum')
+        throw new Error(`字段 ${field.key} 不是枚举，不能声明 filterMultiple`);
+      if (typeof field.filterMultiple !== 'boolean')
+        throw new Error(`枚举字段 ${field.key} 的 filterMultiple 只能是 true / false`);
+    }
     if (field.type === 'relation') {
       if (!field.related) throw new Error(`关联字段 ${field.key} 没有解析到目标业务`);
       if (field.min !== undefined || field.max !== undefined)
@@ -952,13 +959,23 @@ function domainSource(n) {
     const constName = enumConstName(n, field);
     const filterType = enumFilterTypeName(n, field);
     const values = field.options.map((option) => option.value);
+    const filterOptions = constName.replace('_OPTIONS', '_FILTER_OPTIONS');
     lines.push('');
-    lines.push(
-      `export type ${filterType} = ${enumTypeName(n, field)} | typeof ${n.entity.toUpperCase()}_ALL;`,
-    );
-    lines.push(
-      `export const ${constName.replace('_OPTIONS', '_FILTER_OPTIONS')}: readonly ${filterType}[] = [${[n.entity.toUpperCase() + '_ALL', ...values.map((value) => q(value))].join(', ')}];`,
-    );
+    if (field.filterMultiple) {
+      // 多选：值是一个数组，空数组就代表「全部」（组件里点第一枚「全部」标签就是清空）
+      lines.push(`export type ${filterType} = readonly ${enumTypeName(n, field)}[];`);
+      lines.push(`/** 多选的选项目录：第一个是「全部」占位词，点它等于清空 */`);
+      lines.push(
+        `export const ${filterOptions}: readonly string[] = [${[n.entity.toUpperCase() + '_ALL', ...values.map((value) => q(value))].join(', ')}];`,
+      );
+    } else {
+      lines.push(
+        `export type ${filterType} = ${enumTypeName(n, field)} | typeof ${n.entity.toUpperCase()}_ALL;`,
+      );
+      lines.push(
+        `export const ${filterOptions}: readonly ${filterType}[] = [${[n.entity.toUpperCase() + '_ALL', ...values.map((value) => q(value))].join(', ')}];`,
+      );
+    }
   }
 
   lines.push('');
@@ -973,7 +990,7 @@ function domainSource(n) {
   lines.push(`export const DEFAULT_${n.entity.toUpperCase()}_FILTER: ${entity}Filter = {`);
   lines.push(`  keyword: '',`);
   for (const field of enumFields) {
-    lines.push(`  ${field.key}: ${n.entity.toUpperCase()}_ALL,`);
+    lines.push(`  ${field.key}: ${field.filterMultiple ? '[]' : `${n.entity.toUpperCase()}_ALL`},`);
   }
   lines.push('};');
 
@@ -1079,6 +1096,25 @@ function domainSource(n) {
   lines.push('  const raw = Array.isArray(value) ? value[0] : value;');
   lines.push("  return typeof raw === 'string' ? raw : '';");
   lines.push('}');
+  for (const field of enumFields.filter((item) => item.filterMultiple)) {
+    const valuesLiteral = `[${field.options.map((option) => q(option.value)).join(', ')}] as readonly string[]`;
+    lines.push('');
+    lines.push(
+      `/** 多选还原：\`active,paused\` 这样的逗号串 → 数组；带 all 或空串就是「全部」，非法值与重复丢掉 */`,
+    );
+    lines.push(
+      `function parse${entity}${cap(field.key)}Filter(raw: string): ${enumFilterTypeName(n, field)} {`,
+    );
+    lines.push(
+      "  const parts = raw.split(',').map((item) => item.trim()).filter((item) => item !== '');",
+    );
+    lines.push(
+      `  if (parts.length === 0 || parts.includes(${n.entity.toUpperCase()}_ALL)) return [];`,
+    );
+    lines.push(`  const kept = parts.filter((item) => (${valuesLiteral}).includes(item));`);
+    lines.push(`  return [...new Set(kept)] as readonly ${enumTypeName(n, field)}[];`);
+    lines.push('}');
+  }
   lines.push('');
   lines.push('/** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */');
   lines.push(
@@ -1089,11 +1125,17 @@ function domainSource(n) {
   lines.push('    keyword: urlText(query.keyword).trim(),');
   for (const field of enumFields) {
     const filterOptions = enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS');
-    lines.push(
-      `    ${field.key}: (${filterOptions} as readonly string[]).includes(urlText(query.${field.key}))`,
-    );
-    lines.push(`      ? (urlText(query.${field.key}) as ${enumFilterTypeName(n, field)})`);
-    lines.push(`      : ${n.entity.toUpperCase()}_ALL,`);
+    if (field.filterMultiple) {
+      lines.push(
+        `    ${field.key}: parse${entity}${cap(field.key)}Filter(urlText(query.${field.key})),`,
+      );
+    } else {
+      lines.push(
+        `    ${field.key}: (${filterOptions} as readonly string[]).includes(urlText(query.${field.key}))`,
+      );
+      lines.push(`      ? (urlText(query.${field.key}) as ${enumFilterTypeName(n, field)})`);
+      lines.push(`      : ${n.entity.toUpperCase()}_ALL,`);
+    }
   }
   lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
   lines.push(`    pageSize: normalize${entity}PageSize(Number(urlText(query.pageSize))),`);
@@ -1108,9 +1150,15 @@ function domainSource(n) {
   lines.push('  const query: Record<string, string> = {};');
   lines.push('  if (state.keyword) query.keyword = state.keyword;');
   for (const field of enumFields) {
-    lines.push(
-      `  if (state.${field.key} !== ${n.entity.toUpperCase()}_ALL) query.${field.key} = state.${field.key};`,
-    );
+    if (field.filterMultiple) {
+      lines.push(
+        `  if (state.${field.key}.length > 0) query.${field.key} = state.${field.key}.join(',');`,
+      );
+    } else {
+      lines.push(
+        `  if (state.${field.key} !== ${n.entity.toUpperCase()}_ALL) query.${field.key} = state.${field.key};`,
+      );
+    }
   }
   lines.push(`  if (state.sorts.length > 0) query.sort = to${entity}SortsParam(state.sorts);`);
   lines.push('  if (state.page > 1) query.page = String(state.page);');
@@ -1168,9 +1216,15 @@ function domainSource(n) {
   });
   for (const field of enumFields) {
     const allConst = `${n.entity.toUpperCase()}_ALL`;
-    lines.push(
-      `  const hit${cap(field.key)} = filter.${field.key} === ${allConst} || item.${field.key} === filter.${field.key};`,
-    );
+    if (field.filterMultiple) {
+      lines.push(
+        `  const hit${cap(field.key)} = filter.${field.key}.length === 0 || (filter.${field.key} as readonly string[]).includes(item.${field.key});`,
+      );
+    } else {
+      lines.push(
+        `  const hit${cap(field.key)} = filter.${field.key} === ${allConst} || item.${field.key} === filter.${field.key};`,
+      );
+    }
   }
   lines.push(
     `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
@@ -1299,7 +1353,9 @@ function domainSource(n) {
   lines.push('  names: (excludeId?: string) => string[];');
   lines.push('  setKeyword: (keyword: string) => void;');
   for (const field of enumFields) {
-    lines.push(`  set${cap(field.key)}: (value: ${enumFilterTypeName(n, field)}) => void;`);
+    // 多选的入参仍是界面上的逗号串（`active,paused`），由领域层拆成数组，页面不用关心
+    const setterType = field.filterMultiple ? 'string' : enumFilterTypeName(n, field);
+    lines.push(`  set${cap(field.key)}: (value: ${setterType}) => void;`);
   }
   lines.push('  setPage: (page: number) => void;');
   lines.push('  /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */');
@@ -1708,7 +1764,11 @@ function domainSource(n) {
   lines.push('    },');
   for (const field of enumFields) {
     lines.push(`    set${cap(field.key)}: (value) => {`);
-    lines.push(`      filter = { ...filter, ${field.key}: value };`);
+    lines.push(
+      field.filterMultiple
+        ? `      filter = { ...filter, ${field.key}: parse${entity}${cap(field.key)}Filter(value) };`
+        : `      filter = { ...filter, ${field.key}: value };`,
+    );
     lines.push('      resetPage();');
     lines.push('      emit();');
     lines.push('      reloadNow();');
@@ -2293,9 +2353,10 @@ ${enumFields
 function to${entity}Query(query: ${entity}Query): QueryParams {
   const params: QueryParams = { page: query.page, pageSize: query.pageSize, keyword: query.keyword };
 ${enumFields
-  .map(
-    (field) =>
-      `  if (query.${field.key} !== ${ENTITY}_ALL) params.${field.key} = query.${field.key};`,
+  .map((field) =>
+    field.filterMultiple
+      ? `  if (query.${field.key}.length > 0) params.${field.key} = query.${field.key}.join(',');`
+      : `  if (query.${field.key} !== ${ENTITY}_ALL) params.${field.key} = query.${field.key};`,
   )
   .join('\n')}
   // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
@@ -2493,9 +2554,13 @@ function domainTestSource(n) {
   const firstEnum = enumFields[0];
   const secondEnum = enumFields[1] ?? firstEnum;
   const secondEnumPick = secondEnum.options[0].value;
+  // 「按取值过滤」这条固定挑一个单选枚举（多选字段走下面单独的用例）
+  const plainEnum = enumFields.find((field) => !field.filterMultiple) ?? firstEnum;
+  const plainEnumValue = plainEnum.options[1]?.value ?? plainEnum.options[0].value;
   const sortSample = numberFields[0]?.key ?? nameField;
-  const secondEnumValue = firstEnum.options[1]?.value ?? firstEnum.options[0].value;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
+  // 声明了 filterMultiple 的枚举：值从单个变成数组，URL / 查询串用逗号串
+  const multiFilterFields = enumFields.filter((field) => field.filterMultiple);
   // 权限表是纯数据，直接用字面量比对：多收或漏收字段都会当场挂掉
   const gated = fields.filter((field) => field.access?.write);
   const fieldPermissionLiteral =
@@ -2581,14 +2646,44 @@ describe('${n.title}领域：筛选', () => {
   });
 
   it('枚举筛选按取值过滤', () => {
-    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${firstEnum.key}: ${q(secondEnumValue)} };
-    expect(match${entity}(first, filter)).toBe(first.${firstEnum.key} === ${q(secondEnumValue)});
+    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${plainEnum.key}: ${q(plainEnumValue)} };
+    expect(match${entity}(first, filter)).toBe(first.${plainEnum.key} === ${q(plainEnumValue)});
   });
 
   it('全部取值不过滤', () => {
-    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${statusField}: ${n.entity.toUpperCase()}_ALL };
+    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${statusField}: ${
+      statusFieldMeta.filterMultiple ? '[]' : `${n.entity.toUpperCase()}_ALL`
+    } };
     expect(match${entity}(first, filter)).toBe(true);
   });
+${multiFilterFields
+  .map((field) => {
+    const firstValue = field.options[0].value;
+    const secondValue = field.options[1]?.value ?? firstValue;
+    return `
+  it('多选筛选：逗号串还原成数组，重复与非法值丢掉', () => {
+    expect(read${entity}UrlState({ ${field.key}: ${q(`${firstValue},${firstValue},bogus,${secondValue}`)} }).${field.key}).toEqual([${q(firstValue)}, ${q(secondValue)}]);
+  });
+
+  it('多选筛选：带 all 或压根没带都是「全部」', () => {
+    expect(read${entity}UrlState({ ${field.key}: ${n.entity.toUpperCase()}_ALL }).${field.key}).toEqual([]);
+    expect(read${entity}UrlState({}).${field.key}).toEqual([]);
+  });
+
+  it('多选筛选：URL 只写选中的值，空了就不写', () => {
+    const picked = { ...read${entity}UrlState({}), ${field.key}: [${q(secondValue)}, ${q(firstValue)}] };
+    expect(to${entity}UrlQuery(picked).${field.key}).toBe(${q(`${secondValue},${firstValue}`)});
+    expect(to${entity}UrlQuery(read${entity}UrlState({ ${field.key}: ${n.entity.toUpperCase()}_ALL })).${field.key}).toBeUndefined();
+  });
+
+  it('多选筛选：命中其中任一取值，空数组不过滤', () => {
+    expect(match${entity}(first, { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${field.key}: [${q(secondValue)}] })).toBe(
+      first.${field.key} === ${q(secondValue)},
+    );
+    expect(match${entity}(first, { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${field.key}: [] })).toBe(true);
+  });`;
+  })
+  .join('')}
 });
 
 describe('${n.title}领域：统计与编号', () => {
@@ -3208,8 +3303,8 @@ describe('${n.title}领域：URL 状态', () => {
       order: 'sideways',
     });
     expect(state.keyword).toBe('导出');
-    expect(state.${firstEnum.key}).toBe(${n.entity.toUpperCase()}_ALL);
-    expect(state.${secondEnum.key}).toBe(${q(secondEnumPick)});
+    expect(state.${firstEnum.key}).${firstEnum.filterMultiple ? 'toEqual([])' : `toBe(${n.entity.toUpperCase()}_ALL)`};
+    expect(state.${secondEnum.key}).${secondEnum.filterMultiple ? `toEqual([${q(secondEnumPick)}])` : `toBe(${q(secondEnumPick)})`};
     expect(state.page).toBe(1);
     expect(state.sorts).toEqual([]);
   });
@@ -3225,7 +3320,7 @@ describe('${n.title}领域：URL 状态', () => {
     const state = {
       ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
       keyword: '导出',
-      ${secondEnum.key}: ${q(secondEnumPick)},
+      ${secondEnum.key}: ${secondEnum.filterMultiple ? `[${q(secondEnumPick)}]` : q(secondEnumPick)},
       page: 3,
       sorts: [{ key: '${sortSample}' as const, order: 'desc' as const }],
     };
@@ -3531,7 +3626,10 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   type ${entity}Snapshot,
   type ${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-  ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
+  ${enumFields
+    .filter((field) => !field.filterMultiple)
+    .map((field) => `type ${enumFilterTypeName(n, field)}`)
+    .join(',\n  ')}
 } from '@tdesignui/demo-domain';
 import {
   allows,
@@ -3644,8 +3742,12 @@ ${enumFields
       type: 'tags',
       label: ${q(field.label)},
       options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
-      value: snapshot.value.filter.${field.key},
-      text: ${field.key}Text,
+      value: ${
+        field.filterMultiple
+          ? `snapshot.value.filter.${field.key}.join(',')`
+          : `snapshot.value.filter.${field.key}`
+      },
+      text: ${field.key}Text,${field.filterMultiple ? `\n      multiple: true,\n      allValue: ${ALL},` : ''}
     },`,
   )
   .join('\n')}
@@ -3969,9 +4071,10 @@ function onFilter(key: string, value: string) {
   selectedKeys.value = [];
   if (key === 'keyword') store.setKeyword(value);
 ${enumFields
-  .map(
-    (field) =>
-      `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
+  .map((field) =>
+    field.filterMultiple
+      ? `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value);`
+      : `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
   )
   .join('\n')}
 }
@@ -4255,7 +4358,10 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   type ${entity}Snapshot,
   type ${entity}UrlState,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-  ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
+  ${enumFields
+    .filter((field) => !field.filterMultiple)
+    .map((field) => `type ${enumFilterTypeName(n, field)}`)
+    .join(',\n  ')}
 } from '@tdesignui/demo-domain';
 import {
   allows,
@@ -4388,8 +4494,12 @@ ${enumFields
       type: 'tags',
       label: ${q(field.label)},
       options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
-      value: snapshot.filter.${field.key},
-      text: ${field.key}Text,
+      value: ${
+        field.filterMultiple
+          ? `snapshot.filter.${field.key}.join(',')`
+          : `snapshot.filter.${field.key}`
+      },
+      text: ${field.key}Text,${field.filterMultiple ? `\n      multiple: true,\n      allValue: ${ALL},` : ''}
     },`,
   )
   .join('\n')}
@@ -4742,9 +4852,10 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
     setSelectedKeys([]);
     if (key === 'keyword') store.setKeyword(value);
 ${enumFields
-  .map(
-    (field) =>
-      `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
+  .map((field) =>
+    field.filterMultiple
+      ? `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value);`
+      : `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
   )
   .join('\n')}
   };

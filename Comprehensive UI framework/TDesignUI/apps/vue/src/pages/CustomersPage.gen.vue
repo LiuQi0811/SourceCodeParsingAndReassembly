@@ -30,7 +30,6 @@ import {
   type CustomerLevel,
   type CustomerStatus,
   type CustomerLevelFilter,
-  type CustomerStatusFilter,
 } from '@tdesignui/demo-domain';
 import {
   allows,
@@ -157,8 +156,10 @@ const filters = computed<QueryField[]>(() => {
       type: 'tags',
       label: '合作状态',
       options: CUSTOMER_STATUS_FILTER_OPTIONS,
-      value: snapshot.value.filter.status,
+      value: snapshot.value.filter.status.join(','),
       text: statusText,
+      multiple: true,
+      allValue: CUSTOMER_ALL,
     },
   ];
 });
@@ -489,7 +490,7 @@ function onFilter(key: string, value: string) {
   selectedKeys.value = [];
   if (key === 'keyword') store.setKeyword(value);
   else if (key === 'level') store.setLevel(value as CustomerLevelFilter);
-  else if (key === 'status') store.setStatus(value as CustomerStatusFilter);
+  else if (key === 'status') store.setStatus(value);
 }
 
 function onFilterReset() {

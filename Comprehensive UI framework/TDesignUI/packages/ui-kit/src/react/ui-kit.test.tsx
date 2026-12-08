@@ -76,6 +76,45 @@ describe('TagPicker', () => {
     expect(picked).toEqual(['paid']);
   });
 
+  it('多选：点一下加上、再点一下去掉，回传逗号串；点「全部」清空', () => {
+    const picked: string[] = [];
+    render(
+      <TagPicker
+        label="状态"
+        options={['all', 'active', 'paused']}
+        selected="active,paused"
+        multiple
+        onPick={(value) => picked.push(value)}
+      />,
+    );
+    // 两个选中值都是 primary，未选的是描边
+    const classes = Array.from(document.querySelectorAll('.tds-pickable')).map(
+      (tag) => tag.className,
+    );
+    expect(classes[0]).toContain('default');
+    expect(classes[1]).toContain('primary');
+    expect(classes[2]).toContain('primary');
+    fireEvent.click(screen.getByText('paused'));
+    expect(picked).toEqual(['active']);
+
+    // 去掉最后一个选中值就回到「全部」
+    cleanup();
+    render(
+      <TagPicker
+        label="状态"
+        options={['all', 'paused']}
+        selected="paused"
+        multiple
+        onPick={(value) => picked.push(value)}
+      />,
+    );
+    fireEvent.click(screen.getByText('paused'));
+    expect(picked).toEqual(['active', 'all']);
+    // 「全部」不是普通选项：它只负责清空
+    fireEvent.click(screen.getByText('all'));
+    expect(picked).toEqual(['active', 'all', 'all']);
+  });
+
   it('text 负责显示文案，error 才显示红字，inline 才加一行类名', () => {
     render(
       <TagPicker

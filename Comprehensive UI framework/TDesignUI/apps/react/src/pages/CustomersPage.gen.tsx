@@ -31,7 +31,6 @@ import {
   type CustomerLevel,
   type CustomerStatus,
   type CustomerLevelFilter,
-  type CustomerStatusFilter,
 } from '@tdesignui/demo-domain';
 import {
   allows,
@@ -181,8 +180,10 @@ export default function CustomersPage({
       type: 'tags',
       label: '合作状态',
       options: CUSTOMER_STATUS_FILTER_OPTIONS,
-      value: snapshot.filter.status,
+      value: snapshot.filter.status.join(','),
       text: statusText,
+      multiple: true,
+      allValue: CUSTOMER_ALL,
     },
   ];
 
@@ -526,7 +527,7 @@ export default function CustomersPage({
     setSelectedKeys([]);
     if (key === 'keyword') store.setKeyword(value);
     else if (key === 'level') store.setLevel(value as CustomerLevelFilter);
-    else if (key === 'status') store.setStatus(value as CustomerStatusFilter);
+    else if (key === 'status') store.setStatus(value);
   };
 
   const onFilterReset = () => {
