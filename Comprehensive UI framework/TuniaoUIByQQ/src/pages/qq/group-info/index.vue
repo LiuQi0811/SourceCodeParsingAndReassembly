@@ -183,8 +183,14 @@
 				go: () => goGroupAlbum(convId.value, 'today')
 			})
 		}
+		// 签到没有筛选档可跳，但口径要跟另外三条线一致：只剩我一个人没签时，直接说「只差你签」
 		if (!checkin.value.checked) {
-			chips.push({ key: 'checkin', kind: 'today', text: '今天还没签', go: onCheckin })
+			chips.push({
+				key: 'checkin',
+				kind: onlyMeKinds.value.checkin ? 'onlyme' : 'today',
+				text: onlyMeKinds.value.checkin ? '今天只差你签' : '今天还没签',
+				go: onCheckin
+			})
 		}
 		return chips
 	})	/** 和群投票格子一个口径：过点优先于今天，都没有才报总数 */
