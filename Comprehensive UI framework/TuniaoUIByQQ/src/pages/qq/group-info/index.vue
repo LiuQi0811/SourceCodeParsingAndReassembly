@@ -161,7 +161,22 @@
 	const todoAlert = computed<'late' | 'today' | ''>(() =>
 		todoLate.value ? 'late' : todoToday.value ? 'today' : ''
 	)
+	/** 四条线各自「只差我」的件数：卡头加总，群互动格子各报各的 */
+	const onlyMeKinds = computed(() => ({
+		todo: groupTodosOf(convId.value).filter(
+			(t) => t.assigneeId === 'me' && !t.joined && todoWaitsOnlyMe(t)
+		).length,
+		vote: groupVotesOf(convId.value).filter(
+			(v) => !v.closed && v.assigneeId === 'me' && voteWaitsOnlyMe(v)
+		).length,
+		album: groupAlbumsOf(convId.value).filter((a) => a.assigneeId === 'me' && albumWaitsOnlyMe(a)).length,
+		checkin:
+			groupCheckinOf(convId.value).assigneeId === 'me' && checkinWaitsOnlyMe(convId.value) ? 1 : 0,
+	}))
+
 	const todoSub = computed(() => {
+		// 只差你排在压力标前面：「今天截止」那枚胶囊页头已经有了，格子里更值得说「收尾只需你」
+		if (onlyMeKinds.value.todo) return `只差你 ${onlyMeKinds.value.todo} 项`
 		if (todoAlert.value === 'late') return `${todoLate.value} 项已超时`
 		if (todoAlert.value === 'today') return `${todoToday.value} 项今天截止`
 		return `${todoPending.value} 项待完成`
@@ -177,6 +192,7 @@
 		voteLate.value ? 'late' : voteToday.value ? 'today' : ''
 	)
 	const voteSub = computed(() => {
+		if (onlyMeKinds.value.vote) return '只差你这一票'
 		if (voteAlert.value === 'late') return `${voteLate.value} 个已超时`
 		if (voteAlert.value === 'today') return `${voteToday.value} 个今天截止`
 		return `${voteActive.value} 个进行中`
@@ -201,6 +217,7 @@
 		albumLate.value ? 'late' : albumToday.value ? 'today' : ''
 	)
 	const albumSub = computed(() => {
+		if (onlyMeKinds.value.album) return '只差你这一张'
 		if (albumAlert.value === 'late') return `${albumLate.value} 本已超时`
 		if (albumAlert.value === 'today') return `${albumToday.value} 本今天截止`
 		return `${albumCount.value} 本 · ${albumPhotos.value} 张`
@@ -208,9 +225,11 @@
 	const checkedToday = computed(() => groupCheckinTodayCount(convId.value))
 	const checkin = computed(() => groupCheckinOf(convId.value))
 	/** 今天还没签就把格子染成「今天」档的橙，签完回到人数 */
-	const checkinSub = computed(() =>
-		checkin.value.checked ? `今日 ${checkedToday.value} 人已签` : '今天还没签'
-	)
+	const checkinSub = computed(() => {
+		if (checkin.value.checked) return `今日 ${checkedToday.value} 人已签`
+		if (onlyMeKinds.value.checkin) return '只差你一个'
+		return '今天还没签'
+	})
 
 	/** 一行里只有一件、且负责人不是自己时，才在行尾给一个直接催办的口子 */
 	type OwnerNudge = {
@@ -458,18 +477,8 @@
 
 	/** 我负责的件里缺口只剩自己的有几件：卡头在「你负责 N 项」旁点一句 */
 	const myOnlyMeCount = computed(() => {
-		const todos = groupTodosOf(convId.value).filter(
-			(t) => t.assigneeId === 'me' && !t.joined && todoWaitsOnlyMe(t)
-		).length
-		const votes = groupVotesOf(convId.value).filter(
-			(v) => !v.closed && v.assigneeId === 'me' && voteWaitsOnlyMe(v)
-		).length
-		const albums = groupAlbumsOf(convId.value).filter(
-			(a) => a.assigneeId === 'me' && albumWaitsOnlyMe(a)
-		).length
-		const checkin =
-			groupCheckinOf(convId.value).assigneeId === 'me' && checkinWaitsOnlyMe(convId.value) ? 1 : 0
-		return todos + votes + albums + checkin
+		const kinds = onlyMeKinds.value
+		return kinds.todo + kinds.vote + kinds.album + kinds.checkin
 	})
 
 	function onTodo() {
@@ -712,6 +721,7 @@
 						:class="{
 							'group-inter__sub--late': todoAlert === 'late',
 							'group-inter__sub--today': todoAlert === 'today',
+							'group-inter__sub--onlyme': !!onlyMeKinds.todo,
 						}"
 						>{{ todoSub }}</text
 					>
@@ -727,6 +737,7 @@
 						:class="{
 							'group-inter__sub--late': voteAlert === 'late',
 							'group-inter__sub--today': voteAlert === 'today',
+							'group-inter__sub--onlyme': !!onlyMeKinds.vote,
 						}"
 						>{{ voteSub }}</text
 					>
@@ -741,6 +752,7 @@
 						:class="{
 							'group-inter__sub--late': albumAlert === 'late',
 							'group-inter__sub--today': albumAlert === 'today',
+							'group-inter__sub--onlyme': !!onlyMeKinds.album,
 						}"
 						>{{ albumSub }}</text
 					>
@@ -751,9 +763,14 @@
 						<text v-if="!checkin.checked" class="group-inter__badge group-inter__badge--orange group-inter__badge--dot" />
 					</view>
 					<text class="group-inter__label">群签到</text>
-					<text class="group-inter__sub" :class="{ 'group-inter__sub--today': !checkin.checked }">{{
-						checkinSub
-					}}</text>
+					<text
+						class="group-inter__sub"
+						:class="{
+							'group-inter__sub--today': !checkin.checked && !onlyMeKinds.checkin,
+							'group-inter__sub--onlyme': !checkin.checked && !!onlyMeKinds.checkin,
+						}"
+						>{{ checkinSub }}</text
+					>
 				</view>
 			</view>
 		</view>
@@ -1344,6 +1361,11 @@
 
 	.group-inter__sub--today {
 		color: #ff8d1a;
+	}
+
+	.group-inter__sub--onlyme {
+		color: #ff8f1a;
+		font-weight: 600;
 	}
 
 	.group-cell {
