@@ -565,6 +565,18 @@
   gap: 12px;
 }
 
+/* 视图条（SavedViews）：选一个存过的视图 + 存 / 删；紧跟工具栏按钮，窄屏自动换行 */
+.tds-views {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tds-views .t-select {
+  width: 190px;
+}
+
 /* 错误提示与重试按钮同一行；加载中与空态各自占一块 */
 .tds-alert-row {
   display: flex;

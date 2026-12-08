@@ -11,16 +11,20 @@ import {
   CUSTOMER_PAGE_SIZE_OPTIONS,
   createCustomerListStore,
   createEmptyCustomerDraft,
+  describeCustomerFilter,
   isCustomerDraftValid,
   matchCustomer,
   nextCustomerId,
+  parseCustomerViews,
   readCustomerUrlState,
+  removeCustomerView,
   sortCustomers,
   summarizeCustomers,
   toCustomerDraft,
   toCustomerInput,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
+  upsertCustomerView,
   validateCustomerDraft,
   type CustomerFilter,
   type CustomerPage,
@@ -996,5 +1000,57 @@ describe('客户中心领域：URL 状态', () => {
     // 导出不分页，也就不会把 page/pageSize 传给后端
     expect(queries[0]).not.toHaveProperty('page');
     expect(queries[0]).not.toHaveProperty('pageSize');
+  });
+
+  it('视图：读账号上的列表时去问号、按 id 去重，坏条目丢掉', () => {
+    const views = parseCustomerViews([
+      { id: 'v-1', name: '  第一条  ', search: '?page=2' },
+      { id: 'v-1', name: '重复的', search: 'page=3' },
+      { id: 'v-2', name: 'x'.repeat(31), search: 'page=4' },
+      { id: 'v-3', name: '', search: '' },
+      { name: '按名字兜底', search: 'page=5' },
+      null,
+    ]);
+    expect(views.map((view) => view.name)).toEqual(['第一条', '按名字兜底']);
+    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2' });
+    expect(views[1].id).toBe('按名字兜底');
+  });
+
+  it('视图：不是数组或条目不成形，一律当没存过', () => {
+    expect(parseCustomerViews(null)).toEqual([]);
+    expect(parseCustomerViews({ id: 'v-1' })).toEqual([]);
+    expect(parseCustomerViews([{ id: 'v-9' }])).toEqual([]);
+  });
+
+  it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
+    const base = parseCustomerViews([{ id: 'v-1', name: '一号', search: 'page=2' }]);
+    const next = upsertCustomerView(base, { id: 'v-2', name: '二号', search: '' });
+    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    expect(upsertCustomerView(next, { id: 'v-1', name: '一号改', search: 'page=3' })[0]).toEqual({
+      id: 'v-1',
+      name: '一号改',
+      search: 'page=3',
+    });
+    expect(removeCustomerView(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：名字由筛选拼出来，空筛选回「全部」', () => {
+    expect(describeCustomerFilter(DEFAULT_CUSTOMER_FILTER)).toBe('全部客户');
+    expect(
+      describeCustomerFilter({
+        ...DEFAULT_CUSTOMER_FILTER,
+        keyword: ' 客户 ',
+        level: 'major',
+      }),
+    ).toBe('搜索“客户” · 重点客户');
+  });
+
+  it('筛选描述：多选枚举按顿号串起来', () => {
+    expect(
+      describeCustomerFilter({
+        ...DEFAULT_CUSTOMER_FILTER,
+        status: ['active', 'pending'],
+      }),
+    ).toBe('合作中、待签约');
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ListPage, TagPicker } from '@tdesignui/ui-kit/vue';
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
 import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
 import type {
   ListAction,
@@ -16,9 +16,15 @@ import {
   CUSTOMER_EXPORT_LIMIT,
   CUSTOMER_PAGE_SIZE_OPTIONS,
   CUSTOMER_PERMISSION_WRITE,
+  CUSTOMER_VIEW_PREF_KEY,
+  CUSTOMER_VIEW_PREF_VERSION,
+  describeCustomerFilter,
+  parseCustomerViews,
   readCustomerUrlState,
+  removeCustomerView,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
+  upsertCustomerView,
   customerLevelLabel,
   customerStatusLabel,
   customerStatusTheme,
@@ -27,6 +33,7 @@ import {
   type CustomerSortKey,
   type CustomerSnapshot,
   type CustomerUrlState,
+  type CustomerView,
   type CustomerLevel,
   type CustomerStatus,
   type CustomerLevelFilter,
@@ -389,6 +396,62 @@ watch(
 );
 
 /*
+ * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+ * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+ */
+const VIEWS_KEY = CUSTOMER_VIEW_PREF_KEY;
+// 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+function normalizeSearch(search: string): string {
+  const query = new URLSearchParams(search);
+  query.delete('page');
+  const keys = [...new Set(query.keys())].sort();
+  return keys
+    .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+    .join('&');
+}
+const views = ref<CustomerView[]>([]);
+const viewHint = ref('');
+const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1] ?? ''));
+const activeView = computed(() =>
+  views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
+);
+
+void readRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
+  views.value = parseCustomerViews(raw);
+});
+
+function persistViews(next: CustomerView[]) {
+  views.value = next;
+  void writeRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next).then((synced) => {
+    viewHint.value = synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号';
+  });
+}
+
+// 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
+function saveView() {
+  const name = describeCustomerFilter(store.get().filter);
+  const existing = views.value.find((view) => view.name === name);
+  persistViews(
+    upsertCustomerView(views.value, {
+      id: existing?.id ?? 'view-' + String(Date.now()),
+      name,
+      search: currentSearch.value,
+    }),
+  );
+}
+
+function applyView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
+  void router.replace({ query: Object.fromEntries(new URLSearchParams(view.search)) });
+}
+
+function removeView() {
+  if (!activeView.value) return;
+  persistViews(removeCustomerView(views.value, activeView.value.id));
+}
+
+/*
  * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
  * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
  * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
@@ -633,6 +696,14 @@ function saveAnyway(input: CustomerInput) {
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建客户</t-button>
       <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+      <SavedViews
+        :views="views"
+        :active-id="activeView?.id ?? ''"
+        :hint="viewHint"
+        @apply="applyView"
+        @save="saveView"
+        @remove="removeView"
+      />
     </template>
   </ListPage>
 

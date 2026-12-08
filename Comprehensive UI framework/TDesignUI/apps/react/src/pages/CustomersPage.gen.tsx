@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
 import type {
   ListAction,
@@ -17,9 +17,15 @@ import {
   CUSTOMER_EXPORT_LIMIT,
   CUSTOMER_PAGE_SIZE_OPTIONS,
   CUSTOMER_PERMISSION_WRITE,
+  CUSTOMER_VIEW_PREF_KEY,
+  CUSTOMER_VIEW_PREF_VERSION,
+  describeCustomerFilter,
+  parseCustomerViews,
   readCustomerUrlState,
+  removeCustomerView,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
+  upsertCustomerView,
   customerLevelLabel,
   customerStatusLabel,
   customerStatusTheme,
@@ -28,6 +34,7 @@ import {
   type CustomerSortKey,
   type CustomerSnapshot,
   type CustomerUrlState,
+  type CustomerView,
   type CustomerLevel,
   type CustomerStatus,
   type CustomerLevelFilter,
@@ -366,6 +373,68 @@ export default function CustomersPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
 
+  /*
+   * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+   * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+   */
+  const VIEWS_KEY = CUSTOMER_VIEW_PREF_KEY;
+  // 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+  const normalizeSearch = (search: string) => {
+    const query = new URLSearchParams(search);
+    query.delete('page');
+    const keys = [...new Set(query.keys())].sort();
+    return keys
+      .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+      .join('&');
+  };
+  const [views, setViews] = useState<CustomerView[]>([]);
+  const [viewHint, setViewHint] = useState('');
+  const currentSearch = normalizeSearch(searchParams.toString());
+  const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
+
+  useEffect(() => {
+    let alive = true;
+    void readRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
+      if (alive) setViews(parseCustomerViews(raw));
+    });
+    return () => {
+      alive = false;
+    };
+    // 视图是「我上次存的那几条」，只在挂载时拉一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persistViews = (next: CustomerView[]) => {
+    setViews(next);
+    void writeRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next).then((synced) => {
+      setViewHint(synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号');
+    });
+  };
+
+  // 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
+  const saveView = () => {
+    const name = describeCustomerFilter(store.get().filter);
+    const existing = views.find((view) => view.name === name);
+    persistViews(
+      upsertCustomerView(views, {
+        id: existing?.id ?? 'view-' + String(Date.now()),
+        name,
+        search: currentSearch,
+      }),
+    );
+  };
+
+  const applyView = (id: string) => {
+    const view = views.find((item) => item.id === id);
+    if (!view) return;
+    setSearchParams(new URLSearchParams(view.search), { replace: true });
+  };
+
+  const removeView = () => {
+    if (!activeView) return;
+    persistViews(removeCustomerView(views, activeView.id));
+  };
+
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
     if (hiding && visibleColumns.length <= 1) return;
@@ -637,6 +706,14 @@ export default function CustomersPage({
               导出 CSV
             </Button>
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
+            <SavedViews
+              views={views}
+              activeId={activeView?.id ?? ''}
+              hint={viewHint}
+              onApply={applyView}
+              onSave={saveView}
+              onRemove={removeView}
+            />
           </>
         }
       />

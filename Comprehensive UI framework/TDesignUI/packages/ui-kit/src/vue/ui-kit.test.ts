@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { Switch, Checkbox, Popconfirm, Pagination } from 'tdesign-vue-next';
+import { Switch, Checkbox, Popconfirm, Pagination, Select } from 'tdesign-vue-next';
 import { themeStore } from '@tdesignui/shared';
 import PageHero from './PageHero.vue';
 import StatBar from './StatBar.vue';
@@ -11,6 +11,7 @@ import ErrorState from './ErrorState.vue';
 import ErrorBoundary from './ErrorBoundary.vue';
 import AppShell from './AppShell.vue';
 import QueryBar from './QueryBar.vue';
+import SavedViews from './SavedViews.vue';
 import ListPage from './ListPage.vue';
 import FormSection from './FormSection.vue';
 import SearchSelect from './SearchSelect.vue';
@@ -1031,5 +1032,40 @@ describe('DetailPage', () => {
     });
     await wrapper.findAll('button')[0]?.trigger('click');
     expect(wrapper.emitted('back')).toHaveLength(1);
+  });
+});
+
+describe('SavedViews', () => {
+  it('没有视图时不给下拉；存为视图照常可用，删除要选中一条才亮', async () => {
+    const wrapper = mount(SavedViews, { props: { views: [] } });
+    expect(wrapper.find('.t-select').exists()).toBe(false);
+    const buttons = wrapper.findAll('button');
+    expect(buttons.map((button) => button.text())).toEqual(['存为视图', '删除视图']);
+    await buttons[0]!.trigger('click');
+    expect(wrapper.emitted('save')).toHaveLength(1);
+    // 没有选中项时「删除视图」点不动
+    expect(buttons[1]!.attributes('disabled')).toBeDefined();
+  });
+
+  it('有视图时下拉列出名字，选一条 emit apply，点删除 emit remove', async () => {
+    const views = [
+      { id: 'v-1', name: '全部客户' },
+      { id: 'v-2', name: '合作中 / 已暂停' },
+    ];
+    const wrapper = mount(SavedViews, { props: { views, activeId: 'v-1', hint: '已同步到账号' } });
+    const select = wrapper.findComponent(Select);
+    expect(select.exists()).toBe(true);
+    expect(select.props('options')).toEqual([
+      { label: '全部客户', value: 'v-1' },
+      { label: '合作中 / 已暂停', value: 'v-2' },
+    ]);
+    select.vm.$emit('change', 'v-2');
+    expect(wrapper.emitted('apply')?.[0]).toEqual(['v-2']);
+
+    expect(wrapper.text()).toContain('已同步到账号');
+    const remove = wrapper.findAll('button').at(-1)!;
+    expect(remove.attributes('disabled')).toBeUndefined();
+    await remove.trigger('click');
+    expect(wrapper.emitted('remove')).toHaveLength(1);
   });
 });

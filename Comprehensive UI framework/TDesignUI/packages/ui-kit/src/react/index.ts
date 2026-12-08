@@ -8,6 +8,7 @@ export { ErrorState, type ErrorStateReactProps } from './ErrorState';
 export { ErrorBoundary, type ErrorBoundaryReactProps } from './ErrorBoundary';
 export { AppShell, type AppShellReactProps } from './AppShell';
 export { QueryBar, type QueryBarProps } from './QueryBar';
+export { SavedViews, type SavedViewsReactProps } from './SavedViews';
 export { ListPage, type ListPageReactProps } from './ListPage';
 export {
   FormSection,

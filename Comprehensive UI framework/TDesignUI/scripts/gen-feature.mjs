@@ -1177,6 +1177,83 @@ function domainSource(n) {
   lines.push("    .join('&');");
   lines.push('}');
 
+  // 视图 = 存下来的一段查询串（筛选 / 排序 / 列设置都在里面）。存哪儿由页面决定，
+  // 领域层只管结构校验与「同名替换」：一份坏偏好不能让页面打不开
+  lines.push('');
+  lines.push('');
+  lines.push(`/** 一个账号最多存这么多视图，超了丢最老的 */`);
+  lines.push(`export const ${n.entity.toUpperCase()}_VIEW_LIMIT = 20;`);
+  lines.push(`/** 视图偏好的键与版本：跟着登录账号走，结构变了靠版本号丢弃旧值 */`);
+  lines.push(`export const ${n.entity.toUpperCase()}_VIEW_PREF_KEY = ${q(`views:${n.key}`)};`);
+  lines.push(`export const ${n.entity.toUpperCase()}_VIEW_PREF_VERSION = 1;`);
+  lines.push('');
+  lines.push('export interface ' + entity + 'View {');
+  lines.push('  id: string;');
+  lines.push('  name: string;');
+  lines.push('  /** 查询串，不带问号；应用视图就是把它塞回路由 */');
+  lines.push('  search: string;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 读账号上的视图：不是数组、条目不成形、名字为空或太长的一律丢掉 */');
+  lines.push(`export function parse${entity}Views(raw: unknown): ${entity}View[] {`);
+  lines.push('  if (!Array.isArray(raw)) return [];');
+  lines.push(`  const views: ${entity}View[] = [];`);
+  lines.push('  const seen = new Set<string>();');
+  lines.push('  for (const item of raw) {');
+  lines.push(`    if (views.length >= ${n.entity.toUpperCase()}_VIEW_LIMIT) break;`);
+  lines.push("    if (typeof item !== 'object' || item === null) continue;");
+  lines.push('    const record = item as Record<string, unknown>;');
+  lines.push("    const name = typeof record.name === 'string' ? record.name.trim() : '';");
+  lines.push("    if (name === '' || name.length > 30) continue;");
+  lines.push(
+    "    const id = typeof record.id === 'string' && record.id.trim() !== '' ? record.id.trim() : name;",
+  );
+  lines.push('    if (seen.has(id)) continue;');
+  lines.push('    seen.add(id);');
+  lines.push(
+    "    const search = typeof record.search === 'string' ? record.search.replace(/^\\?/, '') : '';",
+  );
+  lines.push('    views.push({ id, name, search });');
+  lines.push('  }');
+  lines.push('  return views;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面 */');
+  lines.push(
+    `export function upsert${entity}View(views: readonly ${entity}View[], view: ${entity}View): ${entity}View[] {`,
+  );
+  lines.push('  const others = views.filter((item) => item.id !== view.id);');
+  lines.push(`  return [view, ...others].slice(0, ${n.entity.toUpperCase()}_VIEW_LIMIT);`);
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    `export function remove${entity}View(views: readonly ${entity}View[], id: string): ${entity}View[] {`,
+  );
+  lines.push('  return views.filter((item) => item.id !== id);');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */');
+  lines.push(`export function describe${entity}Filter(filter: ${entity}Filter): string {`);
+  lines.push('  const parts: string[] = [];');
+  lines.push('  const keyword = filter.keyword.trim();');
+  lines.push("  if (keyword !== '') parts.push(`搜索“${keyword}”`);");
+  for (const field of enumFields) {
+    const labelFn = enumLabelFn(n, field);
+    if (field.filterMultiple) {
+      lines.push(`  if (filter.${field.key}.length > 0) {`);
+      lines.push(
+        `    parts.push(filter.${field.key}.map((value) => ${labelFn}(value)).join('、'));`,
+      );
+      lines.push('  }');
+    } else {
+      lines.push(
+        `  if (filter.${field.key} !== ${n.entity.toUpperCase()}_ALL) parts.push(${labelFn}(filter.${field.key}));`,
+      );
+    }
+  }
+  lines.push(`  return parts.length > 0 ? parts.join(' · ') : ${q(`全部${n.entityLabel}`)};`);
+  lines.push('}');
+
   for (const field of enumFields) {
     const constName = enumConstName(n, field);
     const metaName = `${field.key.toUpperCase()}_META`;
@@ -2572,6 +2649,21 @@ function domainTestSource(n) {
     gatedRead.length === 0
       ? '{}'
       : `{ ${gatedRead.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} }`;
+  // 视图：描述多选字段那句只在真有 filterMultiple 时生成
+  const viewMultiField = multiFilterFields[0];
+  const viewPlainLabel = plainEnum.options[1]?.label ?? plainEnum.options[0].label;
+  const viewMultiBlock = viewMultiField
+    ? `
+  it('筛选描述：多选枚举按顿号串起来', () => {
+    expect(
+      describe${entity}Filter({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        ${viewMultiField.key}: [${q(viewMultiField.options[0].value)}, ${q(viewMultiField.options[1]?.value ?? viewMultiField.options[0].value)}],
+      }),
+    ).toBe('${viewMultiField.options[0].label}、${viewMultiField.options[1]?.label ?? viewMultiField.options[0].label}');
+  });
+`
+    : '';
 
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
@@ -2604,16 +2696,20 @@ import {
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   create${entity}ListStore,
   createEmpty${entity}Draft,
+  describe${entity}Filter,
   is${entity}DraftValid,
   match${entity},
   next${entity}Id,
+  parse${entity}Views,
   read${entity}UrlState,
+  remove${entity}View,
   sort${entity}s,
   summarize${entity}s,
   to${entity}Draft,
   to${entity}Input,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
+  upsert${entity}View,
   validate${entity}Draft,
   type ${entity}Filter,
   type ${entity}Page,
@@ -3535,7 +3631,50 @@ describe('${n.title}领域：URL 状态', () => {
     expect(queries[0]).not.toHaveProperty('page');
     expect(queries[0]).not.toHaveProperty('pageSize');
   });
-});
+
+  it('视图：读账号上的列表时去问号、按 id 去重，坏条目丢掉', () => {
+    const views = parse${entity}Views([
+      { id: 'v-1', name: '  第一条  ', search: '?page=2' },
+      { id: 'v-1', name: '重复的', search: 'page=3' },
+      { id: 'v-2', name: 'x'.repeat(31), search: 'page=4' },
+      { id: 'v-3', name: '', search: '' },
+      { name: '按名字兜底', search: 'page=5' },
+      null,
+    ]);
+    expect(views.map((view) => view.name)).toEqual(['第一条', '按名字兜底']);
+    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2' });
+    expect(views[1].id).toBe('按名字兜底');
+  });
+
+  it('视图：不是数组或条目不成形，一律当没存过', () => {
+    expect(parse${entity}Views(null)).toEqual([]);
+    expect(parse${entity}Views({ id: 'v-1' })).toEqual([]);
+    expect(parse${entity}Views([{ id: 'v-9' }])).toEqual([]);
+  });
+
+  it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
+    const base = parse${entity}Views([{ id: 'v-1', name: '一号', search: 'page=2' }]);
+    const next = upsert${entity}View(base, { id: 'v-2', name: '二号', search: '' });
+    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    expect(
+      upsert${entity}View(next, { id: 'v-1', name: '一号改', search: 'page=3' })[0],
+    ).toEqual({ id: 'v-1', name: '一号改', search: 'page=3' });
+    expect(remove${entity}View(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：名字由筛选拼出来，空筛选回「全部」', () => {
+    expect(describe${entity}Filter(DEFAULT_${n.entity.toUpperCase()}_FILTER)).toBe(
+      '全部${n.entityLabel}',
+    );
+    expect(
+      describe${entity}Filter({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        keyword: ' ${n.entityLabel} ',
+        ${plainEnum.key}: ${q(plainEnumValue)},
+      }),
+    ).toBe('搜索“${n.entityLabel}” · ${viewPlainLabel}');
+  });
+${viewMultiBlock}});
 `;
 }
 
@@ -3599,7 +3738,7 @@ ${relationLoad}
   const relationCascadeBlock = vueRelationCascadeBlock(fields);
 
   return `<script lang="ts" setup>
-import { ListPage, TagPicker } from '@tdesignui/ui-kit/vue';
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
 import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
 import type {
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
@@ -3615,9 +3754,15 @@ import {
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
+  ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
+  ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
+${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
+  parse${entity}Views,
+  read${entity}UrlState,
+  remove${entity}View,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
+  upsert${entity}View,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
   type ${entity}Input,
@@ -3625,6 +3770,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   type ${entity}SortKey,
   type ${entity}Snapshot,
   type ${entity}UrlState,
+  type ${entity}View,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields
     .filter((field) => !field.filterMultiple)
@@ -3971,6 +4117,64 @@ watch(
 );
 
 /*
+ * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+ * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+ */
+const VIEWS_KEY = ${n.entity.toUpperCase()}_VIEW_PREF_KEY;
+// 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+function normalizeSearch(search: string): string {
+  const query = new URLSearchParams(search);
+  query.delete('page');
+  const keys = [...new Set(query.keys())].sort();
+  return keys
+    .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+    .join('&');
+}
+const views = ref<${entity}View[]>([]);
+const viewHint = ref('');
+const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1] ?? ''));
+const activeView = computed(() =>
+  views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
+);
+
+void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
+  views.value = parse${entity}Views(raw);
+});
+
+function persistViews(next: ${entity}View[]) {
+  views.value = next;
+  void writeRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
+    (synced) => {
+      viewHint.value = synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号';
+    },
+  );
+}
+
+// 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
+function saveView() {
+  const name = describe${entity}Filter(store.get().filter);
+  const existing = views.value.find((view) => view.name === name);
+  persistViews(
+    upsert${entity}View(views.value, {
+      id: existing?.id ?? 'view-' + String(Date.now()),
+      name,
+      search: currentSearch.value,
+    }),
+  );
+}
+
+function applyView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
+  void router.replace({ query: Object.fromEntries(new URLSearchParams(view.search)) });
+}
+
+function removeView() {
+  if (!activeView.value) return;
+  persistViews(remove${entity}View(views.value, activeView.value.id));
+}
+
+/*
  * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
  * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
  * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
@@ -4223,6 +4427,14 @@ function saveAnyway(input: ${entity}Input) {
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建${entityLabel}</t-button>
       <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+      <SavedViews
+        :views="views"
+        :active-id="activeView?.id ?? ''"
+        :hint="viewHint"
+        @apply="applyView"
+        @save="saveView"
+        @remove="removeView"
+      />
     </template>
   </ListPage>
 
@@ -4331,7 +4543,7 @@ ${relationLoad}
 
   return `import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { ListPage, TagPicker } from '@tdesignui/ui-kit/react';
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
 import type {
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
@@ -4347,9 +4559,15 @@ import {
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
+  ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
+  ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
+${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
+  parse${entity}Views,
+  read${entity}UrlState,
+  remove${entity}View,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
+  upsert${entity}View,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
   type ${entity}Input,
@@ -4357,6 +4575,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}  read${entity}UrlState,
   type ${entity}SortKey,
   type ${entity}Snapshot,
   type ${entity}UrlState,
+  type ${entity}View,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
   ${enumFields
     .filter((field) => !field.filterMultiple)
@@ -4685,6 +4904,70 @@ ${
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
 
+  /*
+   * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+   * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+   */
+  const VIEWS_KEY = ${n.entity.toUpperCase()}_VIEW_PREF_KEY;
+  // 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+  const normalizeSearch = (search: string) => {
+    const query = new URLSearchParams(search);
+    query.delete('page');
+    const keys = [...new Set(query.keys())].sort();
+    return keys
+      .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+      .join('&');
+  };
+  const [views, setViews] = useState<${entity}View[]>([]);
+  const [viewHint, setViewHint] = useState('');
+  const currentSearch = normalizeSearch(searchParams.toString());
+  const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
+
+  useEffect(() => {
+    let alive = true;
+    void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
+      if (alive) setViews(parse${entity}Views(raw));
+    });
+    return () => {
+      alive = false;
+    };
+    // 视图是「我上次存的那几条」，只在挂载时拉一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persistViews = (next: ${entity}View[]) => {
+    setViews(next);
+    void writeRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
+      (synced) => {
+        setViewHint(synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号');
+      },
+    );
+  };
+
+  // 存当前这屏：名字按筛选拼（同名就覆盖旧的），所以不用再弹一个输入框
+  const saveView = () => {
+    const name = describe${entity}Filter(store.get().filter);
+    const existing = views.find((view) => view.name === name);
+    persistViews(
+      upsert${entity}View(views, {
+        id: existing?.id ?? 'view-' + String(Date.now()),
+        name,
+        search: currentSearch,
+      }),
+    );
+  };
+
+  const applyView = (id: string) => {
+    const view = views.find((item) => item.id === id);
+    if (!view) return;
+    setSearchParams(new URLSearchParams(view.search), { replace: true });
+  };
+
+  const removeView = () => {
+    if (!activeView) return;
+    persistViews(remove${entity}View(views, activeView.id));
+  };
+
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
     if (hiding && visibleColumns.length <= 1) return;
@@ -4967,6 +5250,14 @@ ${enumFields
               导出 CSV
             </Button>
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
+            <SavedViews
+              views={views}
+              activeId={activeView?.id ?? ''}
+              hint={viewHint}
+              onApply={applyView}
+              onSave={saveView}
+              onRemove={removeView}
+            />
           </>
         }
       />

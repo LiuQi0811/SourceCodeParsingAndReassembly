@@ -101,6 +101,25 @@ export interface QueryTagsField {
 export type QueryField = QueryInputField | QueryTagsField;
 
 /**
+ * 存下来的视图：名字 + 一段查询串（筛选 / 排序 / 列设置全在里面）。
+ * 存到哪儿、跟谁走是页面的事，组件只负责「列出、选一个、存一个、删一个」。
+ */
+export interface SavedView {
+  id: string;
+  name: string;
+}
+
+export interface SavedViewsProps {
+  views: readonly SavedView[];
+  /** 当前查询串正好等于某个视图时，把它标成选中 */
+  activeId?: string;
+  placeholder?: string;
+  saveLabel?: string;
+  deleteLabel?: string;
+  hint?: string;
+}
+
+/**
  * 批量操作：只有选中行数不为 0 时才出现。
  * confirm 收全量选中条数（跨页也算），返回一句二次确认文案；没有就不确认。
  */

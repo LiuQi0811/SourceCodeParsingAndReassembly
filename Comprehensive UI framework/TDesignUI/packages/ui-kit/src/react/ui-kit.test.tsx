@@ -9,6 +9,7 @@ import { ErrorState } from './ErrorState';
 import { ErrorBoundary } from './ErrorBoundary';
 import { AppShell } from './AppShell';
 import { QueryBar } from './QueryBar';
+import { SavedViews } from './SavedViews';
 import { ListPage } from './ListPage';
 import { FormSection } from './FormSection';
 import { DetailPage } from './DetailPage';
@@ -1165,5 +1166,67 @@ describe('DetailPage', () => {
     expect(container.textContent).toContain('这条记录不存在');
     fireEvent.click(screen.getByText('返回列表'));
     expect(backs).toHaveLength(1);
+  });
+});
+
+describe('SavedViews', () => {
+  it('没有视图时不给下拉；点存为视图回调；没选中时删除按不动', () => {
+    const saves: number[] = [];
+    const removes: number[] = [];
+    const { container } = render(
+      <SavedViews
+        views={[]}
+        onSave={() => saves.push(1)}
+        onApply={() => undefined}
+        onRemove={() => removes.push(1)}
+      />,
+    );
+    expect(container.querySelector('.t-select')).toBeNull();
+    fireEvent.click(screen.getByText('存为视图'));
+    expect(saves).toHaveLength(1);
+
+    const remove = screen.getByText('删除视图').closest('.t-button') as HTMLElement;
+    // 禁用的 TDesign 按钮渲染成 div，语义只能看类名
+    expect(remove.className).toContain('t-is-disabled');
+    fireEvent.click(remove);
+    expect(removes).toHaveLength(0);
+  });
+
+  it('有视图时下拉列出名字，选一条回调 id；选中后能删', async () => {
+    const applied: string[] = [];
+    const removes: number[] = [];
+    const { container } = render(
+      <SavedViews
+        views={[
+          { id: 'v-1', name: '全部客户' },
+          { id: 'v-2', name: '合作中 / 已暂停' },
+        ]}
+        activeId="v-2"
+        hint="已同步到账号"
+        onApply={(id) => applied.push(id)}
+        onSave={() => undefined}
+        onRemove={() => removes.push(1)}
+      />,
+    );
+    expect(container.textContent).toContain('已同步到账号');
+    // 选中的名字落在输入框的 value 上，不在文本节点里
+    const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
+    expect(shown.value).toBe('合作中 / 已暂停');
+
+    const input = container.querySelector('.t-select .t-input__inner') as Element;
+    fireEvent.mouseDown(input);
+    fireEvent.click(input);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const option = Array.from(document.querySelectorAll('.t-select-option')).find((node) =>
+      node.textContent?.includes('全部客户'),
+    );
+    expect(option).toBeTruthy();
+    fireEvent.click(option as Element);
+    expect(applied).toEqual(['v-1']);
+
+    const remove = screen.getByText('删除视图').closest('.t-button') as HTMLElement;
+    expect(remove.className).not.toContain('t-is-disabled');
+    fireEvent.click(remove);
+    expect(removes).toHaveLength(1);
   });
 });

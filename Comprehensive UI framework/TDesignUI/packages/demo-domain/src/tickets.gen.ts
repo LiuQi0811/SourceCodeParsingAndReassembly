@@ -319,6 +319,59 @@ export function toTicketUrlSearch(state: TicketUrlState): string {
     .join('&');
 }
 
+/** 一个账号最多存这么多视图，超了丢最老的 */
+export const TICKET_VIEW_LIMIT = 20;
+/** 视图偏好的键与版本：跟着登录账号走，结构变了靠版本号丢弃旧值 */
+export const TICKET_VIEW_PREF_KEY = 'views:tickets';
+export const TICKET_VIEW_PREF_VERSION = 1;
+
+export interface TicketView {
+  id: string;
+  name: string;
+  /** 查询串，不带问号；应用视图就是把它塞回路由 */
+  search: string;
+}
+
+/** 读账号上的视图：不是数组、条目不成形、名字为空或太长的一律丢掉 */
+export function parseTicketViews(raw: unknown): TicketView[] {
+  if (!Array.isArray(raw)) return [];
+  const views: TicketView[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (views.length >= TICKET_VIEW_LIMIT) break;
+    if (typeof item !== 'object' || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const name = typeof record.name === 'string' ? record.name.trim() : '';
+    if (name === '' || name.length > 30) continue;
+    const id = typeof record.id === 'string' && record.id.trim() !== '' ? record.id.trim() : name;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const search = typeof record.search === 'string' ? record.search.replace(/^\?/, '') : '';
+    views.push({ id, name, search });
+  }
+  return views;
+}
+
+/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面 */
+export function upsertTicketView(views: readonly TicketView[], view: TicketView): TicketView[] {
+  const others = views.filter((item) => item.id !== view.id);
+  return [view, ...others].slice(0, TICKET_VIEW_LIMIT);
+}
+
+export function removeTicketView(views: readonly TicketView[], id: string): TicketView[] {
+  return views.filter((item) => item.id !== id);
+}
+
+/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */
+export function describeTicketFilter(filter: TicketFilter): string {
+  const parts: string[] = [];
+  const keyword = filter.keyword.trim();
+  if (keyword !== '') parts.push(`搜索“${keyword}”`);
+  if (filter.priority !== TICKET_ALL) parts.push(ticketPriorityLabel(filter.priority));
+  if (filter.status !== TICKET_ALL) parts.push(ticketStatusLabel(filter.status));
+  return parts.length > 0 ? parts.join(' · ') : '全部工单';
+}
+
 const PRIORITY_META = new Map(
   TICKET_PRIORITY_OPTIONS.map((option) => [option.value, option] as const),
 );
