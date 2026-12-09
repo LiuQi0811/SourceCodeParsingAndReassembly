@@ -129,17 +129,65 @@
 		})
 	}
 
+	/**
+	 * 选中的图压到 720 长边、JPEG 0.72 再转 base64：直接存 blob URL 刷新就失效，
+	 * 原图 base64 又会把 localStorage 撑爆，这个尺寸一张 40–70 KB，够演示又存得住。
+	 */
+	function shrinkPhoto(path: string): Promise<string> {
+		return new Promise((resolve) => {
+			const img = new Image()
+			img.onload = () => {
+				const max = 720
+				const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1))
+				const w = Math.max(1, Math.round((img.width || 1) * scale))
+				const h = Math.max(1, Math.round((img.height || 1) * scale))
+				const canvas = document.createElement('canvas')
+				canvas.width = w
+				canvas.height = h
+				const ctx = canvas.getContext('2d')
+				if (!ctx) {
+					resolve(path)
+					return
+				}
+				ctx.drawImage(img, 0, 0, w, h)
+				try {
+					resolve(canvas.toDataURL('image/jpeg', 0.72))
+				} catch (e) {
+					resolve(path)
+				}
+			}
+			img.onerror = () => resolve(path)
+			img.src = path
+		})
+	}
+
+	/** 从本机挑图，上传后相册张数、「已传 X / 128」和聊天里的相册卡片一起跟着变 */
 	function addPhoto() {
 		if (blocked()) return
 		if (!active.value) {
 			uni.showToast({ title: '请先新建相册', icon: 'none' })
 			return
 		}
-		const pool = ['/static/qq/m2.jpg', '/static/qq/m3.jpg', '/static/qq/m5.jpg', '/static/qq/m6.jpg']
-		const photo = pool[active.value.photos.length % pool.length]
-		addPhotoToAlbum(active.value.id, photo)
-		uni.showToast({ title: '已添加演示照片', icon: 'none' })
-	}
+		const albumId = active.value.id
+		uni.chooseImage({
+			count: 9,
+			sizeType: ['compressed'],
+			success: (res) => {
+				const paths = (res.tempFilePaths || []) as string[]
+				if (!paths.length) return
+				Promise.all(paths.map((path) => shrinkPhoto(path))).then((urls) => {
+					urls.forEach((url) => addPhotoToAlbum(albumId, url))
+					uni.showToast({
+						title: urls.length > 1 ? `已添加 ${urls.length} 张照片` : '照片已添加',
+						icon: 'none',
+					})
+				})
+			},
+			fail: () => {
+				uni.showToast({ title: '没有选到图片', icon: 'none' })
+			},
+		})
+	}	
 
 	function openCreate() {
 		if (blocked()) return
@@ -365,7 +413,10 @@
 		// 名字已经是「我」了，副标题再写一遍是重复
 		return ''
 	}
-	const uploadedCount = computed(() => uploadedMembers.value.length)
+	// 名册里没有「我」，但我自己传的照片也要算进「已传 N 人」
+	const uploadedCount = computed(
+		() => uploadedMembers.value.length + (uploadedIds.value.has('me') ? 1 : 0)
+	)
 	const albumBase = computed(() => conv.value?.members || roster.value.length)
 	const pendingCount = computed(() => Math.max(0, albumBase.value - uploadedCount.value))
 	/** 名单里除我之外全员都传过：参与面板就别再报「未上传 114 人」这种自相矛盾的数字 */
@@ -673,7 +724,7 @@
 					<text class="album-tile__add-text">添加照片</text>
 				</view>
 			</view>
-			<text class="album-gallery__tip">点击照片查看大图 · 「添加照片」为本地演示</text>
+			<text class="album-gallery__tip">点击照片查看大图 · 「添加照片」从本机选图，压缩后存进演示数据</text>
 		</view>
 
 		<qq-empty
