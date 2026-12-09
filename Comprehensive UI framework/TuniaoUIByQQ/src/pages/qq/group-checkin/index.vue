@@ -176,6 +176,11 @@
 	const todayCount = computed(() => groupCheckinTodayCount(convId.value))
 	/** 只差我一个没签：别人全签了，主卡和名单都该直说 */
 	const onlyMe = computed(() => checkinWaitsOnlyMe(convId.value))
+	/** 展示用的今日人数：只差你一个时其余全员必然已签，别让统计卡报一个比群人数还少了十几人的数 */
+	const membersBase = computed(() => conv.value?.members ?? 128)
+	const todayShown = computed(() =>
+		onlyMe.value ? Math.max(todayCount.value, Math.max(0, membersBase.value - 1)) : todayCount.value
+	)
 
 	function doCheckin() {
 		if (blocked()) return
@@ -440,7 +445,7 @@
 
 			<view class="checkin-stats">
 				<view class="checkin-stat" @tap="openBoard">
-					<text class="checkin-stat__num">{{ todayCount }}</text>
+					<text class="checkin-stat__num">{{ todayShown }}</text>
 					<text class="checkin-stat__label">今日已签 ›</text>
 				</view>
 				<view class="checkin-stat__line" />
@@ -468,18 +473,18 @@
 			:subtitle="
 				onlyMe
 					? '别人都签了，就等你'
-					: `已签到 ${todayCount} 人 · 未签到 ${Math.max(0, (conv?.members ?? 128) - todayCount)} 人`
+					: `已签到 ${todayShown} 人 · 未签到 ${Math.max(0, membersBase - todayShown)} 人`
 			"
 			:tabs="[
-				{ key: 'checked', label: `已签到 ${todayCount}` },
+				{ key: 'checked', label: `已签到 ${todayShown}` },
 				{ key: 'pending', label: onlyMe ? '未签到 1' : '未签到' },
 			]"
 			:active-tab="boardTab"
 			:members="boardTab === 'checked' ? checkedMembers : pendingMembers"
 			:state-text="boardTab === 'checked' ? '已签到' : '未签到'"
 			:note="
-				boardTab === 'checked' && todayCount > checkedMembers.length
-					? `列表仅展示有资料的成员，其余 ${todayCount - checkedMembers.length} 人按模拟计数`
+				boardTab === 'checked' && todayShown > checkedMembers.length
+					? `列表仅展示有资料的成员，其余 ${todayShown - checkedMembers.length} 人按模拟计数`
 					: ''
 			"
 			:empty-text="boardTab === 'checked' ? '今天还没有人签到' : '所有成员都已签到'"
