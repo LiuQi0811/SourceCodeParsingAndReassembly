@@ -11,6 +11,7 @@ type FileFilter = 'all' | 'sent' | 'received'
 const keyword = ref('')
 const filter = ref<FileFilter>('all')
 const fileAction = ref<QQChatFileEntry | null>(null)
+const fileActions = ref<Array<{ key: string; label: string; sub: string }>>([])
 
 const allFiles = computed(() => collectChatFiles())
 
@@ -81,6 +82,16 @@ function openFile(entry: QQChatFileEntry) {
 
 function showMore(entry: QQChatFileEntry) {
 	fileAction.value = entry
+	const real = !!entry.file.url
+	fileActions.value = [
+		{ key: 'chat', label: '打开原聊天', sub: '回到发送这条文件的会话并定位消息' },
+		{
+			key: 'preview',
+			label: '预览文件',
+			sub: real ? '在新标签打开真实文件，浏览器直接渲染' : '这条只有聊天记录，没有真实附件',
+		},
+		{ key: 'copy', label: '复制文件名', sub: '复制到剪贴板，便于粘贴搜索' },
+	]
 }
 
 function onFileAction(key: string) {
@@ -92,7 +103,11 @@ function onFileAction(key: string) {
 		return
 	}
 	if (key === 'preview') {
-		uni.showToast({ title: '演示：暂不支持真实文件预览', icon: 'none' })
+		if (entry.file.url) {
+			window.open(entry.file.url, '_blank')
+			return
+		}
+		uni.showToast({ title: `「${entry.file.name}」只有聊天记录，没有真实附件`, icon: 'none' })
 		return
 	}
 	uni.setClipboardData({
@@ -157,6 +172,7 @@ function onFileAction(key: string) {
 							{{ entry.sentByMe ? '我发送' : '收到' }}
 						</text>
 						<text class="my-file-row__meta">{{ metaOf(entry) }}</text>
+						<text v-if="entry.file.url" class="my-file-row__real">可预览</text>
 					</view>
 				</view>
 				<view class="my-file-row__side">
@@ -181,16 +197,12 @@ function onFileAction(key: string) {
 			:visible="!!fileAction"
 			:title="fileAction ? fileAction.file.name : ''"
 			:description="fileAction ? `${fileAction.convName} · ${fileAction.senderName}` : ''"
-			:items="[
-				{ key: 'chat', label: '打开原聊天', sub: '回到发送这条文件的会话并定位消息' },
-				{ key: 'preview', label: '预览文件', sub: '演示环境不加载真实文件内容' },
-				{ key: 'copy', label: '复制文件名', sub: '复制到剪贴板，便于粘贴搜索' },
-			]"
+			:items="fileActions"
 			@close="fileAction = null"
 			@select="onFileAction"
 		/>
 
-		<view v-if="filtered.length" class="my-files-footer">文件只汇总聊天消息里的记录，不保存真实文件内容</view>
+		<view v-if="filtered.length" class="my-files-footer">汇总聊天里的文件记录；标「可预览」的条目能打开真实文件</view>
 	</view>
 </template>
 
@@ -401,6 +413,15 @@ function onFileAction(key: string) {
 		white-space: nowrap;
 		font-size: 10px;
 		color: var(--qq-text-3);
+	}
+
+	.my-file-row__real {
+		flex-shrink: 0;
+		padding: 1px 5px;
+		border-radius: 4px;
+		background-color: rgba(50, 196, 141, 0.14);
+		font-size: 9px;
+		color: #22a677;
 	}
 
 	.my-file-row__side {

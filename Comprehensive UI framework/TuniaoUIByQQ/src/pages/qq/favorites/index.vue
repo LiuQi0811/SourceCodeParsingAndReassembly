@@ -14,6 +14,8 @@
 		color?: string
 		domain?: string
 		duration?: number
+		/** 带真实文件地址的收藏条目，预览会真的打开文件 */
+		url?: string
 	}
 
 	const filter = ref<'all' | FavType>('all')
@@ -34,10 +36,11 @@
 			id: 'f2',
 			type: 'file',
 			title: '需求评审-2024Q4.pdf',
-			desc: '2.4 MB · 群文件',
+			desc: '51 KB · 群文件',
 			meta: '今天 11:02',
 			icon: 'folder',
 			color: '#4776E6',
+			url: '/static/qq/files/review-2024q4.pdf',
 		},
 		{
 			id: 'f3',
@@ -78,10 +81,11 @@
 			id: 'f7',
 			type: 'file',
 			title: '接口联调说明.md',
-			desc: '36 KB · 群文件',
+			desc: '571 B · 群文件',
 			meta: '周一 09:12',
 			icon: 'folder',
 			color: '#FF9F1C',
+			url: '/static/qq/files/api-notes.md',
 		},
 		{
 			id: 'f8',
@@ -127,7 +131,7 @@
 			return
 		}
 		if (fav.type === 'file') {
-			actionFav.value = fav
+			openFavSheet(fav)
 			return
 		}
 		if (fav.type === 'link') {
@@ -150,7 +154,11 @@
 		actionFav.value = null
 		if (!fav) return
 		if (key === 'preview') {
-			uni.showToast({ title: '演示：预览文件', icon: 'none' })
+			if (fav.url) {
+				window.open(fav.url, '_blank')
+				return
+			}
+			uni.showToast({ title: `「${fav.title}」只有收藏记录，没有真实附件`, icon: 'none' })
 			return
 		}
 		if (key === 'forward') {
@@ -158,6 +166,22 @@
 			return
 		}
 		if (key === 'remove') askRemove(fav)
+	}
+
+	/** 面板文案按条目有没有真实文件分开说，不糊成「演示环境」 */
+	const actionItems = ref<Array<{ key: string; label: string; sub: string; danger?: boolean }>>([])
+
+	function openFavSheet(fav: Favorite) {
+		actionFav.value = fav
+		actionItems.value = [
+			{
+				key: 'preview',
+				label: '预览文件',
+				sub: fav.url ? '在新标签打开真实文件，浏览器直接渲染' : '这条只有收藏记录，没有真实附件',
+			},
+			{ key: 'forward', label: '转发到聊天', sub: '选择会话后以文件卡片发送' },
+			{ key: 'remove', label: '取消收藏', sub: '仅移除收藏记录，不影响原聊天文件', danger: true },
+		]
 	}
 
 	function askRemove(fav: Favorite) {
@@ -241,6 +265,7 @@
 							<text v-if="fav.desc" class="fav-card__desc">{{ fav.desc }}</text>
 							<view class="fav-card__meta">
 								<text class="fav-card__type">{{ typeLabel(fav.type) }}</text>
+								<text v-if="fav.type === 'file' && fav.url" class="fav-card__real">可预览</text>
 								<text class="fav-card__time">{{ fav.meta }}</text>
 							</view>
 						</view>
@@ -262,11 +287,7 @@
 			:visible="!!actionFav"
 			:title="actionFav ? actionFav.title : ''"
 			:description="actionFav ? actionFav.meta : ''"
-			:items="[
-				{ key: 'preview', label: '预览文件', sub: '演示环境不打开真实附件' },
-				{ key: 'forward', label: '转发到聊天', sub: '选择会话后以文件卡片发送' },
-				{ key: 'remove', label: '取消收藏', sub: '仅移除收藏记录，不影响原聊天文件', danger: true },
-			]"
+			:items="actionItems"
 			@close="actionFav = null"
 			@select="onFavAction"
 		/>
@@ -498,6 +519,14 @@
 		background-color: var(--qq-card-2);
 		font-size: 9px;
 		color: var(--qq-text-4);
+	}
+
+	.fav-card__real {
+		padding: 1px 5px;
+		border-radius: 4px;
+		background-color: rgba(50, 196, 141, 0.14);
+		font-size: 9px;
+		color: #22a677;
 	}
 
 	.fav-card__time {
