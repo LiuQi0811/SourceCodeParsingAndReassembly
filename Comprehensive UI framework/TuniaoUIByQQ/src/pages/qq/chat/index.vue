@@ -926,6 +926,17 @@
 		goUserDetail(senderId)
 	}
 
+	/** 文件气泡：有真实文件地址就直接在新标签打开，没有就老实说这是演示条目 */
+	function openFileMsg(msg: QQMessage) {
+		if (multiMode.value) return
+		const url = msg.file?.url
+		if (!url) {
+			uni.showToast({ title: `「${msg.text}」是演示条目，没有真实文件`, icon: 'none' })
+			return
+		}
+		window.open(url, '_blank')
+	}
+
 	function openGroupCard(card: QQGroupCard) {
 		if (multiMode.value || !conv.value) return
 		if (card.deleted) {
@@ -1531,12 +1542,14 @@
 							v-else-if="msg.type === 'file'"
 							class="chat-bubble chat-file"
 							:class="msg.senderId === 'me' ? 'chat-bubble--self' : 'chat-bubble--other'"
+							@tap="openFileMsg(msg)"
 						>
 							<tn-icon name="folder" size="20px" color="#4776E6" />
 							<view class="chat-file__main">
 								<text class="chat-file__name">{{ msg.text }}</text>
 								<text v-if="msg.file" class="chat-file__meta">{{ msg.file.size }} · {{ msg.file.kind }}</text>
 							</view>
+							<text v-if="msg.file?.url" class="chat-file__real">可看</text>
 						</view>
 
 						<view
@@ -2842,6 +2855,16 @@
 
 	.chat-bubble--self .chat-file__meta {
 		color: rgba(255, 255, 255, 0.72);
+	}
+
+	.chat-file__real {
+		flex: none;
+		padding: 1px 4px;
+		border-radius: 4px;
+		font-size: 9px;
+		line-height: 13px;
+		color: #32c48d;
+		background-color: rgba(50, 196, 141, 0.12);
 	}
 
 	/* 群互动卡片消息 */

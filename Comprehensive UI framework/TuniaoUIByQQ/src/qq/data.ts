@@ -431,7 +431,12 @@ export const messages: Record<string, QQMessage[]> = {
 			senderName: '陈屿',
 			type: 'file',
 			text: '需求评审纪要-1128.pdf',
-			file: { name: '需求评审纪要-1128.pdf', size: '1.8 MB', kind: 'PDF' },
+			file: {
+				name: '需求评审纪要-1128.pdf',
+				size: '50 KB',
+				kind: 'PDF',
+				url: '/static/qq/files/review-2024q4.pdf',
+			},
 			time: '12:09',
 		},
 		{

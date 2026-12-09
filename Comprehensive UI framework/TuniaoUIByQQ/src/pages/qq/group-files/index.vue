@@ -104,6 +104,7 @@
 	}
 
 	function sizeOf(file: QQGroupFile) {
+		if (file.bytes) return file.bytes
 		return Math.round(parseFloat(file.size) * (file.size.includes('GB') ? 1024 ** 3 : file.size.includes('MB') ? 1024 ** 2 : file.size.includes('KB') ? 1024 : 1))
 	}
 
@@ -189,6 +190,62 @@
 		fileAction.value = file
 	}
 
+	/** 面板里的三项：有真实文件的条目文案改成「真」，没有的条目老实说没有 */
+	const actionItems = computed(() => {
+		const f = fileAction.value
+		if (!f) return []
+		const real = !!f.url
+		return [
+			{
+				key: 'preview',
+				label: '预览',
+				sub: real
+					? f.kind === 'PDF'
+						? '在新标签打开真实 PDF'
+						: f.kind === 'JPG'
+							? '在新标签打开真实图片'
+							: '在新标签打开真实文件'
+					: '演示条目，没有真实文件',
+			},
+			{
+				key: 'send',
+				label: f.sharedAt ? `再发一次 · ${f.sharedAt}` : '发送到聊天',
+				sub: '以群文件卡片发送到当前群聊',
+			},
+			{
+				key: 'download',
+				label: '下载到本地',
+				sub: real ? '下载真实文件，下载后可直接打开' : '演示条目，没有真实文件',
+			},
+		]
+	})
+
+	/** 预览：H5 直接新标签打开静态文件，浏览器自带 PDF / 文本 / 图片阅读器 */
+	function openTarget(file: QQGroupFile) {
+		if (!file.url) return
+		window.open(file.url, '_blank')
+	}
+
+	/** 下载：拉成 blob 再触发浏览器下载，落下来的是能打开的真文件 */
+	async function saveTarget(file: QQGroupFile) {
+		if (!file.url) return
+		try {
+			const res = await fetch(file.url)
+			const blob = await res.blob()
+			const href = URL.createObjectURL(blob)
+			const a = document.createElement('a')
+			a.href = href
+			a.download = file.name
+			document.body.appendChild(a)
+			a.click()
+			document.body.removeChild(a)
+			setTimeout(() => URL.revokeObjectURL(href), 2000)
+			uni.showToast({ title: `已下载 ${file.name}（${formatSize(blob.size)}）`, icon: 'none' })
+		} catch (err) {
+			uni.showToast({ title: '下载失败，检查网络后重试', icon: 'none' })
+		}
+	}
+
 	function onFileAction(key: string) {
 		const file = fileAction.value
 		fileAction.value = null
@@ -202,8 +259,15 @@
 			}, 500)
 			return
 		}
-		const label = key === 'preview' ? '预览' : '下载到本地'
-		uni.showToast({ title: `演示：${label} ${file.name}`, icon: 'none' })
+		if (!file.url) {
+			uni.showToast({ title: `「${file.name}」是演示条目，没有真实文件`, icon: 'none' })
+			return
+		}
+		if (key === 'preview') {
+			openTarget(file)
+			return
+		}
+		saveTarget(file)
 	}
 </script>
 
@@ -264,6 +328,7 @@
 						>
 						<text v-if="ownerLeft(file)" class="file-row__left">已退群</text>
 						<text v-if="file.sharedAt" class="file-row__shared">已发群聊</text>
+						<text v-if="file.url" class="file-row__real">可预览</text>
 					</text>
 				</view>
 				<tn-icon name="more-horizontal" size="16px" color="#C9CDD4" />
@@ -348,15 +413,7 @@
 					  }`
 					: ''
 			"
-			:items="[
-				{ key: 'preview', label: '预览', sub: '演示环境不加载真实文件内容' },
-				{
-					key: 'send',
-					label: fileAction && fileAction.sharedAt ? `再发一次 · ${fileAction.sharedAt}` : '发送到聊天',
-					sub: '以群文件卡片发送到当前群聊',
-				},
-				{ key: 'download', label: '下载到本地', sub: '演示环境仅提示，不写入磁盘' },
-			]"
+			:items="actionItems"
 			@close="fileAction = null"
 			@select="onFileAction"
 		/>
@@ -378,7 +435,7 @@
 			@close="memberCard = null"
 		/>
 
-		<text class="files-footer">群文件数据为本地演示 · 上传后自动保存</text>
+		<text class="files-footer">标注「可预览」的文件带真实文件，预览与下载都是真的 · 其余条目为本地演示数据</text>
 	</view>
 </template>
 
@@ -549,6 +606,17 @@
 		line-height: 14px;
 		color: var(--qq-text-3);
 		background-color: var(--qq-card-2);
+	}
+
+	.file-row__real {
+		display: inline-block;
+		margin-left: 4px;
+		padding: 0 5px;
+		border-radius: 4px;
+		font-size: 9.5px;
+		line-height: 14px;
+		color: #32c48d;
+		background-color: rgba(50, 196, 141, 0.12);
 	}
 
 	.files-empty {

@@ -735,7 +735,7 @@ export function sendGroupFileMessage(convId: string, file: QQGroupFile) {
 		senderId: 'me',
 		type: 'file',
 		text: file.name,
-		file: { name: file.name, size: file.size, kind: file.kind },
+		file: { name: file.name, size: file.size, kind: file.kind, url: file.url },
 		time: nowTime(),
 	})
 }

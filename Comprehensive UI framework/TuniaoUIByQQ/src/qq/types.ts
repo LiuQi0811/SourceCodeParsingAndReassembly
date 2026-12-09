@@ -176,6 +176,8 @@ export interface QQGroupFile {
 	icon: string
 	color: string
 	kind: string
+	/** 真实文件在 static 目录里的地址；有值表示这条能真预览 / 真下载，没有就是纯演示条目 */
+	url?: string
 	/** 最近一次把文件卡片发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
 }
@@ -185,6 +187,8 @@ export interface QQFileInfo {
 	name: string
 	size: string
 	kind: string
+	/** 真实文件地址；有值时点气泡能直接打开真文件，没有就是演示条目 */
+	url?: string
 }
 
 /** 发到群聊里的群互动卡片（待办 / 投票 / 签到） */
