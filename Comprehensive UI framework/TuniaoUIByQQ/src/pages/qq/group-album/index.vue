@@ -413,6 +413,29 @@
 
 	const remindMeta = computed(() => remindSummary(active.value?.remindMap))
 
+	/** 卡片上那枚「催未传」：和面板页脚同一套冷却过滤，一眼看出这次能 @ 几个 */
+	const nudgeUploadRest = computed(() => {
+		// 冷却到点后人数要自己变，读一下 tick
+		void remindTick.value
+		const album = active.value
+		if (!album || albumCollected.value || albumOnlyMe.value) return 0
+		const cooling = coolingRemindIds(convId.value, 'album', album.id)
+		return pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
+	})
+	/** 收齐了、只差我、或者压根没人可催时不出这枚 */
+	const canNudgeUploaders = computed(
+		() => !!active.value && !albumCollected.value && !albumOnlyMe.value
+	)
+	const nudgeUploadLabel = computed(() => {
+		if (!nudgeUploadRest.value) return active.value?.remindMap ? '刚催过' : '催一下'
+		return `催未传 ${Math.min(5, nudgeUploadRest.value)} 人`
+	})
+	/** 过点红、今天橙；还没到今天的就用蓝色，别提前报压力 */
+	const nudgeUploadTone = computed(() => {
+		const tone = dueToneOf(active.value?.due)
+		return tone === 'late' ? 'late' : tone === 'today' ? 'today' : 'normal'
+	})
+
 
 	/** 档案里的按钮：直接催这一次，催完收起档案 */
 	function remindFromCard() {
@@ -621,6 +644,17 @@
 										: `已传 ${uploadedCount} / ${albumBase}`
 							}} ›</text
 						>
+					</view>
+					<view
+						v-if="canNudgeUploaders"
+						class="album-gallery__nudge"
+						:class="[
+							`album-gallery__nudge--${nudgeUploadTone}`,
+							{ 'album-gallery__nudge--idle': !nudgeUploadRest },
+						]"
+						@tap.stop="remindUploaders"
+					>
+						<text>{{ nudgeUploadLabel }}</text>
 					</view>
 				</view>
 			</view>
@@ -1334,9 +1368,35 @@
 	/* 三枚都别被 flex 压窄，否则「截止 周五 18:00」会被折成两行 */
 	.album-gallery__meta,
 	.album-gallery__due,
-	.album-gallery__people {
+	.album-gallery__people,
+	.album-gallery__nudge {
 		flex-shrink: 0;
 		white-space: nowrap;
+	}
+
+	/* 卡头直接催未上传的人：不必先点开「已传 100 / 128」再找页脚按钮 */
+	.album-gallery__nudge {
+		padding: 2px 7px;
+		border-radius: 10px;
+		font-size: 9.5px;
+		font-weight: 500;
+		background-color: rgba(255, 141, 26, 0.12);
+		color: #ff8d1a;
+
+		&--normal {
+			background-color: rgba(18, 183, 245, 0.12);
+			color: #12b7f5;
+		}
+
+		&--late {
+			background-color: rgba(250, 81, 81, 0.12);
+			color: #fa5151;
+		}
+
+		&--idle {
+			background-color: var(--qq-card-2);
+			color: var(--qq-text-3);
+		}
 	}
 
 	.album-gallery__people {
@@ -1345,8 +1405,7 @@
 		background-color: rgba(50, 196, 141, 0.12);
 	}
 
-	/* meta 行中间那枚截止胶囊：没设是灰底灰字，设了按档染色 */
-	.album-gallery__due {
+	/* meta 行中间那枚截止胶囊：没设是灰底灰字，设了按档染色 */	.album-gallery__due {
 		padding: 2px 7px;
 		border-radius: 10px;
 		background-color: var(--qq-card-2);
