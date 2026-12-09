@@ -192,7 +192,10 @@
 				go: onCheckin
 			})
 		}
-		return chips
+		// 四条线各自判断完再统一排队：红（过点）永远最左，其次橙（只差你），最后今天截止，
+		// 免得「待办只差你」挡在「相册过点」前面，看页头还得自己找哪枚最急
+		const order: Record<AlertChip['kind'], number> = { late: 0, onlyme: 1, today: 2 }
+		return chips.sort((a, b) => order[a.kind] - order[b.kind])
 	})	/** 和群投票格子一个口径：过点优先于今天，都没有才报总数 */
 	const todoAlert = computed<'late' | 'today' | ''>(() =>
 		todoLate.value ? 'late' : todoToday.value ? 'today' : ''
