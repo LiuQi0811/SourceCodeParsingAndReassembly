@@ -20,7 +20,7 @@ import type {
 	QQZoneAlbum,
 	QQZoneVisitor,
 } from './types'
-import { qqStore, pruneZoneMoveUndo, repairMergeConversationPreviews } from './store'
+import { qqStore, pruneZoneMoveUndo, repairMergeConversationPreviews, syncGroupAlbumChatCards } from './store'
 import { conversations as seedConversations } from './data'
 import { groupVotes as seedVotes } from './group-activity'
 import type { ZoneMoveUndoRecord } from './store'
@@ -132,13 +132,49 @@ function makeSnapshot(): PersistedState {
 	}
 }
 
+/**
+ * 快照写不下时的兜底：把相册里 data: 开头的内联照片从内存里剔掉。
+ * 这些图是用户当场从本机选的，一张 60 KB 上下，是快照里唯一的大头；
+ * 宁可刷新后少这几张，也不要把整份演示数据（聊天、待办、投票）一起写崩。
+ */
+function dropInlinePhotos(): number {
+	let dropped = 0
+	for (const album of qqStore.groupAlbums) {
+		const photos = album.photos || []
+		const inline = photos.filter((photo) => String(photo).startsWith('data:'))
+		if (!inline.length) continue
+		const keep = photos.filter((photo) => !String(photo).startsWith('data:'))
+		photos.splice(0, photos.length, ...keep)
+		// 这些内联图只会是「我」上传的，撤掉照片的同时也要把上传记录撤回，
+		// 否则「已传 4 / 128」会停在那个再也不会有人兑现的数字上
+		if (album.uploaders) album.uploaders = album.uploaders.filter((id) => id !== 'me')
+		syncGroupAlbumChatCards(album)
+		dropped += inline.length
+	}
+	return dropped
+}
+
 /** 立即写入本地快照（重置或离开页面前可主动调用） */
 export function persistNow() {
 	if (restoring || paused) return
 	try {
 		uni.setStorageSync(STORAGE_KEY, JSON.stringify(makeSnapshot()))
 	} catch (e) {
-		console.warn('[qq-demo] 保存演示数据失败', e)
+		const dropped = dropInlinePhotos()
+		if (!dropped) {
+			console.warn('[qq-demo] 保存演示数据失败', e)
+			return
+		}
+		console.warn(`[qq-demo] 本机存储不够，已丢掉 ${dropped} 张内联照片后重试`)
+		try {
+			uni.setStorageSync(STORAGE_KEY, JSON.stringify(makeSnapshot()))
+			uni.showToast({
+				title: `本机存储不够，刚传的 ${dropped} 张照片没存住`,
+				icon: 'none',
+			})
+		} catch (e2) {
+			console.warn('[qq-demo] 丢掉内联照片后仍然保存失败', e2)
+		}
 	}
 }
 
