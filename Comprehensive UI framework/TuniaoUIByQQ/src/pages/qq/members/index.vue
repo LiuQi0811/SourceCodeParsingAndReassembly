@@ -1,6 +1,6 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
-	import { onLoad, onShow } from '@dcloudio/uni-app'
+	import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+	import { onLoad, onPageScroll, onReady, onShow } from '@dcloudio/uni-app'
 	import {
 		findConversation,
 		findUserOrNull,
@@ -14,6 +14,7 @@
 	} from '@/qq/store'
 	import { goMissingConversation, goUserDetail, isGroupConversation } from '@/qq/router'
 	import { useGroupReadOnly } from '@/qq/group-page-guard'
+	import { compareInitial, initialOf } from '@/qq/name-initial'
 	import type { QQUser } from '@/qq/types'
 
 	const convId = ref('')
@@ -45,6 +46,7 @@
 		const id = current?.options?.id
 		if (id) convId.value = id
 		ensureGroup()
+		scheduleMeasure(600)
 	})
 
 	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
@@ -93,6 +95,136 @@
 	const ownerRows = computed(() => filtered.value.filter((r) => r.role === 'owner'))
 	const adminRows = computed(() => filtered.value.filter((r) => r.role === 'admin'))
 	const memberRows = computed(() => filtered.value.filter((r) => r.role === 'member'))
+
+	/** 我自己单独置顶，不参与字母分组：QQ 的成员页也是这个惯例 */
+	const meRow = computed(() => memberRows.value.find((r) => r.user.id === 'me') || null)
+
+	const memberOthers = computed(() => memberRows.value.filter((r) => r.user.id !== 'me'))
+
+	/** 群成员按姓氏首字母分组，A–Z 在前，# 垫底 */
+	const letterGroups = computed(() => {
+		const map: Record<string, MemberRow[]> = {}
+		memberOthers.value.forEach((row) => {
+			const key = initialOf(row.user.name)
+			if (!map[key]) map[key] = []
+			map[key].push(row)
+		})
+		return Object.keys(map)
+			.sort(compareInitial)
+			.map((letter) => ({ letter, rows: map[letter] }))
+	})
+
+	const letters = computed(() => letterGroups.value.map((group) => group.letter))
+
+	const activeLetter = ref('')
+	/** 每个字母组头的绝对滚动位置，量一次缓存，点击跳转和滚动高亮都用它 */
+	const letterOffsets = ref<Record<string, number>>({})
+	/** 字母条要贴着页面右缘，真实视口可能比页面宽，所以位置靠测量得出 */
+	const indexLeft = ref(392)
+
+	/** uni-app H5 真正滚动的不是 window，而是 uni-app 里那个 overflow:auto 的 div，跳转和监听都要落到它身上 */
+	let scroller: HTMLElement | null = null
+	let scrollerBound = false
+
+	function findScroller(): HTMLElement | null {
+		if (scroller && document.contains(scroller)) return scroller
+		// 这个滚动容器挂在 body 下、没有 class，只能按「overflow:auto 且内容超屏」认出来
+		const found = Array.from(document.querySelectorAll('div')).find((el) => {
+			const style = getComputedStyle(el)
+			return style.overflowY === 'auto' && el.scrollHeight - el.clientHeight > 20
+		})
+		scroller = (found as HTMLElement) || null
+		if (scroller && !scrollerBound) {
+			scroller.addEventListener('scroll', onScrollerScroll, { passive: true })
+			scrollerBound = true
+		}
+		return scroller
+	}
+
+	function onScrollerScroll() {
+		const list = letters.value
+		if (!list.length || !scroller) return
+		let current = list[0]
+		list.forEach((key) => {
+			const offset = letterOffsets.value[key]
+			if (offset !== undefined && offset <= scroller!.scrollTop + 70) current = key
+		})
+		activeLetter.value = current
+	}
+
+	let measureTimer: ReturnType<typeof setTimeout> | null = null
+
+	// 页面宽度在首屏渲染后还会变一次，统一走延迟重测，避免索引条按旧宽度定位
+	function scheduleMeasure(delay = 300) {
+		if (measureTimer) clearTimeout(measureTimer)
+		measureTimer = setTimeout(() => {
+			measureTimer = null
+			measureLetters()
+		}, delay)
+	}
+
+	function onWindowResize() {
+		scheduleMeasure(120)
+	}
+
+	function measureLetters() {
+		nextTick(() => {
+			const box = findScroller()
+			const top = box ? box.scrollTop : 0
+			// 页面上可能同时留有切换动画期间的旧页面实例，取最后一个才是当前页
+			const holders = document.querySelectorAll('.members-page')
+			const page = holders[holders.length - 1] as HTMLElement | undefined
+			// uni 的 createSelectorQuery 在这个视口里算出的 right 会偏大，直接读 DOM 的矩形才准
+			if (page) indexLeft.value = Math.round(page.getBoundingClientRect().right - 13)
+			const nodes = page ? Array.from(page.querySelectorAll('.members-group__text')) : []
+			if (!nodes.length) return
+			const map: Record<string, number> = {}
+			letters.value.forEach((key, index) => {
+				const el = nodes[index]
+				if (el) map[key] = el.getBoundingClientRect().top + top
+			})
+			letterOffsets.value = map
+			if (!activeLetter.value) activeLetter.value = letters.value[0]
+		})
+	}
+
+	function jumpToLetter(letter: string) {
+		activeLetter.value = letter
+		const offset = letterOffsets.value[letter]
+		const box = findScroller()
+		if (offset === undefined || !box) return
+		box.scrollTop = Math.max(0, offset - 10)
+	}
+
+	// 滚动时高亮当前所在的字母：取最后一个已经越过视口上沿的组头
+	onPageScroll((e) => {
+		const list = letters.value
+		if (!list.length) return
+		let current = list[0]
+		list.forEach((key) => {
+			const offset = letterOffsets.value[key]
+			if (offset !== undefined && offset <= e.scrollTop + 70) current = key
+		})
+		activeLetter.value = current
+	})
+
+	watch(letterGroups, () => scheduleMeasure(300))
+
+	onReady(() => {
+		measureLetters()
+		scheduleMeasure(400)
+		scheduleMeasure(1400)
+		if (typeof window !== 'undefined') window.addEventListener('resize', onWindowResize)
+	})
+
+	onUnmounted(() => {
+		if (scroller && scrollerBound) scroller.removeEventListener('scroll', onScrollerScroll)
+		scroller = null
+		scrollerBound = false
+		if (measureTimer) clearTimeout(measureTimer)
+		measureTimer = null
+		if (typeof window !== 'undefined') window.removeEventListener('resize', onWindowResize)
+	})
 
 	function roleLabel(role: MemberRow['role']) {
 		if (role === 'owner') return '群主'
@@ -224,7 +356,7 @@
 		</view>
 
 		<view v-if="ownerRows.length" class="members-card">
-			<view class="members-card__title">群主</view>
+			<view class="members-card__title">群主<text class="members-card__num">{{ ownerRows.length }}</text></view>
 			<view
 				v-for="row in ownerRows"
 				:key="row.user.id"
@@ -248,7 +380,7 @@
 		</view>
 
 		<view v-if="adminRows.length" class="members-card">
-			<view class="members-card__title">管理员</view>
+			<view class="members-card__title">管理员<text class="members-card__num">{{ adminRows.length }}</text></view>
 			<view
 				v-for="row in adminRows"
 				:key="row.user.id"
@@ -272,35 +404,69 @@
 		</view>
 
 		<view v-if="memberRows.length" class="members-card">
-			<view class="members-card__title">群成员</view>
-			<view
-				v-for="row in memberRows"
-				:key="row.user.id"
-				class="member-row"
-				@tap="openMember(row)"
-			>
+			<view class="members-card__title">群成员<text class="members-card__num">{{ memberRows.length }}</text></view>
+
+			<!-- 我自己单独置顶，不跟着字母走 -->
+			<view v-if="meRow" class="member-row" @tap="openMember(meRow)">
 				<qq-avatar
-					:name="row.user.name"
-					:from="row.user.avatarFrom"
-					:to="row.user.avatarTo"
+					:name="meRow.user.name"
+					:from="meRow.user.avatarFrom"
+					:to="meRow.user.avatarTo"
 					:size="42"
-					:online="!!row.user.online"
+					:online="!!meRow.user.online"
 				/>
 				<view class="member-row__main">
 					<text class="member-row__name">
-						{{ row.user.name }}
-						<text v-if="row.user.id === 'me'" class="member-row__me">我</text>
+						{{ meRow.user.name }}
+						<text class="member-row__me">我</text>
 					</text>
-					<text class="member-row__sub">{{ row.user.signature }}</text>
+					<text class="member-row__sub">{{ meRow.user.signature }}</text>
 				</view>
-				<text class="member-row__role member-row__role--none">{{ roleLabel(row.role) }}</text>
+				<text class="member-row__role member-row__role--none">{{ roleLabel(meRow.role) }}</text>
 				<tn-icon v-if="manageMode" class="member-row__more" name="more-horizontal" size="16px" color="#9AA0A8" />
+			</view>
+
+			<view v-for="group in letterGroups" :key="group.letter" class="members-group">
+				<view class="members-group__text">{{ group.letter }}</view>
+				<view
+					v-for="row in group.rows"
+					:key="row.user.id"
+					class="member-row"
+					@tap="openMember(row)"
+				>
+					<qq-avatar
+						:name="row.user.name"
+						:from="row.user.avatarFrom"
+						:to="row.user.avatarTo"
+						:size="42"
+						:online="!!row.user.online"
+					/>
+					<view class="member-row__main">
+						<text class="member-row__name">{{ row.user.name }}</text>
+						<text class="member-row__sub">{{ row.user.signature }}</text>
+					</view>
+					<text class="member-row__role member-row__role--none">{{ roleLabel(row.role) }}</text>
+					<tn-icon v-if="manageMode" class="member-row__more" name="more-horizontal" size="16px" color="#9AA0A8" />
+				</view>
 			</view>
 		</view>
 
 		<qq-empty v-if="!filtered.length" icon="search" :title="`没有找到「${keyword}」`" sub="换个昵称或备注试试" compact />
 
 		<text class="members-footer">群成员数据为本地演示</text>
+
+		<!-- 右侧字母索引：点一下跳到该字母段，滚动时高亮跟着走 -->
+		<view v-if="letters.length > 1" class="members-index" :style="{ left: `${indexLeft}px` }">
+			<view
+				v-for="key in letters"
+				:key="key"
+				class="members-index__item"
+				:class="{ 'members-index__item--on': activeLetter === key }"
+				@tap.stop="jumpToLetter(key)"
+			>
+				<text class="members-index__text">{{ key }}</text>
+			</view>
+		</view>
 
 		<!-- 邀请进群：只列出可邀请的成员，避免与好友列表混淆 -->
 		<view v-if="inviteOpen" class="mbs-mask" @tap="inviteOpen = false">
@@ -469,7 +635,8 @@
 
 	.members-card {
 		margin: 10px 12px 0;
-		padding: 4px 14px;
+		/* 右侧一行留白给字母索引条，避免行尾图标被压住 */
+		padding: 4px 16px 4px 14px;
 		border-radius: 12px;
 		background-color: var(--qq-card);
 	}
@@ -480,6 +647,20 @@
 		color: var(--qq-text-3);
 	}
 
+	.members-card__num {
+		margin-left: 5px;
+		font-size: 10px;
+		color: var(--qq-text-4);
+	}
+
+	.members-group__text {
+		padding: 7px 0 2px;
+		font-size: 9.5px;
+		font-weight: 500;
+		color: var(--qq-text-3);
+		letter-spacing: 0.5px;
+	}
+
 	.member-row {
 		display: flex;
 		align-items: center;
@@ -487,8 +668,46 @@
 		border-bottom: 1px solid var(--qq-line);
 	}
 
-	.member-row:last-child {
+	.members-card > .member-row:last-child,
+	.members-card > .members-group:last-child .member-row:last-child {
 		border-bottom: none;
+	}
+
+	.members-index {
+		position: fixed;
+		top: 50%;
+		transform: translateY(-50%);
+		z-index: 20;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 4px 0;
+		border-radius: 9px;
+		background-color: var(--qq-card-glass);
+		box-shadow: 0 4px 14px rgba(26, 32, 44, 0.1);
+	}
+
+	.members-index__item {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 12px;
+		height: 14px;
+		border-radius: 4px;
+	}
+
+	.members-index__text {
+		font-size: 8px;
+		color: var(--qq-text-2);
+	}
+
+	.members-index__item--on {
+		background-color: rgba(18, 183, 245, 0.14);
+	}
+
+	.members-index__item--on .members-index__text {
+		font-weight: 600;
+		color: #12b7f5;
 	}
 
 	.member-row__main {
