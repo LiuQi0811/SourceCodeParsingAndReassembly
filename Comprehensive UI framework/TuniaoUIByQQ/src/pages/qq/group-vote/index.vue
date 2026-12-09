@@ -1361,17 +1361,17 @@
 	.vote-card__foot {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		flex-wrap: wrap;
+		row-gap: 6px;
 		margin-top: 10px;
 	}
 
 	.vote-card__foot-text {
-		flex: 1;
+		/* 窄屏下右侧三枚按钮会把这句话压成省略号，改成允许折行：宁可多一行也不截断 */
+		flex: 1 1 auto;
 		min-width: 0;
-		/* 催过之后右侧会同时出现「已催 N 人」和「再催 N 人」，左侧提示宁可省略也不折行 */
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
+		white-space: normal;
+		line-height: 1.5;
 		font-size: 10px;
 		color: var(--qq-text-3);
 	}
@@ -1380,6 +1380,7 @@
 		display: flex;
 		align-items: center;
 		flex-shrink: 0;
+		flex-wrap: wrap;
 		gap: 6px;
 		margin-left: 8px;
 	}
