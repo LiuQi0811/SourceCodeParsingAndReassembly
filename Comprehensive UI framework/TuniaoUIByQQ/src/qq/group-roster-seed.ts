@@ -50,6 +50,29 @@ const GIVEN = [
 /** 单字名：让名册里混进一部分「沈舟」「顾岚」这种两字姓名，别全是一种节奏 */
 const MONO_NAMES = ['舟', '禾', '岚', '岑', '溪', '野', '亭', '洲', '岩', '澜', '川', '叙']
 
+/** 补位成员的签名：不再全场统一写「群成员」，从这组短句里按 id 固定取一条 */
+const SIGNATURES = [
+	'今天也要开心呀',
+	'咖啡续命中',
+	'在忙，消息晚点回',
+	'早睡早起身体好',
+	'慢慢来，比较快',
+	'周末去爬山',
+	'认真生活，好好吃饭',
+	'摸鱼摸到鱼塘干了',
+	'看书 / 听歌 / 发呆',
+	'打工人的一天',
+	'天气好就出去走走',
+	'不许熬夜了',
+	'在做一件小事',
+	'路过的风景',
+	'把日子过成想要的样子',
+	'喜欢安静的地方',
+	'一杯美式，一支笔',
+	'想去看海',
+	'认真搬砖中',
+]
+
 const PALETTE: [string, string][] = [
 	['#7F7FD5', '#86A8E7'],
 	['#F78CA0', '#F9748F'],
@@ -80,6 +103,8 @@ export function virtualGroupMember(convId: string, index: number): QQUser {
 	const surname = SURNAMES[slot % SURNAMES.length]
 	const given = names[Math.floor(slot / SURNAMES.length) % names.length]
 	const [avatarFrom, avatarTo] = PALETTE[index % PALETTE.length]
+	// 17 与 17 条签名互质，相邻 index 一定换句，不会整段重复
+	const signature = SIGNATURES[(index * 2 + Math.floor(index / SIGNATURES.length)) % SIGNATURES.length]
 	return {
 		id: `v_${convId}_${String(index + 1).padStart(3, '0')}`,
 		name: `${surname}${given}`,
@@ -87,7 +112,7 @@ export function virtualGroupMember(convId: string, index: number): QQUser {
 		avatarFrom,
 		avatarTo,
 		avatarText: surname,
-		signature: '群成员',
+		signature,
 	}
 }
 
