@@ -30,6 +30,8 @@ export function QueryBar({
             options={field.options}
             selected={field.value}
             text={field.text}
+            multiple={field.multiple}
+            allValue={field.allValue}
             labelClass="tds-filter-label"
             inline
             onPick={(value) => onChange(field.key, value)}

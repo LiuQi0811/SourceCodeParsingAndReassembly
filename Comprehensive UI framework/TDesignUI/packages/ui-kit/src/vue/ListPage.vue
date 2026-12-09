@@ -1,7 +1,8 @@
 <script setup lang="ts" generic="T">
-import { computed } from 'vue';
-import { Alert, Button, Card, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
-import type { ListColumn, ListPageProps } from '../contract';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN } from '@tdesignui/shared';
+import type { ListColumn, ListPageProps, ListSort } from '../contract';
 import EmptyState from './EmptyState.vue';
 import PageHero from './PageHero.vue';
 import QueryBar from './QueryBar.vue';
@@ -21,27 +22,185 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   actions: () => [],
   page: 1,
   pageSize: 10,
+  pageSizeOptions: () => [5, 10, 20, 50],
   total: 0,
   status: 'ready',
   error: '',
   emptyText: '暂无数据',
   note: '',
   noteAction: '',
+  rowClickable: false,
+  conflictKeys: () => [],
+  savingKeys: () => [],
+  selectable: false,
+  selectedKeys: () => [],
+  batchActions: () => [],
+  sorts: () => [],
+  hiddenColumns: () => [],
+  columnOrder: () => [],
+  columnWidths: () => ({}),
+  columnHint: '',
 });
 
 const emit = defineEmits<{
   filterChange: [key: string, value: string];
   filterReset: [];
   pageChange: [page: number];
+  pageSizeChange: [pageSize: number];
   retry: [];
   action: [key: string, row: T];
   noteAction: [];
+  rowClick: [row: T];
+  selectionChange: [keys: string[], rows: T[]];
+  batchAction: [key: string, rows: T[], keys: string[]];
+  sortChange: [key: string, additive?: boolean];
+  columnToggle: [key: string];
+  columnMove: [key: string, offset: -1 | 1];
+  columnResize: [key: string, width: number];
+  columnReset: [];
 }>();
+
+/** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
+const visibleColumns = computed(() => {
+  const visible = props.columns.filter((column) => !props.hiddenColumns.includes(column.key));
+  const rank = new Map(props.columnOrder.map((key, index) => [key, index]));
+  // 排过的列按记下的顺序在前，没进顺序表的保持 spec 原序跟在后面（加了新列不用等用户重排）
+  return [...visible].sort(
+    (a, b) =>
+      (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.key) ?? Number.MAX_SAFE_INTEGER),
+  );
+});
+
+/** 排序列表里找这一列：-1 就是没参与排序 */
+const sortIndexOf = (key: string) => props.sorts.findIndex((entry) => entry.key === key);
+const sortEntryOf = (key: string): ListSort | undefined =>
+  props.sorts.find((entry) => entry.key === key);
+/** aria-sort 只挂在第一排序列上：次要排序列有箭头和序号，但语义上不是「当前列」 */
+const ariaSortOf = (key: string): 'ascending' | 'descending' | undefined => {
+  if (sortIndexOf(key) !== 0) return undefined;
+  return sortEntryOf(key)?.order === 'desc' ? 'descending' : 'ascending';
+};
+
+/** 表头点击：Shift 表示「加一列」，事件本身转成布尔值，调用方不看 DOM */
+const onSortHeader = (event: MouseEvent, key: string) => emit('sortChange', key, event.shiftKey);
+
+/** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */ const panelColumns = computed(
+  () => {
+    const visibleKeys = new Set(visibleColumns.value.map((column) => column.key));
+    return [
+      ...visibleColumns.value,
+      ...props.columns.filter((column) => !visibleKeys.has(column.key)),
+    ];
+  },
+);
+
+/** 最后一列不给取消：全藏起来只剩空表，用户会以为页面坏了 */
+function canHide(column: { key: string }): boolean {
+  return props.hiddenColumns.includes(column.key) || visibleColumns.value.length > 1;
+}
+
+/** 调序只在看得见的列之间发生，藏起来的列不会挤在中间当“隐形邻居” */
+function canMove(column: { key: string }, offset: -1 | 1): boolean {
+  const index = visibleColumns.value.findIndex((item) => item.key === column.key);
+  if (index < 0) return false;
+  const target = index + offset;
+  return target >= 0 && target < visibleColumns.value.length;
+}
+
+/*
+ * 列宽：拖动时先在本组件里预览（否则要等页面回传才动，手感是断的），
+ * 松手才把最终宽度回传。下限 64px，免得拖成一条缝点不回来。
+ */
+
+const dragWidths = ref<Record<string, number>>({});
+
+function widthOf(column: ListColumn<T>): string | undefined {
+  const width = dragWidths.value[column.key] ?? props.columnWidths[column.key];
+  return width === undefined ? column.width : `${width}px`;
+}
+
+let resizing: { key: string; startX: number; startWidth: number } | null = null;
+
+function onResizeMove(event: PointerEvent) {
+  if (!resizing) return;
+  const width = Math.round(
+    Math.min(
+      COLUMN_WIDTH_MAX,
+      Math.max(COLUMN_WIDTH_MIN, resizing.startWidth + event.clientX - resizing.startX),
+    ),
+  );
+  dragWidths.value = { ...dragWidths.value, [resizing.key]: width };
+}
+
+function endResize() {
+  window.removeEventListener('pointermove', onResizeMove);
+  if (!resizing) return;
+  const width = dragWidths.value[resizing.key];
+  if (width !== undefined) emit('columnResize', resizing.key, width);
+  resizing = null;
+}
+
+function startResize(event: PointerEvent, column: ListColumn<T>) {
+  const th = (event.currentTarget as HTMLElement).closest('th');
+  if (!th) return;
+  resizing = {
+    key: column.key,
+    startX: event.clientX,
+    startWidth: th.getBoundingClientRect().width,
+  };
+  window.addEventListener('pointermove', onResizeMove);
+  window.addEventListener('pointerup', endResize, { once: true });
+  event.preventDefault();
+}
+
+onBeforeUnmount(() => window.removeEventListener('pointermove', onResizeMove));
+
+const selectedSet = computed(() => new Set(props.selectedKeys));
+const pageKeys = computed(() => props.rows.map((row) => props.rowKey(row)));
+const allSelected = computed(
+  () => pageKeys.value.length > 0 && pageKeys.value.every((key) => selectedSet.value.has(key)),
+);
+const someSelected = computed(
+  () => !allSelected.value && pageKeys.value.some((key) => selectedSet.value.has(key)),
+);
+/** 选中行里本页找得到的那些：跨页选中的行不在本页，批量操作也就不该动它 */
+const selectedRows = computed(() =>
+  props.rows.filter((row) => selectedSet.value.has(props.rowKey(row))),
+);
+
+function isSelected(row: T): boolean {
+  return selectedSet.value.has(props.rowKey(row));
+}
+
+function emitSelection(keys: string[]) {
+  emit(
+    'selectionChange',
+    keys,
+    props.rows.filter((row) => keys.includes(props.rowKey(row))),
+  );
+}
+
+function toggleRow(row: T) {
+  const key = props.rowKey(row);
+  const next = selectedSet.value.has(key)
+    ? props.selectedKeys.filter((item) => item !== key)
+    : [...props.selectedKeys, key];
+  emitSelection([...next]);
+}
+
+/** 表头那个勾：本页全选 / 全不选，不动其它页已经选中的键 */
+function togglePage() {
+  const next = allSelected.value
+    ? props.selectedKeys.filter((key) => !pageKeys.value.includes(key))
+    : [...new Set([...props.selectedKeys, ...pageKeys.value])];
+  emitSelection(next);
+}
 
 const totalPages = computed(() =>
   props.pageSize > 0 ? Math.max(1, Math.ceil(props.total / props.pageSize)) : 1,
 );
-const showPager = computed(() => props.total > props.pageSize && props.pageSize > 0);
+// 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
+const showPager = computed(() => props.total > 0 && props.pageSize > 0);
 const showLoading = computed(() => props.status === 'loading' && props.rows.length === 0);
 
 /** 默认取同名字段：列定义不必为每一列都写一个函数 */
@@ -86,30 +245,156 @@ function visibleActions(row: T) {
           <Button size="small" variant="outline" @click="emit('retry')">重试</Button>
         </div>
 
+        <!-- 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 -->
+        <div v-if="props.selectable && props.selectedKeys.length > 0" class="tds-batch-bar">
+          <span class="tds-hint">已选 {{ props.selectedKeys.length }} 条</span>
+          <template v-for="action in props.batchActions" :key="action.key">
+            <Popconfirm
+              v-if="action.confirm"
+              :content="action.confirm(props.selectedKeys.length)"
+              theme="danger"
+              @confirm="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
+            >
+              <Button
+                :theme="action.theme ?? 'default'"
+                :variant="action.variant ?? 'outline'"
+                size="small"
+              >
+                {{ action.label }}
+              </Button>
+            </Popconfirm>
+            <Button
+              v-else
+              :theme="action.theme ?? 'default'"
+              :variant="action.variant ?? 'outline'"
+              size="small"
+              @click="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
+            >
+              {{ action.label }}
+            </Button>
+          </template>
+          <Button variant="text" size="small" @click="emitSelection([])">清空选择</Button>
+        </div>
+
         <EmptyState
           v-if="props.rows.length === 0 && props.status === 'ready'"
           :description="props.emptyText"
         />
 
+        <!-- 列设置：原生的 details，不弹层、不进 portal；勾选与调序都只回传意图 -->
+        <details v-if="props.columns.length > 1" class="tds-column-settings">
+          <summary>列设置 · {{ visibleColumns.length }}/{{ props.columns.length }}</summary>
+          <div class="tds-column-menu">
+            <div v-for="column in panelColumns" :key="column.key" class="tds-column-row">
+              <Checkbox
+                :checked="!props.hiddenColumns.includes(column.key)"
+                :disabled="!canHide(column)"
+                @change="emit('columnToggle', column.key)"
+              >
+                {{ column.label }}
+              </Checkbox>
+              <span class="tds-column-move">
+                <Button
+                  variant="text"
+                  size="small"
+                  title="上移"
+                  :disabled="!canMove(column, -1)"
+                  @click="emit('columnMove', column.key, -1)"
+                >
+                  ↑
+                </Button>
+                <Button
+                  variant="text"
+                  size="small"
+                  title="下移"
+                  :disabled="!canMove(column, 1)"
+                  @click="emit('columnMove', column.key, 1)"
+                >
+                  ↓
+                </Button>
+              </span>
+            </div>
+            <!-- 底部：恢复默认 + 同步状态（页面不传 hint 就只显示按钮） -->
+            <div class="tds-column-footer">
+              <Button variant="text" size="small" @click="emit('columnReset')">恢复默认</Button>
+              <span v-if="props.columnHint" class="tds-column-hint">{{ props.columnHint }}</span>
+            </div>
+          </div>
+        </details>
+
         <div v-if="props.rows.length > 0" class="tds-table-wrap">
           <table class="tds-table">
+            <!-- 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 -->
+            <colgroup>
+              <col v-if="props.selectable" style="width: 48px" />
+              <col
+                v-for="column in visibleColumns"
+                :key="column.key"
+                :style="widthOf(column) ? { width: widthOf(column) } : undefined"
+              />
+              <col v-if="props.actions.length > 0" style="width: 160px" />
+            </colgroup>
             <thead>
               <tr>
+                <th v-if="props.selectable" class="tds-table-check">
+                  <Checkbox
+                    :checked="allSelected"
+                    :indeterminate="someSelected"
+                    @change="togglePage"
+                  />
+                </th>
                 <th
-                  v-for="column in props.columns"
+                  v-for="column in visibleColumns"
                   :key="column.key"
-                  :style="column.width ? { width: column.width } : undefined"
+                  :style="widthOf(column) ? { width: widthOf(column) } : undefined"
                   :data-align="column.align ?? 'left'"
+                  :class="{ 'is-sorted': sortIndexOf(column.key) >= 0 }"
+                  :aria-sort="ariaSortOf(column.key)"
                 >
-                  {{ column.label }}
+                  <button
+                    v-if="column.sortable"
+                    type="button"
+                    class="tds-sort-head"
+                    @click="onSortHeader($event, column.key)"
+                  >
+                    <span>{{ column.label }}</span>
+                    <span v-if="sortIndexOf(column.key) >= 0" class="tds-sort-arrow">
+                      {{ sortEntryOf(column.key)?.order === 'asc' ? '▲' : '▼' }}
+                    </span>
+                    <span v-else class="tds-sort-arrow tds-sort-arrow--idle">↕</span>
+                    <span
+                      v-if="sortIndexOf(column.key) >= 0 && props.sorts.length > 1"
+                      class="tds-sort-index"
+                    >
+                      {{ sortIndexOf(column.key) + 1 }}
+                    </span>
+                  </button>
+                  <template v-else>{{ column.label }}</template>
+                  <span
+                    class="tds-col-resizer"
+                    title="拖动调整列宽"
+                    @pointerdown="(event) => startResize(event, column)"
+                  />
                 </th>
                 <th v-if="props.actions.length > 0" class="tds-table-actions-head">操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in props.rows" :key="props.rowKey(row)">
+              <tr
+                v-for="row in props.rows"
+                :key="props.rowKey(row)"
+                :class="{
+                  'is-clickable': props.rowClickable,
+                  'is-conflict': props.conflictKeys.includes(props.rowKey(row)),
+                  'is-saving': props.savingKeys.includes(props.rowKey(row)),
+                }"
+                @click="props.rowClickable && emit('rowClick', row)"
+              >
+                <td v-if="props.selectable" class="tds-table-check" @click.stop>
+                  <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
+                </td>
                 <td
-                  v-for="column in props.columns"
+                  v-for="column in visibleColumns"
                   :key="column.key"
                   :data-align="column.align ?? 'left'"
                 >
@@ -122,8 +407,17 @@ function visibleActions(row: T) {
                   </Tag>
                   <span v-else>{{ cellText(column, row) }}</span>
                 </td>
-                <td v-if="props.actions.length > 0" class="tds-table-actions">
+                <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
                   <div class="tds-row-actions">
+                    <span v-if="props.savingKeys.includes(props.rowKey(row))" class="tds-row-saving"
+                      >保存中…</span
+                    >
+                    <span
+                      v-if="props.conflictKeys.includes(props.rowKey(row))"
+                      class="tds-row-flag"
+                      title="服务端说这条已被别人改过，列表已刷新成最新"
+                      >已被别人改过</span
+                    >
                     <template v-for="action in visibleActions(row)" :key="action.key">
                       <Popconfirm
                         v-if="action.confirm"
@@ -164,7 +458,9 @@ function visibleActions(row: T) {
             :current="props.page"
             :total="props.total"
             :page-size="props.pageSize"
+            :page-size-options="props.pageSizeOptions"
             @current-change="(next) => emit('pageChange', next)"
+            @page-size-change="(size) => emit('pageSizeChange', size)"
           />
         </div>
 

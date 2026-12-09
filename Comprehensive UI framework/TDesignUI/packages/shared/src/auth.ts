@@ -173,6 +173,25 @@ export async function signIn(
   return result.user;
 }
 
+/**
+ * 刷新会话：拿当前 token 重新问一次后端「我是谁」。
+ * token 不变、只换 user —— 角色、显示名、权限都可能被后台改过，
+ * 所以这里不动登录态，写完就通知订阅者，页面的列、按钮、只读态自然重算。
+ * 401 交给 onUnauthorized 统一被动登出，这里只管成功路径与回包校验。
+ */
+export async function refreshSession(store: AuthStore, path = '/auth/me'): Promise<AuthUser> {
+  const snapshot = store.get();
+  if (snapshot.status !== 'authenticated' || !snapshot.token) {
+    throw new Error('刷新权限失败：当前没有登录');
+  }
+  const payload = await api.get<unknown>(path);
+  if (!isAuthUser(payload)) {
+    throw new Error('刷新权限失败：响应里的 user 结构不对');
+  }
+  store.setSession(snapshot.token, payload);
+  return payload;
+}
+
 /** 退出：先请求通知后端（失败也照常清本地，不能让用户卡在登录态） */
 export async function signOut(store: AuthStore, path = '/auth/logout'): Promise<void> {
   if (hasApiBackend()) {

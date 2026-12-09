@@ -1,0 +1,351 @@
+import { useEffect, useState, useRef } from 'react';
+import { Dialog } from 'tdesign-react';
+import { FormSection } from '@tdesignui/ui-kit/react';
+import type {
+  FormField,
+  FormSecondaryAction,
+  FormSelectOption,
+  FormSelectSearch,
+  FormSelectCascade,
+} from '@tdesignui/ui-kit/contract';
+import {
+  TICKET_PRIORITY_OPTIONS,
+  TICKET_STATUS_OPTIONS,
+  createEmptyTicketDraft,
+  isTicketDraftValid,
+  toTicketDraft,
+  toTicketInput,
+  validateTicketDraft,
+  ticketPriorityLabel,
+  ticketStatusLabel,
+  getCustomer,
+  type TicketRelatedFacts,
+  type TicketDraft,
+  type TicketDraftErrors,
+  type TicketInput,
+  type TicketItem,
+  type TicketPriority,
+  type TicketStatus,
+} from '@tdesignui/demo-domain';
+import { allows } from '@tdesignui/shared';
+import { useAuth } from '../../useAuth';
+/** 声明了 dependsOn 的字段：主字段变了按这个清单重算候选 */
+const CASCADED_FIELDS = [{ key: 'ccCustomerIds', multiple: true }] as const;
+
+export interface TicketFormDialogProps {
+  visible: boolean;
+  /** 传了就按编辑回填，不传 / null 是新建 */
+  item?: TicketItem | null;
+  /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+  names?: readonly string[];
+  /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+  relationOptions?: Record<string, readonly FormSelectOption[]>;
+  /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
+  relationSearches?: Record<string, FormSelectSearch>;
+  /** 级联候选：页面按读权限给，弹层按依赖字段的值重算 */
+  relationCascades?: Record<string, FormSelectCascade>;
+  submitting?: boolean;
+  error?: string;
+  hint?: string;
+  /** 服务端 422 的字段级错误：标在对应输入框上，改动那个字段就撤掉 */
+  fieldErrors?: Record<string, string>;
+  /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
+  secondary?: FormSecondaryAction;
+  onSubmit: (input: TicketInput) => void;
+  onCancel: () => void;
+  onSecondary?: (input: TicketInput) => void;
+}
+
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ */
+export function TicketFormDialog({
+  visible,
+  item = null,
+  names = [],
+  relationOptions = {},
+  relationSearches = {},
+  relationCascades = {},
+  submitting = false,
+  error = '',
+  hint = '',
+  fieldErrors = {},
+  secondary,
+  onSubmit,
+  onCancel,
+  onSecondary,
+}: TicketFormDialogProps) {
+  const auth = useAuth();
+  const [draft, setDraft] = useState<TicketDraft>(createEmptyTicketDraft);
+  const [errors, setErrors] = useState<TicketDraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 服务端 422 的字段级错误：改哪个字段就把哪个从「已撤掉」里划掉
+  const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  const serverErrors = Object.fromEntries(
+    Object.entries(fieldErrors).filter(([key]) => !dismissed.includes(key)),
+  );
+  // 没点过保存之前不标红：一打开就满屏错误很吓人
+  const shown = attempted ? { ...serverErrors, ...errors } : {};
+
+  // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+  useEffect(() => {
+    if (!visible) return;
+    // 打开瞬间对齐到入参：这是「属性 → 表单草稿」的同步，不是渲染派生
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft(item ? toTicketDraft(item) : createEmptyTicketDraft());
+    setErrors({});
+    setAttempted(false);
+    setDismissed([]);
+  }, [visible, item]);
+  // 级联候选：主字段变了就重新问一遍；之前选中、但已经不在候选里的编号要清掉
+  const cascadeParent = draft.customerId;
+  const cascadeSeq = useRef(0);
+  const [cascadeOptions, setCascadeOptions] = useState<Record<string, readonly FormSelectOption[]>>(
+    {},
+  );
+  useEffect(() => {
+    const mine = ++cascadeSeq.current;
+    void (async () => {
+      for (const item of CASCADED_FIELDS) {
+        const cascade = relationCascades[item.key];
+        if (!cascade) continue;
+        const parent = String(cascadeParent ?? '');
+        try {
+          const next = await cascade.load(parent);
+          // 慢了半拍的旧请求别覆盖新结果
+          if (mine !== cascadeSeq.current) return;
+          setCascadeOptions((current) => ({ ...current, [item.key]: next }));
+          setDraft((current) => {
+            const raw = current[item.key];
+            const kept = item.multiple
+              ? raw
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter((id) => id !== '' && next.some((option) => option.value === id))
+                  .join(',')
+              : next.some((option) => option.value === raw)
+                ? raw
+                : '';
+            return kept === raw ? current : { ...current, [item.key]: kept };
+          });
+        } catch {
+          // 取不到就留着上一份候选，别让字段突然空掉
+          continue;
+        }
+      }
+    })();
+  }, [relationCascades, cascadeParent]);
+
+  // 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
+  // 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
+  const RULE_RELATIONS = [
+    { key: 'customerId', multiple: false, get: getCustomer, fields: ['level'] },
+    { key: 'ccCustomerIds', multiple: true, get: getCustomer, fields: ['level'] },
+  ] as const;
+  const ruleFactsCache = useRef(new Map<string, Record<string, string>>());
+  const ruleFactsSeq = useRef(0);
+
+  // 取一条记录上规则要看的那几列；失败就返回 undefined，调用方跳过这条规则（宁可漏报不误报）
+  const loadRuleRecord = async (
+    key: string,
+    id: string,
+    get: (id: string) => Promise<unknown>,
+    fields: readonly string[],
+  ): Promise<Record<string, string> | undefined> => {
+    const cacheKey = key + ':' + id;
+    const cached = ruleFactsCache.current.get(cacheKey);
+    if (cached) return cached;
+    try {
+      const row = await get(id);
+      if (!row) return undefined;
+      const source = row as unknown as Record<string, unknown>;
+      const entry: Record<string, string> = {};
+      for (const field of fields) entry[field] = String(source[field] ?? '');
+      ruleFactsCache.current.set(cacheKey, entry);
+      return entry;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const resolveRuleFacts = async (value: TicketDraft): Promise<TicketRelatedFacts> => {
+    const facts: TicketRelatedFacts = {};
+    for (const relation of RULE_RELATIONS) {
+      const raw = String(value[relation.key] ?? '').trim();
+      if (raw === '') continue;
+      // 单选就是那一份；多选是逗号分隔的编号串，逐个取回来拼成「编号 → 那几列」
+      const ids = relation.multiple
+        ? raw
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id !== '')
+        : [raw];
+      const selected: Record<string, Record<string, string>> = {};
+      for (const id of ids) {
+        const entry = await loadRuleRecord(relation.key, id, relation.get, relation.fields);
+        if (entry) selected[id] = entry;
+      }
+      if (Object.keys(selected).length === 0) continue;
+      facts[relation.key] = selected;
+    }
+    return facts;
+  };
+
+  // 试过保存之后每次改动都重算：先取关联记录，再跑校验（慢的那次别覆盖新的）
+  const revalidate = async (next: TicketDraft) => {
+    const mine = ++ruleFactsSeq.current;
+    const facts = await resolveRuleFacts(next);
+    if (mine !== ruleFactsSeq.current) return;
+    setErrors(validateTicketDraft(next, names, facts));
+  };
+
+  const formFields: FormField[] = [
+    {
+      key: 'title',
+      type: 'input',
+
+      label: '工单标题',
+      value: draft.title,
+      placeholder: '一句话说清问题，2-30 个字',
+      hint: '工单标题必填，2-30 个字，不能与已有工单重名',
+      error: shown.title,
+    },
+    {
+      key: 'owner',
+      type: 'input',
+
+      label: '负责人',
+      value: draft.owner,
+      placeholder: '最多 10 个字',
+      hint: '填写实际处理人',
+      error: shown.owner,
+    },
+    {
+      key: 'priority',
+      type: 'tags',
+      label: '优先级',
+      options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
+      value: draft.priority,
+      text: (value) => ticketPriorityLabel(value as TicketPriority),
+      error: shown.priority,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: TICKET_STATUS_OPTIONS.map((option) => option.value),
+      value: draft.status,
+      text: (value) => ticketStatusLabel(value as TicketStatus),
+      error: shown.status,
+    },
+    {
+      key: 'hours',
+      type: 'input',
+      inputType: 'number',
+      label: '预计工时（小时）',
+      value: draft.hours,
+      placeholder: '0.5-999 之间',
+      hint: '按小时估，支持小数',
+      error: shown.hours,
+    },
+    {
+      key: 'dueAt',
+      type: 'input',
+      inputType: 'date',
+      label: '截止日期',
+      value: draft.dueAt,
+      placeholder: '',
+      hint: '日期选择器，存成 2026-12-01',
+      error: shown.dueAt,
+    },
+    {
+      key: 'customerId',
+      type: 'select',
+      label: '客户',
+      value: draft.customerId,
+      options: relationOptions.customerId ?? [],
+      search: relationSearches.customerId,
+      placeholder: '选择客户档案',
+      hint: '下拉来自 customers 业务，可不填',
+      error: shown.customerId,
+    },
+    {
+      key: 'ccCustomerIds',
+      type: 'select',
+      label: '抄送客户',
+      value: draft.ccCustomerIds,
+      options: cascadeOptions.ccCustomerIds ?? relationOptions.ccCustomerIds ?? [],
+      search: relationSearches.ccCustomerIds,
+      multiple: true,
+      placeholder: '搜索客户名称，可多选',
+      hint: '保存时通知这些客户，可不填',
+      error: shown.ccCustomerIds,
+    },
+    {
+      key: 'note',
+      type: 'input',
+      inputType: 'textarea',
+      label: '处理备注',
+      value: draft.note,
+      placeholder: '排查过程、影响范围，最多 200 个字',
+      hint: '多行文本，可不填',
+      readonly: !allows(auth, 'tickets:note'),
+      error: shown.note,
+    },
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const next = { ...draft, [key]: value } as TicketDraft;
+    setDraft(next);
+    // 这个字段改了，服务端上一条针对它的意见就作废
+    setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    if (attempted) void revalidate(next);
+  };
+
+  const submit = async () => {
+    setAttempted(true);
+    // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
+    setDismissed([]);
+    const facts = await resolveRuleFacts(draft);
+    const nextErrors = validateTicketDraft(draft, names, facts);
+    setErrors(nextErrors);
+    if (!isTicketDraftValid(nextErrors)) return;
+    onSubmit(toTicketInput(draft));
+  };
+
+  // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
+  const submitSecondary = async () => {
+    setAttempted(true);
+    setDismissed([]);
+    const facts = await resolveRuleFacts(draft);
+    const nextErrors = validateTicketDraft(draft, names, facts);
+    setErrors(nextErrors);
+    if (!isTicketDraftValid(nextErrors)) return;
+    onSecondary?.(toTicketInput(draft));
+  };
+
+  if (!visible) return null;
+
+  return (
+    <Dialog
+      visible
+      header={item ? '编辑工单 · ' + item.id : '新建工单'}
+      footer={false}
+      width="520px"
+      onClose={onCancel}
+    >
+      <FormSection
+        fields={formFields}
+        error={error}
+        submitting={submitting}
+        hint={hint}
+        secondary={secondary}
+        onChange={onFieldChange}
+        onSubmit={submit}
+        onSecondary={submitSecondary}
+        onCancel={onCancel}
+      />
+    </Dialog>
+  );
+}

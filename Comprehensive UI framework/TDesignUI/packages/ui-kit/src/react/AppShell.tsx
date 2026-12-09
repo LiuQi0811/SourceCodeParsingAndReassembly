@@ -16,7 +16,11 @@ export function AppShell({
   hint,
   user,
   logoutLabel = '退出登录',
+  refreshLabel = '刷新权限',
+  refreshing = false,
+  refreshNote = '',
   onLogout,
+  onRefresh,
   nav,
   children,
 }: AppShellReactProps): ReactNode {
@@ -39,6 +43,17 @@ export function AppShell({
         {user ? (
           <>
             <span className="tds-user">{user}</span>
+            {/* 权限是登录时拿的；后台改了角色，点这里重新问一次，不用退出重登 */}
+            <Button
+              theme="default"
+              variant="text"
+              size="small"
+              disabled={refreshing}
+              onClick={() => onRefresh?.()}
+            >
+              {refreshing ? '刷新中…' : refreshLabel}
+            </Button>
+            {refreshNote ? <span className="tds-note">{refreshNote}</span> : null}
             <Button theme="default" variant="text" size="small" onClick={() => onLogout?.()}>
               {logoutLabel}
             </Button>

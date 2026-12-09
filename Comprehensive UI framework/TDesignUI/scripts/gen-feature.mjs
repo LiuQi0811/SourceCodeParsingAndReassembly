@@ -30,6 +30,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const domainDir = path.join(rootDir, 'packages/demo-domain/src');
 
 function usage() {
   console.log(`用法:
@@ -78,7 +79,7 @@ const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 const q = (text) => `'${String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 /** 把 spec 里的简写补全，同时做一遍结构校验 —— 生成器宁可早报错，也不要产出半成品 */
-const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum'];
+const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum', 'relation'];
 
 /** 把字段按类型分组：领域模块、api、页面、单测都从这几组派生，避免各处重复判断 */
 function groupFields(fields) {
@@ -91,9 +92,246 @@ function groupFields(fields) {
     textLikeFields: fields.filter((field) => field.type === 'text' || field.type === 'textarea'),
     numberFields: fields.filter((field) => field.type === 'number'),
     dateFields: fields.filter((field) => field.type === 'date'),
-    // 需要用户填写的字段（枚举靠点选，其余都是输入框）
+    // 关联字段：值存的是另一张表的编号，页面上是下拉框
+    relationFields: fields.filter((field) => field.type === 'relation'),
+    // 最终在领域里都是 string 的字段（枚举与数字之外的全部）
+    stringFields: fields.filter((field) =>
+      ['text', 'textarea', 'date', 'relation'].includes(field.type),
+    ),
+    // 需要用户填写的字段（枚举靠点选，其余都是输入框 / 下拉框）
     inputFields: fields.filter((field) => field.type !== 'enum'),
   };
+}
+
+/* ----------------------- 关联字段的远程搜索（spec 里声明 search 才有） ----------------------- */
+
+/** 声明了 search 的关联字段：只有它们才生成「先搜再选」 */
+function searchableRelations(fields) {
+  return fields.filter((field) => field.type === 'relation' && field.search);
+}
+
+/** 一次取多少条候选：spec 可调，默认 20，够填一屏下拉 */
+const searchPageSize = (field) =>
+  Number.isFinite(field.search?.pageSize) ? field.search.pageSize : 20;
+
+/** 一条搜索实现：关键字交给目标列表接口的 keyword，回来的行映射成 { value, label } */
+function relationSearchRun(field, indent) {
+  return `${indent}run: async (keyword: string) => {
+${indent}  const page = await ${field.related.apiFn}({ ...${field.related.defaultFilter}, page: 1, pageSize: ${searchPageSize(field)}, keyword });
+${indent}  return page.rows.map((row) => ({ value: row.id, label: row.${field.related.nameField} }));
+${indent}},`;
+}
+
+/** 搜索框与空结果两句话：spec 没写就按目标业务给默认 */
+function relationSearchCopy(field, indent) {
+  const placeholder = field.search.placeholder ?? `输入${field.related.label}名称搜索`;
+  const emptyHint = field.search.emptyHint ?? `没搜到${field.related.label}`;
+  return `${indent}placeholder: ${q(placeholder)},\n${indent}emptyHint: ${q(emptyHint)},`;
+}
+
+/**
+ * 同一个目标业务只请求一次：两个关联字段都指向 customers 时共用一批候选，
+ * 否则每多一列就多一次同样的请求，import 也会重复。
+ */
+function relationGroups(relations) {
+  const groups = new Map();
+  for (const field of relations) {
+    const key = field.related.key;
+    const group = groups.get(key) ?? { related: field.related, fields: [] };
+    group.fields.push(field);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** 一个业务包的 import 去重：同一个目标只留一份权限码 / 默认筛选 / 取列表函数 */
+function relationImportLines(relations, fields = []) {
+  const lines = new Set();
+  for (const field of relations) {
+    lines.add(`  ${field.related.readPermission},`);
+    lines.add(`  ${field.related.defaultFilter},`);
+    lines.add(`  ${field.related.apiFn},`);
+  }
+  // 级联要按主字段选中的记录取筛选值，得把目标的「取一条」也引进来
+  for (const field of cascadeRelations(fields)) {
+    const parent = cascadeParent(field, fields);
+    if (parent?.related) lines.add(`  ${parent.related.getFn},`);
+  }
+  return [...lines].join('\n');
+}
+
+/**
+ * 关联字段把编号换成名称：单选查一次；多选是逗号分隔的一串，逐个换再拼回「、」。
+ * optionsExpr 是两端各自的写法（Vue 的 ref 要带 .value），格式交给 prettier。
+ */
+function relationLabelLines(field, optionsExpr, indent = '') {
+  const lookup = (idVar) => `${optionsExpr}.find((option) => option.value === ${idVar})?.label`;
+  if (!field.multiple) {
+    return `const ${field.key}Label = (id: string) =>
+${indent}  ${lookup('id')} ?? (id || '—');`;
+  }
+  return `const ${field.key}Label = (ids: string) =>
+${indent}  ids === ''
+${indent}    ? '—'
+${indent}    : ids
+${indent}        .split(',')
+${indent}        .map((id) => ${lookup('id')} ?? id)
+${indent}        .join('、');`;
+}
+
+/** Vue 页 / 详情：权限刷新后表要跟着变，所以装成 computed */
+function vueRelationSearchBlock(fields) {
+  const list = searchableRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
+    searches.${field.key} = {
+${relationSearchRun(field, '      ')}
+${relationSearchCopy(field, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+// 关联字段的远程搜索：敲字后才请求（一次最多 ${Math.max(...list.map(searchPageSize))} 条），没有目标表的读权限就不给搜
+const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
+  const searches: Record<string, FormSelectSearch> = {};
+${body}
+  return searches;
+});
+`;
+}
+
+/** React 页 / 详情：每次渲染重算，普通对象就够 */
+function reactRelationSearchBlock(fields) {
+  const list = searchableRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth, ${field.related.readPermission})) {
+    relationSearches.${field.key} = {
+${relationSearchRun(field, '      ')}
+${relationSearchCopy(field, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+  // 关联字段的远程搜索：敲字后才请求（一次最多 ${Math.max(...list.map(searchPageSize))} 条），没有目标表的读权限就不给搜
+  const relationSearches: Record<string, FormSelectSearch> = {};
+${body}
+`;
+}
+
+/** 级联：声明了 dependsOn 的关联字段，候选随「依赖字段选中的那条记录」的某个枚举字段收窄 */
+function cascadeRelations(fields) {
+  return fields.filter((field) => field.type === 'relation' && field.dependsOn);
+}
+
+/** 依赖字段（必须是关联字段），级联时按它的目标记录取筛选值 */
+function cascadeParent(field, fields) {
+  return fields.find((item) => item.key === field.dependsOn.field);
+}
+
+/** 一条 load：主字段为空回全量，否则先取主记录再按它的枚举值筛目标表 */
+function cascadeRun(field, fields, indent) {
+  const parent = cascadeParent(field, fields);
+  const name = field.related.nameField;
+  const filter = field.dependsOn.filter;
+  return `${indent}dependsOn: ${q(field.dependsOn.field)},
+${indent}load: async (parentId: string) => {
+${indent}  const base = { ...${field.related.defaultFilter}, page: 1, pageSize: 100 };
+${indent}  if (parentId === '') {
+${indent}    const page = await ${field.related.apiFn}(base);
+${indent}    return page.rows.map((row) => ({ value: row.id, label: row.${name} }));
+${indent}  }
+${indent}  const parent = await ${parent.related.getFn}(parentId);
+${indent}  if (!parent) return [];
+${indent}  const page = await ${field.related.apiFn}({ ...base, ${filter}: parent.${filter} });
+${indent}  // 主客户自己不算「抄送对象」
+${indent}  return page.rows
+${indent}    .filter((row) => row.id !== parentId)
+${indent}    .map((row) => ({ value: row.id, label: row.${name} }));
+${indent}},`;
+}
+
+/** Vue 页 / 详情：权限刷新后跟着变，装成 computed */
+function vueRelationCascadeBlock(fields) {
+  const list = cascadeRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
+    cascades.${field.key} = {
+${cascadeRun(field, fields, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+// 级联候选：主字段变了才重新取，按主记录的 ${list[0].dependsOn.filter} 收窄
+const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
+  const cascades: Record<string, FormSelectCascade> = {};
+${body}
+  return cascades;
+});
+`;
+}
+
+/** React 页 / 详情：每次渲染重算 */
+function reactRelationCascadeBlock(fields) {
+  const list = cascadeRelations(fields);
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) => `  if (allows(auth, ${field.related.readPermission})) {
+    relationCascades.${field.key} = {
+${cascadeRun(field, fields, '      ')}
+    };
+  }`,
+    )
+    .join('\n');
+  return `
+  // 级联候选：主字段变了才重新取，按主记录的 ${list[0].dependsOn.filter} 收窄
+  const relationCascades: Record<string, FormSelectCascade> = {};
+${body}
+`;
+}
+
+/** 关联字段的外键目标：按约定读 scripts/features/<key>.spec.mjs，拿到实体名与名称字段 */ async function resolveRelations(
+  spec,
+) {
+  for (const field of spec.fields ?? []) {
+    if (field.type !== 'relation') continue;
+    if (!field.to) throw new Error(`关联字段 ${field.key} 缺少 to（目标业务 key）`);
+    if (field.options)
+      throw new Error(`关联字段 ${field.key} 不该有 options，候选项由目标业务提供`);
+    const target = await loadSpec(`scripts/features/${field.to}.spec.mjs`).catch(() => null);
+    if (!target) throw new Error(`关联字段 ${field.key} 找不到目标 spec：${field.to}.spec.mjs`);
+    const entity = target.entity ?? cap(field.to.replace(/s$/, ''));
+    const nameField = target.nameField ?? target.fields.find((item) => item.type === 'text')?.key;
+    if (!nameField) throw new Error(`关联目标 ${field.to} 没有可展示的名称字段`);
+    field.related = {
+      key: field.to,
+      entity,
+      label: target.entityLabel ?? target.title,
+      nameField,
+      apiFn: `fetch${entity}s`,
+      getFn: `get${entity}`,
+      defaultFilter: `DEFAULT_${entity.toUpperCase()}_FILTER`,
+      readPermission: `${entity.toUpperCase()}_PERMISSION_READ`,
+      idPrefix: target.idPrefix ?? `${entity.charAt(0)}-`,
+      // 级联要校验「按目标实体的哪个字段筛」，跨实体规则要对着目标字段比较，
+      // 所以每个字段的 key / type / 枚举取值都留一份（只认这三种）
+      targetFields: (target.fields ?? []).map((item) => ({
+        key: item.key,
+        type: item.type,
+        label: item.label,
+        options: (item.options ?? []).map((option) => option.value ?? option),
+      })),
+    };
+  }
 }
 
 function normalize(spec) {
@@ -119,6 +357,61 @@ function normalize(spec) {
     if (field.type !== 'enum' && field.options) {
       throw new Error(`字段 ${field.key} 不是枚举，不该有 options`);
     }
+    // 筛选多选：枚举字段才能一次选好几个值（URL 与后端都用逗号串）
+    if (field.filterMultiple !== undefined) {
+      if (field.type !== 'enum')
+        throw new Error(`字段 ${field.key} 不是枚举，不能声明 filterMultiple`);
+      if (typeof field.filterMultiple !== 'boolean')
+        throw new Error(`枚举字段 ${field.key} 的 filterMultiple 只能是 true / false`);
+    }
+    if (field.type === 'relation') {
+      if (!field.related) throw new Error(`关联字段 ${field.key} 没有解析到目标业务`);
+      if (field.min !== undefined || field.max !== undefined)
+        throw new Error(`关联字段 ${field.key} 不支持 min / max`);
+      // 多选：值仍是一列文本（逗号分隔的编号），组件负责拆分与合并
+      if (field.multiple !== undefined && typeof field.multiple !== 'boolean')
+        throw new Error(`关联字段 ${field.key} 的 multiple 只能是 true / false`);
+      // 级联：只能依赖另一个关联字段，并指定按目标实体的哪个枚举字段收窄
+      if (field.dependsOn !== undefined) {
+        const rule = field.dependsOn;
+        if (typeof rule !== 'object' || rule === null || Array.isArray(rule))
+          throw new Error(`关联字段 ${field.key} 的 dependsOn 必须是 { field, filter }`);
+        if (typeof rule.field !== 'string' || rule.field === '')
+          throw new Error(`关联字段 ${field.key} 的 dependsOn.field 必须是字段 key`);
+        if (typeof rule.filter !== 'string' || rule.filter === '')
+          throw new Error(`关联字段 ${field.key} 的 dependsOn.filter 必须是目标实体的字段 key`);
+        const parent = spec.fields.find((item) => item.key === rule.field);
+        if (!parent) throw new Error(`关联字段 ${field.key} 依赖的字段不存在：${rule.field}`);
+        if (parent.type !== 'relation')
+          throw new Error(`关联字段 ${field.key} 只能依赖另一个关联字段（要取它的目标记录）`);
+        if (parent.key === field.key) throw new Error(`关联字段 ${field.key} 不能依赖自己`);
+        const filterMeta = (parent.related?.targetFields ?? []).find(
+          (item) => item.key === rule.filter,
+        );
+        if (!filterMeta)
+          throw new Error(
+            `关联字段 ${field.key} 的 dependsOn.filter 在 ${parent.related?.key} 里不存在：${rule.filter}`,
+          );
+        if (filterMeta.type !== 'enum')
+          throw new Error(
+            `关联字段 ${field.key} 的 dependsOn.filter 只支持枚举字段：${rule.filter}`,
+          );
+      }
+      // search 只对关联字段有意义：写了就补成对象，后面按字段取 placeholder / emptyHint / pageSize
+      if (field.search !== undefined) {
+        if (field.search !== true && (typeof field.search !== 'object' || field.search === null))
+          throw new Error(
+            `关联字段 ${field.key} 的 search 只能是 true 或 { placeholder, emptyHint, pageSize }`,
+          );
+        field.search = field.search === true ? {} : field.search;
+        if (field.search.pageSize !== undefined && !(field.search.pageSize > 0))
+          throw new Error(`关联字段 ${field.key} 的 search.pageSize 必须是正数`);
+      }
+    } else if (field.search !== undefined) {
+      throw new Error(`字段 ${field.key} 不是关联字段，不该声明 search`);
+    } else if (field.multiple !== undefined) {
+      throw new Error(`字段 ${field.key} 不是关联字段，不该声明 multiple`);
+    }
     for (const bound of ['min', 'max']) {
       if (field[bound] !== undefined && !Number.isFinite(field[bound])) {
         throw new Error(`字段 ${field.key} 的 ${bound} 必须是数字`);
@@ -126,6 +419,21 @@ function normalize(spec) {
     }
     if (field.min !== undefined && field.max !== undefined && field.min > field.max) {
       throw new Error(`字段 ${field.key} 的 min 不能大于 max`);
+    }
+    // 字段级权限只认「权限码」：写成布尔或别的形状，生成物里会静默失效，不如在这里拦住
+    if (field.access !== undefined) {
+      if (
+        typeof field.access !== 'object' ||
+        field.access === null ||
+        Array.isArray(field.access)
+      ) {
+        throw new Error(`字段 ${field.key} 的 access 必须是对象，例如 { write: 'tickets:note' }`);
+      }
+      for (const mode of ['read', 'write']) {
+        if (field.access[mode] !== undefined && typeof field.access[mode] !== 'string') {
+          throw new Error(`字段 ${field.key} 的 access.${mode} 必须是权限码字符串`);
+        }
+      }
     }
     return field;
   });
@@ -138,6 +446,191 @@ function normalize(spec) {
   if (!nameField) throw new Error('spec 至少要有一个 text 字段作为名称');
   if (!fields.some((field) => field.key === nameField))
     throw new Error(`nameField 不存在：${nameField}`);
+
+  // 跨字段规则：条件成立时另一个字段变成必填（「工时超过 8 小时就得写备注」这类）
+  const ruleOps = ['eq', 'in', 'gt', 'gte', 'lt', 'lte', 'notEmpty', 'empty'];
+  const ruleLeaves = (node) =>
+    node.kind === 'leaf' ? [node] : node.items.flatMap((item) => ruleLeaves(item));
+  /** 同一组里判重：跨实体的叶子用「关联字段.目标字段」，和本表的同名字段区分开 */
+  const ruleLeafKey = (leaf) => (leaf.via ? `${leaf.via}.${leaf.field}` : leaf.field);
+  /** when 可以是单条件，也可以 { all: [...] } / { any: [...] }；条件本身不嵌套组 */
+  const readRuleCondition = (when, where) => {
+    if (!when || typeof when !== 'object' || Array.isArray(when))
+      throw new Error(`${where} 的 when 必须是 { field, 算子 } 或 { all: [...] } / { any: [...] }`);
+    const groupKeys = ['all', 'any'].filter((key) => when[key] !== undefined);
+    if (groupKeys.length > 0) {
+      if (groupKeys.length > 1) throw new Error(`${where} 的 when 不能同时带 all 和 any`);
+      const key = groupKeys[0];
+      if (when.field !== undefined) throw new Error(`${where} 的 when 不能同时写 field 和 ${key}`);
+      const list = when[key];
+      if (!Array.isArray(list) || list.length < 2)
+        throw new Error(`${where} 的 when.${key} 至少要有两个条件`);
+      const items = list.map((item, index) => readRuleCondition(item, `${where}.${key}[${index}]`));
+      // 判重只看同一层的叶子：组里套组时，不同分支用同一个字段（比如 priority 两种取值）是合法的，
+      // 那是互斥的两条路，不该被当成写重了
+      const seen = new Set();
+      for (const item of items) {
+        if (item.kind !== 'leaf') continue;
+        const leafKey = ruleLeafKey(item);
+        if (seen.has(leafKey))
+          throw new Error(`${where} 的 when.${key} 里同一字段最多出现一次：${leafKey}`);
+        seen.add(leafKey);
+      }
+      return { kind: key, items };
+    }
+    // 跨实体：{ via: 'customerId', field: 'level', eq: 'strategic' } —— 看关联记录上的字段
+    if (when.via !== undefined) {
+      const relation = fields.find((field) => field.key === when.via);
+      if (!relation) throw new Error(`${where} 的 when.via 不存在：${when.via}`);
+      if (relation.type !== 'relation')
+        throw new Error(`${where} 的 when.via 只能是关联字段：${when.via}`);
+      // 多选关联：抄送好几位客户时得说清「任一命中」还是「全部命中」，单选字段写 match 没意义
+      if (relation.multiple) {
+        if (when.match !== undefined && !['any', 'all'].includes(when.match))
+          throw new Error(`${where} 的 when.match 只能是 any 或 all：${when.match}`);
+        when.match = when.match ?? 'any';
+      } else if (when.match !== undefined) {
+        throw new Error(`${where} 的 when.match 只能写在多选关联上：${when.via}`);
+      }
+      if (typeof when.field !== 'string' || when.field === '')
+        throw new Error(`${where} 的 when.via 要配 field（关联记录上的字段 key）`);
+      const target = relation.related.targetFields.find((item) => item.key === when.field);
+      if (!target) throw new Error(`${where} 的 ${when.via} 目标业务里没有字段：${when.field}`);
+      if (typeof target.label !== 'string' || target.label === '')
+        throw new Error(`${where} 的 ${when.via}.${when.field} 没有标签，没法写报错文案`);
+      const ops = ruleOps.filter((op) => when[op] !== undefined);
+      if (ops.length !== 1)
+        throw new Error(`${where} 的 when 必须且只能带一个条件：${ruleOps.join(' / ')}`);
+      const op = ops[0];
+      const value = when[op];
+      if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+        if (target.type !== 'number')
+          throw new Error(`${where} 的 when.${op} 只能用在数字字段上：${when.via}.${when.field}`);
+        if (!Number.isFinite(value)) throw new Error(`${where} 的 when.${op} 必须是数字`);
+      }
+      if (op === 'eq') {
+        if (target.type === 'enum' && !target.options.includes(value))
+          throw new Error(`${where} 的 when.eq 不在 ${when.via}.${when.field} 的枚举里：${value}`);
+        if (target.type === 'number' && !Number.isFinite(value))
+          throw new Error(`${where} 的 when.eq 在数字字段上必须是数字`);
+      }
+      if (op === 'in') {
+        if (target.type !== 'enum')
+          throw new Error(`${where} 的 when.in 只能用在枚举字段上：${when.via}.${when.field}`);
+        if (!Array.isArray(value) || value.length === 0)
+          throw new Error(`${where} 的 when.in 必须是非空数组`);
+        for (const item of value) {
+          if (!target.options.includes(item))
+            throw new Error(`${where} 的 when.in 里有枚举外的值：${item}`);
+        }
+      }
+      if ((op === 'notEmpty' || op === 'empty') && target.type === 'enum')
+        throw new Error(`${where} 的 when.${op} 不适合枚举字段（枚举永远有值）`);
+      return {
+        kind: 'leaf',
+        via: relation.key,
+        field: target.key,
+        op,
+        value,
+        targetType: target.type,
+        targetOptions: target.options,
+        multiple: Boolean(relation.multiple),
+        match: relation.multiple ? when.match : undefined,
+      };
+    }
+    const source = fields.find((field) => field.key === when.field);
+    if (!source) throw new Error(`${where} 的 when.field 不存在：${when.field}`);
+    const ops = ruleOps.filter((op) => when[op] !== undefined);
+    if (ops.length !== 1)
+      throw new Error(`${where} 的 when 必须且只能带一个条件：${ruleOps.join(' / ')}`);
+    const op = ops[0];
+    const value = when[op];
+    if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+      if (source.type !== 'number')
+        throw new Error(`${where} 的 when.${op} 只能用在数字字段上：${source.key}`);
+      if (!Number.isFinite(value)) throw new Error(`${where} 的 when.${op} 必须是数字`);
+    }
+    const enumValues = (field) => field.options.map((option) => option.value ?? option);
+    if (op === 'eq' && source.type === 'enum' && !enumValues(source).includes(value))
+      throw new Error(`${where} 的 when.eq 不在枚举里：${value}`);
+    if (op === 'in') {
+      if (source.type !== 'enum') throw new Error(`${where} 的 when.in 只能用在枚举字段上`);
+      if (!Array.isArray(value) || value.length === 0)
+        throw new Error(`${where} 的 when.in 必须是非空数组`);
+      for (const item of value) {
+        if (!enumValues(source).includes(item))
+          throw new Error(`${where} 的 when.in 里有枚举外的值：${item}`);
+      }
+    }
+    if ((op === 'notEmpty' || op === 'empty') && source.type === 'enum')
+      throw new Error(`${where} 的 when.${op} 不适合枚举字段（枚举永远有值）`);
+    return { kind: 'leaf', field: source.key, op, value };
+  };
+  const rules = (spec.rules ?? []).map((rule, index) => {
+    const where = `第 ${index + 1} 条 rules`;
+    if (typeof rule !== 'object' || rule === null || Array.isArray(rule))
+      throw new Error(`${where} 必须是 { when, require, message }`);
+    const when = readRuleCondition(rule.when, where);
+    const target = fields.find((field) => field.key === rule.require);
+    if (!target) throw new Error(`${where} 的 require 不存在：${rule.require}`);
+    if (!['text', 'textarea', 'number', 'date'].includes(target.type))
+      throw new Error(`${where} 的 require 只能是文本 / 数字 / 日期字段（现在是 ${target.type}）`);
+    const typed = target.type === 'number' || target.type === 'date';
+    const hasMin = rule.min !== undefined;
+    const hasMax = rule.max !== undefined;
+    if (typed && !hasMin && !hasMax)
+      throw new Error(
+        `${where} 的 require 是${target.type === 'number' ? '数字' : '日期'}字段，要配 min / max 才有意义`,
+      );
+    if (!typed && (hasMin || hasMax))
+      throw new Error(`${where} 的 min / max 只能用在数字 / 日期字段上：${target.key}`);
+    if (typed) {
+      if (target.type === 'number') {
+        if (hasMin && !Number.isFinite(rule.min))
+          throw new Error(`${where} 的 min 在数字字段上必须是数字`);
+        if (hasMax && !Number.isFinite(rule.max))
+          throw new Error(`${where} 的 max 在数字字段上必须是数字`);
+      } else {
+        const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+        if (hasMin && !isoDate.test(rule.min ?? ''))
+          throw new Error(`${where} 的 min 在日期字段上要写成 2026-12-01`);
+        if (hasMax && !isoDate.test(rule.max ?? ''))
+          throw new Error(`${where} 的 max 在日期字段上要写成 2026-12-01`);
+      }
+      if (hasMin && hasMax && rule.min > rule.max) throw new Error(`${where} 的 min 不能大于 max`);
+    }
+    if (ruleLeaves(when).some((leaf) => leaf.via === undefined && leaf.field === target.key))
+      throw new Error(`${where} 的 require 不能是 when 里出现过的字段：${target.key}`);
+    if (typeof rule.message !== 'string' || rule.message.trim() === '')
+      throw new Error(`${where} 缺少 message（弹层直接显示这句话）`);
+    return {
+      when,
+      require: target.key,
+      requireType: target.type,
+      min: hasMin ? rule.min : undefined,
+      max: hasMax ? rule.max : undefined,
+      message: rule.message,
+    };
+  });
+  // 跨实体规则要用的关联记录字段：弹层按这张表决定「取哪几列」
+  const ruleRelations = [];
+  for (const rule of rules) {
+    for (const leaf of ruleLeaves(rule.when)) {
+      if (!leaf.via) continue;
+      const relation = fields.find((field) => field.key === leaf.via);
+      let entry = ruleRelations.find((item) => item.key === leaf.via);
+      if (!entry) {
+        entry = {
+          key: leaf.via,
+          getFn: relation.related.getFn,
+          multiple: Boolean(relation.multiple),
+          fields: [],
+        };
+        ruleRelations.push(entry);
+      }
+      if (!entry.fields.includes(leaf.field)) entry.fields.push(leaf.field);
+    }
+  }
 
   const pageComponent = `${cap(spec.key)}Page`;
   return {
@@ -156,6 +649,8 @@ function normalize(spec) {
     ownerField: spec.ownerField ?? '',
     statusField: statusFields[0].key,
     fields,
+    rules,
+    ruleRelations,
     groups: groupFields(fields),
     pageComponent,
     fileBase: spec.key,
@@ -167,6 +662,217 @@ function normalize(spec) {
 /* --------------------------------- 领域模块 -------------------------------- */
 
 const THEME_UNION = `'default' | 'primary' | 'success' | 'warning' | 'danger'`;
+
+/** 跨实体叶子：`expr` 是「这条关联记录的字段表」表达式（单选直接取，多选在 some/every 里取） */
+function viaLeafTs(leaf, expr) {
+  const access = `${expr}?.[${q(leaf.field)}]`;
+  const text = `(${access} ?? '')`;
+  const { op, value } = leaf;
+  if (op === 'in') return `${JSON.stringify(value)}.includes(${access} ?? '')`;
+  if (op === 'eq') {
+    if (leaf.targetType === 'number') return `${text} !== '' && Number(${access}) === ${value}`;
+    if (leaf.targetType === 'enum') return `${access} === ${q(value)}`;
+    return `${text}.trim() === ${q(value)}`;
+  }
+  if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+    const symbol = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[op];
+    return `${text} !== '' && Number(${access}) ${symbol} ${value}`;
+  }
+  if (op === 'notEmpty') return `${text}.trim() !== ''`;
+  return `${text}.trim() === ''`;
+}
+
+/** 跨字段规则：把 spec 的 when 翻成一句 TS 条件（数字字段先挡空串，别把 '' 当 0） */
+function ruleConditionTs(when, fields) {
+  if (when.kind === 'all' || when.kind === 'any') {
+    const joiner = when.kind === 'all' ? ' && ' : ' || ';
+    return `(${when.items.map((item) => ruleConditionTs(item, fields)).join(joiner)})`;
+  }
+  // 跨实体：条件看的是关联记录上的那一列，值由弹层取回来放在 related 里
+  if (when.via) {
+    if (when.multiple) {
+      // 多选关联：facts 里是「记录编号 → 那几列」；一个都没取回来时 any 不成立、all 也不成立
+      const values = `Object.values(related.${when.via} ?? {})`;
+      const inner = viaLeafTs(when, 'item');
+      return when.match === 'all'
+        ? `${values}.length > 0 && ${values}.every((item) => ${inner})`
+        : `${values}.some((item) => ${inner})`;
+    }
+    return viaLeafTs(when, `related.${when.via}?.[draft.${when.via}]`);
+  }
+  const field = fields.find((item) => item.key === when.field);
+  const key = `draft.${when.field}`;
+  const { op, value } = when;
+  if (op === 'in') return `${JSON.stringify(value)}.includes(${key})`;
+  if (op === 'eq') {
+    if (field.type === 'number') return `${key}.trim() !== '' && Number(${key}) === ${value}`;
+    if (field.type === 'enum') return `${key} === ${q(value)}`;
+    return `${key}.trim() === ${q(value)}`;
+  }
+  if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+    const symbol = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[op];
+    return `${key}.trim() !== '' && Number(${key}) ${symbol} ${value}`;
+  }
+  if (op === 'notEmpty')
+    return field.type === 'relation' ? `${key} !== ''` : `${key}.trim() !== ''`;
+  return field.type === 'relation' ? `${key} === ''` : `${key}.trim() === ''`;
+}
+
+/** 生成单测时用：给一片条件造一个「刚好触发」的取值 */
+function ruleViolationValue(when) {
+  const { op, value } = when;
+  if (op === 'in') return value[0];
+  if (op === 'eq') return value;
+  if (op === 'gt') return value + 1;
+  if (op === 'gte') return value;
+  if (op === 'lt') return value - 1;
+  if (op === 'lte') return value;
+  if (op === 'notEmpty') return '有值';
+  return '';
+}
+
+/** 生成单测时用：造一组最小取值，让整棵条件成立（hit）或不成立（miss）
+ * 本表字段进 draft，跨实体字段进 facts —— 两者一起交给 validate 才算「条件成立」 */
+function rulePatch(when, fields, mode) {
+  if (when.kind === 'all' || when.kind === 'any') {
+    // any 命中时只要一条分支成立，挑第一条就够——把每条分支的取值合到一起会互相覆盖，
+    // 反而可能把刚触发的那条改回不触发（组里套组时尤其明显）
+    if (when.kind === 'any' && mode === 'hit') return rulePatch(when.items[0], fields, 'hit');
+    const hitAll = mode === 'hit' ? when.kind === 'all' : when.kind === 'any';
+    const items = hitAll
+      ? when.items.map((item) => rulePatch(item, fields, mode))
+      : when.items.map((item, index) =>
+          rulePatch(item, fields, index === 0 ? mode : mode === 'hit' ? 'miss' : 'hit'),
+        );
+    return mergeRulePatches(items);
+  }
+  if (when.via) {
+    // 关联记录编号随便挑几个：facts 是本次测试给的，不需要库里真有这些记录
+    const relation = fields.find((item) => item.key === when.via);
+    const prefix = relation.related.idPrefix;
+    const ids = when.multiple ? [`${prefix}9001`, `${prefix}9002`] : [`${prefix}9001`];
+    const hit = ruleViolationValue(when);
+    const safe = ruleSafeValue(when, fields);
+    if (safe === null) return null;
+    // 单选一份记录就够；多选里 any 只让第一条命中、all 要每一份都命中，
+    // 所以「条件不成立」那组反而得留一条命中，才证明 all 真的在逐条判
+    const perRecord = ids.map((id, index) => {
+      let fact = mode === 'hit' ? hit : safe;
+      if (when.multiple) {
+        if (when.match === 'all') fact = mode === 'miss' && index > 0 ? safe : hit;
+        else fact = mode === 'hit' && index === 0 ? hit : safe;
+      }
+      return [id, { [when.field]: String(fact) }];
+    });
+    return {
+      draft: { [when.via]: ids.join(',') },
+      facts: { [when.via]: Object.fromEntries(perRecord) },
+    };
+  }
+  const value = mode === 'hit' ? ruleViolationValue(when) : ruleSafeValue(when, fields);
+  if (value === null) return null;
+  return { draft: { [when.field]: value }, facts: {} };
+}
+
+function mergeRulePatches(patches) {
+  const merged = { draft: {}, facts: {} };
+  for (const patch of patches) {
+    if (!patch) return null;
+    for (const [key, value] of Object.entries(patch.draft)) {
+      if (value === null || value === undefined) return null;
+      merged.draft[key] = value;
+    }
+    for (const [key, value] of Object.entries(patch.facts)) {
+      merged.facts[key] = { ...(merged.facts[key] ?? {}), ...value };
+    }
+  }
+  return merged;
+}
+
+/** 生成单测时用：给一条 rules 造三个草稿——刚好触发、刚好不触发、补上文字后通过
+ * 同一条 require 上可能挂着几条规则：只有唯一一条时才断言精确文案，否则只断言「有没有报」
+ * （否则前一条规则的文案会盖住这一条，或边界值被别的规则顺手报了） */
+function ruleTestBlock(rule, n, { solo = true, first = true } = {}) {
+  const hit = rulePatch(rule.when, n.fields, 'hit');
+  const miss = rulePatch(rule.when, n.fields, 'miss');
+  const cat = `${n.entity.toUpperCase()}_CATALOG[0]`;
+  // 被要求的字段给什么值：文本写一句话，数字 / 日期要刚好踩到区间里 / 掉出区间
+  const violate = ruleRequireValue(rule, 'violate');
+  const satisfy = ruleRequireValue(rule, 'satisfy');
+  const make = (patch, value) => {
+    const draftEntries = Object.entries(patch?.draft ?? {})
+      .map(([key, val]) => `${key}: ${q(String(val))}`)
+      .join(', ');
+    const facts = Object.keys(patch?.facts ?? {}).length
+      ? `, undefined, ${JSON.stringify(patch.facts)}`
+      : '';
+    return `validate${n.entity}Draft({ ...base, ${draftEntries}, ${rule.require}: ${q(value)} }${facts})`;
+  };
+  const message = q(rule.message);
+  const firedCheck =
+    solo || first
+      ? `expect(fired.${rule.require}).toBe(${message});`
+      : `expect(fired.${rule.require}).toBeDefined(); // 同字段还挂着别的规则，不断言具体文案`;
+  const boundaryCheck =
+    miss === null
+      ? ''
+      : solo
+        ? `    expect(boundary.${rule.require}).toBeUndefined();`
+        : `    expect(boundary.${rule.require}).not.toBe(${message});`;
+  const filledCheck = solo
+    ? `    expect(filled.${rule.require}).toBeUndefined();`
+    : `    expect(filled.${rule.require}).not.toBe(${message});`;
+  return `
+  it(${q(`跨字段规则：${rule.message}`)}, () => {
+    const base = to${n.entity}Draft(${cat});
+    const fired = ${make(hit, violate)};
+    ${firedCheck}
+${
+  miss === null
+    ? ''
+    : `    // 边界值本身不该触发这条
+    const boundary = ${make(miss, violate)};
+${boundaryCheck}
+`
+}    const filled = ${make(hit, satisfy)};
+${filledCheck}
+  });
+`;
+}
+
+/** 生成单测时用：require 是数字 / 日期时要给「刚好违规」和「刚好合规」两个值 */
+function ruleRequireValue(rule, mode) {
+  if (rule.requireType === 'text' || rule.requireType === 'textarea')
+    return mode === 'violate' ? '' : '补一句说明';
+  if (rule.requireType === 'number') {
+    if (mode === 'violate') {
+      return rule.min !== undefined ? String(rule.min - 1) : String(rule.max + 1);
+    }
+    return String(rule.min ?? rule.max);
+  }
+  // 日期：ISO 字符串比大小，给一个一定早于 min / 晚于 max 的日子
+  if (mode === 'violate') return rule.min !== undefined ? '1999-01-01' : '2999-12-31';
+  return rule.min ?? rule.max;
+}
+
+function ruleSafeValue(when, fields) {
+  const local = when.via ? null : fields.find((item) => item.key === when.field);
+  const type = when.via ? when.targetType : local.type;
+  const options = when.via
+    ? when.targetOptions
+    : (local.options ?? []).map((option) => option.value ?? option);
+  const { op, value } = when;
+  if (op === 'in' || op === 'eq') {
+    const avoid = op === 'in' ? value : [value];
+    if (type === 'enum') return options.find((option) => !avoid.includes(option)) ?? null;
+    return typeof value === 'number' ? String(value + 1) : `${value}-别的`;
+  }
+  if (op === 'gt') return String(value);
+  if (op === 'gte') return String(value - 1);
+  if (op === 'lt') return String(value);
+  if (op === 'lte') return String(value + 1);
+  return '';
+}
 
 function enumConstName(n, field) {
   return `${n.entity.toUpperCase()}_${field.key.toUpperCase()}_OPTIONS`;
@@ -183,6 +889,7 @@ function enumLabelFn(n, field) {
 
 function domainSource(n) {
   const { entity, fields, statusField, nameField, pageSize } = n;
+  const EXPORT_LIMIT = 2000;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const { enumFields, textLikeFields } = n.groups;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
@@ -203,7 +910,7 @@ function domainSource(n) {
   lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
   lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
   lines.push(
-    `import { formatDate, paginate, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
+    `import { HttpError, formatDate, paginate, readFieldErrors, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
   );
   lines.push('');
   lines.push(`export const ${n.entity.toUpperCase()}_ALL = '全部' as const;`);
@@ -252,13 +959,23 @@ function domainSource(n) {
     const constName = enumConstName(n, field);
     const filterType = enumFilterTypeName(n, field);
     const values = field.options.map((option) => option.value);
+    const filterOptions = constName.replace('_OPTIONS', '_FILTER_OPTIONS');
     lines.push('');
-    lines.push(
-      `export type ${filterType} = ${enumTypeName(n, field)} | typeof ${n.entity.toUpperCase()}_ALL;`,
-    );
-    lines.push(
-      `export const ${constName.replace('_OPTIONS', '_FILTER_OPTIONS')}: readonly ${filterType}[] = [${[n.entity.toUpperCase() + '_ALL', ...values.map((value) => q(value))].join(', ')}];`,
-    );
+    if (field.filterMultiple) {
+      // 多选：值是一个数组，空数组就代表「全部」（组件里点第一枚「全部」标签就是清空）
+      lines.push(`export type ${filterType} = readonly ${enumTypeName(n, field)}[];`);
+      lines.push(`/** 多选的选项目录：第一个是「全部」占位词，点它等于清空 */`);
+      lines.push(
+        `export const ${filterOptions}: readonly string[] = [${[n.entity.toUpperCase() + '_ALL', ...values.map((value) => q(value))].join(', ')}];`,
+      );
+    } else {
+      lines.push(
+        `export type ${filterType} = ${enumTypeName(n, field)} | typeof ${n.entity.toUpperCase()}_ALL;`,
+      );
+      lines.push(
+        `export const ${filterOptions}: readonly ${filterType}[] = [${[n.entity.toUpperCase() + '_ALL', ...values.map((value) => q(value))].join(', ')}];`,
+      );
+    }
   }
 
   lines.push('');
@@ -273,9 +990,294 @@ function domainSource(n) {
   lines.push(`export const DEFAULT_${n.entity.toUpperCase()}_FILTER: ${entity}Filter = {`);
   lines.push(`  keyword: '',`);
   for (const field of enumFields) {
-    lines.push(`  ${field.key}: ${n.entity.toUpperCase()}_ALL,`);
+    lines.push(`  ${field.key}: ${field.filterMultiple ? '[]' : `${n.entity.toUpperCase()}_ALL`},`);
   }
   lines.push('};');
+
+  lines.push('');
+  lines.push(`/** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */`);
+  lines.push(
+    `export type ${entity}SortKey = ${['id', ...fields.map((field) => field.key)].map((key) => q(key)).join(' | ')};`,
+  );
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_SORT_KEYS: readonly ${entity}SortKey[] = [${['id', ...fields.map((field) => field.key)].map((key) => q(key)).join(', ')}];`,
+  );
+  lines.push('');
+  lines.push(`export type ${entity}SortOrder = 'asc' | 'desc';`);
+  lines.push('');
+  lines.push(`/** 排序的一项：列 + 方向。空数组表示按数据源原序（新增的排最后） */`);
+  lines.push(`export interface ${entity}Sort {`);
+  lines.push(`  key: ${entity}SortKey;`);
+  lines.push(`  order: ${entity}SortOrder;`);
+  lines.push('}');
+  lines.push('');
+  lines.push(`/** 多列排序：数组顺序就是比较顺序，前一项相同才看下一项 */`);
+  lines.push(`export type ${entity}SortList = readonly ${entity}Sort[];`);
+  lines.push('');
+  lines.push(`/** 一项比较：数字按大小，其余按中文本地化；空串永远沉底，与升降序无关 */`);
+  lines.push(
+    `function compare${entity}By(entry: ${entity}Sort): (a: ${entity}Item, b: ${entity}Item) => number {`,
+  );
+  lines.push("  const direction = entry.order === 'asc' ? 1 : -1;");
+  lines.push(`  return (left: ${entity}Item, right: ${entity}Item): number => {`);
+  lines.push('    const a = left[entry.key];');
+  lines.push('    const b = right[entry.key];');
+  lines.push("    if (typeof a === 'number' && typeof b === 'number') {");
+  lines.push('      return (a - b) * direction;');
+  lines.push('    }');
+  lines.push("    const textA = String(a ?? '');");
+  lines.push("    const textB = String(b ?? '');");
+  lines.push('    // 空值不分升降序，一律沉到最后：没填的字段不该占住第一屏');
+  lines.push("    if (textA === '' || textB === '') {");
+  lines.push("      return textA === textB ? 0 : textA === '' ? 1 : -1;");
+  lines.push('    }');
+  lines.push("    return textA.localeCompare(textB, 'zh-Hans-CN') * direction;");
+  lines.push('  };');
+  lines.push('}');
+  lines.push('');
+  lines.push(`/**`);
+  lines.push(' * 排序：按 sort 数组从左到右逐项比较，全部相同才用编号兜底保证稳定。');
+  lines.push(' * 单列也走这里（传一个对象或只含一项的数组）；本地模式在分页前排，');
+  lines.push(' * 远端模式把 `sorts`（`列:方向` 逗号串）交给后端，语义与这里一致。');
+  lines.push(' */');
+  lines.push(
+    `export function sort${entity}s(items: readonly ${entity}Item[], sort: ${entity}Sort | ${entity}SortList | null): ${entity}Item[] {`,
+  );
+  lines.push(
+    `  const entries: readonly ${entity}Sort[] = !sort ? [] : Array.isArray(sort) ? sort : [sort];`,
+  );
+  lines.push('  if (entries.length === 0) return [...items];');
+  lines.push(`  const comparators = entries.map((entry) => compare${entity}By(entry));`);
+  lines.push('  return [...items].sort((left, right) => {');
+  lines.push('    for (const compare of comparators) {');
+  lines.push('      const delta = compare(left, right);');
+  lines.push('      if (delta !== 0) return delta;');
+  lines.push('    }');
+  lines.push('    return left.id.localeCompare(right.id);');
+  lines.push('  });');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** URL 里的列表状态：筛选 + 页码 + 排序，刷新/分享/前进后退都靠它还原 */');
+  lines.push(`export interface ${entity}UrlState extends ${entity}Filter {`);
+  lines.push('  page: number;');
+  lines.push('  /** 每页条数；老链接没有这个参数，缺省就是默认档 */');
+  lines.push('  pageSize?: number;');
+  lines.push(`  sorts: ${entity}Sort[];`);
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    `/** 排序串：\`列:方向\` 逗号分隔，例 \`hours:desc,title:asc\`；非法列、重复列直接丢掉 */`,
+  );
+  lines.push(
+    `export function parse${entity}Sorts(raw: string, legacyOrder = ''): ${entity}Sort[] {`,
+  );
+  lines.push('  if (!raw) return [];');
+  lines.push('  const seen = new Set<string>();');
+  lines.push('  const sorts: ' + entity + 'Sort[] = [];');
+  lines.push("  for (const part of raw.split(',')) {");
+  lines.push("    const [key, order] = part.split(':');");
+  lines.push(
+    `    if (!(${n.entity.toUpperCase()}_SORT_KEYS as readonly string[]).includes(key) || seen.has(key)) continue;`,
+  );
+  lines.push('    seen.add(key);');
+  lines.push(
+    `    sorts.push({ key: key as ${entity}SortKey, order: (order || legacyOrder) === 'desc' ? 'desc' : 'asc' });`,
+  );
+  lines.push('  }');
+  lines.push('  return sorts;');
+  lines.push('}');
+  lines.push('');
+  lines.push(`/** 写回排序串：与 parse 对称，单列也照样输出 \`hours:asc\` */`);
+  lines.push(`export function to${entity}SortsParam(sorts: ${entity}SortList): string {`);
+  lines.push("  return sorts.map((entry) => `${entry.key}:${entry.order}`).join(',');");
+  lines.push('}');
+  lines.push('');
+  lines.push('function urlText(value: unknown): string {');
+  lines.push('  const raw = Array.isArray(value) ? value[0] : value;');
+  lines.push("  return typeof raw === 'string' ? raw : '';");
+  lines.push('}');
+  for (const field of enumFields.filter((item) => item.filterMultiple)) {
+    const valuesLiteral = `[${field.options.map((option) => q(option.value)).join(', ')}] as readonly string[]`;
+    lines.push('');
+    lines.push(
+      `/** 多选还原：\`active,paused\` 这样的逗号串 → 数组；带 all 或空串就是「全部」，非法值与重复丢掉 */`,
+    );
+    lines.push(
+      `function parse${entity}${cap(field.key)}Filter(raw: string): ${enumFilterTypeName(n, field)} {`,
+    );
+    lines.push(
+      "  const parts = raw.split(',').map((item) => item.trim()).filter((item) => item !== '');",
+    );
+    lines.push(
+      `  if (parts.length === 0 || parts.includes(${n.entity.toUpperCase()}_ALL)) return [];`,
+    );
+    lines.push(`  const kept = parts.filter((item) => (${valuesLiteral}).includes(item));`);
+    lines.push(`  return [...new Set(kept)] as readonly ${enumTypeName(n, field)}[];`);
+    lines.push('}');
+  }
+  lines.push('');
+  lines.push('/** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */');
+  lines.push(
+    `export function read${entity}UrlState(query: Record<string, unknown>): ${entity}UrlState {`,
+  );
+  lines.push('  const page = Number(urlText(query.page));');
+  lines.push('  return {');
+  lines.push('    keyword: urlText(query.keyword).trim(),');
+  for (const field of enumFields) {
+    const filterOptions = enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS');
+    if (field.filterMultiple) {
+      lines.push(
+        `    ${field.key}: parse${entity}${cap(field.key)}Filter(urlText(query.${field.key})),`,
+      );
+    } else {
+      lines.push(
+        `    ${field.key}: (${filterOptions} as readonly string[]).includes(urlText(query.${field.key}))`,
+      );
+      lines.push(`      ? (urlText(query.${field.key}) as ${enumFilterTypeName(n, field)})`);
+      lines.push(`      : ${n.entity.toUpperCase()}_ALL,`);
+    }
+  }
+  lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
+  lines.push(`    pageSize: normalize${entity}PageSize(Number(urlText(query.pageSize))),`);
+  lines.push(`    sorts: parse${entity}Sorts(urlText(query.sort), urlText(query.order)),`);
+  lines.push('  };');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 写回 URL：只带非默认值，链接短，默认视图不带脏参数 */');
+  lines.push(
+    `export function to${entity}UrlQuery(state: ${entity}UrlState): Record<string, string> {`,
+  );
+  lines.push('  const query: Record<string, string> = {};');
+  lines.push('  if (state.keyword) query.keyword = state.keyword;');
+  for (const field of enumFields) {
+    if (field.filterMultiple) {
+      lines.push(
+        `  if (state.${field.key}.length > 0) query.${field.key} = state.${field.key}.join(',');`,
+      );
+    } else {
+      lines.push(
+        `  if (state.${field.key} !== ${n.entity.toUpperCase()}_ALL) query.${field.key} = state.${field.key};`,
+      );
+    }
+  }
+  lines.push(`  if (state.sorts.length > 0) query.sort = to${entity}SortsParam(state.sorts);`);
+  lines.push('  if (state.page > 1) query.page = String(state.page);');
+  lines.push(`  if (state.pageSize && state.pageSize !== ${n.entity.toUpperCase()}_PAGE_SIZE) {`);
+  lines.push('    query.pageSize = String(state.pageSize);');
+  lines.push('  }');
+  lines.push('  return query;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 规范化查询串（键排序）：两端都用它判断「URL 与 store 是否一致」 */');
+  lines.push(`export function to${entity}UrlSearch(state: ${entity}UrlState): string {`);
+  lines.push(`  const query = to${entity}UrlQuery(state);`);
+  lines.push('  return Object.keys(query)');
+  lines.push('    .sort()');
+  lines.push('    .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(query[key])}`)');
+  lines.push("    .join('&');");
+  lines.push('}');
+
+  // 视图 = 存下来的一段查询串（筛选 / 排序 / 列设置都在里面）。存哪儿由页面决定，
+  // 领域层只管结构校验与「同名替换」：一份坏偏好不能让页面打不开
+  lines.push('');
+  lines.push('');
+  lines.push(`/** 一个账号最多存这么多视图，超了丢最老的 */`);
+  lines.push(`export const ${n.entity.toUpperCase()}_VIEW_LIMIT = 20;`);
+  lines.push(`/** 视图偏好的键与版本：跟着登录账号走，结构变了靠版本号丢弃旧值 */`);
+  lines.push(`export const ${n.entity.toUpperCase()}_VIEW_PREF_KEY = ${q(`views:${n.key}`)};`);
+  lines.push(`export const ${n.entity.toUpperCase()}_VIEW_PREF_VERSION = 1;`);
+  lines.push('');
+  lines.push('export interface ' + entity + 'View {');
+  lines.push('  id: string;');
+  lines.push('  name: string;');
+  lines.push('  /** 查询串，不带问号；应用视图就是把它塞回路由 */');
+  lines.push('  search: string;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 读账号上的视图：不是数组、条目不成形、名字为空或太长的一律丢掉 */');
+  lines.push(`export function parse${entity}Views(raw: unknown): ${entity}View[] {`);
+  lines.push('  if (!Array.isArray(raw)) return [];');
+  lines.push(`  const views: ${entity}View[] = [];`);
+  lines.push('  const seen = new Set<string>();');
+  lines.push('  for (const item of raw) {');
+  lines.push(`    if (views.length >= ${n.entity.toUpperCase()}_VIEW_LIMIT) break;`);
+  lines.push("    if (typeof item !== 'object' || item === null) continue;");
+  lines.push('    const record = item as Record<string, unknown>;');
+  lines.push("    const name = typeof record.name === 'string' ? record.name.trim() : '';");
+  lines.push("    if (name === '' || name.length > 30) continue;");
+  lines.push(
+    "    const id = typeof record.id === 'string' && record.id.trim() !== '' ? record.id.trim() : name;",
+  );
+  lines.push('    if (seen.has(id)) continue;');
+  lines.push('    seen.add(id);');
+  lines.push(
+    "    const search = typeof record.search === 'string' ? record.search.replace(/^\\?/, '') : '';",
+  );
+  lines.push('    views.push({ id, name, search });');
+  lines.push('  }');
+  lines.push('  return views;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面 */');
+  lines.push(
+    `export function upsert${entity}View(views: readonly ${entity}View[], view: ${entity}View): ${entity}View[] {`,
+  );
+  lines.push('  const others = views.filter((item) => item.id !== view.id);');
+  lines.push(`  return [view, ...others].slice(0, ${n.entity.toUpperCase()}_VIEW_LIMIT);`);
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    `export function remove${entity}View(views: readonly ${entity}View[], id: string): ${entity}View[] {`,
+  );
+  lines.push('  return views.filter((item) => item.id !== id);');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 改名：只换名字、不动顺序；空名、超长或撞上别人名字时原样返回 */');
+  lines.push(
+    `export function rename${entity}View(views: readonly ${entity}View[], id: string, name: string): ${entity}View[] {`,
+  );
+  lines.push('  const trimmed = name.trim();');
+  lines.push("  if (trimmed === '' || trimmed.length > 30) return [...views];");
+  lines.push('  if (!views.some((item) => item.id === id)) return [...views];');
+  lines.push(
+    '  if (views.some((item) => item.id !== id && item.name === trimmed)) return [...views];',
+  );
+  lines.push('  return views.map((item) => (item.id === id ? { ...item, name: trimmed } : item));');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 挪一位：-1 上移、+1 下移；到边界或找不到 id 就原样返回 */');
+  lines.push(
+    `export function move${entity}View(views: readonly ${entity}View[], id: string, offset: number): ${entity}View[] {`,
+  );
+  lines.push('  const from = views.findIndex((item) => item.id === id);');
+  lines.push('  const to = from + Math.sign(offset);');
+  lines.push('  if (from < 0 || to < 0 || to >= views.length || offset === 0) return [...views];');
+  lines.push('  const next = [...views];');
+  lines.push('  [next[from], next[to]] = [next[to], next[from]];');
+  lines.push('  return next;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */');
+  lines.push(`export function describe${entity}Filter(filter: ${entity}Filter): string {`);
+  lines.push('  const parts: string[] = [];');
+  lines.push('  const keyword = filter.keyword.trim();');
+  lines.push("  if (keyword !== '') parts.push(`搜索“${keyword}”`);");
+  for (const field of enumFields) {
+    const labelFn = enumLabelFn(n, field);
+    if (field.filterMultiple) {
+      lines.push(`  if (filter.${field.key}.length > 0) {`);
+      lines.push(
+        `    parts.push(filter.${field.key}.map((value) => ${labelFn}(value)).join('、'));`,
+      );
+      lines.push('  }');
+    } else {
+      lines.push(
+        `  if (filter.${field.key} !== ${n.entity.toUpperCase()}_ALL) parts.push(${labelFn}(filter.${field.key}));`,
+      );
+    }
+  }
+  lines.push(`  return parts.length > 0 ? parts.join(' · ') : ${q(`全部${n.entityLabel}`)};`);
+  lines.push('}');
 
   for (const field of enumFields) {
     const constName = enumConstName(n, field);
@@ -316,9 +1318,15 @@ function domainSource(n) {
   });
   for (const field of enumFields) {
     const allConst = `${n.entity.toUpperCase()}_ALL`;
-    lines.push(
-      `  const hit${cap(field.key)} = filter.${field.key} === ${allConst} || item.${field.key} === filter.${field.key};`,
-    );
+    if (field.filterMultiple) {
+      lines.push(
+        `  const hit${cap(field.key)} = filter.${field.key}.length === 0 || (filter.${field.key} as readonly string[]).includes(item.${field.key});`,
+      );
+    } else {
+      lines.push(
+        `  const hit${cap(field.key)} = filter.${field.key} === ${allConst} || item.${field.key} === filter.${field.key};`,
+      );
+    }
   }
   lines.push(
     `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
@@ -359,8 +1367,12 @@ function domainSource(n) {
 
   lines.push('');
   lines.push(`export type ${entity}ListStatus = 'loading' | 'ready' | 'error';`);
-  lines.push(`/** 查询参数：筛选项 + 分页，服务端分页时原样带给后端 */`);
-  lines.push(`export type ${entity}Query = ${entity}Filter & { page: number; pageSize: number };`);
+  lines.push(
+    `/** 查询参数：筛选项 + 分页 + 排序串（\`列:方向\` 逗号分隔），服务端分页时原样带给后端 */`,
+  );
+  lines.push(
+    `export type ${entity}Query = ${entity}Filter & { page: number; pageSize: number; sorts?: string };`,
+  );
   lines.push(`/** 一页结果：total 是筛选后的总条数；summary 可选，给了就把顶部统计当真 */`);
   lines.push(`export type ${entity}Page = {`);
   lines.push(`  rows: readonly ${entity}Item[];`);
@@ -369,6 +1381,20 @@ function domainSource(n) {
   lines.push('};');
   lines.push(`/** 数据源：整页由它给。数据量小的时候自己 slice 一下传进来，语义与后端一致 */`);
   lines.push(`export type ${entity}Source = (query: ${entity}Query) => Promise<${entity}Page>;`);
+  lines.push(`/** 服务端导出：同样的筛选与排序，但不分页，一次给全量 */`);
+  lines.push(`/** 导出查询：和列表同一套筛选与排序，但不带分页 */`);
+  lines.push(`export type ${entity}ExportQuery = Omit<${entity}Query, 'page' | 'pageSize'>;`);
+  lines.push(
+    `export type ${entity}ExportSource = (query: ${entity}ExportQuery) => Promise<${entity}Item[]>;`,
+  );
+  lines.push(`/** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */`);
+  lines.push(
+    `export type ${entity}BatchPatch = Partial<Pick<${entity}Input, ${enumFields.map((field) => q(field.key)).join(' | ')}>>;`,
+  );
+  lines.push(`/** 写一条的选项：force = 人已经看过 409，明确要用自己这版覆盖对方的改动 */`);
+  lines.push(`export interface ${entity}WriteOptions {`);
+  lines.push('  force?: boolean;');
+  lines.push('}');
   lines.push(
     `/** 写操作：真实项目里是 POST / PUT / DELETE，测试里是断言函数；不传就是纯本地演示 */`,
   );
@@ -377,14 +1403,27 @@ function domainSource(n) {
     `  /** 返回后端落库后的那条（编号以服务端为准）；后端不回 body 就返回 null，用本地编号兜底 */`,
   );
   lines.push(`  create: (input: ${entity}Input) => Promise<${entity}Item | null>;`);
-  lines.push(`  update: (id: string, input: ${entity}Input) => Promise<${entity}Item | null>;`);
+  lines.push(
+    `  update: (id: string, input: ${entity}Input, expectedUpdatedAt?: string, force?: boolean) => Promise<${entity}Item | null>;`,
+  );
   lines.push(`  remove: (id: string) => Promise<unknown>;`);
+  lines.push(`  /** 批量删除：后端有批量接口才给；不传就逐条调 remove，语义与单条一致 */`);
+  lines.push('  removeMany?: (ids: string[]) => Promise<unknown>;');
+  lines.push(`  /** 批量改字段：后端有 PATCH /<集合> 才给；不传就逐条 patchOne */`);
+  lines.push(
+    `  patchMany?: (ids: string[], patch: ${entity}BatchPatch, expected?: Record<string, string>) => Promise<unknown>;`,
+  );
+  lines.push(
+    `  patchOne?: (id: string, patch: ${entity}BatchPatch, expectedUpdatedAt?: string) => Promise<unknown>;`,
+  );
   lines.push('};');
   lines.push('');
   lines.push(`export interface ${entity}Snapshot {`);
   lines.push(`  filter: ${entity}Filter;`);
   lines.push('  page: number;');
   lines.push('  pageSize: number;');
+  lines.push(`  /** 当前排序；null 是按数据源原序 */`);
+  lines.push(`  sort: ${entity}Sort[];`);
   lines.push(`  result: PageResult<${entity}Item>;`);
   lines.push(`  summary: Record<${enumTypeName(n, statusFieldMeta)}, number>;`);
   lines.push(
@@ -395,6 +1434,18 @@ function domainSource(n) {
   lines.push(`  status: ${entity}ListStatus;`);
   lines.push("  /** 仅 status === 'error' 时有值，直接可展示 */");
   lines.push('  error: string;');
+  lines.push(
+    '  /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */',
+  );
+  lines.push('  conflict: { id: string; message: string } | null;');
+  lines.push(
+    '  /** 冲突行：单条 409 是这一条，批量里被服务端拒掉的可能有几条；列表拿它给行加标记 */',
+  );
+  lines.push('  conflictIds: string[];');
+  lines.push('  /** 正在保存的行：乐观更新已经上屏、请求还没回来；列表让这些行看起来在忙 */');
+  lines.push('  savingIds: string[];');
+  lines.push('  /** 服务端 422 的字段级错误：弹层按字段标红，改动哪个字段就把哪个清掉 */');
+  lines.push('  fieldErrors: Record<string, string>;');
   lines.push('}');
 
   lines.push('');
@@ -404,10 +1455,19 @@ function domainSource(n) {
   lines.push('  names: (excludeId?: string) => string[];');
   lines.push('  setKeyword: (keyword: string) => void;');
   for (const field of enumFields) {
-    lines.push(`  set${cap(field.key)}: (value: ${enumFilterTypeName(n, field)}) => void;`);
+    // 多选的入参仍是界面上的逗号串（`active,paused`），由领域层拆成数组，页面不用关心
+    const setterType = field.filterMultiple ? 'string' : enumFilterTypeName(n, field);
+    lines.push(`  set${cap(field.key)}: (value: ${setterType}) => void;`);
   }
   lines.push('  setPage: (page: number) => void;');
+  lines.push('  /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */');
+  lines.push('  setPageSize: (pageSize: number) => void;');
+  lines.push(`  /** 点表头：同一列 升序 → 降序 → 取消；换一列从升序开始。排序变化回到第 1 页 */`);
+  lines.push(`  /** additive=true 是 Shift 点表头：追加 / 改向 / 去掉这一列，其余列顺序不动 */`);
+  lines.push(`  setSort: (key: ${entity}SortKey, additive?: boolean) => void;`);
   lines.push('  reset: () => void;');
+  lines.push(`  /** 从 URL 状态还原：筛选 + 页码 + 排序一次到位，只拉一次，不经过三次 setter */`);
+  lines.push(`  restore: (state: ${entity}UrlState) => void;`);
   lines.push(
     `  add${entity}: (input: ${entity}Input, today?: Date) => Promise<${entity}Item | null>;`,
   );
@@ -415,22 +1475,94 @@ function domainSource(n) {
     `  /** 改一条已有记录：编号与位置不变，updatedAt 刷新为今天；失败或找不到返回 null */`,
   );
   lines.push(
-    `  update${entity}: (id: string, input: ${entity}Input, today?: Date) => Promise<${entity}Item | null>;`,
+    `  update${entity}: (id: string, input: ${entity}Input, options?: ${entity}WriteOptions) => Promise<${entity}Item | null>;`,
   );
   lines.push(`  /** 删一条：远端写失败返回 false，本地数据保持原样 */`);
   lines.push(`  remove${entity}: (id: string) => Promise<boolean>;`);
+  lines.push('  /**');
+  lines.push('   * 批量删除：有批量接口就一次请求，没有或后端 404 时逐条退回；');
+  lines.push('   * 全部成功才返回 true，任何一条失败都整理成 false（错误文案在 snapshot.error）。');
+  lines.push('   */');
+  lines.push(`  remove${entity}s: (ids: string[]) => Promise<boolean>;`);
+  lines.push('  /**');
+  lines.push('   * 批量改枚举字段：有批量接口就一次 PATCH，后端 404 时逐条退回；');
+  lines.push('   * 本地模式直接改内存并刷新「更新」日期；任何一条失败返回 false，本地不动。');
+  lines.push('   */');
+  lines.push(`  patch${entity}s: (ids: string[], patch: ${entity}BatchPatch) => Promise<boolean>;`);
   lines.push(`  /** 有数据源时可用：重新拉取；成功返回 true。并发调用时后发起的胜出 */`);
   lines.push('  refresh: () => Promise<boolean>;');
+  lines.push('  /**');
+  lines.push('   * 导出用：当前筛选下的全部记录。');
+  lines.push('   * 有 exportSource 就一次请求拿全量（不受前端上限约束）；');
+  lines.push(`   * 否则本地直接筛，或按 100 条分页拉全（兜底上限 ${EXPORT_LIMIT} 条）。`);
+  lines.push('   */');
+  lines.push(`  exportRows: () => Promise<${entity}Item[]>;`);
   lines.push('}');
 
   lines.push('');
-  lines.push(`/** 每页条数：页面、store、单测都用这一份 */`);
+  lines.push(`/** 每页条数的可选档位：URL 校验与下拉框共用一份 */`);
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS = [5, 10, 20, 50] as const;`,
+  );
+  lines.push('');
+  lines.push(`/** 每页条数默认值：页面、store、单测都用这一份 */`);
   lines.push(`export const ${n.entity.toUpperCase()}_PAGE_SIZE = ${pageSize};`);
+  lines.push('');
+  lines.push('/** 只认档位里的值：链接里手改成 7 当没写，回落到默认 */');
+  lines.push(`export function normalize${entity}PageSize(value: number): number {`);
+  lines.push(
+    `  return (${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS as readonly number[]).includes(value)`,
+  );
+  lines.push('    ? value');
+  lines.push(`    : ${n.entity.toUpperCase()}_PAGE_SIZE;`);
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 导出上限：超过就只给前这么多条，界面据此提示收窄筛选 */');
+  lines.push(`export const ${n.entity.toUpperCase()}_EXPORT_LIMIT = ${EXPORT_LIMIT};`);
   lines.push('');
   lines.push('/** 写权限名：页面据此决定新建 / 编辑 / 删除按钮是否出现 */');
   lines.push(
     `export const ${n.entity.toUpperCase()}_PERMISSION_WRITE = ${q(`${n.fileBase}:write`)};`,
   );
+  lines.push('');
+  lines.push('/** 读权限名：别的业务把这张表当关联字段时，先看有没有权限再拉候选项 */');
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_PERMISSION_READ = ${q(`${n.fileBase}:read`)};`,
+  );
+  lines.push('');
+  const gatedFields = n.fields.filter((field) => field.access?.write);
+  lines.push('/** 字段级写权限：表里的字段只有拥有对应权限的账号能改，没列出的字段谁都能改 */');
+  if (gatedFields.length === 0) {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>> = {};`,
+    );
+  } else {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>> = {`,
+    );
+    for (const field of gatedFields) {
+      lines.push(`  ${field.key}: ${q(field.access.write)},`);
+    }
+    lines.push('};');
+  }
+  lines.push('');
+  const gatedReads = n.fields.filter((field) => field.access?.read);
+  lines.push(
+    '/** 字段级读权限：表里的字段只有拥有对应权限的账号能看到（列表、详情、导出都不给） */',
+  );
+  if (gatedReads.length === 0) {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> = {};`,
+    );
+  } else {
+    lines.push(
+      `export const ${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> = {`,
+    );
+    for (const field of gatedReads) {
+      lines.push(`  ${field.key}: ${q(field.access.read)},`);
+    }
+    lines.push('};');
+  }
   lines.push('');
   lines.push('/**');
   lines.push(' * 列表状态机：筛选条件、页码、派生结果都在这里算。');
@@ -444,6 +1576,8 @@ function domainSource(n) {
   lines.push(`  pageSize = ${n.entity.toUpperCase()}_PAGE_SIZE,`);
   lines.push(`  source?: ${entity}Source,`);
   lines.push(`  writer?: ${entity}Writer,`);
+  lines.push(`  /** 服务端导出：给了就一次请求拿全量，没给就退回分页拉全（受前端上限保护） */`);
+  lines.push(`  exportSource?: ${entity}ExportSource,`);
   lines.push(`): ${entity}ListStore {`);
   lines.push(`  let list: ${entity}Item[] = [...initialItems];`);
   lines.push(`  // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数`);
@@ -454,8 +1588,24 @@ function domainSource(n) {
   );
   lines.push(`  let filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
   lines.push('  let page = 1;');
+  lines.push(`  let size = normalize${entity}PageSize(pageSize);`);
+  lines.push(`  let sort: ${entity}Sort[] = [];`);
+  lines.push('  // 排序串只在非空时才带给后端：`sort=` 空值会让某些后端报错');
+  lines.push(
+    `  const sortQuery = () => (sort.length > 0 ? { sorts: to${entity}SortsParam(sort) } : {});`,
+  );
   lines.push(`  let status: ${entity}ListStatus = source ? 'loading' : 'ready';`);
   lines.push(`  let error = '';`);
+  lines.push('  // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错');
+  lines.push('  let conflict: { id: string; message: string } | null = null;');
+  lines.push('  // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记');
+  lines.push('  let conflictIds: string[] = [];');
+  lines.push('  // 正在保存的行：请求挂起时才有内容，成功或失败都清空');
+  lines.push('  let savingIds: string[] = [];');
+  lines.push('  // 服务端 422 的字段级错误：只对最近一次写失败有效，改字段或写成功就清');
+  lines.push('  let fieldErrors: Record<string, string> = {};');
+  lines.push('  // 见过的版本号：跨页选中时没打开过的页也知道「我手上是哪一版」，批量不至于盲写');
+  lines.push('  const seenVersions = new Map<string, string>();');
   lines.push('  // 并发 refresh 时只认最后一次：旧响应回来直接丢弃');
   lines.push('  let ticket = 0;');
   lines.push('  // 编号计数器只增不减：删掉最大编号后再新建，也不会复活旧编号');
@@ -466,33 +1616,48 @@ function domainSource(n) {
   lines.push('    if (source) {');
   lines.push('      // 远端模式：rows / total 由服务端给，本地再筛一遍就只剩当前页了');
   lines.push('      const total = remoteTotal;');
-  lines.push('      const totalPages = Math.max(1, Math.ceil(total / pageSize));');
-  lines.push('      page = Math.min(Math.max(page, 1), totalPages);');
+  lines.push('      const totalPages = Math.max(1, Math.ceil(total / size));');
+  lines.push(
+    '      // 加载中不夹页：restore 指定的页码要原样发给服务端，等回包再按真实 total 校正',
+  );
+  lines.push("      if (status !== 'loading') {");
+  lines.push('        page = Math.min(Math.max(page, 1), totalPages);');
+  lines.push('      }');
   lines.push('      return {');
   lines.push('        filter: { ...filter },');
   lines.push('        page,');
-  lines.push('        pageSize,');
-  lines.push(`        result: { rows: [...remoteRows], page, pageSize, total, totalPages },`);
+  lines.push('        pageSize: size,');
+  lines.push('        sort: sort.map((entry) => ({ ...entry })),');
+  lines.push(`        result: { rows: [...remoteRows], page, pageSize: size, total, totalPages },`);
   lines.push(`        summary: remoteSummary ?? summarize${entity}s([]),`);
   lines.push('        summaryKnown: remoteSummary !== null,');
   lines.push('        totalItems: total,');
   lines.push('        status,');
   lines.push('        error,');
+  lines.push('        conflict,');
+  lines.push('        conflictIds: [...conflictIds],');
+  lines.push('        savingIds: [...savingIds],');
+  lines.push('        fieldErrors: { ...fieldErrors },');
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
-  lines.push('    const result = paginate(filtered, page, pageSize);');
+  lines.push(`    const result = paginate(sort${entity}s(filtered, sort), page, size);`);
   lines.push('    page = result.page;');
   lines.push('    return {');
   lines.push('      filter: { ...filter },');
   lines.push('      page: result.page,');
-  lines.push('      pageSize,');
+  lines.push('      pageSize: size,');
+  lines.push('      sort: sort.map((entry) => ({ ...entry })),');
   lines.push('      result,');
   lines.push(`      summary: summarize${entity}s(filtered),`);
   lines.push('      summaryKnown: true,');
   lines.push('      totalItems: list.length,');
   lines.push('      status,');
   lines.push('      error,');
+  lines.push('      conflict,');
+  lines.push('      conflictIds: [...conflictIds],');
+  lines.push('      savingIds: [...savingIds],');
+  lines.push('      fieldErrors: { ...fieldErrors },');
   lines.push('    };');
   lines.push('  };');
   lines.push('');
@@ -515,11 +1680,18 @@ function domainSource(n) {
   lines.push(`    error = '';`);
   lines.push('    emit();');
   lines.push('    try {');
-  lines.push(`      const next = await source({ ...filter, page, pageSize });`);
+  lines.push(`      const next = await source({`);
+  lines.push('        ...filter,');
+  lines.push('        page,');
+  lines.push('        pageSize: size,');
+  lines.push('        ...sortQuery(),');
+  lines.push('      });');
   lines.push('      if (current !== ticket) return false;');
   lines.push('      remoteRows = [...next.rows];');
   lines.push('      remoteTotal = next.total;');
   lines.push('      remoteSummary = next.summary ?? null;');
+  lines.push('      // 顺手记住这一版：批量改的时候拿它当「我手上是哪一版」，跨页选中也不至于盲写');
+  lines.push('      for (const row of next.rows) seenVersions.set(row.id, row.updatedAt);');
   lines.push('      // 服务端可能给了更大的编号，计数器跟着抬上去，避免新增时撞号');
   lines.push(`      seq = Math.max(seq, highest${entity}Seq(next.rows) + 1);`);
   lines.push(`      status = 'ready';`);
@@ -553,17 +1725,126 @@ function domainSource(n) {
   lines.push('    void load();');
   lines.push('  };');
   lines.push('');
-  lines.push('  // 远端写成功：清掉上一次的失败提示，界面回到可用状态');
+  lines.push('  // 远端写成功：清掉上一次的失败提示与冲突标记，界面回到可用状态');
   lines.push('  const okWrite = () => {');
   lines.push("    error = '';");
+  lines.push('    conflict = null;');
+  lines.push('    conflictIds = [];');
+  lines.push('    savingIds = [];');
+  lines.push('    fieldErrors = {};');
   lines.push("    if (status === 'error') status = 'ready';");
   lines.push('  };');
   lines.push('  // 远端写失败：本地数据一行不动，把原因交给页面（列表 Alert + 弹层内提示）');
   lines.push(`  const failWrite = (cause: unknown): null => {`);
-  lines.push('    error = cause instanceof Error ? cause.message : String(cause);');
+  lines.push(
+    '    // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上（改哪个字段就清哪个）',
+  );
+  lines.push(
+    '    fieldErrors = cause instanceof HttpError && cause.status === 422 ? readFieldErrors(cause.body) : {};',
+  );
+  lines.push(
+    '    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话',
+  );
+  lines.push('    if (cause instanceof HttpError && cause.status === 409) {');
+  lines.push("      error = '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改';");
+  lines.push('    } else if (Object.keys(fieldErrors).length > 0) {');
+  lines.push('      // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址');
+  lines.push("      error = '';");
+  lines.push('    } else {');
+  lines.push('      error = cause instanceof Error ? cause.message : String(cause);');
+  lines.push('    }');
   lines.push("    status = 'error';");
+  lines.push('    savingIds = [];');
   lines.push('    emit();');
   lines.push('    return null;');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 单条删除：批量删除在没有批量接口时也走它，语义与返回值与以前一致');
+  lines.push(`  const removeOne = async (id: string): Promise<boolean> => {`);
+  lines.push('    const rows = source ? remoteRows : list;');
+  lines.push('    const index = rows.findIndex((item) => item.id === id);');
+  lines.push('    if (index === -1) {');
+  lines.push('      return false;');
+  lines.push('    }');
+  lines.push('    if (writer) {');
+  lines.push('      try {');
+  lines.push('        await writer.remove(id);');
+  lines.push('      } catch (cause) {');
+  lines.push('        failWrite(cause);');
+  lines.push('        return false;');
+  lines.push('      }');
+  lines.push('    }');
+  lines.push('    okWrite();');
+  lines.push('    if (source) {');
+  lines.push('      // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）');
+  lines.push('      await load();');
+  lines.push('      return true;');
+  lines.push('    }');
+  lines.push('    list = [...list.slice(0, index), ...list.slice(index + 1)];');
+  lines.push('    // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹');
+  lines.push('    emit();');
+  lines.push('    return true;');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 没有批量接口时的退路：逐条删，任何一条失败就把整体标成失败');
+  lines.push('  const runEach = async (ids: string[]): Promise<boolean> => {');
+  lines.push('    let ok = true;');
+  lines.push('    for (const id of ids) ok = (await removeOne(id)) && ok;');
+  lines.push('    return ok;');
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 批量改字段的本地落法：枚举值替换 + 刷新「更新」日期，编号与位置不动');
+  lines.push(
+    '  const applyPatchLocal = (ids: string[], patch: ' +
+      entity +
+      'BatchPatch, today = new Date()) => {',
+  );
+  lines.push('    const wanted = new Set(ids);');
+  lines.push('    const stamp = formatDate(today);');
+  lines.push(
+    '    list = list.map((item) => (wanted.has(item.id) ? { ...item, ...patch, updatedAt: stamp } : item));',
+  );
+  lines.push('  };');
+  lines.push('');
+  lines.push('  // 批量回包里的冲突清单：字段不认识就当没有，别让一次成功的批量变成报错');
+  lines.push('  const readConflicts = (receipt: unknown): string[] => {');
+  lines.push("    if (!receipt || typeof receipt !== 'object') return [];");
+  lines.push('    const { conflicts } = receipt as { conflicts?: unknown };');
+  lines.push('    if (!Array.isArray(conflicts)) return [];');
+  lines.push('    return conflicts');
+  lines.push(
+    "      .map((item) => (item && typeof item === 'object' ? (item as { id?: unknown }).id : null))",
+  );
+  lines.push("      .filter((id): id is string => typeof id === 'string');");
+  lines.push('  };');
+  lines.push('');
+  lines.push(
+    '  // 没有批量接口时的退路：一条一条 PATCH；纯本地演示（writer 各方法都空转）也走这里落地',
+  );
+  lines.push(
+    '  const runPatchEach = async (ids: string[], patch: ' +
+      entity +
+      'BatchPatch): Promise<boolean> => {',
+  );
+  lines.push('    if (writer?.patchOne) {');
+  lines.push('      for (const id of ids) {');
+  lines.push('        try {');
+  lines.push('          // 有版本号就带上：这条被别人改过时后端会拦下来，而不是闷头覆盖');
+  lines.push('          await writer.patchOne(id, patch, seenVersions.get(id));');
+  lines.push('        } catch (cause) {');
+  lines.push('          failWrite(cause);');
+  lines.push('          return false;');
+  lines.push('        }');
+  lines.push('      }');
+  lines.push('      okWrite();');
+  lines.push('    }');
+  lines.push('    if (source) {');
+  lines.push('      await load();');
+  lines.push('      return true;');
+  lines.push('    }');
+  lines.push('    applyPatchLocal(ids, patch);');
+  lines.push('    emit();');
+  lines.push('    return true;');
   lines.push('  };');
   lines.push('');
   lines.push('  return {');
@@ -585,7 +1866,11 @@ function domainSource(n) {
   lines.push('    },');
   for (const field of enumFields) {
     lines.push(`    set${cap(field.key)}: (value) => {`);
-    lines.push(`      filter = { ...filter, ${field.key}: value };`);
+    lines.push(
+      field.filterMultiple
+        ? `      filter = { ...filter, ${field.key}: parse${entity}${cap(field.key)}Filter(value) };`
+        : `      filter = { ...filter, ${field.key}: value };`,
+    );
     lines.push('      resetPage();');
     lines.push('      emit();');
     lines.push('      reloadNow();');
@@ -596,11 +1881,61 @@ function domainSource(n) {
   lines.push('      emit();');
   lines.push('      reloadNow();');
   lines.push('    },');
-  lines.push('    reset: () => {');
-  lines.push(`      filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
+  lines.push('    setPageSize: (next) => {');
+  lines.push(
+    `      if (!(${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS as readonly number[]).includes(next)) return;`,
+  );
+  lines.push('      if (next === size) return;');
+  lines.push(`      size = normalize${entity}PageSize(next);`);
   lines.push('      resetPage();');
   lines.push('      emit();');
   lines.push('      reloadNow();');
+  lines.push('    },');
+  lines.push('    setSort: (key, additive = false) => {');
+  lines.push('      const index = sort.findIndex((entry) => entry.key === key);');
+  lines.push('      if (additive) {');
+  lines.push('        // Shift 点表头：加一列；已有列升 → 降 → 去掉，其余列顺序不动');
+  lines.push("        if (index === -1) sort = [...sort, { key, order: 'asc' }];");
+  lines.push(
+    "        else if (sort[index].order === 'asc') sort = sort.map((entry, i) => (i === index ? { key, order: 'desc' as const } : entry));",
+  );
+  lines.push('        else sort = sort.filter((_, i) => i !== index);');
+  lines.push('      } else {');
+  lines.push('        // 普通点击：只留这一列，升 → 降 → 取消');
+  lines.push('        const only = sort.length === 1 && sort[0].key === key ? sort[0] : null;');
+  lines.push(
+    "        sort = !only ? [{ key, order: 'asc' }] : only.order === 'asc' ? [{ key, order: 'desc' }] : [];",
+  );
+  lines.push('      }');
+  lines.push('      resetPage();');
+  lines.push('      emit();');
+  lines.push('      reloadNow();');
+  lines.push('    },');
+  lines.push('    reset: () => {');
+  lines.push(`      filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
+  lines.push('      sort = [];');
+  lines.push('      resetPage();');
+  lines.push('      emit();');
+  lines.push('      reloadNow();');
+  lines.push('    },');
+  lines.push('    restore: (state) => {');
+  lines.push('      filter = {');
+  lines.push('        keyword: state.keyword,');
+  for (const field of enumFields) {
+    lines.push(`        ${field.key}: state.${field.key},`);
+  }
+  lines.push('      };');
+  lines.push('      page = Math.max(1, state.page);');
+  lines.push(`      if (state.pageSize) size = normalize${entity}PageSize(state.pageSize);`);
+  lines.push('      sort = state.sorts.map((entry) => ({ ...entry }));');
+  lines.push(
+    '      // 远端模式直接走 load：它先把 status 置 loading，build 才不会拿旧 total 把页码夹回去',
+  );
+  lines.push('      if (source) {');
+  lines.push('        void load();');
+  lines.push('      } else {');
+  lines.push('        emit();');
+  lines.push('      }');
   lines.push('    },');
   lines.push(`    add${entity}: async (input, today = new Date()) => {`);
   lines.push(`      let remote: ${entity}Item | null = null;`);
@@ -636,24 +1971,18 @@ function domainSource(n) {
   lines.push('      emit();');
   lines.push('      return item;');
   lines.push('    },');
-  lines.push(`    update${entity}: async (id, input, today = new Date()) => {`);
+  lines.push(`    update${entity}: async (id, input, options: ${entity}WriteOptions = {}) => {`);
+  lines.push('      // force：人已经看过 409，明确要用自己这版覆盖对方先提交的改动');
+  lines.push('      const force = options?.force === true;');
   lines.push('      const rows = source ? remoteRows : list;');
   lines.push('      const index = rows.findIndex((item) => item.id === id);');
   lines.push('      if (index === -1) {');
   lines.push('        return null;');
   lines.push('      }');
-  lines.push(`      let remote: ${entity}Item | null = null;`);
-  lines.push('      if (writer) {');
-  lines.push('        try {');
-  lines.push('          remote = await writer.update(id, input);');
-  lines.push('        } catch (cause) {');
-  lines.push('          return failWrite(cause);');
-  lines.push('        }');
-  lines.push('      }');
-  lines.push('      okWrite();');
-  lines.push('      // 编号、位置都不动；只替换用户能改的字段，日期按今天刷新');
-  lines.push(`      const local: ${entity}Item = {`);
-  lines.push('        id: list[index].id,');
+  lines.push('      // 乐观更新：先把这一行改给用户看，请求回来再以服务端那条为准；失败整行回滚');
+  lines.push('      const base = rows[index];');
+  lines.push(`      const optimistic: ${entity}Item = {`);
+  lines.push('        ...base,');
   for (const field of fields) {
     const value =
       field.type === 'text' || field.type === 'textarea'
@@ -661,9 +1990,57 @@ function domainSource(n) {
         : `input.${field.key}`;
     lines.push(`        ${field.key}: ${value},`);
   }
-  lines.push('        updatedAt: formatDate(today),');
+  lines.push('        updatedAt: formatDate(new Date()),');
   lines.push('      };');
-  lines.push(`      const item: ${entity}Item = remote ? { ...local, ...remote } : local;`);
+  lines.push('      if (source) {');
+  lines.push('        remoteRows = [');
+  lines.push('          ...remoteRows.slice(0, index),');
+  lines.push('          optimistic,');
+  lines.push('          ...remoteRows.slice(index + 1),');
+  lines.push('        ];');
+  lines.push('        // 请求还在路上：这一行标成「保存中」，慢网下别让人以为已经存好了');
+  lines.push('        savingIds = [id];');
+  lines.push('        emit();');
+  lines.push('      }');
+  lines.push(`      let remote: ${entity}Item | null = null;`);
+  lines.push('      if (writer) {');
+  lines.push('        try {');
+  lines.push(
+    '          // 带上打开这一行时的版本号：服务端发现被改过回 409，而不是悄悄覆盖别人的改动',
+  );
+  lines.push('          // force 就不要版本号：人已经看过冲突，明确要用自己这版覆盖对方');
+  lines.push(
+    '          remote = await writer.update(id, input, force ? undefined : base.updatedAt, force);',
+  );
+  lines.push('        } catch (cause) {');
+  lines.push('          // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错');
+  lines.push('          if (cause instanceof HttpError && cause.status === 409) {');
+  lines.push('            conflict = { id, message: cause.message };');
+  lines.push('            conflictIds = [id];');
+  lines.push('          }');
+  lines.push('          // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）');
+  lines.push('          if (source) {');
+  lines.push('            const undone = remoteRows.findIndex((item) => item.id === id);');
+  lines.push('            if (undone !== -1) {');
+  lines.push('              remoteRows = [');
+  lines.push('                ...remoteRows.slice(0, undone),');
+  lines.push('                base,');
+  lines.push('                ...remoteRows.slice(undone + 1),');
+  lines.push('              ];');
+  lines.push('            }');
+  lines.push('            // 撞过版本再看一眼：这条现在该显示服务端那份，而不是停在请求前');
+  lines.push('            if (conflict && conflict.id === id) {');
+  lines.push('              await load();');
+  lines.push('            }');
+  lines.push('          }');
+  lines.push('          return failWrite(cause);');
+  lines.push('        }');
+  lines.push('      }');
+  lines.push('      okWrite();');
+  lines.push('      // 编号、位置都不动；后端给了就以后端那条为准，没给就用乐观那份');
+  lines.push(
+    `      const item: ${entity}Item = remote ? { ...optimistic, ...remote } : optimistic;`,
+  );
   lines.push('      if (source) {');
   lines.push('        await load();');
   lines.push('        return item;');
@@ -672,34 +2049,116 @@ function domainSource(n) {
   lines.push('      emit();');
   lines.push('      return item;');
   lines.push('    },');
-  lines.push(`    remove${entity}: async (id) => {`);
-  lines.push('      const rows = source ? remoteRows : list;');
-  lines.push('      const index = rows.findIndex((item) => item.id === id);');
-  lines.push('      if (index === -1) {');
-  lines.push('        return false;');
-  lines.push('      }');
-  lines.push('      if (writer) {');
+  lines.push(`    remove${entity}: removeOne,`);
+  lines.push(`    remove${entity}s: async (ids) => {`);
+  lines.push('      if (ids.length === 0) return true;');
+  lines.push('      // 有批量接口就一次请求；后端没实现（404）或没配 writer 就逐条退回去');
+  lines.push('      if (writer?.removeMany) {');
   lines.push('        try {');
-  lines.push('          await writer.remove(id);');
+  lines.push('          await writer.removeMany(ids);');
   lines.push('        } catch (cause) {');
-  lines.push('          failWrite(cause);');
-  lines.push('          return false;');
+  lines.push('          const missing = cause instanceof HttpError && cause.status === 404;');
+  lines.push('          if (!missing) {');
+  lines.push('            failWrite(cause);');
+  lines.push('            return false;');
+  lines.push('          }');
+  lines.push('          return runEach(ids);');
   lines.push('        }');
-  lines.push('      }');
-  lines.push('      okWrite();');
-  lines.push('      if (source) {');
-  lines.push('        // 远端模式：删完重新取这一页（总数、页码回夹都交给服务端结果）');
-  lines.push('        await load();');
+  lines.push('        okWrite();');
+  lines.push('        if (source) {');
+  lines.push('          await load();');
+  lines.push('          return true;');
+  lines.push('        }');
+  lines.push('        const drop = new Set(ids);');
+  lines.push('        list = list.filter((item) => !drop.has(item.id));');
+  lines.push('        emit();');
   lines.push('        return true;');
   lines.push('      }');
-  lines.push('      list = [...list.slice(0, index), ...list.slice(index + 1)];');
-  lines.push('      // 不重置页码：删除后 build() 会把超出总页数的页码自动回夹');
+  lines.push('      return runEach(ids);');
+  lines.push('    },');
+  lines.push(`    patch${entity}s: async (ids, patch) => {`);
+  lines.push('      if (ids.length === 0) return true;');
+  lines.push('      // 一批在飞：先标成「保存中」，回包（成功或被拒）再一起清');
+  lines.push('      savingIds = [...ids];');
   lines.push('      emit();');
-  lines.push('      return true;');
+  lines.push('      // 有批量接口就一次 PATCH；后端没实现（404）或没给 writer 就逐条退回去');
+  lines.push('      if (writer?.patchMany) {');
+  lines.push('        // 逐条带上我手上的版本号：别人先改过的那几条服务端可以拒，不用整批一刀切');
+  lines.push('        const expected: Record<string, string> = {};');
+  lines.push('        for (const id of ids) {');
+  lines.push('          const seen = seenVersions.get(id);');
+  lines.push('          if (seen) expected[id] = seen;');
+  lines.push('        }');
+  lines.push('        let receipt: unknown;');
+  lines.push('        try {');
+  lines.push('          receipt = await writer.patchMany(ids, patch, expected);');
+  lines.push('        } catch (cause) {');
+  lines.push('          const missing = cause instanceof HttpError && cause.status === 404;');
+  lines.push('          if (!missing) {');
+  lines.push('            failWrite(cause);');
+  lines.push('            return false;');
+  lines.push('          }');
+  lines.push('          return runPatchEach(ids, patch);');
+  lines.push('        }');
+  lines.push('        // 回包里挑出被拒的编号：写成功的照旧，被拒的标出来并说清改了几条');
+  lines.push('        const rejected = readConflicts(receipt);');
+  lines.push('        if (rejected.length > 0) {');
+  lines.push('          okWrite();');
+  lines.push('          if (source) {');
+  lines.push('            await load();');
+  lines.push('          } else {');
+  lines.push('            applyPatchLocal(ids, patch);');
+  lines.push('            emit();');
+  lines.push('          }');
+  lines.push('          conflictIds = rejected;');
+  lines.push(
+    `          error = \`改了 \${ids.length - rejected.length} 条；\${rejected.length} 条被别人改过，先没动它们，列表已刷新成最新\`;`,
+  );
+  lines.push(`          status = 'error';`);
+  lines.push('          emit();');
+  lines.push('          return true;');
+  lines.push('        }');
+  lines.push('        okWrite();');
+  lines.push('        if (source) {');
+  lines.push('          await load();');
+  lines.push('          return true;');
+  lines.push('        }');
+  lines.push('        applyPatchLocal(ids, patch);');
+  lines.push('        emit();');
+  lines.push('        return true;');
+  lines.push('      }');
+  lines.push('      return runPatchEach(ids, patch);');
   lines.push('    },');
   lines.push('    refresh: async () => {');
   lines.push('      if (!source) return true;');
   lines.push('      return load();');
+  lines.push('    },');
+  lines.push('    exportRows: async () => {');
+  lines.push('      // 服务端导出：筛选、排序都由后端算，一次拿全量，不占前端内存');
+  lines.push('      if (exportSource) {');
+  lines.push('        return exportSource({');
+  lines.push('          ...filter,');
+  lines.push('          ...sortQuery(),');
+  lines.push('        });');
+  lines.push('      }');
+  lines.push('      // 本地模式：全量在内存里，按当前筛选与排序算一遍就好');
+  lines.push(`      if (!source) return sort${entity}s(filter${entity}s(list, filter), sort);`);
+  lines.push('      // 远端模式：按 100 条翻页拉全，拉够 total 或碰上限就停');
+  lines.push(`      const picked: ${entity}Item[] = [];`);
+  lines.push(`      const step = 100;`);
+  lines.push(
+    `      for (let next = 1; picked.length < ${n.entity.toUpperCase()}_EXPORT_LIMIT; next += 1) {`,
+  );
+  lines.push('        const result = await source({');
+  lines.push('          ...filter,');
+  lines.push('          page: next,');
+  lines.push('          pageSize: step,');
+  lines.push('          ...sortQuery(),');
+  lines.push('        });');
+  lines.push('        picked.push(...result.rows);');
+  lines.push('        if (result.rows.length === 0 || picked.length >= result.total) break;');
+  lines.push('      }');
+  lines.push(`      return picked.slice(0, ${n.entity.toUpperCase()}_EXPORT_LIMIT);`);
   lines.push('    },');
   lines.push('  };');
   lines.push('}');
@@ -746,12 +2205,30 @@ function domainSource(n) {
   lines.push('');
   lines.push('/**');
   lines.push(
-    ' * 校验规则：required / min / max 与「名称不重复」都在这里，页面只负责什么时候显示。',
+    ' * 校验规则：required / min / max、「名称不重复」以及 spec.rules 的跨字段条件都在这里，页面只负责什么时候显示。',
   );
   lines.push(' * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。');
+  if (n.ruleRelations?.length)
+    lines.push(
+      ' * related 是跨实体规则要看的关联记录字段：弹层保存前取回来，取不到这条规则就不判。',
+    );
   lines.push(' */');
+  const relatedType = n.ruleRelations?.length
+    ? `
+/**
+ * 跨实体规则要看的关联记录字段：key 是关联字段名，value 是「记录编号 → 那条记录上的那几列」。
+ * 单选关联里只会有选中的那一份；多选关联里是选中的每一份（取不到的那条不在里面）。
+ * 由弹层在保存前取回来（一条都取不回来这条规则本地不判，服务端仍会拦）。
+ */
+export type ${entity}RelatedFacts = Partial<
+  Record<${n.ruleRelations.map((item) => q(item.key)).join(' | ')}, Record<string, Record<string, string>>>
+>;
+`
+    : '';
+  const relatedParam = n.ruleRelations?.length ? `related: ${entity}RelatedFacts = {}` : '';
+  if (relatedType) lines.push(relatedType);
   lines.push(
-    `export function validate${entity}Draft(draft: ${entity}Draft, existingNames: readonly string[] = []): ${entity}DraftErrors {`,
+    `export function validate${entity}Draft(draft: ${entity}Draft, existingNames: readonly string[] = []${relatedParam ? `, ${relatedParam}` : ''}): ${entity}DraftErrors {`,
   );
   lines.push(`  const errors: ${entity}DraftErrors = {};`);
   // 文本 / 多行文本：必填 + 字数区间 + 名称查重
@@ -833,6 +2310,45 @@ function domainSource(n) {
     lines.push(`    errors.${field.key} = ${q(`${field.label}要写成 2026-12-01 这种格式`)};`);
     lines.push('  }');
   }
+  // 关联字段：只校验「必填」，编号是否真实存在由后端兜（前端加载失败时也不该误报）
+  for (const field of n.groups.relationFields) {
+    if (!field.required) continue;
+    lines.push(`  if (draft.${field.key}.trim() === '') {`);
+    lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+    lines.push('  }');
+  }
+  // 跨字段规则：spec.rules 一条一句；错误挂到「被要求填」的字段上，弹层直接显示在它下面
+  for (const rule of n.rules ?? []) {
+    lines.push(`  // ${rule.message}`);
+    const condition = ruleConditionTs(rule.when, fields);
+    if (rule.requireType === 'text' || rule.requireType === 'textarea') {
+      lines.push(
+        `  if (!errors.${rule.require} && draft.${rule.require}.trim() === '' && ${condition}) {`,
+      );
+      lines.push(`    errors.${rule.require} = ${q(rule.message)};`);
+      lines.push('  }');
+      continue;
+    }
+    // 数字 / 日期：条件成立时不能为空，也不能掉出区间（日期按字符串比，ISO 写法天然有序）
+    const checks = [];
+    if (rule.min !== undefined)
+      checks.push(
+        rule.requireType === 'number'
+          ? `Number(${rule.require}) < ${rule.min}`
+          : `${rule.require} < ${q(rule.min)}`,
+      );
+    if (rule.max !== undefined)
+      checks.push(
+        rule.requireType === 'number'
+          ? `Number(${rule.require}) > ${rule.max}`
+          : `${rule.require} > ${q(rule.max)}`,
+      );
+    lines.push(`  if (!errors.${rule.require} && (${condition})) {`);
+    lines.push(
+      `    if (${rule.require} === '' || ${checks.join(' || ')}) errors.${rule.require} = ${q(rule.message)};`,
+    );
+    lines.push('  }');
+  }
   lines.push('  return errors;');
   lines.push('}');
 
@@ -875,23 +2391,26 @@ function domainSource(n) {
 function apiSource(n) {
   const { entity, fields } = n;
   const ENTITY = n.entity.toUpperCase();
-  const { enumFields, textLikeFields, numberFields, dateFields } = n.groups;
-  const textAndDateFields = [...textLikeFields, ...dateFields];
+  const { enumFields, textLikeFields, numberFields, dateFields, relationFields } = n.groups;
+  const textAndDateFields = [...textLikeFields, ...dateFields, ...relationFields];
   const statusValues = fields
     .find((field) => field.key === n.statusField)
     .options.map((option) => option.value);
   const domainImports = [
     `${ENTITY}_ALL`,
+    `${ENTITY}_CATALOG`,
     ...enumFields.map((field) => enumConstName(n, field)),
     `type ${entity}Input`,
     `type ${entity}Item`,
+    `type ${entity}BatchPatch`,
     `type ${entity}Page`,
     `type ${entity}Query`,
+    `type ${entity}ExportQuery`,
   ];
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
-import { api, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
-import { ${domainImports.join(', ')} } from './${n.fileBase}';
+import { api, HttpError, hasApiBackend, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
+import { ${domainImports.join(', ')} } from './${n.fileBase}.gen';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
 export const ${ENTITY}_API_PATH = ${q(n.apiPath)};
@@ -936,11 +2455,15 @@ ${enumFields
 function to${entity}Query(query: ${entity}Query): QueryParams {
   const params: QueryParams = { page: query.page, pageSize: query.pageSize, keyword: query.keyword };
 ${enumFields
-  .map(
-    (field) =>
-      `  if (query.${field.key} !== ${ENTITY}_ALL) params.${field.key} = query.${field.key};`,
+  .map((field) =>
+    field.filterMultiple
+      ? `  if (query.${field.key}.length > 0) params.${field.key} = query.${field.key}.join(',');`
+      : `  if (query.${field.key} !== ${ENTITY}_ALL) params.${field.key} = query.${field.key};`,
   )
   .join('\n')}
+  // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
+  // 多列排序用一个参数：sorts=hours:desc,title:asc（与 URL 同一套写法）
+  if (query.sorts) params.sorts = query.sorts;
   return params;
 }
 
@@ -957,8 +2480,19 @@ export async function fetch${entity}s(query?: ${entity}Query): Promise<${entity}
   return { rows, total: readTotal(payload, rows.length), summary: read${entity}Summary(payload) };
 }
 
-function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {
-  const raw = (payload as { summary?: unknown } | null)?.summary;
+/**
+ * 服务端导出：同一套筛选与排序，但不分页——一次拿回全部命中行。
+ * 列定义仍留在页面，表头与屏幕一致；后端没有 /export 时 store 会退回分页拉全。
+ */
+export async function export${entity}s(query: ${entity}ExportQuery): Promise<${entity}Item[]> {
+  const params = to${entity}Query({ ...query, page: 1, pageSize: 1 });
+  delete params.page;
+  delete params.pageSize;
+  const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/export\`, { query: params });
+  return readRows(payload).map(to${entity}Item);
+}
+
+function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {  const raw = (payload as { summary?: unknown } | null)?.summary;
   if (!raw || typeof raw !== 'object') return undefined;
   const record = raw as Record<string, unknown>;
   const pick = (key: string): number => {
@@ -977,13 +2511,83 @@ export async function create${entity}(input: ${entity}Input): Promise<${entity}I
 export async function update${entity}(
   id: string,
   input: ${entity}Input,
+  expectedUpdatedAt?: string,
+  force = false,
 ): Promise<${entity}Item | null> {
-  const payload = await api.put<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`, input);
+  // 带上打开这行时的 updatedAt：后端发现被别人改过会回 409，前端据此回滚
+  // force 是「我用我的版本覆盖」：显式要求不看版本号，409 之后由人再点一次
+  const payload = await api.put<unknown>(
+    \`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`,
+    force ? { ...input, force: true } : expectedUpdatedAt ? { ...input, expectedUpdatedAt } : input,
+  );
   return payload ? to${entity}Item(payload) : null;
 }
 
 export async function remove${entity}(id: string): Promise<void> {
   await api.del<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`);
+}
+
+/**
+ * 批量删除：DELETE <path> + body { ids }，一次请求删一批。
+ * 后端没实现（404）由 store 决定退回逐条，这里不兜。
+ */
+export async function remove${entity}s(ids: string[]): Promise<number> {
+  const payload = await api.del<{ deleted?: number } | undefined>(\`\${${ENTITY}_API_PATH}\`, { ids });
+  return payload?.deleted ?? ids.length;
+}
+
+/**
+ * 批量改字段：PATCH <path> + body { ids, patch }，只带要改的枚举字段。
+ * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
+ * 带上 expected（编号 → 客户端手上的 updatedAt）时后端逐条校验，对不上的回在 conflicts 里。
+ */
+export type ${entity}BatchResult = {
+  updated: number;
+  missing: number;
+  conflicts: Array<{ id: string; updatedAt: string }>;
+};
+
+export async function patch${entity}s(
+  ids: string[],
+  patch: ${entity}BatchPatch,
+  expected?: Record<string, string>,
+): Promise<${entity}BatchResult> {
+  const payload = await api.patch<Partial<${entity}BatchResult> | undefined>(
+    \`\${${ENTITY}_API_PATH}\`,
+    expected ? { ids, patch, expected } : { ids, patch },
+  );
+  return {
+    updated: payload?.updated ?? ids.length,
+    missing: payload?.missing ?? 0,
+    conflicts: payload?.conflicts ?? [],
+  };
+}
+
+/** 逐条改一条：批量接口不存在时 store 用它退回；带版本号时后端照样会拦 */
+export async function patch${entity}(
+  id: string,
+  patch: ${entity}BatchPatch,
+  expectedUpdatedAt?: string,
+): Promise<unknown> {
+  return api.patch<unknown>(
+    \`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`,
+    expectedUpdatedAt ? { ...patch, expectedUpdatedAt } : patch,
+  );
+}
+
+/**
+ * 按编号取一条：详情页用。
+ * 没配后端就从样例里找，配了就 GET /<path>/:id；404 当成「不存在」而不是错误。
+ */
+export async function get${entity}(id: string): Promise<${entity}Item | null> {
+  if (!hasApiBackend()) return ${ENTITY}_CATALOG.find((item) => item.id === id) ?? null;
+  try {
+    const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}\`);
+    return payload ? to${entity}Item(payload) : null;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return null;
+    throw error;
+  }
 }
 `;
 }
@@ -997,8 +2601,17 @@ import {
   ${ENTITY}_PAGE_SIZE,
   create${n.entity}ListStore,
   type ${n.entity}Writer,
-} from './${n.fileBase}';
-import { create${n.entity}, fetch${n.entity}s, remove${n.entity}, update${n.entity} } from './${n.fileBase}-api';
+} from './${n.fileBase}.gen';
+import {
+  create${n.entity},
+  export${n.entity}s,
+  fetch${n.entity}s,
+  patch${n.entity},
+  patch${n.entity}s,
+  remove${n.entity},
+  remove${n.entity}s,
+  update${n.entity},
+} from './${n.fileBase}-api.gen';
 
 // 有后端就把筛选/分页交给接口；没后端留在本地全量筛（演示不用起服务）
 // source 在模块求值时确定，所以 src/api.ts 必须是 main 的第一个 import（README「接真后端」）
@@ -1007,8 +2620,16 @@ const source = hasApiBackend() ? fetch${n.entity}s : undefined;
 // 写操作每次调用重新判断：退出登录后不用重建 store 也能回到本地演示
 const writer: ${n.entity}Writer = {
   create: (input) => (hasApiBackend() ? create${n.entity}(input) : Promise.resolve(null)),
-  update: (id, input) => (hasApiBackend() ? update${n.entity}(id, input) : Promise.resolve(null)),
+  update: (id, input, expectedUpdatedAt, force) =>
+    hasApiBackend()
+      ? update${n.entity}(id, input, expectedUpdatedAt, force)
+      : Promise.resolve(null),
   remove: (id) => (hasApiBackend() ? remove${n.entity}(id) : Promise.resolve()),
+  removeMany: (ids) => (hasApiBackend() ? remove${n.entity}s(ids) : Promise.resolve()),
+  patchMany: (ids, patch, expected) =>
+    hasApiBackend() ? patch${n.entity}s(ids, patch, expected) : Promise.resolve(),
+  patchOne: (id, patch, expectedUpdatedAt) =>
+    hasApiBackend() ? patch${n.entity}(id, patch, expectedUpdatedAt) : Promise.resolve(),
 };
 
 export const ${n.storeName} = create${n.entity}ListStore(
@@ -1016,6 +2637,8 @@ export const ${n.storeName} = create${n.entity}ListStore(
   ${ENTITY}_PAGE_SIZE,
   source,
   writer,
+  // 导出走服务端：不分页、不收前端上限，筛选与排序都由后端算
+  hasApiBackend() ? export${n.entity}s : undefined,
 );
 `;
 }
@@ -1024,14 +2647,48 @@ export const ${n.storeName} = create${n.entity}ListStore(
 function domainTestSource(n) {
   const { entity, fields, statusField, nameField } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
-  const { enumFields, textLikeFields, numberFields, dateFields, inputFields } = n.groups;
-  // 字符串兜底断言覆盖文本、多行文本与日期（缺失时都是 ''）
-  const stringFields = [...textLikeFields, ...dateFields];
+  const { enumFields, textLikeFields, numberFields, dateFields, relationFields, inputFields } =
+    n.groups;
+  // 字符串兜底断言覆盖文本、多行文本、日期与关联字段（缺失时都是 ''）
+  const stringFields = [...textLikeFields, ...dateFields, ...relationFields];
   const firstStatus = statusFieldMeta.options[0].value;
   const secondStatus = statusFieldMeta.options[1]?.value ?? firstStatus;
   const firstEnum = enumFields[0];
-  const secondEnumValue = firstEnum.options[1]?.value ?? firstEnum.options[0].value;
+  const secondEnum = enumFields[1] ?? firstEnum;
+  const secondEnumPick = secondEnum.options[0].value;
+  // 「按取值过滤」这条固定挑一个单选枚举（多选字段走下面单独的用例）
+  const plainEnum = enumFields.find((field) => !field.filterMultiple) ?? firstEnum;
+  const plainEnumValue = plainEnum.options[1]?.value ?? plainEnum.options[0].value;
+  const sortSample = numberFields[0]?.key ?? nameField;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
+  // 声明了 filterMultiple 的枚举：值从单个变成数组，URL / 查询串用逗号串
+  const multiFilterFields = enumFields.filter((field) => field.filterMultiple);
+  // 权限表是纯数据，直接用字面量比对：多收或漏收字段都会当场挂掉
+  const gated = fields.filter((field) => field.access?.write);
+  const fieldPermissionLiteral =
+    gated.length === 0
+      ? '{}'
+      : `{ ${gated.map((field) => `${field.key}: ${q(field.access.write)}`).join(', ')} }`;
+  const gatedRead = fields.filter((field) => field.access?.read);
+  const fieldReadPermissionLiteral =
+    gatedRead.length === 0
+      ? '{}'
+      : `{ ${gatedRead.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} }`;
+  // 视图：描述多选字段那句只在真有 filterMultiple 时生成
+  const viewMultiField = multiFilterFields[0];
+  const viewPlainLabel = plainEnum.options[1]?.label ?? plainEnum.options[0].label;
+  const viewMultiBlock = viewMultiField
+    ? `
+  it('筛选描述：多选枚举按顿号串起来', () => {
+    expect(
+      describe${entity}Filter({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        ${viewMultiField.key}: [${q(viewMultiField.options[0].value)}, ${q(viewMultiField.options[1]?.value ?? viewMultiField.options[0].value)}],
+      }),
+    ).toBe('${viewMultiField.options[0].label}、${viewMultiField.options[1]?.label ?? viewMultiField.options[0].label}');
+  });
+`
+    : '';
 
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
@@ -1052,29 +2709,54 @@ function domainTestSource(n) {
   draftOk.push('  }');
 
   return `import { describe, expect, it, vi } from 'vitest';
-import { configureApi } from '@tdesignui/shared';
-import { fetch${entity}s } from './${n.fileBase}-api';
+import { HttpError, configureApi } from '@tdesignui/shared';
+import { fetch${entity}s, get${entity} } from './${n.fileBase}-api.gen';
 import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
   ${n.entity.toUpperCase()}_ALL,
   ${n.entity.toUpperCase()}_CATALOG,
+  ${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS,
+  ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS,
+  ${n.entity.toUpperCase()}_PAGE_SIZE,
+  ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   create${entity}ListStore,
   createEmpty${entity}Draft,
+  describe${entity}Filter,
   is${entity}DraftValid,
   match${entity},
+  move${entity}View,
   next${entity}Id,
+  parse${entity}Views,
+  read${entity}UrlState,
+  remove${entity}View,
+  rename${entity}View,
+  sort${entity}s,
   summarize${entity}s,
   to${entity}Draft,
   to${entity}Input,
+  to${entity}UrlQuery,
+  to${entity}UrlSearch,
+  upsert${entity}View,
   validate${entity}Draft,
   type ${entity}Filter,
   type ${entity}Page,
   type ${entity}Query,
-} from './${n.fileBase}';
+  type ${entity}ExportQuery,
+} from './${n.fileBase}.gen';
 
 const first = ${n.entity.toUpperCase()}_CATALOG[0];
 const later = ${n.entity.toUpperCase()}_CATALOG[1] ?? first;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('${n.title}领域：字段级权限表', () => {
+  it('写表只含 access.write 的字段', () => {
+    expect(${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS).toEqual(${fieldPermissionLiteral});
+  });
+
+  it('读表只含 access.read 的字段', () => {
+    expect(${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS).toEqual(${fieldReadPermissionLiteral});
+  });
+});
 
 describe('${n.title}领域：筛选', () => {
   it('默认筛选命中全部', () => {
@@ -1087,14 +2769,44 @@ describe('${n.title}领域：筛选', () => {
   });
 
   it('枚举筛选按取值过滤', () => {
-    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${firstEnum.key}: ${q(secondEnumValue)} };
-    expect(match${entity}(first, filter)).toBe(first.${firstEnum.key} === ${q(secondEnumValue)});
+    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${plainEnum.key}: ${q(plainEnumValue)} };
+    expect(match${entity}(first, filter)).toBe(first.${plainEnum.key} === ${q(plainEnumValue)});
   });
 
   it('全部取值不过滤', () => {
-    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${statusField}: ${n.entity.toUpperCase()}_ALL };
+    const filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${statusField}: ${
+      statusFieldMeta.filterMultiple ? '[]' : `${n.entity.toUpperCase()}_ALL`
+    } };
     expect(match${entity}(first, filter)).toBe(true);
   });
+${multiFilterFields
+  .map((field) => {
+    const firstValue = field.options[0].value;
+    const secondValue = field.options[1]?.value ?? firstValue;
+    return `
+  it('多选筛选：逗号串还原成数组，重复与非法值丢掉', () => {
+    expect(read${entity}UrlState({ ${field.key}: ${q(`${firstValue},${firstValue},bogus,${secondValue}`)} }).${field.key}).toEqual([${q(firstValue)}, ${q(secondValue)}]);
+  });
+
+  it('多选筛选：带 all 或压根没带都是「全部」', () => {
+    expect(read${entity}UrlState({ ${field.key}: ${n.entity.toUpperCase()}_ALL }).${field.key}).toEqual([]);
+    expect(read${entity}UrlState({}).${field.key}).toEqual([]);
+  });
+
+  it('多选筛选：URL 只写选中的值，空了就不写', () => {
+    const picked = { ...read${entity}UrlState({}), ${field.key}: [${q(secondValue)}, ${q(firstValue)}] };
+    expect(to${entity}UrlQuery(picked).${field.key}).toBe(${q(`${secondValue},${firstValue}`)});
+    expect(to${entity}UrlQuery(read${entity}UrlState({ ${field.key}: ${n.entity.toUpperCase()}_ALL })).${field.key}).toBeUndefined();
+  });
+
+  it('多选筛选：命中其中任一取值，空数组不过滤', () => {
+    expect(match${entity}(first, { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${field.key}: [${q(secondValue)}] })).toBe(
+      first.${field.key} === ${q(secondValue)},
+    );
+    expect(match${entity}(first, { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${field.key}: [] })).toBe(true);
+  });`;
+  })
+  .join('')}
 });
 
 describe('${n.title}领域：统计与编号', () => {
@@ -1133,9 +2845,10 @@ describe('${n.title}领域：列表状态机', () => {
   it('修改不换编号、刷新日期', async () => {
     const store = create${entity}ListStore();
     const target = ${n.entity.toUpperCase()}_CATALOG[0];
-    const updated = await store.update${entity}(target.id, ${entity === '' ? '' : `to${entity}Input(${draftOk.join('\n    ')})`}, new Date(2026, 1, 3));
+    const updated = await store.update${entity}(target.id, ${entity === '' ? '' : `to${entity}Input(${draftOk.join('\n    ')})`});
     expect(updated?.id).toBe(target.id);
-    expect(updated?.updatedAt).toBe('2026-02-03');
+    // 本地演示没后端：改完就把「更新」刷成今天（用到秒的接口时以服务端返回为准）
+    expect(updated?.updatedAt).toMatch(/^\\d{4}-\\d{2}-\\d{2}$/);
   });
 
   it('删除后总数减一，找不到返回 false', async () => {
@@ -1143,6 +2856,163 @@ describe('${n.title}领域：列表状态机', () => {
     const target = ${n.entity.toUpperCase()}_CATALOG[0];
     expect(await store.remove${entity}(target.id)).toBe(true);
     expect(await store.remove${entity}(target.id)).toBe(false);
+  });
+
+  it('导出本地全量：不受分页限制，按当前筛选给', async () => {
+    const store = create${entity}ListStore();
+    const all = await store.exportRows();
+    expect(all).toHaveLength(${n.entity.toUpperCase()}_CATALOG.length);
+
+    // 换一个筛选条件，导出的就是筛选后的那批，而不是当前页
+    store.set${cap(enumFields[0].key)}(${q(firstEnum.options[0].value)});
+    const filtered = await store.exportRows();
+    const expected = ${n.entity.toUpperCase()}_CATALOG.filter(
+      (item) => item.${firstEnum.key} === ${q(firstEnum.options[0].value)},
+    );
+    expect(filtered.map((item) => item.id)).toEqual(expected.map((item) => item.id));
+  });
+
+  it('批量删除走一次批量接口，成功后本地一起消失', async () => {
+    const calls: string[][] = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      removeMany: (ids) => {
+        calls.push(ids);
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store.get().totalItems;
+
+    expect(await store.remove${entity}s(ids)).toBe(true);
+    expect(calls).toEqual([ids]);
+    expect(store.get().totalItems).toBe(before - 2);
+    expect(store.get().result.rows.some((row) => ids.includes(row.id))).toBe(false);
+  });
+
+  it('批量接口 404 时逐条退回，单条接口仍然被调用', async () => {
+    const removed: string[] = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: (id) => {
+        removed.push(id);
+        return Promise.resolve();
+      },
+      removeMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.remove${entity}s(ids)).toBe(true);
+    expect(removed).toEqual(ids);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态：一次 PATCH 带上 ids 与 patch，本地行跟着变', async () => {
+    const calls: Array<{ ids: string[]; patch: Record<string, string> }> = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (ids, patch) => {
+        calls.push({ ids, patch: { ...patch } });
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patch${entity}s(ids, { ${statusField}: ${q(secondStatus)} })).toBe(true);
+    expect(calls).toEqual([{ ids, patch: { ${statusField}: ${q(secondStatus)} } }]);
+    const touched = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.${statusField});
+    expect(touched).toEqual([${q(secondStatus)}, ${q(secondStatus)}]);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态带回冲突清单：带出去的版本号是我手上那一版，被拒的那条标出来、整页刷新', async () => {
+    // 第一次取两行；批量 PATCH 只认第一条，第二条被别人改过、回在 conflicts 里
+    const first: ${entity}Item = { ...${n.entity.toUpperCase()}_CATALOG[0] };
+    const second: ${entity}Item = { ...${n.entity.toUpperCase()}_CATALOG[1] };
+    let reads = 0;
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: reads === 1 ? [first, second] : [first, { ...second, ${n.nameField}: '别人改完的' }],
+        total: 2,
+      });
+    };
+    const seen: Array<Record<string, string> | undefined> = [];
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (_ids, _patch, expected) => {
+        seen.push(expected);
+        return Promise.resolve({
+          updated: 1,
+          missing: 0,
+          conflicts: [{ id: second.id, updatedAt: second.updatedAt }],
+        });
+      },
+    });
+    await store.refresh();
+
+    expect(
+      await store.patch${entity}s([first.id, second.id], { ${statusField}: ${q(secondStatus)} }),
+    ).toBe(true);
+    // 每条都带上「我手上那一版」，后端据此逐条比对而不是整批放过
+    expect(seen[0]).toEqual({ [first.id]: first.updatedAt, [second.id]: second.updatedAt });
+    // 被拒的那条挂上冲突标记、说清改了几条；列表重取成服务端那份
+    expect(store.get().conflictIds).toEqual([second.id]);
+    expect(store.get().error).toContain('被别人改过');
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[1]?.${n.nameField}).toBe('别人改完的');
+  });
+
+  it('批量改状态 404 时逐条退回，单条 PATCH 照样落库', async () => {
+    const single: string[] = [];
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+      patchOne: (id) => {
+        single.push(id);
+        return Promise.resolve();
+      },
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patch${entity}s(ids, { ${statusField}: ${q(secondStatus)} })).toBe(true);
+    expect(single).toEqual(ids);
+  });
+
+  it('批量改状态失败时本地一行不动，错误交给页面', async () => {
+    const store = create${entity}ListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () => Promise.reject(new Error('后端 500')),
+    });
+    const ids = ${n.entity.toUpperCase()}_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.${statusField});
+
+    expect(await store.patch${entity}s(ids, { ${statusField}: ${q(secondStatus)} })).toBe(false);
+    expect(store.get().status).toBe('error');
+    const after = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.${statusField});
+    expect(after).toEqual(before);
   });
 
   it('写远端失败时本地不动，错误交给页面', async () => {
@@ -1166,6 +3036,134 @@ describe('${n.title}领域：列表状态机', () => {
     });
     expect(await store2.add${entity}(to${entity}Input(${draftOk.join('\n    ')}))).not.toBeNull();
     expect(store2.get().error).toBe('');
+  });
+
+  it('乐观更新：请求挂起时屏幕已是新值，成功以服务端那条对齐', async () => {
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
+      Promise.resolve({ rows: [first], total: 1 });
+    let release: (value: ${entity}Item | null) => void = () => {};
+    const gate = new Promise<${entity}Item | null>((resolve) => {
+      release = resolve;
+    });
+    const versions: Array<string | undefined> = [];
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt) => {
+        versions.push(expectedUpdatedAt);
+        return gate;
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n      ')});
+    const saving = store.update${entity}(first.id, draft);
+
+    // 还没等后端回来，这一行已经把草稿摆上屏幕；带上的版本号就是打开这行时的 updatedAt
+    expect(store.get().result.rows[0].${n.nameField}).toBe(draft.${n.nameField});
+    expect(versions[0]).toBe(first.updatedAt);
+
+    // 请求落地：以服务端那条为准（它可能刷新了日期与文案）
+    release({ ...first, ${n.nameField}: '服务端改过的名字', updatedAt: '2026-02-10' });
+    const saved = await saving;
+    expect(saved?.${n.nameField}).toBe('服务端改过的名字');
+  });
+
+  it('409 冲突：整行回滚，服务端提示原样交给页面', async () => {
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
+      Promise.resolve({ rows: [first, later], total: 2 });
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () =>
+        Promise.reject(
+          new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+        ),
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n    ')});
+
+    expect(await store.update${entity}(first.id, draft)).toBeNull();
+    expect(store.get().result.rows[0].${n.nameField}).toBe(first.${n.nameField});
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toContain('别人改过');
+    // 冲突单独记一笔，页面据此刷新这一条；成功写一次就清掉
+    expect(store.get().conflict).toEqual({ id: first.id, message: '这条已被别人改过' });
+    const fine = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+    });
+    await fine.refresh();
+    expect(await fine.update${entity}(first.id, draft)).not.toBeNull();
+    expect(fine.get().conflict).toBeNull();
+  });
+
+  it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {
+    // 第二次取（冲突后的重取）给的是「别人改完」那份，行里该显示它
+    let reads = 0;
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: [reads === 1 ? first : { ...first, ${n.nameField}: '别人改完的' }],
+        total: 1,
+      });
+    };
+    const calls: Array<{ expectedUpdatedAt: string | undefined; force: boolean | undefined }> = [];
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt, force) => {
+        calls.push({ expectedUpdatedAt, force });
+        return force
+          ? Promise.resolve({ ...first, ${n.nameField}: '我覆盖的版本' })
+          : Promise.reject(
+              new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+            );
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n    ')});
+    expect(await store.update${entity}(first.id, draft)).toBeNull();
+
+    // 撞了版本不只回滚：还重取当前页，列表里那条变服务端最新那份，冲突行留给页面标出来
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[0]?.${n.nameField}).toBe('别人改完的');
+    expect(store.get().conflict?.id).toBe(first.id);
+
+    // 覆盖：不带版本号，force 交出去；成功之后冲突标记与错误一起清掉
+    const forced = await store.update${entity}(first.id, draft, { force: true });
+    expect(calls[1]).toEqual({ expectedUpdatedAt: undefined, force: true });
+    expect(forced?.${n.nameField}).toBe('我覆盖的版本');
+    expect(store.get().conflict).toBeNull();
+    expect(store.get().error).toBe('');
+  });
+
+  it('保存中：请求还没回来时这一行挂 savingIds，回来就清掉', async () => {
+    const first: ${entity}Item = { ...${n.entity.toUpperCase()}_CATALOG[0] };
+    let open: () => void = () => {};
+    const gate = new Promise<void>((done) => {
+      open = done;
+    });
+    const store = create${entity}ListStore(
+      [],
+      10,
+      () => Promise.resolve({ rows: [first], total: 1 }),
+      {
+        create: () => Promise.resolve(null),
+        update: () => gate.then(() => ({ ...first, ${n.nameField}: '存好了' })),
+        remove: () => Promise.resolve(),
+      },
+    );
+    await store.refresh();
+    const draft = to${entity}Input(${draftOk.join('\n    ')});
+
+    const pending = store.update${entity}(first.id, draft);
+    // 请求挂起：行已经是新值，同时也被标成「保存中」，慢网下不会假装已经存好
+    expect(store.get().savingIds).toEqual([first.id]);
+    expect(store.get().result.rows[0]?.${n.nameField}).toBe(draft.${n.nameField}.trim());
+    open();
+    expect(await pending).not.toBeNull();
+    expect(store.get().savingIds).toEqual([]);
   });
 
   it('订阅能收到快照，取消后不再收到', () => {
@@ -1200,7 +3198,7 @@ describe('${n.title}领域：表单校验', () => {
   it('合法草稿转 input 时会去空格', () => {
     const draft = to${entity}Draft(${n.entity.toUpperCase()}_CATALOG[0]);
     const input = to${entity}Input(draft);
-    ${textLikeFields.map((field) => `expect(input.${field.key}).toBe(input.${field.key}.trim());`).join('\n    ')}
+    ${[...textLikeFields, ...relationFields].map((field) => `expect(input.${field.key}).toBe(input.${field.key}.trim());`).join('\n    ')}
   });
 ${
   numberFields.length > 0
@@ -1245,7 +3243,14 @@ ${
   });
 `
       : ''
-  }
+  }${(n.rules ?? [])
+    .map((rule, index) =>
+      ruleTestBlock(rule, n, {
+        solo: (n.rules ?? []).filter((item) => item.require === rule.require).length === 1,
+        first: (n.rules ?? []).findIndex((item) => item.require === rule.require) === index,
+      }),
+    )
+    .join('')}
 });
 
 describe('${n.title}数据源：接口回包映射', () => {
@@ -1324,6 +3329,13 @@ ${enumFields
 
     configureApi({ baseUrl: '' });
   });
+
+  it('按编号取单条：样例里能命中，找不到返回 null', async () => {
+    configureApi({ baseUrl: '' });
+    const hit = await get${entity}(first.id);
+    expect(hit?.id).toBe(first.id);
+    expect(await get${entity}('NOPE-404')).toBeNull();
+  });
 });
 
 describe('${n.title}领域：远端分页状态机', () => {
@@ -1375,8 +3387,22 @@ describe('${n.title}领域：远端分页状态机', () => {
     expect(store.get().summaryKnown).toBe(false);
   });
 
-  it('请求失败保留上一页数据，只把错误交给页面', async () => {
-    const source = makeSource([{ rows: [first], total: 25 }]);
+  it('导出走远端时按 100 条翻页拉全，拉够 total 就停', async () => {
+    const source = makeSource([
+      { rows: [first], total: 2 }, // 首屏
+      { rows: [first], total: 2 }, // 导出第 1 页
+      { rows: [later], total: 2 }, // 导出第 2 页
+    ]);
+    const store = create${entity}ListStore([], 10, source);
+    await store.refresh();
+
+    const all = await store.exportRows();
+    expect(all.map((item) => item.id)).toEqual([first.id, later.id]);
+    expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 100 }));
+    expect(source).toHaveBeenCalledTimes(3); // refresh 一次 + 导出两页
+  });
+
+  it('请求失败保留上一页数据，只把错误交给页面', async () => {    const source = makeSource([{ rows: [first], total: 25 }]);
     source.mockRejectedValueOnce(new Error('后端 502'));
     const store = create${entity}ListStore([], 10, source);
     await store.refresh();
@@ -1388,6 +3414,337 @@ describe('${n.title}领域：远端分页状态机', () => {
     expect(store.get().result.rows).toHaveLength(1); // 失败不清空
   });
 });
+
+describe('${n.title}领域：URL 状态', () => {
+  it('读 URL：非法枚举、页码、排序列一律回默认', () => {
+    const state = read${entity}UrlState({
+      keyword: '  导出 ',
+      ${firstEnum.key}: 'nope',
+      ${secondEnum.key}: [${q(secondEnumPick)}, 'x'],
+      page: '0',
+      sort: 'nope',
+      order: 'sideways',
+    });
+    expect(state.keyword).toBe('导出');
+    expect(state.${firstEnum.key}).${firstEnum.filterMultiple ? 'toEqual([])' : `toBe(${n.entity.toUpperCase()}_ALL)`};
+    expect(state.${secondEnum.key}).${secondEnum.filterMultiple ? `toEqual([${q(secondEnumPick)}])` : `toBe(${q(secondEnumPick)})`};
+    expect(state.page).toBe(1);
+    expect(state.sorts).toEqual([]);
+  });
+
+  it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
+    expect(
+      to${entity}UrlQuery({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        page: 1,
+        sorts: [],
+      }),
+    ).toEqual({});
+    const state = {
+      ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+      keyword: '导出',
+      ${secondEnum.key}: ${secondEnum.filterMultiple ? `[${q(secondEnumPick)}]` : q(secondEnumPick)},
+      page: 3,
+      sorts: [{ key: '${sortSample}' as const, order: 'desc' as const }],
+    };
+    expect(to${entity}UrlQuery(state)).toEqual({
+      keyword: '导出',
+      ${secondEnum.key}: ${q(secondEnumPick)},
+      sort: '${sortSample}:desc',
+      page: '3',
+    });
+    const shuffled = {
+      page: '3',
+      sort: '${sortSample}:desc',
+      ${secondEnum.key}: ${q(secondEnumPick)},
+      keyword: '导出',
+    };
+    expect(to${entity}UrlSearch(read${entity}UrlState(shuffled))).toBe(to${entity}UrlSearch(state));
+  });
+
+  it('多列排序进 URL：sort=列:方向,列:方向；旧链接 sort+order 仍按单列读', () => {
+    const state = read${entity}UrlState({ sort: '${sortSample}:desc,id:asc' });
+    expect(state.sorts).toEqual([
+      { key: '${sortSample}', order: 'desc' },
+      { key: 'id', order: 'asc' },
+    ]);
+    expect(
+      to${entity}UrlQuery({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        page: 1,
+        sorts: state.sorts,
+      }).sort,
+    ).toBe('${sortSample}:desc,id:asc');
+
+    // 旧链接（sort + order 两个参数）还是单列语义，刷新不丢
+    expect(read${entity}UrlState({ sort: '${sortSample}', order: 'desc' }).sorts).toEqual([
+      { key: '${sortSample}', order: 'desc' },
+    ]);
+    // 非法列丢掉，合法项照读
+    expect(read${entity}UrlState({ sort: 'nope:asc,${sortSample}:asc' }).sorts).toEqual([
+      { key: '${sortSample}', order: 'asc' },
+    ]);
+  });
+
+  it('每页条数进 URL：只认 5 / 10 / 20 / 50，坏值回默认档', () => {
+    // 下拉档位与默认档都出自同一份常量，页面与 URL 不会各说各话
+    expect([...${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS]).toEqual([5, 10, 20, 50]);
+    expect(read${entity}UrlState({ pageSize: '20' }).pageSize).toBe(20);
+    expect(read${entity}UrlState({ pageSize: '7' }).pageSize).toBe(
+      ${n.entity.toUpperCase()}_PAGE_SIZE,
+    );
+    expect(read${entity}UrlState({}).pageSize).toBe(${n.entity.toUpperCase()}_PAGE_SIZE);
+
+    expect(
+      to${entity}UrlQuery({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        page: 1,
+        pageSize: 50,
+        sorts: [],
+      }).pageSize,
+    ).toBe('50');
+    // 默认档位不写进链接：老链接没有这个参数，行为不变
+    expect(
+      to${entity}UrlQuery({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        page: 1,
+        pageSize: ${n.entity.toUpperCase()}_PAGE_SIZE,
+        sorts: [],
+      }).pageSize,
+    ).toBeUndefined();
+  });
+
+  it('换每页条数回到第 1 页，快照与结果同步；restore 也认链接里的档位', () => {
+    const store = create${entity}ListStore();
+    store.setPage(2);
+    store.setPageSize(20);
+    let snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(20);
+    expect(snap.result.pageSize).toBe(20);
+
+    // 档位外的值当没点：页面不会被一个怪参数从 20 打回默认
+    store.setPageSize(7);
+    expect(store.get().pageSize).toBe(20);
+
+    // restore 认链接里的档位；样例只有 6 条，10 条/页时页码回夹到 1
+    store.restore({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER, page: 2, pageSize: 10, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(10);
+    expect(snap.result.pageSize).toBe(10);
+
+    // 5 条/页时第 2 页是实的，页码原样还原
+    store.restore({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER, page: 2, pageSize: 5, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(2);
+    expect(snap.pageSize).toBe(5);
+    expect(snap.result.pageSize).toBe(5);
+  });
+
+  it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {
+    const store = create${entity}ListStore();
+    store.restore({
+      ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+      keyword: '${n.entityLabel}',
+      page: 1,
+      sorts: [{ key: '${sortSample}', order: 'asc' }],
+    });
+    const snap = store.get();
+    expect(snap.filter.keyword).toBe('${n.entityLabel}');
+    expect(snap.page).toBe(1);
+    expect(snap.result.page).toBe(1);
+    expect(snap.sort).toEqual([{ key: '${sortSample}', order: 'asc' }]);
+  });
+
+  it('点表头循环排序：升序 → 降序 → 取消，排序变化回到第 1 页', () => {
+    const store = create${entity}ListStore();
+    store.setPage(2);
+    store.setSort('${sortSample}');
+    expect(store.get().sort).toEqual([{ key: '${sortSample}', order: 'asc' }]);
+    expect(store.get().page).toBe(1);
+    store.setSort('${sortSample}');
+    expect(store.get().sort).toEqual([{ key: '${sortSample}', order: 'desc' }]);
+    store.setSort('${sortSample}');
+    expect(store.get().sort).toEqual([]);
+  });
+
+  it('Shift 点表头：追加第二列，再点改方向、第三次去掉', () => {
+    const store = create${entity}ListStore();
+    store.setSort('${sortSample}');
+    store.setSort('${firstEnum.key}', true);
+    expect(store.get().sort).toEqual([
+      { key: '${sortSample}', order: 'asc' },
+      { key: '${firstEnum.key}', order: 'asc' },
+    ]);
+    // 追加不改变第一列的顺序，页码也回到 1
+    expect(store.get().page).toBe(1);
+
+    store.setSort('${firstEnum.key}', true);
+    expect(store.get().sort[1]).toEqual({ key: '${firstEnum.key}', order: 'desc' });
+    store.setSort('${firstEnum.key}', true);
+    expect(store.get().sort.map((entry) => entry.key)).toEqual(['${sortSample}']);
+
+    // 普通点击换列：只留这一列，从升序开始
+    store.setSort('${firstEnum.key}');
+    expect(store.get().sort).toEqual([{ key: '${firstEnum.key}', order: 'asc' }]);
+  });
+
+  it('多列排序：主列相同才看次列，次列方向独立生效', () => {
+    const base = ${n.entity.toUpperCase()}_CATALOG[0];
+    const second = ${n.entity.toUpperCase()}_CATALOG[1];
+    const rows = [
+      { ...base, id: 'Z-1', ${firstEnum.key}: ${q(firstEnum.options[0].value)} },
+      { ...second, id: 'A-2', ${firstEnum.key}: ${q(firstEnum.options[0].value)} },
+    ];
+    const sorted = sort${entity}s(rows, [
+      { key: '${firstEnum.key}', order: 'asc' },
+      { key: 'id', order: 'desc' },
+    ]);
+    // 主列一样，次列按 id 降序；只看第一列应该是按原序稳定排列
+    expect(sorted.map((item) => item.id)).toEqual(['Z-1', 'A-2']);
+  });
+
+  it('本地排序：${numberFields.length > 0 ? '数字按大小' : '文本按本地化顺序'}，取消排序回到原序', () => {
+    const asc = sort${entity}s(${n.entity.toUpperCase()}_CATALOG, {
+      key: '${sortSample}',
+      order: 'asc',
+    });
+    const values = asc.map((item) => item.${sortSample});
+    expect(values).toEqual([...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(sort${entity}s(${n.entity.toUpperCase()}_CATALOG, null).map((item) => item.id)).toEqual(
+      ${n.entity.toUpperCase()}_CATALOG.map((item) => item.id),
+    );
+  });
+
+  it('导出跟着当前排序走，而不是原序', async () => {
+    const store = create${entity}ListStore();
+    store.setSort('${sortSample}');
+    const exported = await store.exportRows();
+    const values = exported.map((item) => item.${sortSample});
+    const expected = [...values].sort((a, b) =>
+      typeof a === 'number' && typeof b === 'number'
+        ? a - b
+        : String(a).localeCompare(String(b), 'zh-Hans-CN'),
+    );
+    expect(values).toEqual(expected);
+  });
+
+  it('服务端导出：一次请求交给 exportSource，带上筛选与排序，不带分页', async () => {
+    const queries: ${entity}ExportQuery[] = [];
+    const store = create${entity}ListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (query) => {
+        queries.push(query);
+        return Promise.resolve([${n.entity.toUpperCase()}_CATALOG[0]]);
+      },
+    );
+    store.set${cap(enumFields[0].key)}(${q(firstEnum.options[0].value)});
+    store.setSort('${sortSample}');
+
+    const rows = await store.exportRows();
+
+    // 页面拿到的就是后端那批，不再二次筛选或排序
+    expect(rows.map((item) => item.id)).toEqual([${n.entity.toUpperCase()}_CATALOG[0].id]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({
+      ${firstEnum.key}: ${q(firstEnum.options[0].value)},
+      sorts: '${sortSample}:asc',
+    });
+    // 导出不分页，也就不会把 page/pageSize 传给后端
+    expect(queries[0]).not.toHaveProperty('page');
+    expect(queries[0]).not.toHaveProperty('pageSize');
+  });
+
+  it('视图：读账号上的列表时去问号、按 id 去重，坏条目丢掉', () => {
+    const views = parse${entity}Views([
+      { id: 'v-1', name: '  第一条  ', search: '?page=2' },
+      { id: 'v-1', name: '重复的', search: 'page=3' },
+      { id: 'v-2', name: 'x'.repeat(31), search: 'page=4' },
+      { id: 'v-3', name: '', search: '' },
+      { name: '按名字兜底', search: 'page=5' },
+      null,
+    ]);
+    expect(views.map((view) => view.name)).toEqual(['第一条', '按名字兜底']);
+    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2' });
+    expect(views[1].id).toBe('按名字兜底');
+  });
+
+  it('视图：不是数组或条目不成形，一律当没存过', () => {
+    expect(parse${entity}Views(null)).toEqual([]);
+    expect(parse${entity}Views({ id: 'v-1' })).toEqual([]);
+    expect(parse${entity}Views([{ id: 'v-9' }])).toEqual([]);
+  });
+
+  it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
+    const base = parse${entity}Views([{ id: 'v-1', name: '一号', search: 'page=2' }]);
+    const next = upsert${entity}View(base, { id: 'v-2', name: '二号', search: '' });
+    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    expect(
+      upsert${entity}View(next, { id: 'v-1', name: '一号改', search: 'page=3' })[0],
+    ).toEqual({ id: 'v-1', name: '一号改', search: 'page=3' });
+    expect(remove${entity}View(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：改名只换名字、不动顺序；空名、超长、撞名、找不到 id 都原样返回', () => {
+    const base = parse${entity}Views([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+    ]);
+    const renamed = rename${entity}View(base, 'v-2', '  二号改  ');
+    expect(renamed.map((view) => view.name)).toEqual(['一号', '二号改']);
+    expect(renamed.map((view) => view.id)).toEqual(['v-1', 'v-2']);
+    expect(renamed[1].search).toBe('');
+    expect(rename${entity}View(renamed, 'v-2', '   ')).toEqual(renamed);
+    expect(rename${entity}View(renamed, 'v-2', 'x'.repeat(31))).toEqual(renamed);
+    expect(rename${entity}View(renamed, 'v-2', '一号')).toEqual(renamed);
+    expect(rename${entity}View(renamed, 'v-9', '新名')).toEqual(renamed);
+  });
+
+  it('视图：挪一位只和邻居换位置，到边界或找不到 id 原样返回', () => {
+    const base = parse${entity}Views([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+      { id: 'v-3', name: '三号', search: 'keyword=a' },
+    ]);
+    expect(move${entity}View(base, 'v-2', -1).map((view) => view.id)).toEqual([
+      'v-2',
+      'v-1',
+      'v-3',
+    ]);
+    expect(move${entity}View(base, 'v-2', 1).map((view) => view.id)).toEqual([
+      'v-1',
+      'v-3',
+      'v-2',
+    ]);
+    // 内容跟着走，名字和查询串都不丢
+    expect(move${entity}View(base, 'v-2', -1)[0]).toEqual({
+      id: 'v-2',
+      name: '二号',
+      search: '',
+    });
+    expect(move${entity}View(base, 'v-1', -1)).toEqual(base);
+    expect(move${entity}View(base, 'v-3', 1)).toEqual(base);
+    expect(move${entity}View(base, 'v-9', 1)).toEqual(base);
+    expect(move${entity}View(base, 'v-2', 0)).toEqual(base);
+  });
+
+  it('视图：名字由筛选拼出来，空筛选回「全部」', () => {
+    expect(describe${entity}Filter(DEFAULT_${n.entity.toUpperCase()}_FILTER)).toBe(
+      '全部${n.entityLabel}',
+    );
+    expect(
+      describe${entity}Filter({
+        ...DEFAULT_${n.entity.toUpperCase()}_FILTER,
+        keyword: ' ${n.entityLabel} ',
+        ${plainEnum.key}: ${q(plainEnumValue)},
+      }),
+    ).toBe('搜索“${n.entityLabel}” · ${viewPlainLabel}');
+  });
+${viewMultiBlock}});
 `;
 }
 
@@ -1397,50 +3754,180 @@ function vuePageSource(n) {
   const { entity, fields, statusField, entityLabel, title, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+  // 字段级读权限：有声明才生成「过滤读不到的列」这段，没声明保持原输出
+  const gatedReads = fields.filter((field) => field.access?.read);
+  const vueReadableColumns = gatedReads.length
+    ? `// 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
+const FIELD_READ_GATES: Readonly<Record<string, string>> = { ${gatedReads.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} };
+const readableColumns = computed(() =>
+  columns.filter((column) => {
+    const gate = FIELD_READ_GATES[column.key];
+    return gate === undefined || allows(auth.value, gate);
+  }),
+);
+`
+    : '';
+
+  // 关联字段：额外的领域包导入 + 候选项加载（没有读权限就不发请求）
+  const relationImports = relationImportLines(relations, fields);
+  const relationState = relations
+    .map(
+      (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
+${relationLabelLines(field, `${field.key}Options.value`)}`,
+    )
+    .join('\n\n');
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const assigns = group.fields
+        .map(
+          (field) =>
+            `${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));`,
+        )
+        .join('\n    ');
+      return `  if (allows(auth.value, ${group.related.readPermission})) {
+    const page = await ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 });
+    ${assigns}
+  }`;
+    })
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+// 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+${relationState}
+
+onMounted(async () => {
+${relationLoad}
+});
+`
+      : '';
+  const relationSearchBlock = vueRelationSearchBlock(fields);
+  const relationCascadeBlock = vueRelationCascadeBlock(fields);
 
   return `<script lang="ts" setup>
-import { FormSection, ListPage } from '@tdesignui/ui-kit/vue';
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
+import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
 import type {
-  FormField,
-  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
+  ListBatchAction,
   ListColumn,
   QueryField,
   StatItem,
 } from '@tdesignui/ui-kit/contract';
 import {
   ${ALL},
-  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   ${enumFields.map((field) => enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')).join(',\n  ')},
   ${n.storeName},
-  createEmpty${entity}Draft,
-  is${entity}DraftValid,
+  ${n.entity.toUpperCase()}_EXPORT_LIMIT,
+  ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-  to${entity}Draft,
-  to${entity}Input,
-  validate${entity}Draft,
+  ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
+  ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
+${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
+  parse${entity}Views,
+  read${entity}UrlState,
+  remove${entity}View,
+  rename${entity}View,
+  move${entity}View,
+  to${entity}UrlQuery,
+  to${entity}UrlSearch,
+  upsert${entity}View,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
-  type ${entity}Draft,
-  type ${entity}DraftErrors,
+  type ${entity}Input,
   type ${entity}Item,
+  type ${entity}SortKey,
+  type ${entity}Snapshot,
+  type ${entity}UrlState,
+  type ${entity}View,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-  ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
+  ${enumFields
+    .filter((field) => !field.filterMultiple)
+    .map((field) => `type ${enumFilterTypeName(n, field)}`)
+    .join(',\n  ')}
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import {
+  allows,
+  clearPersisted,
+  clearRemotePreference,
+  columnViewPreferenceKey,
+  csvStamp,
+  defaultStorage,
+  downloadCsv,
+  hasApiBackend,
+  isColumnWidth,
+  normalizeColumnOrder,
+  readColumnView,
+  readPersisted,
+  readRemotePreference,
+${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
+  toColumnViewQuery,
+  toCsv,
+  toQueryString,
+  writePersisted,
+  writeRemotePreference,
+  type ColumnView,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
+import { useRoute, useRouter } from 'vue-router';
 
 // 列表状态机来自领域包的共享单例：同一页面里的增删改查都订阅这一份状态
 const store = ${n.storeName};
 const snapshot = ref(store.get());
+const router = useRouter();
+const route = useRoute();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
-onMounted(() => void store.refresh());
+
+const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
+  ...state.filter,
+  page: state.page,
+  pageSize: state.pageSize,
+  sorts: state.sort,
+});
+
+// 表头点一下：同一列 升序 → 降序 → 取消；换列从升序开始，页码回 1
+const onSortChange = (key: string, additive?: boolean) =>
+  store.setSort(key as ${entity}SortKey, additive);
+
+// URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
+store.restore(read${entity}UrlState(route.query));
+watch(snapshot, (next) => {
+  const nextState = urlStateOf(next);
+  if (to${entity}UrlSearch(nextState) === to${entity}UrlSearch(read${entity}UrlState(route.query)))
+    return;
+  void router.replace({ query: { ...to${entity}UrlQuery(nextState), ...viewQuery() } });
+});
+// 浏览器前进/后退改的是 URL：对得上就不动，对不上才让 store 跟上
+watch(
+  () => route.query,
+  (query) => {
+    const next = read${entity}UrlState(query);
+    if (to${entity}UrlSearch(next) !== to${entity}UrlSearch(urlStateOf(snapshot.value))) {
+      store.restore(next);
+    }
+    // 列设置也随链接走：后退到带另一组列参数的历史记录时，列跟着换
+    const view = readColumnView(query, columnKeys.value);
+    if (view) applyColumnView(view);
+  },
+);
 
 // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
 const auth = useAuth();
 const canWrite = computed(() => allows(auth.value, ${n.entity.toUpperCase()}_PERMISSION_WRITE));
-
+${
+  gatedReads.length > 0
+    ? `// 权限变了（多半是刚点「刷新权限」）：列集合会重算，数据也得重拉——
+// 旧回包里根本没有新字段，不重拉就只能看到一排空格
+watch(
+  () => auth.value.user?.permissions.join('|') ?? '',
+  () => void store.refresh(),
+);
+`
+    : ''
+}${relationBlock}${relationSearchBlock}${relationCascadeBlock}
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
@@ -1473,8 +3960,12 @@ ${enumFields
       type: 'tags',
       label: ${q(field.label)},
       options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
-      value: snapshot.value.filter.${field.key},
-      text: ${field.key}Text,
+      value: ${
+        field.filterMultiple
+          ? `snapshot.value.filter.${field.key}.join(',')`
+          : `snapshot.value.filter.${field.key}`
+      },
+      text: ${field.key}Text,${field.filterMultiple ? `\n      multiple: true,\n      allValue: ${ALL},` : ''}
     },`,
   )
   .join('\n')}
@@ -1490,6 +3981,8 @@ ${fields
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `  { key: ${q(field.key)}, label: ${q(field.label)} },`;
+    if (field.type === 'relation')
+      return `  { key: ${q(field.key)}, label: ${q(field.label)}, text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `  {
     key: ${q(field.key)},
@@ -1525,118 +4018,450 @@ const actions = computed<ListAction<${entity}Item>[]>(() =>
 
 const rowKey = (row: ${entity}Item) => row.id;
 
+/*
+ * 手写层扩展点：额外列 / 额外操作由手写层以 props 传进来，生成物不用改。
+ * 导出 CSV 也按合并后的列走，表头、页面、文件三处一致。
+ */
+const props = defineProps<{
+  extraColumns?: ListColumn<${entity}Item>[];
+  extraActions?: ListAction<${entity}Item>[];
+}>();
+// 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
+${vueReadableColumns}const allColumns = computed(() =>
+  [...${gatedReads.length ? 'readableColumns.value' : 'columns'}, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+);
+const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
+
+/*
+ * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
+ * 链接里（分享/刷新都能复现同一张表）与本机存储（没带视图参数的链接沿用上次）。
+ * 至少留一列——全藏起来只剩空表，用户会以为坏了。
+ */
+const COLUMN_STORAGE_KEY = 'tds-columns:${n.fileBase}';
+const COLUMN_ORDER_KEY = 'tds-column-order:${n.fileBase}';
+const COLUMN_WIDTH_KEY = 'tds-col-widths:${n.fileBase}';
+const columnStorage = defaultStorage();
+const isKeyList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+// 记录下来的列宽：只认 64–640 的数字，手改的怪值当没存（组件本身也会夹在这个区间）
+const isWidthMap = (value: unknown): value is Record<string, number> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.values(value).every((item) => isColumnWidth(item));
+const columnKeys = computed(() => allColumns.value.map((column) => column.key));
+${
+  gatedReads.length > 0
+    ? `// 读权限把整列摘掉之后，链接里遗留的排序也不能再认：列都看不见，按它排只是自欺
+// （immediate 一次，之后列集合随权限刷新变化时再收一次）
+watch(
+  () => columnKeys.value.join('|'),
+  () => {
+    const current = snapshot.value;
+    const kept = sanitizeSorts(current.sort, columnKeys.value);
+    if (kept.length !== current.sort.length) {
+      store.restore({ ...urlStateOf(current), sorts: kept });
+    }
+  },
+  { immediate: true },
+);
+`
+    : ''
+}
+// 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
+const storedView: ColumnView = {
+  hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
+  order: readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [],
+  widths:
+    readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+};
+const initialView: ColumnView = readColumnView(route.query, columnKeys.value) ?? {
+  hidden: storedView.hidden,
+  order: normalizeColumnOrder(storedView.order, columnKeys.value),
+  widths: storedView.widths,
+};
+const hiddenColumns = ref<string[]>(initialView.hidden);
+const columnOrder = ref<string[]>(initialView.order);
+const columnWidths = ref<Record<string, number>>(initialView.widths);
+const visibleColumns = computed(() =>
+  allColumns.value.filter((column) => !hiddenColumns.value.includes(column.key)),
+);
+
+// 当前的列设置 → URL 参数；全默认时是空对象，链接保持干净
+function viewQuery(): Record<string, string> {
+  return toColumnViewQuery(
+    { hidden: hiddenColumns.value, order: columnOrder.value, widths: columnWidths.value },
+    columnKeys.value,
+  );
+}
+
+function applyColumnView(view: ColumnView) {
+  if (toQueryString(toColumnViewQuery(view, columnKeys.value)) === toQueryString(viewQuery())) return;
+  hiddenColumns.value = view.hidden;
+  columnOrder.value = view.order;
+  columnWidths.value = view.widths;
+}
+
+/*
+ * 列设置跟着账号走：链接 > 远端（按登录用户）> 本机存储 > 默认。
+ * 本机存储还在（没登录/没后端时它就是唯一的落点），远端只负责跨设备一致。
+ */
+const COLUMN_VIEW_KEY = columnViewPreferenceKey('${n.fileBase}');
+// 用户手动改过就别让晚到的远端值盖掉（网络慢时也以手上这次为准）
+let viewTouched = false;
+
+async function loadRemoteView() {
+  // 链接带了视图参数就是链接为准，别拿账号上的旧值盖掉别人分享的那张表
+  if (readColumnView(route.query, columnKeys.value)) return;
+  const view = toColumnView(await readRemotePreference(COLUMN_VIEW_KEY, 1), columnKeys.value);
+  if (view && !viewTouched) applyColumnView(view);
+}
+
+// 面板底部的同步状态：只在真正动作之后出现，进页面就挂一句话是噪音
+const columnHint = ref('');
+
+// 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
+function rememberView() {
+  viewTouched = true;
+  void writeRemotePreference(COLUMN_VIEW_KEY, 1, {
+    hidden: hiddenColumns.value,
+    order: columnOrder.value,
+    widths: columnWidths.value,
+  }).then((synced) => {
+    // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
+    columnHint.value = synced ? '已同步到账号' : '仅保存在本机';
+  });
+}
+
+// 恢复默认：本机三键与远端一起清，再套回默认视图（URL 上的 hide / cols / widths 随之消失）
+async function resetColumnView() {
+  viewTouched = true;
+  clearPersisted(columnStorage, COLUMN_STORAGE_KEY);
+  clearPersisted(columnStorage, COLUMN_ORDER_KEY);
+  clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
+  const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
+  columnHint.value = remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机';
+  applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys.value), widths: {} });
+}
+
+// 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
+void loadRemoteView();
+
+function toggleColumn(key: string) {
+  const hiding = !hiddenColumns.value.includes(key);
+  if (hiding && visibleColumns.value.length <= 1) return;
+  hiddenColumns.value = hiding
+    ? [...hiddenColumns.value, key]
+    : hiddenColumns.value.filter((item) => item !== key);
+  writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, hiddenColumns.value);
+  rememberView();
+}
+
+function moveColumn(key: string, offset: -1 | 1) {
+  // 换的是「看得见的邻居」：藏起来的列不参与调序，否则点了箭头画面不动
+  const visibleKeys = columnOrder.value.filter((item) => !hiddenColumns.value.includes(item));
+  const from = visibleKeys.indexOf(key);
+  const target = visibleKeys[from + offset];
+  if (from < 0 || !target) return;
+  const next = [...columnOrder.value];
+  next[next.indexOf(key)] = target;
+  next[next.indexOf(target)] = key;
+  columnOrder.value = next;
+  writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
+  rememberView();
+}
+
+function resizeColumn(key: string, width: number) {
+  columnWidths.value = { ...columnWidths.value, [key]: width };
+  writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, columnWidths.value);
+  rememberView();
+}
+
+// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列与列宽
+watch(
+  [hiddenColumns, columnOrder, columnWidths],
+  () => {
+    const query = { ...to${entity}UrlQuery(urlStateOf(snapshot.value)), ...viewQuery() };
+    if (router.resolve({ query }).fullPath === route.fullPath) return;
+    void router.replace({ query });
+  },
+  { deep: true },
+);
+
+/*
+ * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+ * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+ */
+const VIEWS_KEY = ${n.entity.toUpperCase()}_VIEW_PREF_KEY;
+// 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+function normalizeSearch(search: string): string {
+  const query = new URLSearchParams(search);
+  query.delete('page');
+  const keys = [...new Set(query.keys())].sort();
+  return keys
+    .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+    .join('&');
+}
+const views = ref<${entity}View[]>([]);
+const viewHint = ref('');
+const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1] ?? ''));
+const activeView = computed(() =>
+  views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
+);
+// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）重算
+const defaultViewName = ref(describe${entity}Filter(store.get().filter));
+watch(currentSearch, () => {
+  defaultViewName.value = describe${entity}Filter(store.get().filter);
+});
+
+void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
+  views.value = parse${entity}Views(raw);
+});
+
+function persistViews(next: ${entity}View[]) {
+  views.value = next;
+  void writeRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
+    (synced) => {
+      viewHint.value = synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号';
+    },
+  );
+}
+
+// 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+function saveView(name?: string) {
+  const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter);
+  const existing = views.value.find((view) => view.name === nextName);
+  persistViews(
+    upsert${entity}View(views.value, {
+      id: existing?.id ?? 'view-' + String(Date.now()),
+      name: nextName,
+      search: currentSearch.value,
+    }),
+  );
+}
+
+// 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+function renameView(id: string, name: string) {
+  persistViews(rename${entity}View(views.value, id, name));
+}
+
+// 挪一位：到边界不动，顺序按账号同步
+function moveView(id: string, offset: number) {
+  persistViews(move${entity}View(views.value, id, offset));
+}
+
+function applyView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
+  void router.replace({ query: Object.fromEntries(new URLSearchParams(view.search)) });
+}
+
+function removeView() {
+  if (!activeView.value) return;
+  persistViews(remove${entity}View(views.value, activeView.value.id));
+}
+
+/*
+ * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
+ * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
+ * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
+ */
+const selectedKeys = ref<string[]>([]);
+const batchActions = computed<ListBatchAction[]>(() =>
+  canWrite.value
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
+        },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: ${q(`批量改${statusFieldMeta.label}`)}, variant: 'outline' },
+      ]
+    : [],
+);
+
+async function onBatchAction(key: string, rows: ${entity}Item[], keys: string[]) {
+  if (!canWrite.value) return;
+  if (key !== 'delete' && key !== 'batch-status') return;
+  // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+  const ids = keys.length > 0 ? [...keys] : rows.map((row) => row.id);
+  if (key === 'batch-status') {
+    batchTargets.value = ids;
+    batchError.value = '';
+    batchVisible.value = true;
+    return;
+  }
+  const ok = await store.remove${entity}s(ids);
+  if (ok) selectedKeys.value = [];
+}
+
+/*
+ * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+ * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+ */
+const batchVisible = ref(false);
+const batchSaving = ref(false);
+const batchError = ref('');
+const batchTargets = ref<string[]>([]);
+const batchValue = ref<string>(${q(statusFieldMeta.options[1]?.value ?? statusFieldMeta.options[0].value)});
+const batchChoices: string[] = ${JSON.stringify(statusFieldMeta.options.map((option) => option.value))};
+
+async function applyBatchStatus() {
+  batchSaving.value = true;
+  batchError.value = '';
+  const ok = await store.patch${entity}s(batchTargets.value, {
+    ${statusField}: batchValue.value as ${enumTypeName(n, statusFieldMeta)},
+  });
+  batchSaving.value = false;
+  if (!ok) {
+    batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
+    return;
+  }
+  batchVisible.value = false;
+  selectedKeys.value = [];
+}
+
+// 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+const exportHint = ref('');
+
+async function exportCsv() {
+  exportHint.value = '';
+  let rows: ${entity}Item[];
+  try {
+    rows = await store.exportRows();
+  } catch (cause) {
+    exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
+    return;
+  }
+  // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
+  if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
+    exportHint.value = \`超过 2000 条，只导出了前 2000 条，请缩小筛选范围\`;
+  }
+  const picked = selectedKeys.value.length > 0
+    ? rows.filter((row) => selectedKeys.value.includes(row.id))
+    : rows;
+  // 导出只按「看得见的列」走：藏起来又出现在文件里，用户会以为导错了表
+  const header = visibleColumns.value.map((column) => column.label);
+  const body = picked.map((row) =>
+    visibleColumns.value.map((column) =>
+      column.tag
+        ? column.tag(row).text
+        : column.text
+          ? column.text(row)
+          : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+    ),
+  );
+  downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, toCsv([header, ...body]));
+}
+
 function onFilter(key: string, value: string) {
+  // 换条件等于换结果集，之前的勾选不再对应眼前的行
+  selectedKeys.value = [];
   if (key === 'keyword') store.setKeyword(value);
 ${enumFields
-  .map(
-    (field) =>
-      `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
+  .map((field) =>
+    field.filterMultiple
+      ? `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value);`
+      : `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
   )
   .join('\n')}
 }
 
-function onAction(key: string, row: ${entity}Item) {
+function onFilterReset() {
+  selectedKeys.value = [];
+  store.reset();
+}
+
+async function onAction(key: string, row: ${entity}Item) {
   if (!canWrite.value) return;
   if (key === 'edit') openEdit(row);
-  else if (key === 'delete') void store.remove${entity}(row.id);
+  else if (key === 'delete') {
+    const ok = await store.remove${entity}(row.id);
+    // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
+    if (ok) selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+  }
 }
 
 /*
- * 新建 / 编辑共用同一个弹层：editingId 为空就是新建。
- * 规则与文案来自领域包，页面只负责「什么时候显示错误」。
+ * 新建 / 编辑共用同一个弹层（生成的 components/gen/${entity}FormDialog.vue）：
+ * 页面只管「打开哪一条」和「保存成功后关掉」，字段、草稿与校验都在弹层里。
  */
 const dialogVisible = ref(false);
-const editingId = ref('');
-const draft = ref<${entity}Draft>(createEmpty${entity}Draft());
-const draftErrors = ref<${entity}DraftErrors>({});
-const attempted = ref(false);
-const shown = computed(() => (attempted.value ? draftErrors.value : {}));
+const editing = ref<${entity}Item | null>(null);
+// 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+const relationOptions = ${
+    relations.length > 0
+      ? `computed<Record<string, FormSelectOption[]>>(() => ({
+${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\n')}
+}))`
+      : `computed(() => ({}))`
+  };
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);
 const saveError = ref('');
+// 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+const pendingInput = ref<${entity}Input | null>(null);
+const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
 
 function openCreate() {
   if (!canWrite.value) return;
-  editingId.value = '';
-  draft.value = createEmpty${entity}Draft();
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = null;
+  pendingInput.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function openEdit(row: ${entity}Item) {
-  editingId.value = row.id;
-  draft.value = to${entity}Draft(row);
-  draftErrors.value = {};
-  attempted.value = false;
+  editing.value = row;
+  pendingInput.value = null;
   saveError.value = '';
   dialogVisible.value = true;
 }
 
 function closeDialog() {
   dialogVisible.value = false;
-  editingId.value = '';
+  editing.value = null;
+  pendingInput.value = null;
   saveError.value = '';
 }
 
-function revalidate() {
-  draftErrors.value = validate${entity}Draft(draft.value, store.names(editingId.value));
-}
-
-const formFields = computed<FormField[]>(() => [
-${fields
-  .map((field) => {
-    if (field.type !== 'enum') {
-      const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
-      return `  {
-    key: ${q(field.key)},
-    type: 'input',
-${inputType}
-    label: ${q(field.label)},
-    value: draft.value.${field.key},
-    placeholder: ${q(field.placeholder ?? '')},
-    hint: ${q(field.hint ?? '')},
-    error: shown.value.${field.key},
-  },`;
-    }
-    return `  {
-    key: ${q(field.key)},
-    type: 'tags',
-    label: ${q(field.label)},
-    options: ${enumConstName(n, field)}.map((option) => option.value),
-    value: draft.value.${field.key},
-    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
-    error: shown.value.${field.key},
-  },`;
-  })
-  .join('\n')}
-]);
-
-function onFieldChange(key: string, value: string) {
-  draft.value = { ...draft.value, [key]: value } as ${entity}Draft;
-  if (attempted.value) revalidate();
-}
-
-async function save() {
-  attempted.value = true;
-  revalidate();
-  if (!is${entity}DraftValid(draftErrors.value) || saving.value) return;
-
+async function save(input: ${entity}Input, force = false) {
+  if (saving.value) return;
   saving.value = true;
   saveError.value = '';
-  const input = to${entity}Input(draft.value);
-  const result =
-    editingId.value === ''
-      ? await store.add${entity}(input)
-      : await store.update${entity}(editingId.value, input);
+  const target = editing.value;
+  const result = target
+    ? force
+      ? await store.update${entity}(target.id, pendingInput.value ?? input, { force: true })
+      : await store.update${entity}(target.id, input)
+    : await store.add${entity}(input);
   saving.value = false;
 
   if (!result) {
-    saveError.value = store.get().error || '保存失败，请稍后重试';
+    // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+    const conflict = store.get().conflict;
+    if (target && conflict && conflict.id === target.id) {
+      pendingInput.value = force ? (pendingInput.value ?? input) : input;
+      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      return;
+    }
+    // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+    const state = store.get();
+    saveError.value =
+      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
     return;
   }
   closeDialog();
+}
+
+// 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+function saveAnyway(input: ${entity}Input) {
+  void save(pendingInput.value ?? input, true);
 }
 </script>
 
@@ -1648,43 +4473,91 @@ async function save() {
     :query="filters"
     filter-reset-label="重置条件"
     list-title=${JSON.stringify(`${entityLabel}列表`)}
-    :columns="columns"
+    :columns="allColumns"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
-    :actions="actions"
+    :actions="allActions"
     :page="snapshot.page"
     :page-size="snapshot.pageSize"
+    :page-size-options="${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS"
     :total="snapshot.result.total"
     :status="snapshot.status"
     :error="snapshot.error"
     empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+    row-clickable
+    :conflict-keys="snapshot.conflictIds"
+    :saving-keys="snapshot.savingIds"
+    selectable
+    :selected-keys="selectedKeys"
+    :batch-actions="batchActions"
+    :sorts="snapshot.sort"
+    :hidden-columns="hiddenColumns"
+    :column-order="columnOrder"
+    :column-widths="columnWidths"
+    :column-hint="columnHint"
+    @sort-change="onSortChange"
+    @column-toggle="toggleColumn"
+    @column-move="moveColumn"
+    @column-resize="resizeColumn"
+    @column-reset="resetColumnView"
+    @selection-change="(keys) => (selectedKeys = keys)"
+    @batch-action="onBatchAction"
+    @row-click="(row) => router.push({ path: '/${n.fileBase}/' + row.id, query: { from: route.fullPath } })"
     @filter-change="onFilter"
-    @filter-reset="store.reset()"
+    @filter-reset="onFilterReset"
     @page-change="store.setPage"
+    @page-size-change="store.setPageSize"
     @retry="store.refresh()"
     @action="onAction"
   >
     <template #toolbar>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建${entityLabel}</t-button>
+      <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
+      <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+      <SavedViews
+        :views="views"
+        :active-id="activeView?.id ?? ''"
+        :default-name="defaultViewName"
+        :hint="viewHint"
+        @apply="applyView"
+        @save="saveView"
+        @rename="renameView"
+        @move="moveView"
+        @remove="removeView"
+      />
     </template>
   </ListPage>
 
+  <${entity}FormDialog
+    :visible="dialogVisible"
+    :item="editing"
+    :names="dialogNames"
+    :relation-options="relationOptions"${searchableRelations(fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}${cascadeRelations(fields).length > 0 ? '\n    :relation-cascades="relationCascades"' : ''}
+    :submitting="saving"
+    :error="saveError"
+    :field-errors="snapshot.fieldErrors"
+    :secondary="forceAction"
+    hint=${JSON.stringify(hintText)}
+    @submit="save"
+    @secondary="saveAnyway"
+    @cancel="closeDialog"
+  />
+
   <t-dialog
-    v-if="dialogVisible"
-    visible
-    :header="editingId === '' ? '新建${entityLabel}' : \`编辑${entityLabel} · \${editingId}\`"
-    :footer="false"
-    width="520px"
-    @close="closeDialog"
+    v-model:visible="batchVisible"
+    header=${JSON.stringify(`批量改${statusFieldMeta.label}`)}
+    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    @confirm="applyBatchStatus"
   >
-    <FormSection
-      :fields="formFields"
-      :error="saveError"
-      :submitting="saving"
-      hint=${JSON.stringify(hintText)}
-      @change="onFieldChange"
-      @submit="save"
-      @cancel="closeDialog"
+    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <TagPicker
+      label=${JSON.stringify(statusFieldMeta.label)}
+      :options="batchChoices"
+      :selected="batchValue"
+      :text="${enumLabelFn(n, statusFieldMeta)}"
+      :error="batchError"
+      inline
+      @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
 </template>
@@ -1695,53 +4568,215 @@ function reactPageSource(n) {
   const { entity, fields, statusField, entityLabel, title, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+  // 字段级读权限：有声明才过滤列，没声明保持原输出
+  const gatedReads = fields.filter((field) => field.access?.read);
+  const reactReadableColumns = gatedReads.length
+    ? `// 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
+  const FIELD_READ_GATES: Readonly<Record<string, string>> = { ${gatedReads.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} };
+  const readableColumns = columns.filter((column) => {
+    const gate = FIELD_READ_GATES[column.key];
+    return gate === undefined || allows(auth, gate);
+  });
+`
+    : '';
 
-  return `import { useEffect, useState } from 'react';
+  const relationImports = relationImportLines(relations, fields);
+  const relationState = relations
+    .map(
+      (
+        field,
+      ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
+${relationLabelLines(field, `${field.key}Options`, '  ')}`,
+    )
+    .join('\n');
+  const relationPermission = relations
+    .map(
+      (field) =>
+        `  const canRead${cap(field.key)} = allows(auth, ${field.related.readPermission});`,
+    )
+    .join('\n');
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const guards = group.fields.map((field) => `canRead${cap(field.key)}`).join(' || ');
+      const assigns = group.fields
+        .map((field) => `if (canRead${cap(field.key)}) set${cap(field.key)}Options(options);`)
+        .join('\n        ');
+      return `    if (${guards}) {
+      void ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
+        const options = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));
+        if (!alive) return;
+        ${assigns}
+      });
+    }`;
+    })
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+  // 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+${relationState}
+${relationPermission}
+  useEffect(() => {
+    let alive = true;
+${relationLoad}
+    return () => {
+      alive = false;
+    };
+  }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
+`
+      : '';
+  const relationSearchBlock = reactRelationSearchBlock(n.fields);
+  const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
+
+  return `import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { FormSection, ListPage } from '@tdesignui/ui-kit/react';
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
+import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
 import type {
-  FormField,
-  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
+  ListBatchAction,
   ListColumn,
   QueryField,
   StatItem,
 } from '@tdesignui/ui-kit/contract';
 import {
   ${ALL},
-  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   ${enumFields.map((field) => enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')).join(',\n  ')},
   ${n.storeName},
-  createEmpty${entity}Draft,
-  is${entity}DraftValid,
+  ${n.entity.toUpperCase()}_EXPORT_LIMIT,
+  ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
-  to${entity}Draft,
-  to${entity}Input,
-  validate${entity}Draft,
+  ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
+  ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
+${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
+  parse${entity}Views,
+  read${entity}UrlState,
+  remove${entity}View,
+  rename${entity}View,
+  move${entity}View,
+  to${entity}UrlQuery,
+  to${entity}UrlSearch,
+  upsert${entity}View,
   ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
-  type ${entity}Draft,
-  type ${entity}DraftErrors,
+  type ${entity}Input,
   type ${entity}Item,
+  type ${entity}SortKey,
+  type ${entity}Snapshot,
+  type ${entity}UrlState,
+  type ${entity}View,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-  ${enumFields.map((field) => `type ${enumFilterTypeName(n, field)}`).join(',\n  ')},
+  ${enumFields
+    .filter((field) => !field.filterMultiple)
+    .map((field) => `type ${enumFilterTypeName(n, field)}`)
+    .join(',\n  ')}
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import {
+  allows,
+  clearPersisted,
+  clearRemotePreference,
+  columnViewPreferenceKey,
+  csvStamp,
+  defaultStorage,
+  downloadCsv,
+  hasApiBackend,
+  isColumnWidth,
+  normalizeColumnOrder,
+  readColumnView,
+  readPersisted,
+  readRemotePreference,
+${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
+  toColumnViewQuery,
+  toCsv,
+  toQueryString,
+  writePersisted,
+  writeRemotePreference,
+  type ColumnView,
+} from '@tdesignui/shared';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
 /** ${title}：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
-export default function ${n.pageComponent}() {
+export interface ${n.pageComponent}Props {
+  /** 手写层扩展点：追加到生成列之后，导出 CSV 也一起带上 */
+  extraColumns?: ListColumn<${entity}Item>[];
+  /** 手写层扩展点：追加到「修改 / 删除」之后，权限判断仍由调用方负责 */
+  extraActions?: ListAction<${entity}Item>[];
+}
+
+export default function ${n.pageComponent}({
+  extraColumns = [],
+  extraActions = [],
+}: ${n.pageComponent}Props) {
   const store = ${n.storeName};
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [snapshot, setSnapshot] = useState(() => store.get());
 
+  const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
+    ...state.filter,
+    page: state.page,
+    pageSize: state.pageSize,
+    sorts: state.sort,
+  });
   useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // 首次进页面：远端模式下 store 起手就是 loading，URL 又是默认值时上面的还原不会触发请求，
+  // 没人推这一把就一直转圈（实测 React 首屏空白，Vue 靠无条件 restore 躲过了）
   useEffect(() => {
-    void store.refresh();
+    if (store.get().status === 'loading') void store.refresh();
   }, [store]);
 
+  // URL 是列表状态的落点：进页面/前进后退先按链接还原
+  useEffect(() => {
+    const next = read${entity}UrlState(Object.fromEntries(searchParams));
+    if (to${entity}UrlSearch(next) === to${entity}UrlSearch(urlStateOf(store.get()))) return;
+    store.restore(next);
+  }, [searchParams, store]);
+
+  // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
+  useEffect(() => {
+    // 取 store 的当前值，不用本次渲染的 snapshot：restore 刚改完页码/条数，
+    // 渲染里的那份还是上一帧，照着写回会把链接里的 pageSize 冲掉（实测复现过）
+    const nextState = urlStateOf(store.get());
+    const current = to${entity}UrlSearch(read${entity}UrlState(Object.fromEntries(searchParams)));
+    if (to${entity}UrlSearch(nextState) === current) return;
+    // 列设置参数不在领域状态里，写回筛选时原样带上，别被冲掉
+    const query = to${entity}UrlQuery(nextState);
+    for (const key of ['hide', 'cols', 'widths']) {
+      const value = searchParams.get(key);
+      if (value !== null) query[key] = value;
+    }
+    setSearchParams(query, { replace: true });
+  }, [snapshot, searchParams, setSearchParams, store]);
+
+  // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
+  const backTo = (path: string) => {
+    const query = searchParams.toString();
+    return query === '' ? '' : \`?from=\${encodeURIComponent(path + '?' + query)}\`;
+  };
+
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
-  const canWrite = allows(useAuth(), ${n.entity.toUpperCase()}_PERMISSION_WRITE);
+  const auth = useAuth();
+  const canWrite = allows(auth, ${n.entity.toUpperCase()}_PERMISSION_WRITE);
+${
+  gatedReads.length > 0
+    ? `  // 权限变了（多半是刚点「刷新权限」）：列集合会重算，数据也得重拉——
+  // 旧回包里根本没有新字段，不重拉就只能看到一排空格
+  const permissionSig = auth.user?.permissions.join('|') ?? '';
+  const lastPermissionSig = useRef(permissionSig);
+  useEffect(() => {
+    if (lastPermissionSig.current === permissionSig) return;
+    lastPermissionSig.current = permissionSig;
+    void store.refresh();
+  }, [permissionSig, store]);
+
+`
+    : ''
+}${relationBlock}${relationSearchBlock}${relationCascadeBlock}
 
   const stats: StatItem[] = [
     { key: 'total', label: '共', value: \`\${snapshot.totalItems} ${unit}\`, theme: 'primary' },
@@ -1770,8 +4805,12 @@ ${enumFields
       type: 'tags',
       label: ${q(field.label)},
       options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
-      value: snapshot.filter.${field.key},
-      text: ${field.key}Text,
+      value: ${
+        field.filterMultiple
+          ? `snapshot.filter.${field.key}.join(',')`
+          : `snapshot.filter.${field.key}`
+      },
+      text: ${field.key}Text,${field.filterMultiple ? `\n      multiple: true,\n      allValue: ${ALL},` : ''}
     },`,
   )
   .join('\n')}
@@ -1786,6 +4825,8 @@ ${fields
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `    { key: ${q(field.key)}, label: ${q(field.label)} },`;
+    if (field.type === 'relation')
+      return `    { key: ${q(field.key)}, label: ${q(field.label)}, text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `    {
       key: ${q(field.key)},
@@ -1820,112 +4861,441 @@ ${fields
       ]
     : [];
 
+  // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
+${reactReadableColumns}  const allColumns = [...${gatedReads.length > 0 ? 'readableColumns' : 'columns'}, ...extraColumns].map((column) => ({
+    ...column,
+    sortable: true,
+  }));
+  const allActions = [...actions, ...extraActions];
+
+  /*
+   * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
+   * 链接里（分享/刷新都能复现同一张表）与本机存储（没带视图参数的链接沿用上次）。
+   * 至少留一列——全藏起来只剩空表，用户会以为坏了。
+   */
+  const COLUMN_STORAGE_KEY = 'tds-columns:${n.fileBase}';
+  const COLUMN_ORDER_KEY = 'tds-column-order:${n.fileBase}';
+  const COLUMN_WIDTH_KEY = 'tds-col-widths:${n.fileBase}';
+  const columnStorage = defaultStorage();
+  const isKeyList = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string');
+  // 记录下来的列宽：只认 64–640 的数字，手改的怪值当没存（组件本身也会夹在这个区间）
+  const isWidthMap = (value: unknown): value is Record<string, number> =>
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((item) => isColumnWidth(item));
+  const columnKeys = allColumns.map((column) => column.key);
+${
+  gatedReads.length > 0
+    ? `  // 读权限把整列摘掉之后，链接里遗留的排序也不能再认（列都看不见，按它排只是自欺）
+  const columnSignature = columnKeys.join('|');
+  useEffect(() => {
+    const current = store.get();
+    const allowed = columnSignature === '' ? [] : columnSignature.split('|');
+    const kept = sanitizeSorts(current.sort, allowed);
+    if (kept.length === current.sort.length) return;
+    store.restore({ ...urlStateOf(current), sorts: kept });
+  }, [columnSignature, store]);
+`
+    : ''
+}
+  // 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
+  const storedView: ColumnView = {
+    hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
+    order: readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [],
+    widths:
+      readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+  };
+  const initialView: ColumnView = readColumnView(Object.fromEntries(searchParams), columnKeys) ?? {
+    hidden: storedView.hidden,
+    order: normalizeColumnOrder(storedView.order, columnKeys),
+    widths: storedView.widths,
+  };
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(initialView.hidden);
+  const [columnOrder, setColumnOrder] = useState<string[]>(initialView.order);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>(initialView.widths);
+  const visibleColumns = allColumns.filter((column) => !hiddenColumns.includes(column.key));
+
+  const viewQuery = () =>
+    toColumnViewQuery(
+      { hidden: hiddenColumns, order: columnOrder, widths: columnWidths },
+      columnKeys,
+    );
+
+  const applyColumnView = (view: ColumnView) => {
+    if (toQueryString(toColumnViewQuery(view, columnKeys)) === toQueryString(viewQuery())) return;
+    setHiddenColumns(view.hidden);
+    setColumnOrder(view.order);
+    setColumnWidths(view.widths);
+  };
+
+  /*
+   * 列设置跟着账号走：链接 > 远端（按登录用户）> 本机存储 > 默认。
+   * 本机存储还在（没登录/没后端时它就是唯一的落点），远端只负责跨设备一致。
+   */
+  const COLUMN_VIEW_KEY = columnViewPreferenceKey('${n.fileBase}');
+  // 用户手动改过就别让晚到的远端值盖掉（网络慢时也以手上这次为准）
+  const viewTouched = useRef(false);
+  // 面板底部的同步状态：只在真正动作之后出现
+  const [columnHint, setColumnHint] = useState('');
+
+  // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      // 链接带了视图参数就是链接为准，别拿账号上的旧值盖掉别人分享的那张表
+      if (readColumnView(Object.fromEntries(searchParams), columnKeys)) return;
+      const view = toColumnView(await readRemotePreference(COLUMN_VIEW_KEY, 1), columnKeys);
+      if (alive && view && !viewTouched.current) applyColumnView(view);
+    })();
+    return () => {
+      alive = false;
+    };
+    // 远端偏好只在挂载时拉一次：它是「我上次的视角」，不是实时数据
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
+  const rememberView = (view: ColumnView) => {
+    viewTouched.current = true;
+    void writeRemotePreference(COLUMN_VIEW_KEY, 1, view).then((synced) => {
+      // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
+      setColumnHint(synced ? '已同步到账号' : '仅保存在本机');
+    });
+  };
+
+  // 恢复默认：本机三键与远端一起清，再套回默认视图（URL 上的 hide / cols / widths 随之消失）
+  const resetColumnView = async () => {
+    viewTouched.current = true;
+    clearPersisted(columnStorage, COLUMN_STORAGE_KEY);
+    clearPersisted(columnStorage, COLUMN_ORDER_KEY);
+    clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
+    const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
+    setColumnHint(remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机');
+    applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys), widths: {} });
+  };
+
+  // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
+  useEffect(() => {
+    const view = readColumnView(Object.fromEntries(searchParams), columnKeys);
+    // 这里就是要用 URL 覆盖本地列状态：effect 是唯一的 URL→state 入口
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (view) applyColumnView(view);
+    // columnKeys 由 allColumns 派生，applyColumnView 每次渲染新建：只在 URL 变时重跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  // 列设置一改就写回链接（replace：不往历史里堆每一步拖拽）
+  useEffect(() => {
+    // 同样取 store 当前值，避免用上一帧的 snapshot 覆盖刚写进链接的 pageSize
+    const query = { ...to${entity}UrlQuery(urlStateOf(store.get())), ...viewQuery() };
+    if (toQueryString(Object.fromEntries(searchParams)) === toQueryString(query)) return;
+    setSearchParams(query, { replace: true });
+    // 列设置之外的依赖都是稳定的 store/路由句柄
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
+
+  /*
+   * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+   * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+   */
+  const VIEWS_KEY = ${n.entity.toUpperCase()}_VIEW_PREF_KEY;
+  // 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+  const normalizeSearch = (search: string) => {
+    const query = new URLSearchParams(search);
+    query.delete('page');
+    const keys = [...new Set(query.keys())].sort();
+    return keys
+      .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+      .join('&');
+  };
+  const [views, setViews] = useState<${entity}View[]>([]);
+  const [viewHint, setViewHint] = useState('');
+  const currentSearch = normalizeSearch(searchParams.toString());
+  const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
+  // 存视图时输入框的默认名：跟着筛选走，用户想改就改
+  const defaultViewName = describe${entity}Filter(store.get().filter);
+
+  useEffect(() => {
+    let alive = true;
+    void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
+      if (alive) setViews(parse${entity}Views(raw));
+    });
+    return () => {
+      alive = false;
+    };
+    // 视图是「我上次存的那几条」，只在挂载时拉一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persistViews = (next: ${entity}View[]) => {
+    setViews(next);
+    void writeRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
+      (synced) => {
+        setViewHint(synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号');
+      },
+    );
+  };
+
+  // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+  const saveView = (name?: string) => {
+    const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter);
+    const existing = views.find((view) => view.name === nextName);
+    persistViews(
+      upsert${entity}View(views, {
+        id: existing?.id ?? 'view-' + String(Date.now()),
+        name: nextName,
+        search: currentSearch,
+      }),
+    );
+  };
+
+  // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+  const renameView = (id: string, name: string) => {
+    persistViews(rename${entity}View(views, id, name));
+  };
+
+  // 挪一位：到边界不动，顺序按账号同步
+  const moveView = (id: string, offset: number) => {
+    persistViews(move${entity}View(views, id, offset));
+  };
+
+  const applyView = (id: string) => {
+    const view = views.find((item) => item.id === id);
+    if (!view) return;
+    setSearchParams(new URLSearchParams(view.search), { replace: true });
+  };
+
+  const removeView = () => {
+    if (!activeView) return;
+    persistViews(remove${entity}View(views, activeView.id));
+  };
+
+  const toggleColumn = (key: string) => {
+    const hiding = !hiddenColumns.includes(key);
+    if (hiding && visibleColumns.length <= 1) return;
+    const next = hiding
+      ? [...hiddenColumns, key]
+      : hiddenColumns.filter((item) => item !== key);
+    setHiddenColumns(next);
+    writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, next);
+    rememberView({ hidden: next, order: columnOrder, widths: columnWidths });
+  };
+
+  const moveColumn = (key: string, offset: -1 | 1) => {
+    // 换的是「看得见的邻居」：藏起来的列不参与调序，否则点了箭头画面不动
+    const visibleKeys = columnOrder.filter((item) => !hiddenColumns.includes(item));
+    const from = visibleKeys.indexOf(key);
+    const target = visibleKeys[from + offset];
+    if (from < 0 || !target) return;
+    const next = [...columnOrder];
+    next[next.indexOf(key)] = target;
+    next[next.indexOf(target)] = key;
+    setColumnOrder(next);
+    writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
+    rememberView({ hidden: hiddenColumns, order: next, widths: columnWidths });
+  };
+
+  const resizeColumn = (key: string, width: number) => {
+    const next = { ...columnWidths, [key]: width };
+    setColumnWidths(next);
+    writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, next);
+    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: next });
+  };
+
+  /*
+   * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
+   * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
+   * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
+   */
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const batchActions: ListBatchAction[] = canWrite
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
+        },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: ${q(`批量改${statusFieldMeta.label}`)}, variant: 'outline' },
+      ]
+    : [];
+
+  const onBatchAction = async (key: string, picked: ${entity}Item[], keys: string[]) => {
+    if (!canWrite) return;
+    if (key !== 'delete' && key !== 'batch-status') return;
+    // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+    const ids = keys.length > 0 ? [...keys] : picked.map((row) => row.id);
+    if (key === 'batch-status') {
+      setBatchTargets(ids);
+      setBatchError('');
+      setBatchVisible(true);
+      return;
+    }
+    const ok = await store.remove${entity}s(ids);
+    if (ok) setSelectedKeys([]);
+  };
+
+  /*
+   * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+   * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+   */
+  const [batchVisible, setBatchVisible] = useState(false);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchError, setBatchError] = useState('');
+  const [batchTargets, setBatchTargets] = useState<string[]>([]);
+  const [batchValue, setBatchValue] = useState<string>(
+    ${q(statusFieldMeta.options[1]?.value ?? statusFieldMeta.options[0].value)},
+  );
+  const batchChoices = ${JSON.stringify(statusFieldMeta.options.map((option) => option.value))};
+
+  const applyBatchStatus = async () => {
+    setBatchSaving(true);
+    setBatchError('');
+    const ok = await store.patch${entity}s(batchTargets, {
+      ${statusField}: batchValue as ${enumTypeName(n, statusFieldMeta)},
+    });
+    setBatchSaving(false);
+    if (!ok) {
+      setBatchError(store.get().error ?? '批量修改失败，请稍后重试');
+      return;
+    }
+    setBatchVisible(false);
+    setSelectedKeys([]);
+  };
+
+  // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+  const [exportHint, setExportHint] = useState('');
+
+  const exportCsv = async () => {
+    setExportHint('');
+    let rows: ${entity}Item[];
+    try {
+      rows = await store.exportRows();
+    } catch (cause) {
+      setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
+      return;
+    }
+    // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
+    if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
+      setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
+    }
+    const picked =
+      selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
+    // 导出只按「看得见的列」走：藏起来又出现在文件里，用户会以为导错了表
+    const header = visibleColumns.map((column) => column.label);
+    const body = picked.map((row) =>
+      visibleColumns.map((column) =>
+        column.tag
+          ? column.tag(row).text
+          : column.text
+            ? column.text(row)
+            : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+      ),
+    );
+    downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, toCsv([header, ...body]));
+  };
+
   const [dialogVisible, setDialogVisible] = useState(false);
-  const [editingId, setEditingId] = useState('');
-  const [draft, setDraft] = useState<${entity}Draft>(() => createEmpty${entity}Draft());
-  const [draftErrors, setDraftErrors] = useState<${entity}DraftErrors>({});
-  const [attempted, setAttempted] = useState(false);
+  const [editing, setEditing] = useState<${entity}Item | null>(null);
+  // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+  const dialogNames = store.names(editing?.id ?? '');
+  const relationOptions${relations.length > 0 ? `: Record<string, FormSelectOption[]>` : ''} = {
+${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
+  };
   // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const shown: ${entity}DraftErrors = attempted ? draftErrors : {};
+  // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+  const [pendingInput, setPendingInput] = useState<${entity}Input | null>(null);
 
   const openCreate = () => {
     if (!canWrite) return;
-    setEditingId('');
-    setDraft(createEmpty${entity}Draft());
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(null);
+    setPendingInput(null);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const openEdit = (row: ${entity}Item) => {
-    setEditingId(row.id);
-    setDraft(to${entity}Draft(row));
-    setDraftErrors({});
-    setAttempted(false);
+    setEditing(row);
+    setPendingInput(null);
     setSaveError('');
     setDialogVisible(true);
   };
 
   const closeDialog = () => {
     setDialogVisible(false);
-    setEditingId('');
+    setEditing(null);
+    setPendingInput(null);
     setSaveError('');
   };
 
   const onFilter = (key: string, value: string) => {
+    // 换条件等于换结果集，之前的勾选不再对应眼前的行
+    setSelectedKeys([]);
     if (key === 'keyword') store.setKeyword(value);
 ${enumFields
-  .map(
-    (field) =>
-      `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
+  .map((field) =>
+    field.filterMultiple
+      ? `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value);`
+      : `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
   )
   .join('\n')}
   };
 
-  const onAction = (key: string, row: ${entity}Item) => {
+  const onFilterReset = () => {
+    setSelectedKeys([]);
+    store.reset();
+  };
+
+  const onAction = async (key: string, row: ${entity}Item) => {
     if (!canWrite) return;
     if (key === 'edit') openEdit(row);
-    else if (key === 'delete') void store.remove${entity}(row.id);
-  };
-
-  const formFields: FormField[] = [
-${fields
-  .map((field) => {
-    if (field.type !== 'enum') {
-      const inputType = field.type === 'text' ? '' : `      inputType: ${q(field.type)},`;
-      return `    {
-      key: ${q(field.key)},
-      type: 'input',
-${inputType}
-      label: ${q(field.label)},
-      value: draft.${field.key},
-      placeholder: ${q(field.placeholder ?? '')},
-      hint: ${q(field.hint ?? '')},
-      error: shown.${field.key},
-    },`;
+    else if (key === 'delete') {
+      const ok = await store.remove${entity}(row.id);
+      // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
+      if (ok) setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
     }
-    return `    {
-      key: ${q(field.key)},
-      type: 'tags',
-      label: ${q(field.label)},
-      options: ${enumConstName(n, field)}.map((option) => option.value),
-      value: draft.${field.key},
-      text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),
-      error: shown.${field.key},
-    },`;
-  })
-  .join('\n')}
-  ];
-
-  const onFieldChange = (key: string, value: string) => {
-    const merged = { ...draft, [key]: value } as ${entity}Draft;
-    setDraft(merged);
-    if (attempted) setDraftErrors(validate${entity}Draft(merged, store.names(editingId)));
   };
 
-  const save = async () => {
-    setAttempted(true);
-    const errors = validate${entity}Draft(draft, store.names(editingId));
-    setDraftErrors(errors);
-    if (!is${entity}DraftValid(errors) || saving) return;
+  const save = async (input: ${entity}Input, force = false) => {
+    if (saving) return;
 
     setSaving(true);
     setSaveError('');
-    const input = to${entity}Input(draft);
-    const result =
-      editingId === ''
-        ? await store.add${entity}(input)
-        : await store.update${entity}(editingId, input);
+    const target = editing;
+    const result = target
+      ? force
+        ? await store.update${entity}(target.id, pendingInput ?? input, { force: true })
+        : await store.update${entity}(target.id, input)
+      : await store.add${entity}(input);
     setSaving(false);
 
     if (!result) {
-      setSaveError(store.get().error || '保存失败，请稍后重试');
+      // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+      const conflict = store.get().conflict;
+      if (target && conflict && conflict.id === target.id) {
+        setPendingInput(force ? (pendingInput ?? input) : input);
+        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        return;
+      }
+      // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+      const state = store.get();
+      setSaveError(
+        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试'),
+      );
       return;
     }
     closeDialog();
+  };
+
+  // 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+  const saveAnyway = (input: ${entity}Input) => {
+    void save(pendingInput ?? input, true);
   };
 
   return (
@@ -1937,60 +5307,1365 @@ ${inputType}
         query={filters}
         filterResetLabel="重置条件"
         listTitle=${JSON.stringify(`${entityLabel}列表`)}
-        columns={columns}
+        columns={allColumns}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
-        actions={actions}
+        actions={allActions}
         page={snapshot.page}
         pageSize={snapshot.pageSize}
+        pageSizeOptions={${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS}
         total={snapshot.result.total}
         status={snapshot.status}
         error={snapshot.error}
         emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+        rowClickable
+        conflictKeys={snapshot.conflictIds}
+        savingKeys={snapshot.savingIds}
+        selectable
+        selectedKeys={selectedKeys}
+        batchActions={batchActions}
+        sorts={snapshot.sort}
+        hiddenColumns={hiddenColumns}
+        columnOrder={columnOrder}
+        columnWidths={columnWidths}
+        columnHint={columnHint}
+        onSortChange={(key, additive) => store.setSort(key as ${entity}SortKey, additive)}
+        onColumnToggle={toggleColumn}
+        onColumnMove={moveColumn}
+        onColumnResize={resizeColumn}
+        onColumnReset={resetColumnView}
+        onSelectionChange={(keys) => setSelectedKeys(keys)}
+        onBatchAction={onBatchAction}
+        onRowClick={(row) => navigate('/${n.fileBase}/' + row.id + backTo('/${n.fileBase}'))}
         onFilterChange={onFilter}
-        onFilterReset={() => store.reset()}
+        onFilterReset={onFilterReset}
         onPageChange={(page) => store.setPage(page)}
+        onPageSizeChange={(size) => store.setPageSize(size)}
         onRetry={() => void store.refresh()}
         onAction={onAction}
         toolbar={
-          canWrite ? (
-            <Button theme="primary" onClick={openCreate}>
-              新建${entityLabel}
+          <>
+            {canWrite ? (
+              <Button theme="primary" onClick={openCreate}>
+                新建${entityLabel}
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={exportCsv}>
+              导出 CSV
             </Button>
-          ) : null
+            {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
+            <SavedViews
+              views={views}
+              activeId={activeView?.id ?? ''}
+              defaultName={defaultViewName}
+              hint={viewHint}
+              onApply={applyView}
+              onSave={saveView}
+              onRename={renameView}
+              onMove={moveView}
+              onRemove={removeView}
+            />
+          </>
         }
       />
 
-      {dialogVisible ? (
-        <Dialog
-          visible
-          header={editingId === '' ? '新建${entityLabel}' : \`编辑${entityLabel} · \${editingId}\`}
-          footer={false}
-          width="520px"
-          onClose={closeDialog}
-        >
-          <FormSection
-            fields={formFields}
-            hint=${JSON.stringify(hintText)}
-            error={saveError}
-            submitting={saving}
-            onChange={onFieldChange}
-            onSubmit={save}
-            onCancel={closeDialog}
-          />
-        </Dialog>
-      ) : null}
+      <${entity}FormDialog
+        visible={dialogVisible}
+        item={editing}
+        names={dialogNames}
+        relationOptions={relationOptions}${searchableRelations(fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}${cascadeRelations(fields).length > 0 ? '\n        relationCascades={relationCascades}' : ''}
+        submitting={saving}
+        error={saveError}
+        fieldErrors={snapshot.fieldErrors}
+        secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
+        hint=${JSON.stringify(hintText)}
+        onSubmit={save}
+        onSecondary={saveAnyway}
+        onCancel={closeDialog}
+      />
+
+      <Dialog
+        visible={batchVisible}
+        header=${JSON.stringify(`批量改${statusFieldMeta.label}`)}
+        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        onConfirm={applyBatchStatus}
+        onClose={() => setBatchVisible(false)}
+      >
+        <p className="tds-hint">
+          选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。
+        </p>
+        <TagPicker
+          label=${JSON.stringify(statusFieldMeta.label)}
+          options={batchChoices}
+          selected={batchValue}
+          text={(value) => ${enumLabelFn(n, statusFieldMeta)}(value as ${enumTypeName(n, statusFieldMeta)})}
+          error={batchError}
+          inline
+          onPick={setBatchValue}
+        />
+      </Dialog>
     </>
   );
 }
 `;
 }
 
-/* ------------------------------- 路由 / 导出 ------------------------------- */
+/* -------------------------------- 详情页 -------------------------------- */
 
-async function patchByMarker(file, marker, snippet) {
+/** 详情页里一行怎么取值：数字带千分位、枚举取文案、关联取名称、备注占整行 */
+function detailFieldEntries(n, receiver, authExpr) {
+  const { fields, statusField } = n;
+  const rows = [{ key: 'id', label: '编号', value: `${receiver}.id` }];
+  for (const field of fields) {
+    const entry = { key: field.key, label: field.label };
+    if (field.type === 'number') entry.value = `${receiver}.${field.key}.toLocaleString('zh-CN')`;
+    else if (field.type === 'relation') entry.value = `${field.key}Label(${receiver}.${field.key})`;
+    else if (field.type === 'enum')
+      entry.value = `${enumLabelFn(n, field)}(${receiver}.${field.key})`;
+    else entry.value = `${receiver}.${field.key}`;
+    // 读权限：没权限的人看到的是「无权查看」，不是空白，也不是把原值摆在那儿
+    if (field.access?.read && authExpr) {
+      entry.value = `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${entry.value} : '无权查看')`;
+    }
+    if (field.type === 'textarea') entry.wide = true;
+    if (field.type === 'enum' && field.key === statusField) {
+      const tag = `{ text: ${enumLabelFn(n, field)}(${receiver}.${field.key}), theme: ${lowerFirst(n.entity)}${cap(field.key)}Theme(${receiver}.${field.key}) }`;
+      entry.tag = field.access?.read
+        ? `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${tag} : undefined)`
+        : tag;
+    }
+    rows.push(entry);
+  }
+  rows.push({ key: 'updatedAt', label: '更新时间', value: `${receiver}.updatedAt` });
+  return rows;
+}
+
+function detailFieldLiteral(row, indent = '    ') {
+  const bits = [`key: ${q(row.key)}`, `label: ${q(row.label)}`, `value: ${row.value}`];
+  if (row.tag) bits.push(`tag: ${row.tag}`);
+  if (row.wide) bits.push('wide: true');
+  return `${indent}{ ${bits.join(', ')} },`;
+}
+
+function vueDetailSource(n) {
+  const { entity, entityLabel } = n;
+  const relations = n.groups.relationFields;
+  const enumFields = n.groups.enumFields;
+  const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  // 关联字段或字段级读权限都要 allows + 登录态：两处都不需要时才只引 safeBackTarget
+  const gatedReads = n.fields.filter((field) => field.access?.read);
+  const authNeeded = relations.length > 0 || gatedReads.length > 0;
+  const authImportLine = authNeeded
+    ? "import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\n";
+  // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
+  const authHook =
+    relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
+  const relationImports = relationImportLines(relations, n.fields);
+  const relationState = relations
+    .map(
+      (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
+${relationLabelLines(field, `${field.key}Options.value`)}`,
+    )
+    .join('\n\n');
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const assigns = group.fields
+        .map(
+          (field) =>
+            `${field.key}Options.value = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));`,
+        )
+        .join('\n    ');
+      return `  if (allows(auth.value, ${group.related.readPermission})) {
+    const page = await ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 });
+    ${assigns}
+  }`;
+    })
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+// 关联字段的名称：与列表页同一套降级策略，没有读权限就显示编号
+${relationState}
+
+const auth = useAuth();
+onMounted(async () => {
+${relationLoad}
+});
+
+// 弹层里的下拉：详情页也要给候选项，否则编辑时只有编号、没有可选项
+const relationOptions = computed<Record<string, FormSelectOption[]>>(() => ({
+${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\n')}
+}));
+`
+      : '';
+  const relationSearchBlock = vueRelationSearchBlock(n.fields);
+  // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
+  const relationDialogProps =
+    relations.length > 0
+      ? `\n    :relation-options="relationOptions"${searchableRelations(n.fields).length > 0 ? '\n    :relation-searches="relationSearches"' : ''}${cascadeRelations(n.fields).length > 0 ? '\n    :relation-cascades="relationCascades"' : ''}`
+      : '';
+
+  const relationCascadeBlock = vueRelationCascadeBlock(n.fields);
+
+  return `<script lang="ts" setup>
+import { DetailPage } from '@tdesignui/ui-kit/vue';
+import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
+import type {
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
+} from '@tdesignui/ui-kit/contract';
+import {
+  DEFAULT_${entity.toUpperCase()}_FILTER,
+  fetch${entity}s,
+  get${entity},
+  update${entity},
+  type ${entity}Input,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${statusTheme},
+${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+} from '@tdesignui/demo-domain';
+${authImportLine}import { useRoute, useRouter } from 'vue-router';
+
+// 详情按路由参数取一条：配了后端走 GET /${n.fileBase}/:id，没配就从样例里找
+const route = useRoute();
+const router = useRouter();
+const item = ref<${entity}Item | null>(null);
+const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
+const error = ref('');
+
+async function load() {
+  status.value = 'loading';
+  error.value = '';
+  try {
+    item.value = await get${entity}(String(route.params.id ?? ''));
+    status.value = item.value ? 'ready' : 'missing';
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '加载失败';
+    status.value = 'error';
+  }
+}
+
+onMounted(load);
+${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
+    gatedReads.length > 0
+      ? `// 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
+// 旧的 item 里没有这个键，光把列放开只会显示空白
+watch(
+  () => auth.value.user?.permissions.join('|') ?? '',
+  () => void load(),
+);
+`
+      : ''
+  }const fields = computed<DetailField[]>(() => {
+  const data = item.value;
+  if (!data) return [];
+  return [
+${detailFieldEntries(n, 'data', n.fields.some((field) => field.access?.read) ? 'auth.value' : '')
+  .map((row) => detailFieldLiteral(row))
+  .join('\n')}
+  ];
+});
+
+/*
+ * 手写层扩展点：追加字段排在生成字段之后，只读展示。
+ */
+const props = defineProps<{ extraFields?: DetailField[] }>();
+const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
+
+// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
+function back() {
+  void router.push(safeBackTarget(route.query.from, '/${n.fileBase}'));
+}
+
+/*
+ * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。
+ * 保存成功就重新拉这一条，页面上看到的是服务端回来的值，不是本地草稿。
+ */
+const dialogVisible = ref(false);
+const saving = ref(false);
+const saveError = ref('');
+// 服务端 422 的字段级错误：详情页没有列表 store，自己留一份给弹层
+const saveFieldErrors = ref<Record<string, string>>({});
+// 撞过 409 的那份草稿：弹层刷新成服务端的值之后，覆盖保存仍然用这一份
+const pendingInput = ref<${entity}Input | null>(null);
+// 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
+const editBase = ref<${entity}Item | null>(null);
+const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+// 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
+const dialogNames = ref<readonly string[]>([]);
+
+async function openEdit() {
+  saveError.value = '';
+  saveFieldErrors.value = {};
+  pendingInput.value = null;
+  editBase.value = item.value;
+  dialogVisible.value = true;
+  const current = item.value;
+  try {
+    const page = await fetch${entity}s({
+      ...DEFAULT_${entity.toUpperCase()}_FILTER,
+      page: 1,
+      pageSize: 200,
+    });
+    dialogNames.value = page.rows
+      .filter((row) => row.id !== current?.id)
+      .map((row) => row.${n.nameField});
+  } catch {
+    // 拉不到名单就不拦重名：宁可放过，也别让人连编辑都打不开
+    dialogNames.value = [];
+  }
+}
+
+function closeDialog() {
+  dialogVisible.value = false;
+  saveError.value = '';
+  saveFieldErrors.value = {};
+  pendingInput.value = null;
+}
+
+async function save(input: ${entity}Input, force = false) {
+  const current = item.value;
+  if (!current || saving.value) return;
+  saving.value = true;
+  saveError.value = '';
+  saveFieldErrors.value = {};
+  try {
+    // force 时不要版本号：这是人已经看过冲突、明确要覆盖对方的改动
+    const updated = await update${entity}(
+      current.id,
+      input,
+      force ? undefined : current.updatedAt,
+      force,
+    );
+    if (!updated) {
+      saveError.value = '保存失败，请稍后重试';
+      return;
+    }
+    closeDialog();
+    await load();
+  } catch (err) {
+    // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
+    if (isHttpError(err) && err.status === 409 && !force) {
+      pendingInput.value = input;
+      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      await load();
+      return;
+    }
+    // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上
+    saveFieldErrors.value = isHttpError(err) && err.status === 422 ? readFieldErrors(err.body) : {};
+    // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
+    saveError.value =
+      Object.keys(saveFieldErrors.value).length > 0
+        ? ''
+        : err instanceof Error
+          ? err.message
+          : '保存失败，请稍后重试';
+  } finally {
+    saving.value = false;
+  }
+}
+
+// 「仍然保存我的」：用的是撞冲突时的草稿，不是刷新后弹层里看到的那份
+function saveAnyway(input: ${entity}Input) {
+  void save(pendingInput.value ?? input, true);
+}
+</script>
+
+<template>
+  <DetailPage
+    title=${JSON.stringify(`${entityLabel}详情`)}
+    subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
+    back-label="返回列表"
+    action-label="编辑${entityLabel}"
+    :fields="allFields"
+    :status="status"
+    :error="error"
+    @back="back"
+    @action="openEdit"
+  />
+
+  <${entity}FormDialog
+    :visible="dialogVisible"
+    :item="editBase"
+    :names="dialogNames"${relationDialogProps}
+    :submitting="saving"
+    :error="saveError"
+    :field-errors="saveFieldErrors"
+    :secondary="forceAction"
+    hint="保存后会重新读取这一条"
+    @submit="save"
+    @secondary="saveAnyway"
+    @cancel="closeDialog"
+  />
+</template>
+`;
+}
+
+/** 弹层里的字段声明：草稿、错误、关联候选项三项由调用方给表达式，两端共用同一份映射规则 */
+function dialogFieldLiterals(
+  n,
+  { draft, shown, relationOptions, relationCascades, relationSearches, authExpr },
+) {
+  return n.fields
+    .map((field) => {
+      // 字段级写权限：有权限才给改，没权限控件禁用、值原样带回（后端仍会拦）
+      const accessLine = field.access?.write
+        ? `\n    readonly: !allows(${authExpr}, ${q(field.access.write)}),`
+        : '';
+      if (field.type === 'relation') {
+        // 声明了 search 的关联字段：把页面给的搜索函数透进去，组件按关键字去问
+        const searchLine = field.search ? `\n    search: ${relationSearches}.${field.key},` : '';
+        // 多选：组件把值当逗号分隔的编号串拆开，一次能挂多个
+        const multipleLine = field.multiple ? '\n    multiple: true,' : '';
+        // 级联：候选优先用按主字段重算出来的那份，还没算完才退回页面给的初始候选
+        const optionsLine = field.dependsOn
+          ? `\n    options: ${relationCascades}.${field.key} ?? ${relationOptions}.${field.key} ?? [],`
+          : `\n    options: ${relationOptions}.${field.key} ?? [],`;
+        return `  {
+    key: ${q(field.key)},
+    type: 'select',
+    label: ${q(field.label)},
+    value: ${draft}.${field.key},${optionsLine}${searchLine}${multipleLine}
+    placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
+    hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},${accessLine}
+    error: ${shown}.${field.key},
+  },`;
+      }
+      if (field.type !== 'enum') {
+        const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
+        return `  {
+    key: ${q(field.key)},
+    type: 'input',
+${inputType}
+    label: ${q(field.label)},
+    value: ${draft}.${field.key},
+    placeholder: ${q(field.placeholder ?? '')},
+    hint: ${q(field.hint ?? '')},${accessLine}
+    error: ${shown}.${field.key},
+  },`;
+      }
+      return `  {
+    key: ${q(field.key)},
+    type: 'tags',
+    label: ${q(field.label)},
+    options: ${enumConstName(n, field)}.map((option) => option.value),
+    value: ${draft}.${field.key},
+    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),${accessLine}
+    error: ${shown}.${field.key},
+  },`;
+    })
+    .join('\n');
+}
+
+/** 跨实体规则：弹层要先取回关联记录上那几列，才能判「客户是不是战略客户」这类条件 */
+function ruleRelationTable(n) {
+  return (n.ruleRelations ?? [])
+    .map(
+      (item) =>
+        `  { key: ${q(item.key)}, multiple: ${Boolean(item.multiple)}, get: ${item.getFn}, fields: [${item.fields
+          .map((field) => q(field))
+          .join(', ')}] },`,
+    )
+    .join('\n');
+}
+
+/** 弹层要多引的领域导出：取一条的函数 + 关联字段的类型 */
+function ruleRelationImports(n) {
+  const list = n.ruleRelations ?? [];
+  if (list.length === 0) return '';
+  return `${[...new Set(list.map((item) => item.getFn))].map((name) => `${name},`).join('\n  ')}
+  type ${n.entity}RelatedFacts,`;
+}
+
+function vueRuleFactsBlock(n) {
+  const { entity } = n;
+  if (!n.ruleRelations?.length) return '';
+  return `
+// 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
+// 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
+const RULE_RELATIONS = [
+${ruleRelationTable(n)}
+] as const;
+const ruleFactsCache = new Map<string, Record<string, string>>();
+let ruleFactsSeq = 0;
+
+// 取一条记录上规则要看的那几列；失败就返回 undefined，调用方跳过这条规则（宁可漏报不误报）
+async function loadRuleRecord(
+  key: string,
+  id: string,
+  get: (id: string) => Promise<unknown>,
+  fields: readonly string[],
+): Promise<Record<string, string> | undefined> {
+  const cacheKey = key + ':' + id;
+  const cached = ruleFactsCache.get(cacheKey);
+  if (cached) return cached;
+  try {
+    const row = await get(id);
+    if (!row) return undefined;
+    const source = row as unknown as Record<string, unknown>;
+    const entry: Record<string, string> = {};
+    for (const field of fields) entry[field] = String(source[field] ?? '');
+    ruleFactsCache.set(cacheKey, entry);
+    return entry;
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveRuleFacts(value: ${entity}Draft): Promise<${entity}RelatedFacts> {
+  const facts: ${entity}RelatedFacts = {};
+  for (const relation of RULE_RELATIONS) {
+    const raw = String(value[relation.key] ?? '').trim();
+    if (raw === '') continue;
+    // 单选就是那一份；多选是逗号分隔的编号串，逐个取回来拼成「编号 → 那几列」
+    const ids = relation.multiple
+      ? raw.split(',').map((id) => id.trim()).filter((id) => id !== '')
+      : [raw];
+    const selected: Record<string, Record<string, string>> = {};
+    for (const id of ids) {
+      const entry = await loadRuleRecord(relation.key, id, relation.get, relation.fields);
+      if (entry) selected[id] = entry;
+    }
+    if (Object.keys(selected).length === 0) continue;
+    facts[relation.key] = selected;
+  }
+  return facts;
+}
+
+// 试过保存之后每次改动都重算：先取关联记录，再跑校验
+async function revalidate() {
+  const mine = ++ruleFactsSeq;
+  const facts = await resolveRuleFacts(draft.value);
+  if (mine !== ruleFactsSeq) return;
+  errors.value = validate${entity}Draft(draft.value, props.names, facts);
+}
+`;
+}
+
+function reactRuleFactsBlock(n) {
+  const { entity } = n;
+  if (!n.ruleRelations?.length) return '';
+  return `
+  // 跨实体规则：条件要看关联记录上的那几列。选中记录变了就取回来（按 id 缓存，不重复请求）；
+  // 取不到（没读权限 / 接口挂了）这条规则本地不判——服务端仍会拦，422 会回填到字段上。
+  const RULE_RELATIONS = [
+${ruleRelationTable(n)}
+  ] as const;
+  const ruleFactsCache = useRef(new Map<string, Record<string, string>>());
+  const ruleFactsSeq = useRef(0);
+
+  // 取一条记录上规则要看的那几列；失败就返回 undefined，调用方跳过这条规则（宁可漏报不误报）
+  const loadRuleRecord = async (
+    key: string,
+    id: string,
+    get: (id: string) => Promise<unknown>,
+    fields: readonly string[],
+  ): Promise<Record<string, string> | undefined> => {
+    const cacheKey = key + ':' + id;
+    const cached = ruleFactsCache.current.get(cacheKey);
+    if (cached) return cached;
+    try {
+      const row = await get(id);
+      if (!row) return undefined;
+      const source = row as unknown as Record<string, unknown>;
+      const entry: Record<string, string> = {};
+      for (const field of fields) entry[field] = String(source[field] ?? '');
+      ruleFactsCache.current.set(cacheKey, entry);
+      return entry;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const resolveRuleFacts = async (value: ${entity}Draft): Promise<${entity}RelatedFacts> => {
+    const facts: ${entity}RelatedFacts = {};
+    for (const relation of RULE_RELATIONS) {
+      const raw = String(value[relation.key] ?? '').trim();
+      if (raw === '') continue;
+      // 单选就是那一份；多选是逗号分隔的编号串，逐个取回来拼成「编号 → 那几列」
+      const ids = relation.multiple
+        ? raw.split(',').map((id) => id.trim()).filter((id) => id !== '')
+        : [raw];
+      const selected: Record<string, Record<string, string>> = {};
+      for (const id of ids) {
+        const entry = await loadRuleRecord(relation.key, id, relation.get, relation.fields);
+        if (entry) selected[id] = entry;
+      }
+      if (Object.keys(selected).length === 0) continue;
+      facts[relation.key] = selected;
+    }
+    return facts;
+  };
+
+  // 试过保存之后每次改动都重算：先取关联记录，再跑校验（慢的那次别覆盖新的）
+  const revalidate = async (next: ${entity}Draft) => {
+    const mine = ++ruleFactsSeq.current;
+    const facts = await resolveRuleFacts(next);
+    if (mine !== ruleFactsSeq.current) return;
+    setErrors(validate${entity}Draft(next, names, facts));
+  };
+`;
+}
+
+function vueFormDialogSource(n) {
+  const { entity, entityLabel } = n;
+  const enumFields = n.groups.enumFields;
+  // 有跨实体规则时弹层要先取关联记录，校验也变成异步（取回来再判）
+  const ruleImports = ruleRelationImports(n);
+  const hasRuleFacts = (n.ruleRelations ?? []).length > 0;
+  // 只有真声明了字段级写权限才引权限工具与登录态，否则生成物里就是一堆没用到的 import
+  const gated = n.fields.filter((field) => field.access?.write);
+  const authImport = gated.length
+    ? `import { allows } from '@tdesignui/shared';
+import { useAuth } from '../../useAuth';
+`
+    : '';
+  const authHook = gated.length ? `const auth = useAuth();\n` : '';
+  // 没有关联字段也要给 relationOptions 留位：页面统一传，弹层不用分支
+  const relationProp = `    /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+    relationOptions?: Record<string, readonly FormSelectOption[]>;
+`;
+  // 声明了 search 的关联字段才会多一个 prop：弹层不自己发请求，搜索函数也由页面给
+  const searchProp =
+    searchableRelations(n.fields).length > 0
+      ? `    /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
+    relationSearches?: Record<string, FormSelectSearch>;
+`
+      : '';
+  const searchDefault =
+    searchableRelations(n.fields).length > 0 ? '    relationSearches: () => ({}),\n' : '';
+  const searchType = searchableRelations(n.fields).length > 0 ? ', FormSelectSearch' : '';
+  // 级联：弹层拿「页面按权限给的 load」自己重算候选，并在主字段变了之后清掉失效的选中项
+  const cascaded = cascadeRelations(n.fields);
+  const cascadeProp =
+    cascaded.length > 0
+      ? `    /** 级联候选：页面按读权限给，弹层按依赖字段的值重算 */
+    relationCascades?: Record<string, FormSelectCascade>;
+`
+      : '';
+  const cascadeDefault = cascaded.length > 0 ? '    relationCascades: () => ({}),\n' : '';
+  const cascadeType = cascaded.length > 0 ? ', FormSelectCascade' : '';
+  const dependsOnKeys = [...new Set(cascaded.map((field) => field.dependsOn.field))];
+  const cascadeTable = cascaded
+    .map((field) => `  { key: ${q(field.key)}, multiple: ${Boolean(field.multiple)} },`)
+    .join('\n');
+  const cascadeBlock =
+    cascaded.length > 0
+      ? `
+// 级联候选：主字段变了就重新问一遍；之前选中、但已经不在候选里的编号要清掉，
+// 否则会把「这家客户已经不适用」的旧值原样存回去
+const cascadeOptions = ref<Record<string, readonly FormSelectOption[]>>({});
+const CASCADED_FIELDS = [
+${cascadeTable}
+] as const;
+let cascadeSeq = 0;
+watch(
+  () => [${dependsOnKeys.map((key) => `draft.value.${key}`).join(', ')}] as const,
+  async () => {
+    const mine = ++cascadeSeq;
+    for (const item of CASCADED_FIELDS) {
+      const cascade = props.relationCascades[item.key];
+      if (!cascade) continue;
+      const parent = String(draft.value[cascade.dependsOn as keyof ${entity}Draft] ?? '');
+      try {
+        const next = await cascade.load(parent);
+        // 慢了半拍的旧请求别覆盖新结果
+        if (mine !== cascadeSeq) return;
+        cascadeOptions.value = { ...cascadeOptions.value, [item.key]: next };
+        const raw = draft.value[item.key];
+        const kept = item.multiple
+          ? raw
+              .split(',')
+              .map((id) => id.trim())
+              .filter((id) => id !== '' && next.some((option) => option.value === id))
+              .join(',')
+          : next.some((option) => option.value === raw)
+            ? raw
+            : '';
+        if (kept !== raw) draft.value = { ...draft.value, [item.key]: kept };
+      } catch {
+        // 取不到就留着上一份候选，别让字段突然空掉
+        continue;
+      }
+    }
+  },
+  { immediate: true },
+);
+`
+      : '';
+  return `<script lang="ts" setup>
+import { Dialog } from 'tdesign-vue-next';
+import { FormSection } from '@tdesignui/ui-kit/vue';
+import type { FormField, FormSecondaryAction, FormSelectOption${searchType}${cascadeType} } from '@tdesignui/ui-kit/contract';
+import {
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  createEmpty${entity}Draft,
+  is${entity}DraftValid,
+  to${entity}Draft,
+  to${entity}Input,
+  validate${entity}Draft,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},${ruleImports ? `\n  ${ruleImports}` : ''}
+  type ${entity}Draft,
+  type ${entity}DraftErrors,
+  type ${entity}Input,
+  type ${entity}Item,
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+} from '@tdesignui/demo-domain';
+${authImport}
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ * 字段级写权限在这里判：没权限的字段照常显示，但控件禁用。
+ */
+${authHook}
+const props = withDefaults(
+  defineProps<{
+    visible: boolean;
+    /** 传了就按编辑回填，不传 / null 是新建 */
+    item?: ${entity}Item | null;
+    /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+    names?: readonly string[];
+${relationProp}${searchProp}${cascadeProp}    submitting?: boolean;
+    error?: string;
+    hint?: string;
+    /** 服务端 422 的字段级错误：标在对应输入框上，改动那个字段就撤掉 */
+    fieldErrors?: Record<string, string>;
+    /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
+    secondary?: FormSecondaryAction;
+  }>(),
+  {
+    item: null,
+    names: () => [],
+    relationOptions: () => ({}),
+${searchDefault}${cascadeDefault}    submitting: false,
+    error: '',
+    hint: '',
+    fieldErrors: () => ({}),
+    secondary: undefined,
+  },
+);
+
+const emit = defineEmits<{
+  submit: [input: ${entity}Input];
+  cancel: [];
+  secondary: [input: ${entity}Input];
+}>();
+
+const draft = ref<${entity}Draft>(createEmpty${entity}Draft());
+const errors = ref<${entity}DraftErrors>({});
+// 服务端说「这个字段不合格」的那几条：改哪个字段就把哪个撤掉，不用等下一次保存
+const dismissedServerErrors = ref<Set<string>>(new Set());
+const serverErrors = computed<Record<string, string>>(() =>
+  Object.fromEntries(
+    Object.entries(props.fieldErrors ?? {}).filter(([key]) => !dismissedServerErrors.value.has(key)),
+  ),
+);
+// 没点过保存之前不标红：一打开就满屏错误很吓人
+const attempted = ref(false);
+const shown = computed(() => (attempted.value ? { ...serverErrors.value, ...errors.value } : {}));
+
+// 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+watch(
+  () => [props.visible, props.item] as const,
+  () => {
+    if (!props.visible) return;
+    draft.value = props.item ? to${entity}Draft(props.item) : createEmpty${entity}Draft();
+    errors.value = {};
+    dismissedServerErrors.value = new Set();
+    attempted.value = false;
+  },
+  { immediate: true },
+);
+${cascadeBlock}${vueRuleFactsBlock(n)}
+const headerText = computed(() =>
+  props.item ? '编辑${entityLabel} · ' + props.item.id : '新建${entityLabel}',
+);
+
+const formFields = computed<FormField[]>(() => [
+${dialogFieldLiterals(n, {
+  draft: 'draft.value',
+  shown: 'shown.value',
+  relationOptions: 'props.relationOptions',
+  relationCascades: 'cascadeOptions.value',
+  relationSearches: 'props.relationSearches',
+  authExpr: 'auth.value',
+})}
+]);
+
+function onFieldChange(key: string, value: string) {
+  draft.value = { ...draft.value, [key]: value } as ${entity}Draft;
+  // 这个字段改了，服务端上一条针对它的意见就作废
+  if (!dismissedServerErrors.value.has(key)) {
+    dismissedServerErrors.value = new Set([...dismissedServerErrors.value, key]);
+  }
+  if (attempted.value)
+    ${hasRuleFacts ? 'void revalidate();' : `errors.value = validate${entity}Draft(draft.value, props.names);`}
+}
+
+${hasRuleFacts ? 'async function submit() {' : 'function submit() {'}
+  attempted.value = true;
+  // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
+  dismissedServerErrors.value = new Set();
+  ${
+    hasRuleFacts
+      ? `const facts = await resolveRuleFacts(draft.value);
+  errors.value = validate${entity}Draft(draft.value, props.names, facts);`
+      : `errors.value = validate${entity}Draft(draft.value, props.names);`
+  }
+  if (!is${entity}DraftValid(errors.value)) return;
+  emit('submit', to${entity}Input(draft.value));
+}
+
+// 备用动作与保存走同一套校验：草稿不合法就别往服务端送
+${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondary() {'}
+  attempted.value = true;
+  dismissedServerErrors.value = new Set();
+  ${
+    hasRuleFacts
+      ? `const facts = await resolveRuleFacts(draft.value);
+  errors.value = validate${entity}Draft(draft.value, props.names, facts);`
+      : `errors.value = validate${entity}Draft(draft.value, props.names);`
+  }
+  if (!is${entity}DraftValid(errors.value)) return;
+  emit('secondary', to${entity}Input(draft.value));
+}
+</script>
+
+<template>
+  <Dialog
+    v-if="props.visible"
+    visible
+    :header="headerText"
+    :footer="false"
+    width="520px"
+    @close="emit('cancel')"
+  >
+    <FormSection
+      :fields="formFields"
+      :error="props.error"
+      :submitting="props.submitting"
+      :hint="props.hint"
+      :secondary="props.secondary"
+      @change="onFieldChange"
+      @submit="submit"
+      @secondary="submitSecondary"
+      @cancel="emit('cancel')"
+    />
+  </Dialog>
+</template>
+`;
+}
+
+function reactFormDialogSource(n) {
+  const { entity, entityLabel } = n;
+  const relations = n.groups.relationFields;
+  const enumFields = n.groups.enumFields;
+  // 有跨实体规则时弹层要先取关联记录，校验也变成异步（取回来再判）
+  const ruleImports = ruleRelationImports(n);
+  const hasRuleFacts = (n.ruleRelations ?? []).length > 0;
+  // 没有关联字段就别解构 relationOptions：用不到的变量 lint 会报
+  const relationDestructure = relations.length > 0 ? '  relationOptions = {},\n' : '';
+  // 只有真声明了字段级写权限才引权限工具与登录态
+  const gated = n.fields.filter((field) => field.access?.write);
+  const authImport = gated.length
+    ? `import { allows } from '@tdesignui/shared';
+import { useAuth } from '../../useAuth';
+`
+    : '';
+  const authHook = gated.length ? `  const auth = useAuth();\n` : '';
+  // 声明了 search 的关联字段才会多一个 prop：搜索函数由页面给（权限也在那边判）
+  const hasSearch = searchableRelations(n.fields).length > 0;
+  const searchProp = hasSearch
+    ? `  /** 关联字段的远程搜索：页面按读权限给，没给就退回静态下拉 */
+  relationSearches?: Record<string, FormSelectSearch>;
+`
+    : '';
+  const searchDestructure = hasSearch ? '  relationSearches = {},\n' : '';
+  const searchType = hasSearch ? ', FormSelectSearch' : '';
+  // 级联：弹层拿「页面按权限给的 load」自己重算候选，并在主字段变了之后清掉失效的选中项
+  const cascaded = cascadeRelations(n.fields);
+  const cascadeDestructure = cascaded.length > 0 ? '  relationCascades = {},\n' : '';
+  const cascadeProp =
+    cascaded.length > 0
+      ? `  /** 级联候选：页面按读权限给，弹层按依赖字段的值重算 */
+  relationCascades?: Record<string, FormSelectCascade>;
+`
+      : '';
+  const cascadeType = cascaded.length > 0 ? ', FormSelectCascade' : '';
+  const dependsOnKeys = [...new Set(cascaded.map((field) => field.dependsOn.field))];
+  const cascadeTable = cascaded
+    .map((field) => `  { key: ${q(field.key)}, multiple: ${Boolean(field.multiple)} },`)
+    .join('\n');
+  // 常量放在组件外：放进组件里每次渲染都是新数组，exhaustive-deps 会一直报
+  const cascadeTableDecl =
+    cascaded.length > 0
+      ? `/** 声明了 dependsOn 的字段：主字段变了按这个清单重算候选 */\nconst CASCADED_FIELDS = [\n${cascadeTable}\n] as const;\n\n`
+      : '';
+  const cascadeBlock =
+    cascaded.length > 0
+      ? `  // 级联候选：主字段变了就重新问一遍；之前选中、但已经不在候选里的编号要清掉
+  const cascadeParent = draft.${dependsOnKeys[0]};
+  const cascadeSeq = useRef(0);
+  const [cascadeOptions, setCascadeOptions] = useState<
+    Record<string, readonly FormSelectOption[]>
+  >({});
+  useEffect(() => {
+    const mine = ++cascadeSeq.current;
+    void (async () => {
+      for (const item of CASCADED_FIELDS) {
+        const cascade = relationCascades[item.key];
+        if (!cascade) continue;
+        const parent = String(cascadeParent ?? '');
+        try {
+          const next = await cascade.load(parent);
+          // 慢了半拍的旧请求别覆盖新结果
+          if (mine !== cascadeSeq.current) return;
+          setCascadeOptions((current) => ({ ...current, [item.key]: next }));
+          setDraft((current) => {
+            const raw = current[item.key];
+            const kept = item.multiple
+              ? raw
+                  .split(',')
+                  .map((id) => id.trim())
+                  .filter((id) => id !== '' && next.some((option) => option.value === id))
+                  .join(',')
+              : next.some((option) => option.value === raw)
+                ? raw
+                : '';
+            return kept === raw ? current : { ...current, [item.key]: kept };
+          });
+        } catch {
+          // 取不到就留着上一份候选，别让字段突然空掉
+          continue;
+        }
+      }
+    })();
+  }, [relationCascades, cascadeParent]);
+
+`
+      : '';
+  // useRef 只给级联的请求序号 / 跨实体规则缓存用；都没用上就别引，不然 lint 报未使用
+  const reactImports = [
+    'useEffect',
+    'useState',
+    cascaded.length > 0 || hasRuleFacts ? 'useRef' : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return `import { ${reactImports} } from 'react';
+import { Dialog } from 'tdesign-react';
+import { FormSection } from '@tdesignui/ui-kit/react';
+import type { FormField, FormSecondaryAction, FormSelectOption${searchType}${cascadeType} } from '@tdesignui/ui-kit/contract';
+import {
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  createEmpty${entity}Draft,
+  is${entity}DraftValid,
+  to${entity}Draft,
+  to${entity}Input,
+  validate${entity}Draft,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},${ruleImports ? `\n  ${ruleImports}` : ''}
+  type ${entity}Draft,
+  type ${entity}DraftErrors,
+  type ${entity}Input,
+  type ${entity}Item,
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+} from '@tdesignui/demo-domain';
+${authImport}${cascadeTableDecl}
+export interface ${entity}FormDialogProps {
+  visible: boolean;
+  /** 传了就按编辑回填，不传 / null 是新建 */
+  item?: ${entity}Item | null;
+  /** 重名检查已占用的名称：编辑时调用方要排除自己 */
+  names?: readonly string[];
+  /** 关联字段候选项：由页面按读权限加载后传进来，弹层不自己发请求 */
+  relationOptions?: Record<string, readonly FormSelectOption[]>;
+${searchProp}${cascadeProp}  submitting?: boolean;
+  error?: string;
+  hint?: string;
+  /** 服务端 422 的字段级错误：标在对应输入框上，改动那个字段就撤掉 */
+  fieldErrors?: Record<string, string>;
+  /** 备用动作（如 409 后「仍然保存我的」）：页面给不给决定渲不渲染 */
+  secondary?: FormSecondaryAction;
+  onSubmit: (input: ${entity}Input) => void;
+  onCancel: () => void;
+  onSecondary?: (input: ${entity}Input) => void;
+}
+
+/*
+ * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
+ * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
+ */
+export function ${entity}FormDialog({
+  visible,
+  item = null,
+  names = [],
+${relationDestructure}${searchDestructure}${cascadeDestructure}  submitting = false,
+  error = '',
+  hint = '',
+  fieldErrors = {},
+  secondary,
+  onSubmit,
+  onCancel,
+  onSecondary,
+}: ${entity}FormDialogProps) {
+${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${entity}Draft);
+  const [errors, setErrors] = useState<${entity}DraftErrors>({});
+  const [attempted, setAttempted] = useState(false);
+  // 服务端 422 的字段级错误：改哪个字段就把哪个从「已撤掉」里划掉
+  const [dismissed, setDismissed] = useState<readonly string[]>([]);
+  const serverErrors = Object.fromEntries(
+    Object.entries(fieldErrors).filter(([key]) => !dismissed.includes(key)),
+  );
+  // 没点过保存之前不标红：一打开就满屏错误很吓人
+  const shown = attempted ? { ...serverErrors, ...errors } : {};
+
+  // 每次打开（或换成另一条）都重建草稿：上一次输了一半的内容不该带到别的记录上
+  useEffect(() => {
+    if (!visible) return;
+    // 打开瞬间对齐到入参：这是「属性 → 表单草稿」的同步，不是渲染派生
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft(item ? to${entity}Draft(item) : createEmpty${entity}Draft());
+    setErrors({});
+    setAttempted(false);
+    setDismissed([]);
+  }, [visible, item]);
+${cascadeBlock}${reactRuleFactsBlock(n)}
+  const formFields: FormField[] = [
+${dialogFieldLiterals(n, {
+  draft: 'draft',
+  shown: 'shown',
+  relationOptions: 'relationOptions',
+  relationCascades: 'cascadeOptions',
+  relationSearches: 'relationSearches',
+  authExpr: 'auth',
+})}
+  ];
+
+  const onFieldChange = (key: string, value: string) => {
+    const next = { ...draft, [key]: value } as ${entity}Draft;
+    setDraft(next);
+    // 这个字段改了，服务端上一条针对它的意见就作废
+    setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    if (attempted)
+      ${hasRuleFacts ? 'void revalidate(next);' : `setErrors(validate${entity}Draft(next, names));`}
+  };
+
+  ${hasRuleFacts ? 'const submit = async () => {' : 'const submit = () => {'}
+    setAttempted(true);
+    // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
+    setDismissed([]);
+    ${hasRuleFacts ? 'const facts = await resolveRuleFacts(draft);' : ''}
+    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''});
+    setErrors(nextErrors);
+    if (!is${entity}DraftValid(nextErrors)) return;
+    onSubmit(to${entity}Input(draft));
+  };
+
+  // 备用动作与保存走同一套校验：草稿不合法就别往服务端送
+  ${hasRuleFacts ? 'const submitSecondary = async () => {' : 'const submitSecondary = () => {'}
+    setAttempted(true);
+    setDismissed([]);
+    ${hasRuleFacts ? 'const facts = await resolveRuleFacts(draft);' : ''}
+    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''});
+    setErrors(nextErrors);
+    if (!is${entity}DraftValid(nextErrors)) return;
+    onSecondary?.(to${entity}Input(draft));
+  };
+
+  if (!visible) return null;
+
+  return (
+    <Dialog
+      visible
+      header={item ? '编辑${entityLabel} · ' + item.id : '新建${entityLabel}'}
+      footer={false}
+      width="520px"
+      onClose={onCancel}
+    >
+      <FormSection
+        fields={formFields}
+        error={error}
+        submitting={submitting}
+        hint={hint}
+        secondary={secondary}
+        onChange={onFieldChange}
+        onSubmit={submit}
+        onSecondary={submitSecondary}
+        onCancel={onCancel}
+      />
+    </Dialog>
+  );
+}
+`;
+}
+
+function reactDetailSource(n) {
+  const { entity, entityLabel } = n;
+  const relations = n.groups.relationFields;
+  const enumFields = n.groups.enumFields;
+  const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  const gatedReads = n.fields.filter((field) => field.access?.read);
+  const authNeeded = relations.length > 0 || gatedReads.length > 0;
+  const authImportLine = authNeeded
+    ? "import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
+    : "import { isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\n";
+  const authHook =
+    relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
+  const relationImports = relationImportLines(relations, n.fields);
+  const relationState = relations
+    .map(
+      (
+        field,
+      ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
+${relationLabelLines(field, `${field.key}Options`, '  ')}`,
+    )
+    .join('\n');
+  const relationPermission = relations
+    .map(
+      (field) =>
+        `  const canRead${cap(field.key)} = allows(auth, ${field.related.readPermission});`,
+    )
+    .join('\n');
+  const relationLoad = relationGroups(relations)
+    .map((group) => {
+      const guards = group.fields.map((field) => `canRead${cap(field.key)}`).join(' || ');
+      const assigns = group.fields
+        .map((field) => `if (canRead${cap(field.key)}) set${cap(field.key)}Options(options);`)
+        .join('\n        ');
+      return `    if (${guards}) {
+      void ${group.related.apiFn}({ ...${group.related.defaultFilter}, page: 1, pageSize: 100 }).then((page) => {
+        const options = page.rows.map((row) => ({ value: row.id, label: row.${group.related.nameField} }));
+        if (!alive) return;
+        ${assigns}
+      });
+    }`;
+    })
+    .join('\n');
+  const relationBlock =
+    relations.length > 0
+      ? `
+  // 关联字段的名称：与列表页同一套降级策略，没有读权限就显示编号
+  const auth = useAuth();
+${relationState}
+${relationPermission}
+  useEffect(() => {
+    let alive = true;
+${relationLoad}
+    return () => {
+      alive = false;
+    };
+  }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
+
+  // 弹层里的下拉：详情页也要给候选项，否则编辑时只有编号、没有可选项
+  const relationOptions: Record<string, FormSelectOption[]> = {
+${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
+  };
+`
+      : '';
+  const relationSearchBlock = reactRelationSearchBlock(n.fields);
+  const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
+  // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
+  const relationDialogProps =
+    relations.length > 0
+      ? `\n        relationOptions={relationOptions}${searchableRelations(n.fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}${cascadeRelations(n.fields).length > 0 ? '\n        relationCascades={relationCascades}' : ''}`
+      : '';
+
+  return `import { useEffect, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { DetailPage } from '@tdesignui/ui-kit/react';
+import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
+import type {
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
+  DetailStatus,
+} from '@tdesignui/ui-kit/contract';
+import {
+  DEFAULT_${entity.toUpperCase()}_FILTER,
+  fetch${entity}s,
+  get${entity},
+  update${entity},
+  type ${entity}Input,
+  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
+  ${statusTheme},
+${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+} from '@tdesignui/demo-domain';
+${authImportLine}/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
+export interface ${n.entity}DetailPageProps {
+  /** 手写层扩展点：追加到生成字段之后，只读展示 */
+  extraFields?: DetailField[];
+}
+
+export default function ${n.entity}DetailPage({
+  extraFields = [],
+}: ${n.entity}DetailPageProps) {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [item, setItem] = useState<${entity}Item | null>(null);
+  const [status, setStatus] = useState<DetailStatus>('loading');
+  const [error, setError] = useState('');
+  // 保存成功后加一，让下面的加载 effect 重新取这一条
+  const [reloadToken, setReloadToken] = useState(0);
+${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
+    gatedReads.length > 0
+      ? `  // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
+  const permissionSig = auth.user?.permissions.join('|') ?? '';
+`
+      : ''
+  }  useEffect(() => {
+    let alive = true;
+    void get${entity}(id)
+      .then((next) => {
+        if (!alive) return;
+        setItem(next);
+        setStatus(next ? 'ready' : 'missing');
+      })
+      .catch((err: unknown) => {
+        if (!alive) return;
+        setError(err instanceof Error ? err.message : '加载失败');
+        setStatus('error');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, reloadToken${gatedReads.length > 0 ? ', permissionSig' : ''}]);
+
+  /*
+   * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。
+   * 保存成功就重新取这一条，页面上看到的是服务端回来的值，不是本地草稿。
+   */
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // 服务端 422 的字段级错误：详情页没有列表 store，自己留一份给弹层
+  const [saveFieldErrors, setSaveFieldErrors] = useState<Record<string, string>>({});
+  // 撞过 409 的那份草稿：弹层刷新成服务端的值之后，覆盖保存仍然用这一份
+  const [pendingInput, setPendingInput] = useState<${entity}Input | null>(null);
+  // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
+  const [editBase, setEditBase] = useState<${entity}Item | null>(null);
+  // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
+  const [dialogNames, setDialogNames] = useState<readonly string[]>([]);
+
+  const closeDialog = () => {
+    setDialogVisible(false);
+    setSaveError('');
+    setSaveFieldErrors({});
+    setPendingInput(null);
+  };
+
+  const openEdit = () => {
+    setSaveError('');
+    setSaveFieldErrors({});
+    setPendingInput(null);
+    setEditBase(item);
+    setDialogVisible(true);
+    void fetch${entity}s({ ...DEFAULT_${entity.toUpperCase()}_FILTER, page: 1, pageSize: 200 })
+      .then((page) => {
+        setDialogNames(
+          page.rows.filter((row) => row.id !== item?.id).map((row) => row.${n.nameField}),
+        );
+      })
+      // 拉不到名单就不拦重名：宁可放过，也别让人连编辑都打不开
+      .catch(() => setDialogNames([]));
+  };
+
+  const save = async (input: ${entity}Input, force = false) => {
+    const current = item;
+    if (!current || saving) return;
+    setSaving(true);
+    setSaveError('');
+    setSaveFieldErrors({});
+    try {
+      // force 时不要版本号：这是人已经看过冲突、明确要覆盖对方的改动
+      const updated = await update${entity}(
+        current.id,
+        input,
+        force ? undefined : current.updatedAt,
+        force,
+      );
+      if (!updated) {
+        setSaveError('保存失败，请稍后重试');
+        return;
+      }
+      closeDialog();
+      setReloadToken((token) => token + 1);
+    } catch (err) {
+      // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
+      if (isHttpError(err) && err.status === 409 && !force) {
+        setPendingInput(input);
+        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setReloadToken((token) => token + 1);
+        return;
+      }
+      // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上
+      const fields = isHttpError(err) && err.status === 422 ? readFieldErrors(err.body) : {};
+      setSaveFieldErrors(fields);
+      // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
+      setSaveError(
+        Object.keys(fields).length > 0
+          ? ''
+          : err instanceof Error
+            ? err.message
+            : '保存失败，请稍后重试',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // 「仍然保存我的」：用的是撞冲突时的草稿，不是刷新后弹层里看到的那份
+  const saveAnyway = (input: ${entity}Input) => {
+    void save(pendingInput ?? input, true);
+  };
+
+  const fields: DetailField[] = item
+    ? [
+${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
+  .map((row) => detailFieldLiteral(row, '        '))
+  .join('\n')}
+      ]
+    : [];
+
+  // 手写层扩展：追加字段排在生成字段之后
+  const allFields = [...fields, ...extraFields];
+
+  return (
+    <>
+      <DetailPage
+        title=${JSON.stringify(`${entityLabel}详情`)}
+        subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
+        backLabel="返回列表"
+        actionLabel="编辑${entityLabel}"
+        fields={allFields}
+        status={status}
+        error={error}
+        onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/${n.fileBase}'))}
+        onAction={openEdit}
+      />
+
+      <${entity}FormDialog
+        visible={dialogVisible}
+        item={editBase}
+        names={dialogNames}${relationDialogProps}
+        submitting={saving}
+        error={saveError}
+        fieldErrors={saveFieldErrors}
+        secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
+        hint="保存后会重新读取这一条"
+        onSubmit={save}
+        onSecondary={saveAnyway}
+        onCancel={closeDialog}
+      />
+    </>
+  );
+}
+`;
+}
+
+async function patchByMarker(file, marker, snippet, once = null) {
   const text = await readFile(file, 'utf8');
-  if (text.includes(snippet.trim())) return false;
+  // 生成物会被 prettier 重新折行，字面量比对会失效；调用方可以给一段折行也命中得住的「已存在判据」
+  if (text.includes(once ?? snippet.trim())) return false;
   const lines = text.split('\n');
   const index = lines.findIndex((line) => line.includes(marker));
   if (index === -1) throw new Error(`找不到注入标记「${marker}」：${path.relative(rootDir, file)}`);
@@ -2015,6 +6690,86 @@ async function exists(target) {
   }
 }
 
+/*
+ * 生成物分层：gen:feature 只写 *.gen.*（只读，重跑时整体替换），
+ * 手写层（<key>.ts / <key>-api.ts / <key>-store.ts / 页面同名文件）只在缺失时创建，
+ * 之后永远不覆盖——改规则、改视图都在手写层做，生成器重跑不会动它们。
+ */
+function extensionSources(n, stack) {
+  const list = [
+    {
+      file: path.join(domainDir, `${n.fileBase}.ts`),
+      source: `/*
+ * 手写层：gen:feature 只写 ${n.fileBase}.gen.ts，这个文件永远不会被覆盖。
+ * 覆盖一条规则：import * as gen from './${n.fileBase}.gen'; 再导出同名实现（本地导出优先于 export *）。
+ * 加新字段处理、改默认筛选、补业务校验，都写在这里。
+ */
+export * from './${n.fileBase}.gen';
+`,
+    },
+    {
+      file: path.join(domainDir, `${n.fileBase}-api.ts`),
+      source: `// 手写层：生成器只写 ${n.fileBase}-api.gen.ts；要改请求形状或加接口写在这里。
+export * from './${n.fileBase}-api.gen';
+`,
+    },
+    {
+      file: path.join(domainDir, `${n.fileBase}-store.ts`),
+      source: `// 手写层：生成器只写 ${n.fileBase}-store.gen.ts；要换单例装配（接另一个后端、改初始查询）写在这里。
+export * from './${n.fileBase}-store.gen';
+`,
+    },
+  ];
+  if (stack !== 'react') {
+    list.push(
+      {
+        file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.vue`),
+        source: `<script setup lang="ts">
+// 手写层：生成器只写 ${n.pageComponent}.gen.vue，这个文件永远不会被覆盖。
+// 要加标题区、额外按钮、埋点，就在这里包一层；要彻底改版式，直接替换实现。
+// 生成页留了扩展 props：extraColumns / extraActions（详情页是 extraFields），不改生成物也能加列、加操作。
+import ${n.pageComponent}Gen from './${n.pageComponent}.gen.vue';
+</script>
+
+<template>
+  <${n.pageComponent}Gen />
+</template>
+`,
+      },
+      {
+        file: path.join(rootDir, 'apps/vue/src/pages', `${n.entity}DetailPage.vue`),
+        source: `<script setup lang="ts">
+// 手写层：生成器只写 ${n.entity}DetailPage.gen.vue；详情页要加操作区就包在这里。
+import ${n.entity}DetailPageGen from './${n.entity}DetailPage.gen.vue';
+</script>
+
+<template>
+  <${n.entity}DetailPageGen />
+</template>
+`,
+      },
+    );
+  }
+  if (stack !== 'vue') {
+    list.push(
+      {
+        file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.tsx`),
+        source: `// 手写层：生成器只写 ${n.pageComponent}.gen.tsx，这个文件永远不会被覆盖。
+// 要加标题区、额外按钮、埋点，就在这里包一层；要彻底改版式，直接替换实现。
+export { default } from './${n.pageComponent}.gen';
+`,
+      },
+      {
+        file: path.join(rootDir, 'apps/react/src/pages', `${n.entity}DetailPage.tsx`),
+        source: `// 手写层：生成器只写 ${n.entity}DetailPage.gen.tsx；详情页要加操作区就包在这里。
+export { default } from './${n.entity}DetailPage.gen';
+`,
+      },
+    );
+  }
+  return list;
+}
+
 /* ---------------------------------- main ---------------------------------- */
 
 async function main() {
@@ -2022,46 +6777,73 @@ async function main() {
   const stack = flags.stack ?? 'both';
   if (!['both', 'vue', 'react'].includes(stack))
     throw new Error(`--stack 只能是 both / vue / react`);
-  const n = normalize(await loadSpec(specPath));
+  const spec = await loadSpec(specPath);
+  await resolveRelations(spec);
+  const n = normalize(spec);
 
-  const targets = [];
-  const domainDir = path.join(rootDir, 'packages/demo-domain/src');
-  targets.push({ file: path.join(domainDir, `${n.fileBase}.ts`), source: domainSource(n) });
-  targets.push({
-    file: path.join(domainDir, `${n.fileBase}-api.ts`),
+  const genTargets = [];
+  genTargets.push({ file: path.join(domainDir, `${n.fileBase}.gen.ts`), source: domainSource(n) });
+  genTargets.push({
+    file: path.join(domainDir, `${n.fileBase}-api.gen.ts`),
     source: apiSource(n),
   });
-  targets.push({
-    file: path.join(domainDir, `${n.fileBase}-store.ts`),
+  genTargets.push({
+    file: path.join(domainDir, `${n.fileBase}-store.gen.ts`),
     source: storeSource(n),
   });
-  targets.push({
-    file: path.join(domainDir, `${n.fileBase}.test.ts`),
+  genTargets.push({
+    file: path.join(domainDir, `${n.fileBase}.gen.test.ts`),
     source: domainTestSource(n),
   });
   if (stack !== 'react') {
-    targets.push({
-      file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.vue`),
+    genTargets.push({
+      file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.gen.vue`),
       source: vuePageSource(n),
+    });
+    genTargets.push({
+      file: path.join(rootDir, 'apps/vue/src/pages', `${n.entity}DetailPage.gen.vue`),
+      source: vueDetailSource(n),
+    });
+    genTargets.push({
+      file: path.join(rootDir, 'apps/vue/src/components/gen', `${n.entity}FormDialog.vue`),
+      source: vueFormDialogSource(n),
     });
   }
   if (stack !== 'vue') {
-    targets.push({
-      file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.tsx`),
+    genTargets.push({
+      file: path.join(rootDir, 'apps/react/src/pages', `${n.pageComponent}.gen.tsx`),
       source: reactPageSource(n),
+    });
+    genTargets.push({
+      file: path.join(rootDir, 'apps/react/src/pages', `${n.entity}DetailPage.gen.tsx`),
+      source: reactDetailSource(n),
+    });
+    genTargets.push({
+      file: path.join(rootDir, 'apps/react/src/components/gen', `${n.entity}FormDialog.tsx`),
+      source: reactFormDialogSource(n),
     });
   }
 
-  for (const target of targets) {
+  for (const target of genTargets) {
     if (await exists(target.file)) {
       throw new Error(`已存在，拒绝覆盖：${path.relative(rootDir, target.file)}（删掉后重跑）`);
     }
   }
 
-  for (const target of targets) {
+  for (const target of genTargets) {
     await mkdir(path.dirname(target.file), { recursive: true });
     await writeFormatted(target.file, target.source);
     console.log(`✓ ${path.relative(rootDir, target.file)}`);
+  }
+
+  for (const target of extensionSources(n, stack)) {
+    if (await exists(target.file)) {
+      console.log(`· 保留手写层 ${path.relative(rootDir, target.file)}`);
+      continue;
+    }
+    await mkdir(path.dirname(target.file), { recursive: true });
+    await writeFormatted(target.file, target.source);
+    console.log(`✚ 新建手写层 ${path.relative(rootDir, target.file)}`);
   }
 
   const patches = [
@@ -2085,8 +6867,19 @@ async function main() {
       },
       {
         file: path.join(rootDir, 'apps/vue/src/router.ts'),
+        marker: 'gen:feature detail imports',
+        snippet: `import ${n.entity}DetailPage from './pages/${n.entity}DetailPage.vue';`,
+      },
+      {
+        file: path.join(rootDir, 'apps/vue/src/router.ts'),
         marker: 'gen:feature pages',
         snippet: `  ${n.fileBase}: ${n.pageComponent},`,
+      },
+      {
+        file: path.join(rootDir, 'apps/vue/src/router.ts'),
+        marker: 'gen:feature detail routes',
+        snippet: `    { path: '/${n.fileBase}/:id', name: '${n.fileBase}-detail', component: ${n.entity}DetailPage, meta: { title: '${n.entityLabel}详情' } },`,
+        once: `name: '${n.fileBase}-detail'`,
       },
     );
   }
@@ -2099,14 +6892,29 @@ async function main() {
       },
       {
         file: path.join(rootDir, 'apps/react/src/App.tsx'),
+        marker: 'gen:feature detail imports',
+        snippet: `import ${n.entity}DetailPage from './pages/${n.entity}DetailPage';`,
+      },
+      {
+        file: path.join(rootDir, 'apps/react/src/App.tsx'),
         marker: 'gen:feature pages',
         snippet: `  ${n.fileBase}: ${n.pageComponent},`,
+      },
+      {
+        file: path.join(rootDir, 'apps/react/src/App.tsx'),
+        marker: 'gen:feature detail routes',
+        snippet: `        <Route path="/${n.fileBase}/:id" element={<${n.entity}DetailPage />} />`,
       },
     );
   }
 
   for (const patch of patches) {
-    const changed = await patchByMarker(patch.file, patch.marker, patch.snippet);
+    const changed = await patchByMarker(
+      patch.file,
+      patch.marker,
+      patch.snippet,
+      patch.once ?? null,
+    );
     console.log(`${changed ? '✓ 注册' : '· 已注册'} ${path.relative(rootDir, patch.file)}`);
   }
 

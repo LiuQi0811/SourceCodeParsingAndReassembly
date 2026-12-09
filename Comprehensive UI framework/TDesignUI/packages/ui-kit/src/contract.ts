@@ -35,6 +35,14 @@ export interface ErrorBoundaryProps {
 
 export type ListAlign = 'left' | 'center' | 'right';
 export type ListStatus = 'loading' | 'ready' | 'error';
+/** 排序方向：点表头循环 无 → 升序 → 降序 → 无，循环规则归调用方 */
+export type ListSortOrder = 'asc' | 'desc';
+
+/** 排序的一项：数组顺序就是比较顺序，前一项相同才看下一项 */
+export interface ListSort {
+  key: string;
+  order: ListSortOrder;
+}
 
 /**
  * 列表的一列。文案与标签都由纯函数算出来 —— 领域包不用认识 DOM 和框架，
@@ -50,6 +58,8 @@ export interface ListColumn<T> {
   text?: (row: T) => string;
   /** 有值就把这一列渲染成 Tag，不再走 text */
   tag?: (row: T) => { text: string; theme?: TagTheme; variant?: TagVariant };
+  /** 表头可点：只回传列 key，怎么排序由调用方决定 */
+  sortable?: boolean;
 }
 
 /** 行操作：when 不满足的行不渲染按钮；confirm 有值就先弹二次确认 */
@@ -75,12 +85,56 @@ export interface QueryTagsField {
   type: 'tags';
   label: string;
   options: readonly string[];
+  /** 单选：选中值本身；多选：逗号分隔的若干值（空串等于没选） */
   value: string;
   /** 选项的展示文案；不传就直接显示原值 */
   text?: (option: string) => string;
+  /**
+   * 多选：点选项是「加上 / 去掉」，一次能看好几个取值。
+   * 回传的仍是逗号串（如 `active,paused`），与 URL、后端查询串同一套写法。
+   */
+  multiple?: boolean;
+  /** 多选时代表「全部」的那个值，点它等于清空；不传按 'all' */
+  allValue?: string;
 }
 
 export type QueryField = QueryInputField | QueryTagsField;
+
+/**
+ * 存下来的视图：名字 + 一段查询串（筛选 / 排序 / 列设置全在里面）。
+ * 存到哪儿、跟谁走是页面的事，组件只负责「列出、选一个、存一个、删一个」。
+ */
+export interface SavedView {
+  id: string;
+  name: string;
+}
+
+export interface SavedViewsProps {
+  views: readonly SavedView[];
+  /** 当前查询串正好等于某个视图时，把它标成选中 */
+  activeId?: string;
+  placeholder?: string;
+  /** 点「存为视图」时输入框里预填的名字（页面按当前筛选拼好传进来） */
+  defaultName?: string;
+  saveLabel?: string;
+  renameLabel?: string;
+  moveUpLabel?: string;
+  moveDownLabel?: string;
+  deleteLabel?: string;
+  hint?: string;
+}
+
+/**
+ * 批量操作：只有选中行数不为 0 时才出现。
+ * confirm 收全量选中条数（跨页也算），返回一句二次确认文案；没有就不确认。
+ */
+export interface ListBatchAction {
+  key: string;
+  label: string;
+  theme?: 'primary' | 'default' | 'danger';
+  variant?: 'text' | 'outline' | 'base' | 'dashed';
+  confirm?: (count: number) => string;
+}
 
 /**
  * 列表页：标题区 + 概览条 + 查询区 + 表格 + 分页 + 空态/错误态 + 底部说明。
@@ -102,6 +156,8 @@ export interface ListPageProps<T> {
   actions?: readonly ListAction<T>[];
   page?: number;
   pageSize?: number;
+  /** 每页条数的可选档位；不传就用 5 / 10 / 20 / 50。数组本身来自业务包，组件不写死 */
+  pageSizeOptions?: readonly number[];
   total?: number;
   status?: ListStatus;
   /** 仅 status === 'error' 时有值 */
@@ -109,6 +165,28 @@ export interface ListPageProps<T> {
   emptyText?: string;
   note?: string;
   noteAction?: string;
+  /** 整行可点：有详情页时打开，光标与键盘提示都跟着变 */
+  rowClickable?: boolean;
+  /** 冲突行：这几条刚被服务端判定「别人改过」，行内标出来；空数组就不标 */
+  conflictKeys?: readonly string[];
+  /** 保存中：这几行正在等后端回包，行内给一句「保存中」；空数组就不标 */
+  savingKeys?: readonly string[];
+  /** 多选：首列出现勾选框，表头那个是「本页全选」 */
+  selectable?: boolean;
+  /** 已选主键，受控；组件只负责渲染与回传，记不记得住由调用方决定 */
+  selectedKeys?: readonly string[];
+  /** 批量操作：有选中行时才在表格上方出现一条操作栏 */
+  batchActions?: readonly ListBatchAction[];
+  /** 当前排序列表：空数组表示没排序；多项时表头带 1/2 序号，aria-sort 只挂在第一项 */
+  sorts?: readonly ListSort[];
+  /** 不渲染的列 key；空数组就是全显示。存哪儿、记不记住由页面决定 */
+  hiddenColumns?: readonly string[];
+  /** 列顺序（列 key）；声明过的排前面，没声明的按 spec 原序跟在后面 */
+  columnOrder?: readonly string[];
+  /** 拖过之后的列宽（px，按列 key）；没记过的列仍用 column.width，再没有就自适应 */
+  columnWidths?: Readonly<Record<string, number>>;
+  /** 列设置面板底部的状态说明（「已同步到账号」/「仅保存在本机」）；不传就不显示 */
+  columnHint?: string;
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -116,9 +194,25 @@ export interface ListPageHandlers<T> {
   onFilterChange?: (key: string, value: string) => void;
   onFilterReset?: () => void;
   onPageChange?: (page: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
   onRetry?: () => void;
   onAction?: (key: string, row: T) => void;
   onNoteAction?: () => void;
+  onRowClick?: (row: T) => void;
+  /** 勾选变化：给的是全量主键，以及本页里命中的行（调用方不必再按 id 回查） */
+  onSelectionChange?: (keys: string[], rows: T[]) => void;
+  /** 批量操作：rows 是选中行里本页能找到的那些，keys 是全量选中主键（跨页也在里面） */
+  onBatchAction?: (key: string, rows: T[], keys: string[]) => void;
+  /** 点了可排序的表头：additive（Shift）为真表示追加一列，怎么变由调用方决定 */
+  onSortChange?: (key: string, additive?: boolean) => void;
+  /** 列设置里勾/取消一列：组件只回传 key，隐藏列表与落盘由页面管 */
+  onColumnToggle?: (key: string) => void;
+  /** 列设置里上移/下移一列：offset 是 -1 / 1，只回传意图，顺序由页面改 */
+  onColumnMove?: (key: string, offset: -1 | 1) => void;
+  /** 拖完列宽：回传列 key 与像素宽度，记不记住由页面决定 */
+  onColumnResize?: (key: string, width: number) => void;
+  /** 点了「恢复默认」：清显隐、顺序、列宽（本机与远端），组件只回传意图 */
+  onColumnReset?: () => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */
@@ -150,6 +244,8 @@ export interface FormInputField {
   hint?: string;
   /** 有值则标红，并顶替 hint 显示 */
   error?: string;
+  /** 字段级只读：当前账号没有这个字段的写权限，控件禁用、值原样带回 */
+  readonly?: boolean;
 }
 
 export interface FormTagsField {
@@ -160,9 +256,72 @@ export interface FormTagsField {
   value: string;
   text?: (option: string) => string;
   error?: string;
+  /** 字段级只读：标签只展示、点了不改 */
+  readonly?: boolean;
 }
 
-export type FormField = FormInputField | FormTagsField;
+/** 下拉选择用的一组候选项：值是远端记录的编号，文案是给人看的名称 */
+export interface FormSelectOption {
+  value: string;
+  label: string;
+}
+
+/**
+ * 远程搜索：输入关键字后去接口找候选，组件只负责防抖与展示。
+ * `run` 拿到的已经是 trim 过的关键字，返回的候选项文案由调用方决定。
+ */
+export interface FormSelectSearch {
+  run: (keyword: string) => Promise<readonly FormSelectOption[]>;
+  /** 搜索框的提示，如「输入客户名称或编号搜索」 */
+  placeholder?: string;
+  /** 一条都没搜到时那句话 */
+  emptyHint?: string;
+}
+
+/**
+ * 下拉单选：关联字段（工单→客户）用它，值仍然是一条记录的编号。
+ * 候选项由调用方从关联实体的数据源里取，组件不认识业务表。
+ */
+export interface FormSelectField {
+  key: string;
+  type: 'select';
+  label: string;
+  value: string;
+  options: readonly FormSelectOption[];
+  placeholder?: string;
+  hint?: string;
+  error?: string;
+  /** 字段级只读：下拉禁用，值原样带回 */
+  readonly?: boolean;
+  /**
+   * 有值就是「先搜再选」：空关键字用 options 兜底，敲字走远程；
+   * 没值维持原来的静态下拉（一次性拉好候选项）
+   */
+  search?: FormSelectSearch;
+  /**
+   * 多选关联：`value` 仍是逗号分隔的编号串（如 `C-1001,C-1003`），
+   * 存库与回包都只多一列文本，不用给表加数组类型。
+   */
+  multiple?: boolean;
+  /**
+   * 级联：候选项随另一个字段变。组件不认识业务，
+   * 真正的重新加载由弹层（持有草稿的那一层）按这个函数去做。
+   */
+  cascade?: FormSelectCascade;
+}
+
+/**
+ * 级联候选：另一个字段变了，这个字段的候选项跟着换。
+ * 例：主客户选了「战略客户」，抄送候选就只留同等级的客户。
+ */
+export interface FormSelectCascade {
+  /** 依赖的表单字段 key；空值表示「没选」，load 应回全量候选 */
+  dependsOn: string;
+  /** 按依赖值重算候选；缓存与清掉失效选中项由调用方负责 */
+  load: (parentValue: string) => Promise<readonly FormSelectOption[]>;
+}
+
+export type FormField = FormInputField | FormTagsField | FormSelectField;
 
 /** 表单区：字段列表 + 保存/取消 + 一句说明；弹层与页面共用 */
 export interface FormSectionProps {
@@ -174,13 +333,59 @@ export interface FormSectionProps {
   error?: string;
   /** 提交中：按钮转圈，用于挡住重复点击 */
   submitting?: boolean;
+  /** 备用动作：只在需要时出现（如 409 之后「仍然保存我的」），不传就不渲染 */
+  secondary?: FormSecondaryAction;
 }
 
-/** Vue 端 emit 名为 change / submit / cancel */
+/** 备用动作：按钮文案 + 一句后果说明（比如「会覆盖对方的改动」） */
+export interface FormSecondaryAction {
+  label: string;
+  note?: string;
+}
+
+/** Vue 端 emit 名为 change / submit / cancel / secondary */
 export interface FormSectionHandlers {
   onChange: (key: string, value: string) => void;
   onSubmit?: () => void;
   onCancel?: () => void;
+  onSecondary?: () => void;
+}
+
+/** 详情页的交互回调：Vue 端 emit 名为 back / action */
+export interface DetailPageHandlers {
+  onBack: () => void;
+  /** 标题右侧主操作（如「编辑」）；没配 actionLabel 就不渲染按钮 */
+  onAction?: () => void;
+}
+
+/** 详情里的一行：label + 展示值；tag 有值就渲染成 Tag，wide 占满两列 */
+export interface DetailField {
+  key: string;
+  label: string;
+  value: string;
+  tag?: { text: string; theme?: TagTheme; variant?: TagVariant };
+  wide?: boolean;
+}
+
+export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';
+
+/**
+ * 只读详情页：标题区 + 字段网格 + 返回。
+ * 加载、找不到、加载失败三种状态都由 status 表达，页面不写条件渲染。
+ */
+export interface DetailPageProps {
+  title: string;
+  subtitle?: string;
+  /** 标题右侧的返回按钮文案 */
+  backLabel: string;
+  /** 标题右侧的主操作文案（如「编辑工单」）；留空只显示返回 */
+  actionLabel?: string;
+  fields: readonly DetailField[];
+  status: DetailStatus;
+  /** 仅 status === 'error' 时有值 */
+  error?: string;
+  /** status === 'missing' 时的一句话 */
+  missingText?: string;
 }
 
 /**
@@ -199,9 +404,16 @@ export interface AppShellProps {
   user?: string;
   /** 退出按钮文案，默认「退出登录」 */
   logoutLabel?: string;
+  /** 刷新会话（权限 / 角色可能在后台被改过）按钮文案，默认「刷新权限」 */
+  refreshLabel?: string;
+  /** 刷新进行中：按钮置灰并显示「刷新中…」，防连点 */
+  refreshing?: boolean;
+  /** 刷新结果的一行小字（成功或失败都写这儿）；留空则不显示 */
+  refreshNote?: string;
 }
 
-/** 壳的交互回调：Vue 端 emit 名为 logout */
+/** 壳的交互回调：Vue 端 emit 名为 logout / refresh */
 export interface AppShellHandlers {
   onLogout?: () => void;
+  onRefresh?: () => void;
 }

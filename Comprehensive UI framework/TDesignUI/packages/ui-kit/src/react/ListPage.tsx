@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
-import { Alert, Button, Card, Pagination, Popconfirm, Tag } from 'tdesign-react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { useState } from 'react';
+import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN } from '@tdesignui/shared';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
 import { EmptyState } from './EmptyState';
 import { PageHero } from './PageHero';
@@ -35,23 +37,129 @@ export function ListPage<T>({
   actions = [],
   page = 1,
   pageSize = 10,
+  pageSizeOptions = [5, 10, 20, 50],
   total = 0,
   status = 'ready',
   error,
   emptyText = '暂无数据',
   note,
   noteAction,
+  rowClickable = false,
+  conflictKeys = [],
+  savingKeys = [],
+  selectable = false,
+  selectedKeys = [],
+  batchActions = [],
+  sorts = [],
+  hiddenColumns = [],
+  columnOrder = [],
+  columnWidths = {},
+  columnHint,
   toolbar,
   onFilterChange,
   onFilterReset,
   onPageChange,
+  onPageSizeChange,
   onRetry,
   onAction,
   onNoteAction,
+  onRowClick,
+  onSelectionChange,
+  onBatchAction,
+  onSortChange,
+  onColumnToggle,
+  onColumnMove,
+  onColumnResize,
+  onColumnReset,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
-  const showPager = total > pageSize && pageSize > 0;
+  // 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
+  const showPager = total > 0 && pageSize > 0;
   const showLoading = status === 'loading' && rows.length === 0;
+  const rank = (key: string) => {
+    const index = columnOrder.indexOf(key);
+    // 排过的列按记下的顺序在前，没进顺序表的保持 spec 原序跟在后面
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
+  const visibleColumns = [...columns.filter((column) => !hiddenColumns.includes(column.key))].sort(
+    (a, b) => rank(a.key) - rank(b.key),
+  );
+  /** 排序列表里找这一列：-1 就是没参与排序 */
+  const sortIndexOf = (key: string) => sorts.findIndex((entry) => entry.key === key);
+  /** aria-sort 只挂在第一排序列上：次要排序列有箭头和序号，但语义上不是「当前列」 */
+  const ariaSortOf = (key: string): 'ascending' | 'descending' | undefined => {
+    const index = sortIndexOf(key);
+    if (index !== 0) return undefined;
+    return sorts[index].order === 'desc' ? 'descending' : 'ascending';
+  };
+  /** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */
+  const panelColumns = [
+    ...visibleColumns,
+    ...columns.filter((column) => !visibleColumns.some((item) => item.key === column.key)),
+  ];
+
+  /*
+   * 列宽：拖动时先在本组件里预览（否则要等页面回传才动，手感是断的），
+   * 松手才把最终宽度回传。下限 64px，免得拖成一条缝点不回来。
+   */
+  const [dragWidths, setDragWidths] = useState<Record<string, number>>({});
+  const widthOf = (column: ListColumn<T>): string | undefined => {
+    const width = dragWidths[column.key] ?? columnWidths[column.key];
+    return width === undefined ? column.width : `${width}px`;
+  };
+  const clampWidth = (width: number) =>
+    Math.round(Math.min(COLUMN_WIDTH_MAX, Math.max(COLUMN_WIDTH_MIN, width)));
+
+  const startResize = (event: ReactPointerEvent<HTMLElement>, column: ListColumn<T>) => {
+    const th = (event.currentTarget as HTMLElement).closest('th');
+    if (!th) return;
+    const startX = event.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    const move = (moveEvent: PointerEvent) => {
+      const width = clampWidth(startWidth + moveEvent.clientX - startX);
+      setDragWidths((prev) => ({ ...prev, [column.key]: width }));
+    };
+    const up = (upEvent: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      const width = clampWidth(startWidth + upEvent.clientX - startX);
+      setDragWidths((prev) => ({ ...prev, [column.key]: width }));
+      onColumnResize?.(column.key, width);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up, { once: true });
+    event.preventDefault();
+  };
+
+  // 选中状态是受控的：组件只算「这一下该变成什么」，记不记得住交给页面
+  const selectedSet = new Set(selectedKeys);
+  const pageKeys = rows.map((row) => rowKey(row));
+  const allSelected = pageKeys.length > 0 && pageKeys.every((key) => selectedSet.has(key));
+  const someSelected = !allSelected && pageKeys.some((key) => selectedSet.has(key));
+  const selectedRows = rows.filter((row) => selectedSet.has(rowKey(row)));
+
+  const emitSelection = (keys: string[]) => {
+    onSelectionChange?.(
+      keys,
+      rows.filter((row) => keys.includes(rowKey(row))),
+    );
+  };
+
+  const toggleRow = (row: T) => {
+    const key = rowKey(row);
+    const next = selectedSet.has(key)
+      ? selectedKeys.filter((item) => item !== key)
+      : [...selectedKeys, key];
+    emitSelection([...next]);
+  };
+
+  /** 表头那个勾：本页全选 / 全不选，不动其它页已经选中的键 */
+  const togglePage = () => {
+    const next = allSelected
+      ? selectedKeys.filter((key) => !pageKeys.includes(key))
+      : [...new Set([...selectedKeys, ...pageKeys])];
+    emitSelection(next);
+  };
 
   return (
     <div className="tds-page">
@@ -90,18 +198,157 @@ export function ListPage<T>({
 
           {rows.length === 0 && status === 'ready' ? <EmptyState description={emptyText} /> : null}
 
+          {/* 列设置：原生 details，不弹层；勾选与调序都只回传意图 */}
+          {columns.length > 1 ? (
+            <details className="tds-column-settings">
+              <summary>
+                列设置 · {visibleColumns.length}/{columns.length}
+              </summary>
+              <div className="tds-column-menu">
+                {panelColumns.map((column) => {
+                  const index = visibleColumns.findIndex((item) => item.key === column.key);
+                  // 调序只在看得见的列之间发生，藏起来的列不会挤在中间当“隐形邻居”
+                  const movable = index >= 0;
+                  return (
+                    <div key={column.key} className="tds-column-row">
+                      <Checkbox
+                        checked={!hiddenColumns.includes(column.key)}
+                        disabled={!hiddenColumns.includes(column.key) && visibleColumns.length <= 1}
+                        onChange={() => onColumnToggle?.(column.key)}
+                      >
+                        {column.label}
+                      </Checkbox>
+                      <span className="tds-column-move">
+                        <Button
+                          variant="text"
+                          size="small"
+                          title="上移"
+                          disabled={!movable || index === 0}
+                          onClick={() => onColumnMove?.(column.key, -1)}
+                        >
+                          ↑
+                        </Button>
+                        <Button
+                          variant="text"
+                          size="small"
+                          title="下移"
+                          disabled={!movable || index === visibleColumns.length - 1}
+                          onClick={() => onColumnMove?.(column.key, 1)}
+                        >
+                          ↓
+                        </Button>
+                      </span>
+                    </div>
+                  );
+                })}
+                {/* 底部：恢复默认 + 同步状态（不传 columnHint 就只显示按钮） */}
+                <div className="tds-column-footer">
+                  <Button variant="text" size="small" onClick={() => onColumnReset?.()}>
+                    恢复默认
+                  </Button>
+                  {columnHint ? <span className="tds-column-hint">{columnHint}</span> : null}
+                </div>
+              </div>
+            </details>
+          ) : null}
+
+          {/* 选中之后才出现的批量栏；按钮都是声明，点了回传 key、本页选中行与全量选中主键 */}
+          {selectable && selectedKeys.length > 0 ? (
+            <div className="tds-batch-bar">
+              <span className="tds-hint">已选 {selectedKeys.length} 条</span>
+              {batchActions.map((action) =>
+                action.confirm ? (
+                  <Popconfirm
+                    key={action.key}
+                    content={action.confirm(selectedKeys.length)}
+                    theme="danger"
+                    onConfirm={() => onBatchAction?.(action.key, selectedRows, [...selectedKeys])}
+                  >
+                    <Button
+                      theme={action.theme ?? 'default'}
+                      variant={action.variant ?? 'outline'}
+                      size="small"
+                    >
+                      {action.label}
+                    </Button>
+                  </Popconfirm>
+                ) : (
+                  <Button
+                    key={action.key}
+                    theme={action.theme ?? 'default'}
+                    variant={action.variant ?? 'outline'}
+                    size="small"
+                    onClick={() => onBatchAction?.(action.key, selectedRows, [...selectedKeys])}
+                  >
+                    {action.label}
+                  </Button>
+                ),
+              )}
+              <Button variant="text" size="small" onClick={() => emitSelection([])}>
+                清空选择
+              </Button>
+            </div>
+          ) : null}
+
           {rows.length > 0 ? (
             <div className="tds-table-wrap">
               <table className="tds-table">
+                {/* 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 */}
+                <colgroup>
+                  {selectable ? <col style={{ width: 48 }} /> : null}
+                  {visibleColumns.map((column) => (
+                    <col
+                      key={column.key}
+                      style={widthOf(column) ? { width: widthOf(column) } : undefined}
+                    />
+                  ))}
+                  {actions.length > 0 ? <col style={{ width: 160 }} /> : null}
+                </colgroup>
                 <thead>
                   <tr>
-                    {columns.map((column) => (
+                    {selectable ? (
+                      <th className="tds-table-check">
+                        <Checkbox
+                          checked={allSelected}
+                          indeterminate={someSelected}
+                          onChange={togglePage}
+                        />
+                      </th>
+                    ) : null}
+                    {visibleColumns.map((column) => (
                       <th
                         key={column.key}
-                        style={column.width ? { width: column.width } : undefined}
+                        style={widthOf(column) ? { width: widthOf(column) } : undefined}
                         data-align={column.align ?? 'left'}
+                        className={sortIndexOf(column.key) >= 0 ? 'is-sorted' : undefined}
+                        aria-sort={ariaSortOf(column.key)}
                       >
-                        {column.label}
+                        {column.sortable ? (
+                          <button
+                            type="button"
+                            className="tds-sort-head"
+                            onClick={(event) => onSortChange?.(column.key, event.shiftKey)}
+                          >
+                            <span>{column.label}</span>
+                            {sortIndexOf(column.key) >= 0 ? (
+                              <span className="tds-sort-arrow">
+                                {sorts[sortIndexOf(column.key)].order === 'asc' ? '▲' : '▼'}
+                              </span>
+                            ) : (
+                              <span className="tds-sort-arrow tds-sort-arrow--idle">↕</span>
+                            )}
+                            {sortIndexOf(column.key) >= 0 && sorts.length > 1 ? (
+                              <span className="tds-sort-index">{sortIndexOf(column.key) + 1}</span>
+                            ) : null}
+                          </button>
+                        ) : (
+                          column.label
+                        )}
+                        <span
+                          className="tds-col-resizer"
+                          title="拖动调整列宽"
+                          onPointerDown={(event) => startResize(event, column)}
+                        />
                       </th>
                     ))}
                     {actions.length > 0 ? <th className="tds-table-actions-head">操作</th> : null}
@@ -109,8 +356,31 @@ export function ListPage<T>({
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={rowKey(row)}>
-                      {columns.map((column) => (
+                    <tr
+                      key={rowKey(row)}
+                      className={
+                        [
+                          rowClickable ? 'is-clickable' : '',
+                          conflictKeys.includes(rowKey(row)) ? 'is-conflict' : '',
+                          savingKeys.includes(rowKey(row)) ? 'is-saving' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined
+                      }
+                      onClick={rowClickable ? () => onRowClick?.(row) : undefined}
+                    >
+                      {selectable ? (
+                        <td
+                          className="tds-table-check"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <Checkbox
+                            checked={selectedSet.has(rowKey(row))}
+                            onChange={() => toggleRow(row)}
+                          />
+                        </td>
+                      ) : null}
+                      {visibleColumns.map((column) => (
                         <td key={column.key} data-align={column.align ?? 'left'}>
                           {column.tag ? (
                             <Tag
@@ -125,8 +395,22 @@ export function ListPage<T>({
                         </td>
                       ))}
                       {actions.length > 0 ? (
-                        <td className="tds-table-actions">
+                        <td
+                          className="tds-table-actions"
+                          onClick={(event) => event.stopPropagation()}
+                        >
                           <div className="tds-row-actions">
+                            {savingKeys.includes(rowKey(row)) ? (
+                              <span className="tds-row-saving">保存中…</span>
+                            ) : null}
+                            {conflictKeys.includes(rowKey(row)) ? (
+                              <span
+                                className="tds-row-flag"
+                                title="服务端说这条已被别人改过，列表已刷新成最新"
+                              >
+                                已被别人改过
+                              </span>
+                            ) : null}
                             {actions
                               .filter((action) => !action.when || action.when(row))
                               .map((action) =>
@@ -176,7 +460,9 @@ export function ListPage<T>({
                 current={page}
                 total={total}
                 pageSize={pageSize}
+                pageSizeOptions={[...pageSizeOptions]}
                 onCurrentChange={(next) => onPageChange?.(next)}
+                onPageSizeChange={(size) => onPageSizeChange?.(size)}
               />
             </div>
           ) : null}

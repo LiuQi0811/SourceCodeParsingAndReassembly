@@ -9,8 +9,10 @@ import { ErrorState } from './ErrorState';
 import { ErrorBoundary } from './ErrorBoundary';
 import { AppShell } from './AppShell';
 import { QueryBar } from './QueryBar';
+import { SavedViews } from './SavedViews';
 import { ListPage } from './ListPage';
 import { FormSection } from './FormSection';
+import { DetailPage } from './DetailPage';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
 afterEach(() => {
@@ -73,6 +75,45 @@ describe('TagPicker', () => {
     expect(screen.getByText('all')).toBeTruthy();
     fireEvent.click(screen.getByText('paid'));
     expect(picked).toEqual(['paid']);
+  });
+
+  it('多选：点一下加上、再点一下去掉，回传逗号串；点「全部」清空', () => {
+    const picked: string[] = [];
+    render(
+      <TagPicker
+        label="状态"
+        options={['all', 'active', 'paused']}
+        selected="active,paused"
+        multiple
+        onPick={(value) => picked.push(value)}
+      />,
+    );
+    // 两个选中值都是 primary，未选的是描边
+    const classes = Array.from(document.querySelectorAll('.tds-pickable')).map(
+      (tag) => tag.className,
+    );
+    expect(classes[0]).toContain('default');
+    expect(classes[1]).toContain('primary');
+    expect(classes[2]).toContain('primary');
+    fireEvent.click(screen.getByText('paused'));
+    expect(picked).toEqual(['active']);
+
+    // 去掉最后一个选中值就回到「全部」
+    cleanup();
+    render(
+      <TagPicker
+        label="状态"
+        options={['all', 'paused']}
+        selected="paused"
+        multiple
+        onPick={(value) => picked.push(value)}
+      />,
+    );
+    fireEvent.click(screen.getByText('paused'));
+    expect(picked).toEqual(['active', 'all']);
+    // 「全部」不是普通选项：它只负责清空
+    fireEvent.click(screen.getByText('all'));
+    expect(picked).toEqual(['active', 'all', 'all']);
   });
 
   it('text 负责显示文案，error 才显示红字，inline 才加一行类名', () => {
@@ -203,6 +244,25 @@ describe('AppShell', () => {
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 
+  it('刷新权限按钮点了回调 onRefresh，刷新中换成「刷新中…」', () => {
+    const onRefresh = vi.fn();
+    const { container, rerender } = render(
+      <AppShell product="登录态" user="工单编辑" onRefresh={onRefresh}>
+        内容
+      </AppShell>,
+    );
+    fireEvent.click(screen.getByText('刷新权限'));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AppShell product="登录态" user="工单编辑" refreshing refreshNote="权限已更新 · 4 项">
+        内容
+      </AppShell>,
+    );
+    expect(screen.getByText('刷新中…')).toBeTruthy();
+    expect(container.querySelector('.tds-note')?.textContent).toBe('权限已更新 · 4 项');
+  });
+
   it('主题单例一变，文案与 html 属性一起变', () => {
     render(<AppShell product="主题">内容</AppShell>);
     act(() => themeStore.set('dark'));
@@ -329,6 +389,39 @@ describe('ListPage', () => {
     expect(calls).toEqual(['markPaid']);
   });
 
+  it('冲突行：只有 conflictKeys 命中的行标出来，操作列挂一句说明', () => {
+    const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
+    const { container, unmount } = render(
+      <ListPage {...baseProps} actions={actions} conflictKeys={['B-2']} />,
+    );
+    const trs = Array.from(container.querySelectorAll('tbody tr'));
+    expect(trs.map((tr) => tr.classList.contains('is-conflict'))).toEqual([false, true]);
+    expect(container.querySelectorAll('.tds-row-flag')).toHaveLength(1);
+    expect(container.querySelector('.tds-row-flag')!.textContent).toBe('已被别人改过');
+    unmount();
+
+    // 不传就不标，列表与之前一模一样
+    const plain = render(<ListPage {...baseProps} actions={actions} />);
+    expect(plain.container.querySelectorAll('.tds-row-flag')).toHaveLength(0);
+    expect(plain.container.querySelectorAll('tr.is-conflict')).toHaveLength(0);
+  });
+
+  it('保存中：savingKeys 命中的行挂 is-saving 与一句提示，不传就没有', () => {
+    const actions: ListAction<Row>[] = [{ key: 'markPaid', label: '标记已收' }];
+    const { container, unmount } = render(
+      <ListPage {...baseProps} actions={actions} savingKeys={['B-1']} />,
+    );
+    const trs = Array.from(container.querySelectorAll('tbody tr'));
+    expect(trs.map((tr) => tr.classList.contains('is-saving'))).toEqual([true, false]);
+    expect(container.querySelectorAll('.tds-row-saving')).toHaveLength(1);
+    expect(container.querySelector('.tds-row-saving')!.textContent).toBe('保存中…');
+    unmount();
+
+    const plain = render(<ListPage {...baseProps} actions={actions} />);
+    expect(plain.container.querySelectorAll('.tds-row-saving')).toHaveLength(0);
+    expect(plain.container.querySelectorAll('tr.is-saving')).toHaveLength(0);
+  });
+
   it('空数据显示空态，加载中只显示提示不显示空态', () => {
     const empty = render(<ListPage {...baseProps} rows={[]} />);
     expect(empty.container.querySelector('.tds-empty')).not.toBeNull();
@@ -359,13 +452,271 @@ describe('ListPage', () => {
     expect(container.querySelector('.tds-empty')).toBeNull();
   });
 
-  it('超过一页才渲染分页，页码信息来自 props', () => {
+  it('一页也留分页栏，每页条数的下拉才调得回去', () => {
     const single = render(<ListPage {...baseProps} total={2} pageSize={10} />);
-    expect(single.container.querySelector('.tds-list-pager')).toBeNull();
+    expect(single.container.querySelector('.tds-list-pager')).not.toBeNull();
+    expect(single.container.querySelector('.tds-hint')?.textContent).toContain(
+      '第 1 / 1 页，共 2 条',
+    );
     single.unmount();
 
     const { container } = render(<ListPage {...baseProps} total={12} pageSize={10} page={2} />);
     expect(container.querySelector('.tds-hint')?.textContent).toContain('第 2 / 2 页，共 12 条');
+  });
+
+  it('每页条数下拉给出四档，换档时把新条数回传', async () => {
+    const sizes: number[] = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        total={100}
+        pageSize={5}
+        onPageSizeChange={(size) => sizes.push(size)}
+      />,
+    );
+    const select = container.querySelector('.t-pagination__select') as HTMLElement;
+    expect(select.textContent).toContain('5 条/页');
+    // TDesign 的下拉要点内层 input 才展开，点外层容器没反应
+    const input = container.querySelector('.t-pagination__select .t-input__inner') as Element;
+    fireEvent.mouseDown(input);
+    fireEvent.click(input);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // 档位来自 props.pageSizeOptions，默认四档
+    const labels = Array.from(document.querySelectorAll('.t-select-option')).map(
+      (node) => node.textContent ?? '',
+    );
+    expect(labels).toEqual(['5 条/页', '10 条/页', '20 条/页', '50 条/页']);
+
+    const option = Array.from(document.querySelectorAll('.t-select-option')).find((node) =>
+      node.textContent?.includes('20'),
+    );
+    expect(option).toBeTruthy();
+    fireEvent.click(option as Element);
+    expect(sizes).toEqual([20]);
+  });
+
+  it('selectable 时首列是勾选框，勾一行回传主键与整行', () => {
+    const calls: Array<{ keys: string[]; ids: string[] }> = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={[]}
+        onSelectionChange={(keys, picked) => calls.push({ keys, ids: picked.map((row) => row.id) })}
+      />,
+    );
+    const boxes = container.querySelectorAll<HTMLInputElement>('.tds-table-check input');
+    expect(boxes).toHaveLength(3);
+
+    fireEvent.click(boxes[1]!);
+    expect(calls[0]).toEqual({ keys: ['B-1'], ids: ['B-1'] });
+  });
+
+  it('表头勾选本页全选，已选了一部分时表头是 indeterminate', () => {
+    const calls: string[][] = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={['B-1']}
+        onSelectionChange={(keys) => calls.push(keys)}
+      />,
+    );
+    const header = container.querySelector<HTMLInputElement>('.tds-table-check input')!;
+    // TDesign 把「半选」画成 class，原生 indeterminate 只作用在视觉上
+    expect(header.closest('.t-checkbox')?.className).toContain('t-is-indeterminate');
+
+    fireEvent.click(header);
+    expect(calls[0]).toEqual(['B-1', 'B-2']);
+  });
+
+  it('选中后出现批量栏，按钮回传 key、选中行与全量主键，清空回传空数组', () => {
+    const batches: Array<{ key: string; ids: string[]; keys: string[] }> = [];
+    const selections: string[][] = [];
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={['B-2']}
+        batchActions={[{ key: 'export', label: '导出选中' }]}
+        onBatchAction={(key, picked, keys) =>
+          batches.push({ key, ids: picked.map((row) => row.id), keys })
+        }
+        onSelectionChange={(keys) => selections.push(keys)}
+      />,
+    );
+    const bar = container.querySelector('.tds-batch-bar')!;
+    expect(bar.textContent).toContain('已选 1 条');
+
+    fireEvent.click(screen.getByText('导出选中'));
+    expect(batches[0]).toEqual({ key: 'export', ids: ['B-2'], keys: ['B-2'] });
+
+    fireEvent.click(screen.getByText('清空选择'));
+    expect(selections[0]).toEqual([]);
+  });
+
+  it('选中里有本页没有的行：条数与回传主键都按全量算', () => {
+    const batches: string[][] = [];
+    let confirmCount = 0;
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectable
+        selectedKeys={['B-2', 'B-9']}
+        batchActions={[
+          {
+            key: 'delete',
+            label: '批量删除',
+            confirm: (count) => {
+              confirmCount = count;
+              return `确定删除 ${count} 条？`;
+            },
+          },
+        ]}
+        onBatchAction={(_key, _picked, keys) => batches.push(keys)}
+      />,
+    );
+    expect(container.querySelector('.tds-batch-bar')!.textContent).toContain('已选 2 条');
+
+    fireEvent.click(screen.getByText('批量删除'));
+    fireEvent.click(screen.getByText('确定'));
+
+    expect(confirmCount).toBe(2);
+    expect(batches[0]).toEqual(['B-2', 'B-9']);
+  });
+
+  it('没开 selectable 不出勾选框，也不会凭空出现批量栏', () => {
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        selectedKeys={['B-1']}
+        batchActions={[{ key: 'x', label: '导出' }]}
+      />,
+    );
+    expect(container.querySelector('.tds-table-check')).toBeNull();
+    expect(container.querySelector('.tds-batch-bar')).toBeNull();
+  });
+
+  it('可排序表头：回传列 key 与 Shift 状态，多列排序带方向与序号', () => {
+    const onSortChange = vi.fn();
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        columns={columns.map((column) => ({ ...column, sortable: true }))}
+        sorts={[
+          { key: 'amount', order: 'desc' },
+          { key: 'title', order: 'asc' },
+        ]}
+        onSortChange={onSortChange}
+      />,
+    );
+    const heads = Array.from(container.querySelectorAll('th'));
+    expect(heads[1]!.getAttribute('aria-sort')).toBe('descending');
+    expect(heads[1]!.querySelector('.tds-sort-arrow')!.textContent).toBe('▼');
+    expect(heads[1]!.querySelector('.tds-sort-index')!.textContent).toBe('1');
+    // 次要排序列有箭头与序号，但 aria-sort 只挂在第一列
+    expect(heads[0]!.getAttribute('aria-sort')).toBeNull();
+    expect(heads[0]!.querySelector('.tds-sort-index')!.textContent).toBe('2');
+
+    fireEvent.click(heads[0]!.querySelector('button')!);
+    expect(onSortChange).toHaveBeenCalledWith('title', false);
+    fireEvent.click(heads[2]!.querySelector('button')!, { shiftKey: true });
+    expect(onSortChange).toHaveBeenCalledWith('status', true);
+  });
+
+  it('列没标 sortable 就保持纯文本表头', () => {
+    const { container } = render(<ListPage {...baseProps} />);
+    expect(container.querySelectorAll('.tds-sort-head')).toHaveLength(0);
+  });
+
+  it('列设置：勾掉的列不渲染，标题给出「显示 / 总数」', () => {
+    const { container } = render(<ListPage {...baseProps} hiddenColumns={['amount']} />);
+    expect(Array.from(container.querySelectorAll('th')).map((th) => th.textContent)).toEqual([
+      '账单',
+      '状态',
+    ]);
+    expect(container.querySelector('.tds-column-settings summary')!.textContent).toContain('2/3');
+  });
+
+  it('列设置：勾选回传列 key，只剩一列时不能再取消', () => {
+    const onColumnToggle = vi.fn();
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        hiddenColumns={['amount', 'status']}
+        onColumnToggle={onColumnToggle}
+      />,
+    );
+    const boxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('.tds-column-menu input'),
+    );
+    expect(boxes).toHaveLength(3);
+    fireEvent.click(boxes[2]!);
+    expect(onColumnToggle).toHaveBeenCalledWith('status');
+    expect(boxes[0]!.disabled).toBe(true);
+  });
+
+  it('列顺序：按 columnOrder 渲染，没进顺序表的列保持原序跟在后面', () => {
+    const { container } = render(<ListPage {...baseProps} columnOrder={['status', 'bill']} />);
+    expect(Array.from(container.querySelectorAll('th')).map((th) => th.textContent)).toEqual([
+      '状态',
+      '账单',
+      '金额',
+    ]);
+  });
+
+  it('列设置：上移/下移只回传意向，第一列不能上移、最后一列不能下移', () => {
+    const onColumnMove = vi.fn();
+    const { container } = render(<ListPage {...baseProps} onColumnMove={onColumnMove} />);
+    const rows = Array.from(container.querySelectorAll('.tds-column-row'));
+    expect(rows).toHaveLength(3);
+    const up = (row: Element) => row.querySelectorAll('.tds-column-move > *')[0]!;
+    const down = (row: Element) => row.querySelectorAll('.tds-column-move > *')[1]!;
+    // TDesign 的 Button 一禁用就渲染成 div，只能看 class
+    expect(up(rows[0]!).className).toContain('t-is-disabled');
+    expect(down(rows[2]!).className).toContain('t-is-disabled');
+
+    fireEvent.click(up(rows[1]!));
+    expect(onColumnMove).toHaveBeenCalledWith('amount', -1);
+  });
+
+  it('列宽：columnWidths 落到 colgroup，表头同步同一宽度', () => {
+    const { container } = render(<ListPage {...baseProps} columnWidths={{ amount: 240 }} />);
+    expect(container.querySelector('colgroup')!.innerHTML).toContain('width: 240px');
+    expect(container.querySelectorAll('th')[1]!.getAttribute('style')).toContain('240px');
+  });
+
+  it('拖列宽：拖动中即时预览，松手才回传夹在 64–640 的像素值', () => {
+    const onColumnResize = vi.fn();
+    const { container } = render(<ListPage {...baseProps} onColumnResize={onColumnResize} />);
+    const handle = container.querySelector('.tds-col-resizer')!;
+    fireEvent.pointerDown(handle, { clientX: 100 });
+    fireEvent.pointerMove(window, { clientX: 300 });
+    expect(container.querySelector('colgroup')!.innerHTML).toContain('width: 200px');
+    expect(onColumnResize).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(window, { clientX: 300 });
+    expect(onColumnResize).toHaveBeenCalledWith('title', 200);
+  });
+
+  it('列设置底部：恢复默认只回传意向，状态说明按 columnHint 显示', () => {
+    const onColumnReset = vi.fn();
+    const { container } = render(
+      <ListPage {...baseProps} columnHint="已同步到账号" onColumnReset={onColumnReset} />,
+    );
+    expect(container.querySelector('.tds-column-hint')!.textContent).toBe('已同步到账号');
+
+    const reset = container.querySelector('.tds-column-footer button') as HTMLElement;
+    expect(reset.textContent).toBe('恢复默认');
+    fireEvent.click(reset);
+    expect(onColumnReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('列设置底部：不传 columnHint 只留按钮，不留空节点', () => {
+    const { container } = render(<ListPage {...baseProps} />);
+    expect(container.querySelector('.tds-column-footer')).not.toBeNull();
+    expect(container.querySelector('.tds-column-hint')).toBeNull();
   });
 });
 
@@ -438,6 +789,26 @@ describe('FormSection', () => {
     expect(submit?.className).toContain('t-is-loading');
   });
 
+  it('备用动作：给了才渲染，点了回调，说明跟着按钮走', () => {
+    const onSecondary = vi.fn();
+    const { container, unmount } = render(
+      <FormSection
+        fields={fields}
+        onChange={() => undefined}
+        secondary={{ label: '仍然保存我的', note: '会覆盖对方的改动' }}
+        onSecondary={onSecondary}
+      />,
+    );
+    expect(container.textContent).toContain('会覆盖对方的改动');
+    fireEvent.click(screen.getByText('仍然保存我的'));
+    expect(onSecondary).toHaveBeenCalledTimes(1);
+
+    // 没给 secondary 的弹层（普通新建）不渲染这个按钮
+    unmount();
+    const plain = render(<FormSection fields={fields} onChange={() => undefined} />);
+    expect(plain.container.textContent).not.toContain('仍然保存我的');
+  });
+
   it('inputType=password 时渲染密码框，默认仍是文本框', () => {
     const { container } = render(
       <FormSection
@@ -492,5 +863,429 @@ describe('FormSection', () => {
       target: { value: '先复现再修，补一条回归' },
     });
     expect(changes).toEqual([['note', '先复现再修，补一条回归']]);
+  });
+
+  it('select 字段渲染下拉框，候选项来自调用方', () => {
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: 'C-1001',
+            options: [
+              { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+              { value: 'C-1002', label: '苏州蓝湾商贸' },
+            ],
+            hint: '关联客户档案，可不填',
+          },
+        ]}
+        onChange={() => undefined}
+      />,
+    );
+    expect(container.querySelector('.t-select')).toBeTruthy();
+    expect(container.textContent).toContain('客户');
+    expect(container.textContent).toContain('关联客户档案，可不填');
+  });
+
+  it('readonly 字段控件禁用、值照常显示，标签只读时不改', () => {
+    const changes: [string, string][] = [];
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'note',
+            type: 'input',
+            label: '处理备注',
+            value: '线上复现，导出接口 502',
+            inputType: 'textarea',
+            readonly: true,
+          },
+          {
+            key: 'status',
+            type: 'tags',
+            label: '状态',
+            options: ['open', 'doing'],
+            value: 'open',
+            readonly: true,
+          },
+        ]}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement;
+    expect(textarea.disabled).toBe(true);
+    expect(textarea.value).toBe('线上复现，导出接口 502');
+    // 只读标签带 is-disabled，点了不进 onChange
+    const pickables = container.querySelectorAll('.tds-pickable.is-disabled');
+    expect(pickables).toHaveLength(2);
+    fireEvent.click(pickables[1] as HTMLElement);
+    expect(changes).toEqual([]);
+  });
+
+  it('select 带 search 时走远程：敲字防抖只发最后一次，结果点一下回传值', async () => {
+    const changes: [string, string][] = [];
+    const run = vi.fn(async (keyword: string) =>
+      keyword.includes('苏')
+        ? [{ value: 'C-1002', label: '苏州蓝湾商贸' }]
+        : [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+    );
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: '',
+            options: [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+            search: { run, placeholder: '输入客户名称搜索', emptyHint: '没搜到客户' },
+          },
+        ]}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    const options = () =>
+      Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent);
+    // 没敲字时先用兜底候选项
+    expect(options()).toEqual(['徐州云仓供应链有限公司C-1001']);
+
+    const input = container.querySelector('.tds-search-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '苏' } });
+    fireEvent.change(input, { target: { value: '苏州' } });
+    expect(run).not.toHaveBeenCalled();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 320));
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith('苏州');
+    expect(options()).toEqual(['苏州蓝湾商贸C-1002']);
+
+    fireEvent.click(container.querySelector('.tds-search-option') as HTMLElement);
+    expect(changes).toEqual([['customerId', 'C-1002']]);
+  });
+
+  it('远程搜索没结果时给一句话，清空关键字回到兜底列表', async () => {
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: '',
+            options: [{ value: 'C-1001', label: '徐州云仓供应链有限公司' }],
+            search: { run: async () => [], emptyHint: '没搜到客户' },
+          },
+        ]}
+        onChange={() => undefined}
+      />,
+    );
+    const input = container.querySelector('.tds-search-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '不存在的' } });
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 320));
+    });
+    expect(container.querySelectorAll('.tds-search-option')).toHaveLength(0);
+    expect(container.textContent).toContain('没搜到客户');
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(container.querySelectorAll('.tds-search-option')).toHaveLength(1);
+  });
+
+  it('远程搜索字段只读时不给搜，当前值照常显示', () => {
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'customerId',
+            type: 'select',
+            label: '客户',
+            value: 'C-1002',
+            options: [{ value: 'C-1002', label: '苏州蓝湾商贸' }],
+            search: { run: async () => [] },
+            readonly: true,
+          },
+        ]}
+        onChange={() => undefined}
+      />,
+    );
+    expect(container.querySelector('.tds-search-input')).toBeNull();
+    expect(container.textContent).toContain('苏州蓝湾商贸');
+    expect(container.textContent).toContain('只能查看');
+  });
+
+  it('多选时点一条拼一段编号，已选中的不再出现在候选里', () => {
+    const options = [
+      { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+      { value: 'C-1002', label: '苏州蓝湾商贸' },
+      { value: 'C-1003', label: '杭州拾光文化传媒' },
+    ];
+    const changes: [string, string][] = [];
+    const fields = (value: string) => [
+      {
+        key: 'ccCustomerIds',
+        type: 'select' as const,
+        label: '抄送客户',
+        value,
+        options,
+        multiple: true,
+      },
+    ];
+    const { container, rerender } = render(
+      <FormSection fields={fields('')} onChange={(key, value) => changes.push([key, value])} />,
+    );
+    const optionTexts = () =>
+      Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent);
+    expect(optionTexts()).toHaveLength(3);
+
+    fireEvent.click(container.querySelector('.tds-search-option') as HTMLElement);
+    expect(changes).toEqual([['ccCustomerIds', 'C-1001']]);
+
+    // 调用方把新值送回来：第一项变成胶囊，候选里只剩其余两条
+    rerender(
+      <FormSection
+        fields={fields('C-1001')}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    expect(container.querySelectorAll('.tds-search-chip')).toHaveLength(1);
+    expect(container.textContent).toContain('徐州云仓供应链有限公司');
+    expect(optionTexts()).toEqual(['苏州蓝湾商贸C-1002', '杭州拾光文化传媒C-1003']);
+
+    fireEvent.click(container.querySelector('.tds-search-option') as HTMLElement);
+    expect(changes[1]).toEqual(['ccCustomerIds', 'C-1001,C-1002']);
+  });
+
+  it('多选点 × 只去掉那一项，「清除」清空全部', () => {
+    const changes: [string, string][] = [];
+    const { container } = render(
+      <FormSection
+        fields={[
+          {
+            key: 'ccCustomerIds',
+            type: 'select',
+            label: '抄送客户',
+            value: 'C-1001,C-1003',
+            options: [
+              { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+              { value: 'C-1003', label: '杭州拾光文化传媒' },
+            ],
+            multiple: true,
+          },
+        ]}
+        onChange={(key, value) => changes.push([key, value])}
+      />,
+    );
+    expect(container.querySelectorAll('.tds-search-chip')).toHaveLength(2);
+    fireEvent.click(container.querySelectorAll('.tds-search-chip-x')[1] as HTMLElement);
+    expect(changes[0]).toEqual(['ccCustomerIds', 'C-1001']);
+    fireEvent.click(container.querySelector('.tds-search-clear') as HTMLElement);
+    expect(changes[1]).toEqual(['ccCustomerIds', '']);
+  });
+
+  it('没有远程搜索时按关键字过滤本地候选，只读时只展示不能改', () => {
+    const options = [
+      { value: 'C-1001', label: '徐州云仓供应链有限公司' },
+      { value: 'C-1002', label: '苏州蓝湾商贸' },
+    ];
+    const fields = (value: string, readonly = false) => [
+      {
+        key: 'ccCustomerIds',
+        type: 'select' as const,
+        label: '抄送客户',
+        value,
+        options,
+        multiple: true,
+        readonly,
+      },
+    ];
+    const { container, rerender } = render(
+      <FormSection fields={fields('')} onChange={() => undefined} />,
+    );
+    fireEvent.change(container.querySelector('.tds-search-input') as HTMLInputElement, {
+      target: { value: '苏州' },
+    });
+    expect(
+      Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent),
+    ).toEqual(['苏州蓝湾商贸C-1002']);
+
+    rerender(<FormSection fields={fields('C-1002', true)} onChange={() => undefined} />);
+    expect(container.querySelector('.tds-search-input')).toBeNull();
+    expect(container.querySelector('.tds-search-chip-x')).toBeNull();
+    expect(container.textContent).toContain('苏州蓝湾商贸');
+    expect(container.textContent).toContain('只能查看');
+  });
+});
+
+describe('DetailPage', () => {
+  const fields = [
+    { key: 'id', label: '编号', value: 'T-3001' },
+    { key: 'title', label: '工单标题', value: '导出没反应' },
+    {
+      key: 'status',
+      label: '状态',
+      value: 'open',
+      tag: { text: '待处理', theme: 'warning' as const },
+    },
+    { key: 'note', label: '备注', value: '第一行\n第二行', wide: true },
+  ];
+
+  it('ready 时铺字段、带 tag 的渲染标签，长文本占整行', () => {
+    const { container } = render(
+      <DetailPage
+        title="工单详情"
+        subtitle="只读查看"
+        backLabel="返回列表"
+        fields={fields}
+        status="ready"
+        onBack={() => undefined}
+      />,
+    );
+    expect(
+      Array.from(container.querySelectorAll('.tds-detail-label')).map((node) => node.textContent),
+    ).toEqual(['编号', '工单标题', '状态', '备注']);
+    expect(container.querySelectorAll('.tds-detail-field.is-wide')).toHaveLength(1);
+    expect(container.textContent).toContain('待处理');
+    expect(container.textContent).toContain('返回列表');
+  });
+
+  it('missing 不渲染字段，点返回会冒泡', () => {
+    const backs: number[] = [];
+    const { container } = render(
+      <DetailPage
+        title="工单详情"
+        backLabel="返回列表"
+        fields={fields}
+        status="missing"
+        onBack={() => backs.push(1)}
+      />,
+    );
+    expect(container.querySelector('.tds-detail-grid')).toBeNull();
+    expect(container.textContent).toContain('这条记录不存在');
+    fireEvent.click(screen.getByText('返回列表'));
+    expect(backs).toHaveLength(1);
+  });
+});
+
+describe('SavedViews', () => {
+  it('没有视图时不给下拉；点存为视图先出输入框，重命名与删除都没得选', () => {
+    const saves: string[] = [];
+    const removes: number[] = [];
+    const { container } = render(
+      <SavedViews
+        views={[]}
+        defaultName="全部客户"
+        onSave={(name) => saves.push(name)}
+        onApply={() => undefined}
+        onRename={() => undefined}
+        onMove={() => undefined}
+        onRemove={() => removes.push(1)}
+      />,
+    );
+    expect(container.querySelector('.t-select')).toBeNull();
+    // 没有选中项时「重命名」「删除视图」都点不动
+    const rename = screen.getByText('重命名').closest('.t-button') as HTMLElement;
+    const remove = screen.getByText('删除视图').closest('.t-button') as HTMLElement;
+    expect(rename.className).toContain('t-is-disabled');
+    expect(remove.className).toContain('t-is-disabled');
+
+    fireEvent.click(screen.getByText('存为视图'));
+    // 存视图改成内联输入：默认名预填好，还没提交
+    const input = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe('全部客户');
+    expect(saves).toHaveLength(0);
+    expect(screen.getByText('保存')).toBeTruthy();
+    fireEvent.click(screen.getByText('取消'));
+    expect(container.querySelector('.tds-views-input')).toBeNull();
+  });
+
+  it('存视图：名字 trim 后回调，空名提示且不提交', () => {
+    const saves: string[] = [];
+    const { container } = render(
+      <SavedViews
+        views={[]}
+        defaultName="全部客户"
+        onSave={(name) => saves.push(name)}
+        onApply={() => undefined}
+        onRename={() => undefined}
+        onMove={() => undefined}
+        onRemove={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText('存为视图'));
+    const input = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '  我的客户  ' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(saves).toEqual(['我的客户']);
+
+    fireEvent.click(screen.getByText('存为视图'));
+    const again = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    fireEvent.change(again, { target: { value: '   ' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(container.textContent).toContain('名字不能为空');
+    expect(saves).toHaveLength(1);
+  });
+
+  it('有视图时下拉列出名字，选一条回调 id；选中后可删、可改名，撞名提示', async () => {
+    const applied: string[] = [];
+    const renames: string[] = [];
+    const moves: string[] = [];
+    const removes: number[] = [];
+    const { container } = render(
+      <SavedViews
+        views={[
+          { id: 'v-1', name: '全部客户' },
+          { id: 'v-2', name: '合作中 / 已暂停' },
+        ]}
+        activeId="v-2"
+        hint="已同步到账号"
+        onApply={(id) => applied.push(id)}
+        onSave={() => undefined}
+        onRename={(id, name) => renames.push(`${id}:${name}`)}
+        onMove={(id, offset) => moves.push(`${id}:${offset}`)}
+        onRemove={() => removes.push(1)}
+      />,
+    );
+    expect(container.textContent).toContain('已同步到账号');
+    // 选中最后一条：上移可点、下移到边界就灰
+    const up = screen.getByText('上移').closest('.t-button') as HTMLElement;
+    const down = screen.getByText('下移').closest('.t-button') as HTMLElement;
+    expect(up.className).not.toContain('t-is-disabled');
+    expect(down.className).toContain('t-is-disabled');
+    fireEvent.click(up);
+    expect(moves).toEqual(['v-2:-1']);
+    // 选中的名字落在输入框的 value 上，不在文本节点里
+    const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
+    expect(shown.value).toBe('合作中 / 已暂停');
+
+    fireEvent.mouseDown(shown);
+    fireEvent.click(shown);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const option = Array.from(document.querySelectorAll('.t-select-option')).find((node) =>
+      node.textContent?.includes('全部客户'),
+    );
+    expect(option).toBeTruthy();
+    fireEvent.click(option as Element);
+    expect(applied).toEqual(['v-1']);
+
+    const remove = screen.getByText('删除视图').closest('.t-button') as HTMLElement;
+    expect(remove.className).not.toContain('t-is-disabled');
+    fireEvent.click(remove);
+    expect(removes).toHaveLength(1);
+
+    fireEvent.click(screen.getByText('重命名'));
+    const input = container.querySelector('.tds-views-input input') as HTMLInputElement;
+    expect(input.value).toBe('合作中 / 已暂停');
+    fireEvent.change(input, { target: { value: '全部客户' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(container.textContent).toContain('已有同名视图');
+    expect(renames).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: '常用客户' } });
+    fireEvent.click(screen.getByText('保存'));
+    expect(renames).toEqual(['v-2:常用客户']);
   });
 });

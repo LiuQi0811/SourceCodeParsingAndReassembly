@@ -1,0 +1,775 @@
+import { useEffect, useRef, useState } from 'react';
+import { Button, Dialog } from 'tdesign-react';
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
+import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
+import type {
+  ListAction,
+  ListBatchAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
+import {
+  CUSTOMER_ALL,
+  CUSTOMER_LEVEL_FILTER_OPTIONS,
+  CUSTOMER_STATUS_FILTER_OPTIONS,
+  customerListStore,
+  CUSTOMER_EXPORT_LIMIT,
+  CUSTOMER_PAGE_SIZE_OPTIONS,
+  CUSTOMER_PERMISSION_WRITE,
+  CUSTOMER_VIEW_PREF_KEY,
+  CUSTOMER_VIEW_PREF_VERSION,
+  describeCustomerFilter,
+  parseCustomerViews,
+  readCustomerUrlState,
+  removeCustomerView,
+  renameCustomerView,
+  moveCustomerView,
+  toCustomerUrlQuery,
+  toCustomerUrlSearch,
+  upsertCustomerView,
+  customerLevelLabel,
+  customerStatusLabel,
+  customerStatusTheme,
+  type CustomerInput,
+  type CustomerItem,
+  type CustomerSortKey,
+  type CustomerSnapshot,
+  type CustomerUrlState,
+  type CustomerView,
+  type CustomerLevel,
+  type CustomerStatus,
+  type CustomerLevelFilter,
+} from '@tdesignui/demo-domain';
+import {
+  allows,
+  clearPersisted,
+  clearRemotePreference,
+  columnViewPreferenceKey,
+  csvStamp,
+  defaultStorage,
+  downloadCsv,
+  hasApiBackend,
+  isColumnWidth,
+  normalizeColumnOrder,
+  readColumnView,
+  readPersisted,
+  readRemotePreference,
+  sanitizeSorts,
+  toColumnView,
+  toColumnViewQuery,
+  toCsv,
+  toQueryString,
+  writePersisted,
+  writeRemotePreference,
+  type ColumnView,
+} from '@tdesignui/shared';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../useAuth';
+
+/** 客户中心：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
+export interface CustomersPageProps {
+  /** 手写层扩展点：追加到生成列之后，导出 CSV 也一起带上 */
+  extraColumns?: ListColumn<CustomerItem>[];
+  /** 手写层扩展点：追加到「修改 / 删除」之后，权限判断仍由调用方负责 */
+  extraActions?: ListAction<CustomerItem>[];
+}
+
+export default function CustomersPage({
+  extraColumns = [],
+  extraActions = [],
+}: CustomersPageProps) {
+  const store = customerListStore;
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [snapshot, setSnapshot] = useState(() => store.get());
+
+  const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
+    ...state.filter,
+    page: state.page,
+    pageSize: state.pageSize,
+    sorts: state.sort,
+  });
+  useEffect(() => store.subscribe(setSnapshot), [store]);
+
+  // 首次进页面：远端模式下 store 起手就是 loading，URL 又是默认值时上面的还原不会触发请求，
+  // 没人推这一把就一直转圈（实测 React 首屏空白，Vue 靠无条件 restore 躲过了）
+  useEffect(() => {
+    if (store.get().status === 'loading') void store.refresh();
+  }, [store]);
+
+  // URL 是列表状态的落点：进页面/前进后退先按链接还原
+  useEffect(() => {
+    const next = readCustomerUrlState(Object.fromEntries(searchParams));
+    if (toCustomerUrlSearch(next) === toCustomerUrlSearch(urlStateOf(store.get()))) return;
+    store.restore(next);
+  }, [searchParams, store]);
+
+  // 筛选与翻页写回 URL（replace：不往历史里堆每一步输入）
+  useEffect(() => {
+    // 取 store 的当前值，不用本次渲染的 snapshot：restore 刚改完页码/条数，
+    // 渲染里的那份还是上一帧，照着写回会把链接里的 pageSize 冲掉（实测复现过）
+    const nextState = urlStateOf(store.get());
+    const current = toCustomerUrlSearch(readCustomerUrlState(Object.fromEntries(searchParams)));
+    if (toCustomerUrlSearch(nextState) === current) return;
+    // 列设置参数不在领域状态里，写回筛选时原样带上，别被冲掉
+    const query = toCustomerUrlQuery(nextState);
+    for (const key of ['hide', 'cols', 'widths']) {
+      const value = searchParams.get(key);
+      if (value !== null) query[key] = value;
+    }
+    setSearchParams(query, { replace: true });
+  }, [snapshot, searchParams, setSearchParams, store]);
+
+  // 详情页的「返回列表」要回到这一屏：把当前查询串一起带过去，from 由详情页决定是否认
+  const backTo = (path: string) => {
+    const query = searchParams.toString();
+    return query === '' ? '' : `?from=${encodeURIComponent(path + '?' + query)}`;
+  };
+
+  // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
+  const auth = useAuth();
+  const canWrite = allows(auth, CUSTOMER_PERMISSION_WRITE);
+  // 权限变了（多半是刚点「刷新权限」）：列集合会重算，数据也得重拉——
+  // 旧回包里根本没有新字段，不重拉就只能看到一排空格
+  const permissionSig = auth.user?.permissions.join('|') ?? '';
+  const lastPermissionSig = useRef(permissionSig);
+  useEffect(() => {
+    if (lastPermissionSig.current === permissionSig) return;
+    lastPermissionSig.current = permissionSig;
+    void store.refresh();
+  }, [permissionSig, store]);
+
+  const stats: StatItem[] = [
+    { key: 'total', label: '共', value: `${snapshot.totalItems} 个客户`, theme: 'primary' },
+    {
+      key: 'active',
+      label: '合作中',
+      value: snapshot.summaryKnown ? snapshot.summary['active'] : '—',
+      theme: 'success',
+    },
+    {
+      key: 'pending',
+      label: '待签约',
+      value: snapshot.summaryKnown ? snapshot.summary['pending'] : '—',
+      theme: 'warning',
+    },
+    {
+      key: 'paused',
+      label: '已暂停',
+      value: snapshot.summaryKnown ? snapshot.summary['paused'] : '—',
+      theme: 'default',
+    },
+    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+  ];
+
+  const levelText = (value: string) =>
+    value === CUSTOMER_ALL ? '全部客户等级' : customerLevelLabel(value as CustomerLevel);
+
+  const statusText = (value: string) =>
+    value === CUSTOMER_ALL ? '全部合作状态' : customerStatusLabel(value as CustomerStatus);
+
+  const filters: QueryField[] = [
+    {
+      key: 'keyword',
+      type: 'input',
+      value: snapshot.filter.keyword,
+      placeholder: '搜索客户名称 / 负责人 / 备注',
+    },
+    {
+      key: 'level',
+      type: 'tags',
+      label: '客户等级',
+      options: CUSTOMER_LEVEL_FILTER_OPTIONS,
+      value: snapshot.filter.level,
+      text: levelText,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '合作状态',
+      options: CUSTOMER_STATUS_FILTER_OPTIONS,
+      value: snapshot.filter.status.join(','),
+      text: statusText,
+      multiple: true,
+      allValue: CUSTOMER_ALL,
+    },
+  ];
+
+  const columns: ListColumn<CustomerItem>[] = [
+    { key: 'id', label: '编号', width: '96px' },
+    { key: 'name', label: '客户名称' },
+    { key: 'owner', label: '负责人' },
+    {
+      key: 'level',
+      label: '客户等级',
+      text: (row) => customerLevelLabel(row.level),
+    },
+    {
+      key: 'status',
+      label: '合作状态',
+      tag: (row) => ({
+        text: customerStatusLabel(row.status),
+        theme: customerStatusTheme(row.status),
+      }),
+    },
+    {
+      key: 'creditLimit',
+      label: '授信额度（元）',
+      align: 'right',
+      text: (row) => String(row.creditLimit),
+    },
+    { key: 'signedAt', label: '签约日期' },
+    { key: 'note', label: '合作备注' },
+    { key: 'updatedAt', label: '更新' },
+  ];
+
+  // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
+  const actions: ListAction<CustomerItem>[] = canWrite
+    ? [
+        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        {
+          key: 'delete',
+          label: '删除',
+          theme: 'danger',
+          variant: 'text',
+          confirm: (row) => `删除后不可恢复，确定删除「${row.name}」？`,
+        },
+      ]
+    : [];
+
+  // 手写层扩展点：追加进来的列/操作与生成物合并，导出 CSV 也按合并后的列走
+  // 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
+  const FIELD_READ_GATES: Readonly<Record<string, string>> = { creditLimit: 'customers:credit' };
+  const readableColumns = columns.filter((column) => {
+    const gate = FIELD_READ_GATES[column.key];
+    return gate === undefined || allows(auth, gate);
+  });
+  const allColumns = [...readableColumns, ...extraColumns].map((column) => ({
+    ...column,
+    sortable: true,
+  }));
+  const allActions = [...actions, ...extraActions];
+
+  /*
+   * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
+   * 链接里（分享/刷新都能复现同一张表）与本机存储（没带视图参数的链接沿用上次）。
+   * 至少留一列——全藏起来只剩空表，用户会以为坏了。
+   */
+  const COLUMN_STORAGE_KEY = 'tds-columns:customers';
+  const COLUMN_ORDER_KEY = 'tds-column-order:customers';
+  const COLUMN_WIDTH_KEY = 'tds-col-widths:customers';
+  const columnStorage = defaultStorage();
+  const isKeyList = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string');
+  // 记录下来的列宽：只认 64–640 的数字，手改的怪值当没存（组件本身也会夹在这个区间）
+  const isWidthMap = (value: unknown): value is Record<string, number> =>
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((item) => isColumnWidth(item));
+  const columnKeys = allColumns.map((column) => column.key);
+  // 读权限把整列摘掉之后，链接里遗留的排序也不能再认（列都看不见，按它排只是自欺）
+  const columnSignature = columnKeys.join('|');
+  useEffect(() => {
+    const current = store.get();
+    const allowed = columnSignature === '' ? [] : columnSignature.split('|');
+    const kept = sanitizeSorts(current.sort, allowed);
+    if (kept.length === current.sort.length) return;
+    store.restore({ ...urlStateOf(current), sorts: kept });
+  }, [columnSignature, store]);
+
+  // 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
+  const storedView: ColumnView = {
+    hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
+    order: readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [],
+    widths:
+      readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+  };
+  const initialView: ColumnView = readColumnView(Object.fromEntries(searchParams), columnKeys) ?? {
+    hidden: storedView.hidden,
+    order: normalizeColumnOrder(storedView.order, columnKeys),
+    widths: storedView.widths,
+  };
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(initialView.hidden);
+  const [columnOrder, setColumnOrder] = useState<string[]>(initialView.order);
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>(initialView.widths);
+  const visibleColumns = allColumns.filter((column) => !hiddenColumns.includes(column.key));
+
+  const viewQuery = () =>
+    toColumnViewQuery(
+      { hidden: hiddenColumns, order: columnOrder, widths: columnWidths },
+      columnKeys,
+    );
+
+  const applyColumnView = (view: ColumnView) => {
+    if (toQueryString(toColumnViewQuery(view, columnKeys)) === toQueryString(viewQuery())) return;
+    setHiddenColumns(view.hidden);
+    setColumnOrder(view.order);
+    setColumnWidths(view.widths);
+  };
+
+  /*
+   * 列设置跟着账号走：链接 > 远端（按登录用户）> 本机存储 > 默认。
+   * 本机存储还在（没登录/没后端时它就是唯一的落点），远端只负责跨设备一致。
+   */
+  const COLUMN_VIEW_KEY = columnViewPreferenceKey('customers');
+  // 用户手动改过就别让晚到的远端值盖掉（网络慢时也以手上这次为准）
+  const viewTouched = useRef(false);
+  // 面板底部的同步状态：只在真正动作之后出现
+  const [columnHint, setColumnHint] = useState('');
+
+  // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      // 链接带了视图参数就是链接为准，别拿账号上的旧值盖掉别人分享的那张表
+      if (readColumnView(Object.fromEntries(searchParams), columnKeys)) return;
+      const view = toColumnView(await readRemotePreference(COLUMN_VIEW_KEY, 1), columnKeys);
+      if (alive && view && !viewTouched.current) applyColumnView(view);
+    })();
+    return () => {
+      alive = false;
+    };
+    // 远端偏好只在挂载时拉一次：它是「我上次的视角」，不是实时数据
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
+  const rememberView = (view: ColumnView) => {
+    viewTouched.current = true;
+    void writeRemotePreference(COLUMN_VIEW_KEY, 1, view).then((synced) => {
+      // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
+      setColumnHint(synced ? '已同步到账号' : '仅保存在本机');
+    });
+  };
+
+  // 恢复默认：本机三键与远端一起清，再套回默认视图（URL 上的 hide / cols / widths 随之消失）
+  const resetColumnView = async () => {
+    viewTouched.current = true;
+    clearPersisted(columnStorage, COLUMN_STORAGE_KEY);
+    clearPersisted(columnStorage, COLUMN_ORDER_KEY);
+    clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
+    const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
+    setColumnHint(remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机');
+    applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys), widths: {} });
+  };
+
+  // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
+  useEffect(() => {
+    const view = readColumnView(Object.fromEntries(searchParams), columnKeys);
+    // 这里就是要用 URL 覆盖本地列状态：effect 是唯一的 URL→state 入口
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (view) applyColumnView(view);
+    // columnKeys 由 allColumns 派生，applyColumnView 每次渲染新建：只在 URL 变时重跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  // 列设置一改就写回链接（replace：不往历史里堆每一步拖拽）
+  useEffect(() => {
+    // 同样取 store 当前值，避免用上一帧的 snapshot 覆盖刚写进链接的 pageSize
+    const query = { ...toCustomerUrlQuery(urlStateOf(store.get())), ...viewQuery() };
+    if (toQueryString(Object.fromEntries(searchParams)) === toQueryString(query)) return;
+    setSearchParams(query, { replace: true });
+    // 列设置之外的依赖都是稳定的 store/路由句柄
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
+
+  /*
+   * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+   * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+   */
+  const VIEWS_KEY = CUSTOMER_VIEW_PREF_KEY;
+  // 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+  const normalizeSearch = (search: string) => {
+    const query = new URLSearchParams(search);
+    query.delete('page');
+    const keys = [...new Set(query.keys())].sort();
+    return keys
+      .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+      .join('&');
+  };
+  const [views, setViews] = useState<CustomerView[]>([]);
+  const [viewHint, setViewHint] = useState('');
+  const currentSearch = normalizeSearch(searchParams.toString());
+  const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
+  // 存视图时输入框的默认名：跟着筛选走，用户想改就改
+  const defaultViewName = describeCustomerFilter(store.get().filter);
+
+  useEffect(() => {
+    let alive = true;
+    void readRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
+      if (alive) setViews(parseCustomerViews(raw));
+    });
+    return () => {
+      alive = false;
+    };
+    // 视图是「我上次存的那几条」，只在挂载时拉一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const persistViews = (next: CustomerView[]) => {
+    setViews(next);
+    void writeRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next).then((synced) => {
+      setViewHint(synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号');
+    });
+  };
+
+  // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+  const saveView = (name?: string) => {
+    const nextName = (name ?? '').trim() || describeCustomerFilter(store.get().filter);
+    const existing = views.find((view) => view.name === nextName);
+    persistViews(
+      upsertCustomerView(views, {
+        id: existing?.id ?? 'view-' + String(Date.now()),
+        name: nextName,
+        search: currentSearch,
+      }),
+    );
+  };
+
+  // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+  const renameView = (id: string, name: string) => {
+    persistViews(renameCustomerView(views, id, name));
+  };
+
+  // 挪一位：到边界不动，顺序按账号同步
+  const moveView = (id: string, offset: number) => {
+    persistViews(moveCustomerView(views, id, offset));
+  };
+
+  const applyView = (id: string) => {
+    const view = views.find((item) => item.id === id);
+    if (!view) return;
+    setSearchParams(new URLSearchParams(view.search), { replace: true });
+  };
+
+  const removeView = () => {
+    if (!activeView) return;
+    persistViews(removeCustomerView(views, activeView.id));
+  };
+
+  const toggleColumn = (key: string) => {
+    const hiding = !hiddenColumns.includes(key);
+    if (hiding && visibleColumns.length <= 1) return;
+    const next = hiding ? [...hiddenColumns, key] : hiddenColumns.filter((item) => item !== key);
+    setHiddenColumns(next);
+    writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, next);
+    rememberView({ hidden: next, order: columnOrder, widths: columnWidths });
+  };
+
+  const moveColumn = (key: string, offset: -1 | 1) => {
+    // 换的是「看得见的邻居」：藏起来的列不参与调序，否则点了箭头画面不动
+    const visibleKeys = columnOrder.filter((item) => !hiddenColumns.includes(item));
+    const from = visibleKeys.indexOf(key);
+    const target = visibleKeys[from + offset];
+    if (from < 0 || !target) return;
+    const next = [...columnOrder];
+    next[next.indexOf(key)] = target;
+    next[next.indexOf(target)] = key;
+    setColumnOrder(next);
+    writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
+    rememberView({ hidden: hiddenColumns, order: next, widths: columnWidths });
+  };
+
+  const resizeColumn = (key: string, width: number) => {
+    const next = { ...columnWidths, [key]: width };
+    setColumnWidths(next);
+    writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, next);
+    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: next });
+  };
+
+  /*
+   * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
+   * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
+   * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
+   */
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const batchActions: ListBatchAction[] = canWrite
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+        },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: '批量改合作状态', variant: 'outline' },
+      ]
+    : [];
+
+  const onBatchAction = async (key: string, picked: CustomerItem[], keys: string[]) => {
+    if (!canWrite) return;
+    if (key !== 'delete' && key !== 'batch-status') return;
+    // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+    const ids = keys.length > 0 ? [...keys] : picked.map((row) => row.id);
+    if (key === 'batch-status') {
+      setBatchTargets(ids);
+      setBatchError('');
+      setBatchVisible(true);
+      return;
+    }
+    const ok = await store.removeCustomers(ids);
+    if (ok) setSelectedKeys([]);
+  };
+
+  /*
+   * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+   * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+   */
+  const [batchVisible, setBatchVisible] = useState(false);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchError, setBatchError] = useState('');
+  const [batchTargets, setBatchTargets] = useState<string[]>([]);
+  const [batchValue, setBatchValue] = useState<string>('pending');
+  const batchChoices = ['active', 'pending', 'paused'];
+
+  const applyBatchStatus = async () => {
+    setBatchSaving(true);
+    setBatchError('');
+    const ok = await store.patchCustomers(batchTargets, {
+      status: batchValue as CustomerStatus,
+    });
+    setBatchSaving(false);
+    if (!ok) {
+      setBatchError(store.get().error ?? '批量修改失败，请稍后重试');
+      return;
+    }
+    setBatchVisible(false);
+    setSelectedKeys([]);
+  };
+
+  // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+  const [exportHint, setExportHint] = useState('');
+
+  const exportCsv = async () => {
+    setExportHint('');
+    let rows: CustomerItem[];
+    try {
+      rows = await store.exportRows();
+    } catch (cause) {
+      setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
+      return;
+    }
+    // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
+    if (!hasApiBackend() && rows.length >= CUSTOMER_EXPORT_LIMIT) {
+      setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
+    }
+    const picked =
+      selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
+    // 导出只按「看得见的列」走：藏起来又出现在文件里，用户会以为导错了表
+    const header = visibleColumns.map((column) => column.label);
+    const body = picked.map((row) =>
+      visibleColumns.map((column) =>
+        column.tag
+          ? column.tag(row).text
+          : column.text
+            ? column.text(row)
+            : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+      ),
+    );
+    downloadCsv(`customers-${csvStamp()}.csv`, toCsv([header, ...body]));
+  };
+
+  const [dialogVisible, setDialogVisible] = useState(false);
+  const [editing, setEditing] = useState<CustomerItem | null>(null);
+  // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+  const dialogNames = store.names(editing?.id ?? '');
+  const relationOptions = {};
+  // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+  const [pendingInput, setPendingInput] = useState<CustomerInput | null>(null);
+
+  const openCreate = () => {
+    if (!canWrite) return;
+    setEditing(null);
+    setPendingInput(null);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const openEdit = (row: CustomerItem) => {
+    setEditing(row);
+    setPendingInput(null);
+    setSaveError('');
+    setDialogVisible(true);
+  };
+
+  const closeDialog = () => {
+    setDialogVisible(false);
+    setEditing(null);
+    setPendingInput(null);
+    setSaveError('');
+  };
+
+  const onFilter = (key: string, value: string) => {
+    // 换条件等于换结果集，之前的勾选不再对应眼前的行
+    setSelectedKeys([]);
+    if (key === 'keyword') store.setKeyword(value);
+    else if (key === 'level') store.setLevel(value as CustomerLevelFilter);
+    else if (key === 'status') store.setStatus(value);
+  };
+
+  const onFilterReset = () => {
+    setSelectedKeys([]);
+    store.reset();
+  };
+
+  const onAction = async (key: string, row: CustomerItem) => {
+    if (!canWrite) return;
+    if (key === 'edit') openEdit(row);
+    else if (key === 'delete') {
+      const ok = await store.removeCustomer(row.id);
+      // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
+      if (ok) setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
+    }
+  };
+
+  const save = async (input: CustomerInput, force = false) => {
+    if (saving) return;
+
+    setSaving(true);
+    setSaveError('');
+    const target = editing;
+    const result = target
+      ? force
+        ? await store.updateCustomer(target.id, pendingInput ?? input, { force: true })
+        : await store.updateCustomer(target.id, input)
+      : await store.addCustomer(input);
+    setSaving(false);
+
+    if (!result) {
+      // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+      const conflict = store.get().conflict;
+      if (target && conflict && conflict.id === target.id) {
+        setPendingInput(force ? (pendingInput ?? input) : input);
+        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        return;
+      }
+      // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+      const state = store.get();
+      setSaveError(
+        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试'),
+      );
+      return;
+    }
+    closeDialog();
+  };
+
+  // 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+  const saveAnyway = (input: CustomerInput) => {
+    void save(pendingInput ?? input, true);
+  };
+
+  return (
+    <>
+      <ListPage
+        title="客户中心"
+        subtitle="客户档案：等级、授信与签约信息，规则全在 customers.ts，两端只声明展示"
+        stats={stats}
+        query={filters}
+        filterResetLabel="重置条件"
+        listTitle="客户列表"
+        columns={allColumns}
+        rows={snapshot.result.rows}
+        rowKey={(row) => row.id}
+        actions={allActions}
+        page={snapshot.page}
+        pageSize={snapshot.pageSize}
+        pageSizeOptions={CUSTOMER_PAGE_SIZE_OPTIONS}
+        total={snapshot.result.total}
+        status={snapshot.status}
+        error={snapshot.error}
+        emptyText="没有匹配的客户，试试放宽筛选条件"
+        rowClickable
+        conflictKeys={snapshot.conflictIds}
+        savingKeys={snapshot.savingIds}
+        selectable
+        selectedKeys={selectedKeys}
+        batchActions={batchActions}
+        sorts={snapshot.sort}
+        hiddenColumns={hiddenColumns}
+        columnOrder={columnOrder}
+        columnWidths={columnWidths}
+        columnHint={columnHint}
+        onSortChange={(key, additive) => store.setSort(key as CustomerSortKey, additive)}
+        onColumnToggle={toggleColumn}
+        onColumnMove={moveColumn}
+        onColumnResize={resizeColumn}
+        onColumnReset={resetColumnView}
+        onSelectionChange={(keys) => setSelectedKeys(keys)}
+        onBatchAction={onBatchAction}
+        onRowClick={(row) => navigate('/customers/' + row.id + backTo('/customers'))}
+        onFilterChange={onFilter}
+        onFilterReset={onFilterReset}
+        onPageChange={(page) => store.setPage(page)}
+        onPageSizeChange={(size) => store.setPageSize(size)}
+        onRetry={() => void store.refresh()}
+        onAction={onAction}
+        toolbar={
+          <>
+            {canWrite ? (
+              <Button theme="primary" onClick={openCreate}>
+                新建客户
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={exportCsv}>
+              导出 CSV
+            </Button>
+            {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
+            <SavedViews
+              views={views}
+              activeId={activeView?.id ?? ''}
+              defaultName={defaultViewName}
+              hint={viewHint}
+              onApply={applyView}
+              onSave={saveView}
+              onRename={renameView}
+              onMove={moveView}
+              onRemove={removeView}
+            />
+          </>
+        }
+      />
+
+      <CustomerFormDialog
+        visible={dialogVisible}
+        item={editing}
+        names={dialogNames}
+        relationOptions={relationOptions}
+        submitting={saving}
+        error={saveError}
+        fieldErrors={snapshot.fieldErrors}
+        secondary={
+          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+        }
+        hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+        onSubmit={save}
+        onSecondary={saveAnyway}
+        onCancel={closeDialog}
+      />
+
+      <Dialog
+        visible={batchVisible}
+        header="批量改合作状态"
+        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        onConfirm={applyBatchStatus}
+        onClose={() => setBatchVisible(false)}
+      >
+        <p className="tds-hint">选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。</p>
+        <TagPicker
+          label="合作状态"
+          options={batchChoices}
+          selected={batchValue}
+          text={(value) => customerStatusLabel(value as CustomerStatus)}
+          error={batchError}
+          inline
+          onPick={setBatchValue}
+        />
+      </Dialog>
+    </>
+  );
+}

@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Alert, Button, DatePicker, Input, Textarea } from 'tdesign-react';
+import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-react';
 import type { FormInputField, FormSectionHandlers, FormSectionProps } from '../contract';
 import { TagPicker } from './TagPicker';
+import { SearchSelect } from './SearchSelect';
 
 export type { FormField, FormSectionHandlers, FormSectionProps } from '../contract';
 
@@ -32,9 +33,11 @@ export function FormSection({
   hint,
   error,
   submitting = false,
+  secondary,
   onChange,
   onSubmit,
   onCancel,
+  onSecondary,
 }: FormSectionProps & FormSectionHandlers): ReactNode {
   return (
     <div className="tds-form">
@@ -47,6 +50,7 @@ export function FormSection({
                 <span className="tds-form-label">{field.label}</span>
                 <Textarea
                   value={field.value}
+                  disabled={field.readonly}
                   placeholder={field.placeholder}
                   autosize={{ minRows: 3, maxRows: 6 }}
                   status={field.error ? 'error' : 'default'}
@@ -65,11 +69,15 @@ export function FormSection({
               <DatePicker
                 key={field.key}
                 value={field.value}
+                disabled={field.readonly}
                 label={field.label}
                 placeholder={field.placeholder ?? '选择日期'}
                 clearable
                 status={field.error ? 'error' : 'default'}
                 tips={field.error || field.hint || ''}
+                // 面板默认挂在弹层内部，坐标按文档算，会被滚动容器推到看不见的地方；
+                // 挂到 body 上、z-index 抬到弹窗之上，点日期格才点得中
+                popupProps={{ attach: 'body', zIndex: 6000 }}
                 onChange={(value) => onChange(field.key, value ? String(value) : '')}
               />
             );
@@ -78,6 +86,7 @@ export function FormSection({
             <Input
               key={field.key}
               type={singleLineType(field)}
+              disabled={field.readonly}
               label={field.label}
               value={field.value}
               placeholder={field.placeholder}
@@ -85,6 +94,34 @@ export function FormSection({
               status={field.error ? 'error' : 'default'}
               tips={field.error || field.hint || ''}
               onChange={(value) => onChange(field.key, String(value))}
+            />
+          ) : field.type === 'select' && (field.search || field.multiple) ? (
+            <SearchSelect
+              key={field.key}
+              label={field.label}
+              value={field.value}
+              options={field.options}
+              search={field.search}
+              multiple={field.multiple}
+              placeholder={field.placeholder}
+              hint={field.hint}
+              error={field.error}
+              readonly={field.readonly}
+              onPick={(value) => onChange(field.key, value)}
+            />
+          ) : field.type === 'select' ? (
+            <Select
+              key={field.key}
+              label={field.label}
+              disabled={field.readonly}
+              value={field.value}
+              options={field.options.map((option) => ({ ...option }))}
+              placeholder={field.placeholder ?? '请选择'}
+              clearable
+              filterable
+              status={field.error ? 'error' : 'default'}
+              tips={field.error || field.hint || ''}
+              onChange={(value) => onChange(field.key, value ? String(value) : '')}
             />
           ) : (
             <TagPicker
@@ -94,6 +131,7 @@ export function FormSection({
               selected={field.value}
               text={field.text}
               error={field.error}
+              disabled={field.readonly}
               onPick={(value) => onChange(field.key, value)}
             />
           );
@@ -109,6 +147,17 @@ export function FormSection({
             {cancelLabel}
           </Button>
         ) : null}
+        {secondary ? (
+          <Button
+            theme="warning"
+            variant="outline"
+            disabled={submitting}
+            onClick={() => onSecondary?.()}
+          >
+            {secondary.label}
+          </Button>
+        ) : null}
+        {secondary?.note ? <span className="tds-hint">{secondary.note}</span> : null}
         {hint ? <span className="tds-hint">{hint}</span> : null}
       </div>
     </div>

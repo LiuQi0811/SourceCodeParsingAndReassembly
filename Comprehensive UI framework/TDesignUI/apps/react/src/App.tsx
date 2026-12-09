@@ -8,8 +8,9 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import type { ComponentType, ReactNode } from 'react';
+import { useState } from 'react';
 import { AppShell } from '@tdesignui/ui-kit/react';
-import { hasApiBackend, signOut } from '@tdesignui/shared';
+import { hasApiBackend, refreshSession, signOut } from '@tdesignui/shared';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
 import { authStore } from './api';
 import { useAuth } from './useAuth';
@@ -19,7 +20,11 @@ import CreatePage from './pages/CreatePage';
 import LoginPage from './pages/LoginPage';
 import NotFoundPage from './pages/NotFoundPage';
 // gen:feature imports —— 生成页面的 import 会插在这行下面
+import CustomersPage from './pages/CustomersPage';
 import TicketsPage from './pages/TicketsPage';
+// gen:feature detail imports —— 详情页的 import 会插在这行下面
+import CustomerDetailPage from './pages/CustomerDetailPage';
+import TicketDetailPage from './pages/TicketDetailPage';
 
 // 路径来自 demo-domain 的路由表，组件在这里映射 —— 与 Vue 端共用同一份路径定义
 const pages: Record<string, ComponentType> = {
@@ -27,6 +32,7 @@ const pages: Record<string, ComponentType> = {
   apps: AppsPage,
   create: CreatePage,
   // gen:feature pages —— 生成的页面映射会插在这行下面
+  customers: CustomersPage,
   tickets: TicketsPage,
 };
 
@@ -56,10 +62,27 @@ function GuestOnly({ children }: { children: ReactNode }): ReactNode {
 function ShellLayout(): ReactNode {
   const navigate = useNavigate();
   const snapshot = useAuth();
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState('');
 
   async function logout() {
     await signOut(authStore);
     navigate('/login', { replace: true });
+  }
+
+  // 刷新权限：token 不变，重新问一次 `/auth/me`；页面的列、只读态跟着 useAuth 的订阅一起重算
+  async function refresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshNote('');
+    try {
+      const user = await refreshSession(authStore);
+      setRefreshNote(`权限已更新 · ${user.permissions.length} 项`);
+    } catch (cause) {
+      setRefreshNote(cause instanceof Error ? cause.message : '刷新权限失败');
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   return (
@@ -67,6 +90,9 @@ function ShellLayout(): ReactNode {
       product={APP_SPEC.product}
       stackLabel="React 版"
       user={snapshot.user?.name ?? ''}
+      refreshing={refreshing}
+      refreshNote={refreshNote}
+      onRefresh={() => void refresh()}
       onLogout={() => void logout()}
       nav={
         <>
@@ -110,6 +136,9 @@ export default function App() {
           const Page = pages[route.key];
           return <Route key={route.key} path={route.path} element={<Page />} />;
         })}
+        {/* gen:feature detail routes —— 详情页路由会插在这行下面 */}
+        <Route path="/customers/:id" element={<CustomerDetailPage />} />
+        <Route path="/tickets/:id" element={<TicketDetailPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Alert, Button, DatePicker, Input, Textarea } from 'tdesign-vue-next';
-import type { FormField, FormInputField } from '../contract';
+import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-vue-next';
+import type { FormField, FormInputField, FormSecondaryAction } from '../contract';
 import TagPicker from './TagPicker.vue';
+import SearchSelect from './SearchSelect.vue';
 
 /*
  * 表单区：字段全部由契约描述（输入框 / 长文本 / 标签），错误与提示文案由调用方算。
@@ -16,11 +17,24 @@ const props = withDefaults(
     hint?: string;
     error?: string;
     submitting?: boolean;
+    secondary?: FormSecondaryAction;
   }>(),
-  { submitLabel: '保存', cancelLabel: '取消', hint: '', error: '', submitting: false },
+  {
+    submitLabel: '保存',
+    cancelLabel: '取消',
+    hint: '',
+    error: '',
+    submitting: false,
+    secondary: undefined,
+  },
 );
 
-const emit = defineEmits<{ change: [key: string, value: string]; submit: []; cancel: [] }>();
+const emit = defineEmits<{
+  change: [key: string, value: string];
+  submit: [];
+  cancel: [];
+  secondary: [];
+}>();
 
 /** textarea 走 TDesign 的多行组件，它没有 label / tips 属性，自己补一层 */
 const isTextarea = (field: FormField): field is FormInputField & { inputType: 'textarea' } =>
@@ -43,6 +57,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
           <span class="tds-form-label">{{ field.label }}</span>
           <Textarea
             :value="field.value"
+            :disabled="field.readonly"
             :placeholder="field.placeholder ?? ''"
             :autosize="{ minRows: 3, maxRows: 6 }"
             :status="field.error ? 'error' : 'default'"
@@ -59,6 +74,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
         <DatePicker
           v-else-if="isDate(field)"
           :value="field.value"
+          :disabled="field.readonly"
           :label="field.label"
           :placeholder="field.placeholder ?? '选择日期'"
           clearable
@@ -68,6 +84,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
         />
         <Input
           v-else-if="field.type === 'input'"
+          :disabled="field.readonly"
           :type="singleLineType(field)"
           :label="field.label"
           :value="field.value"
@@ -75,11 +92,41 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
           clearable
           :status="field.error ? 'error' : 'default'"
           :tips="field.error || field.hint || ''"
-          @change="(value: string) => emit('change', field.key, value)"
+          @change="
+            (value: string | number) =>
+              emit('change', field.key, value === null || value === undefined ? '' : String(value))
+          "
+        />
+        <SearchSelect
+          v-else-if="field.type === 'select' && (field.search || field.multiple)"
+          :label="field.label"
+          :value="field.value"
+          :options="field.options"
+          :search="field.search"
+          :multiple="field.multiple"
+          :placeholder="field.placeholder"
+          :hint="field.hint"
+          :error="field.error"
+          :readonly="field.readonly"
+          @pick="(value: string) => emit('change', field.key, value)"
+        />
+        <Select
+          v-else-if="field.type === 'select'"
+          :value="field.value"
+          :disabled="field.readonly"
+          :label="field.label"
+          :options="field.options"
+          :placeholder="field.placeholder ?? '请选择'"
+          clearable
+          filterable
+          :status="field.error ? 'error' : 'default'"
+          :tips="field.error || field.hint || ''"
+          @change="(value: unknown) => emit('change', field.key, value ? String(value) : '')"
         />
         <TagPicker
           v-else
           :label="field.label"
+          :disabled="field.readonly"
           :options="field.options"
           :selected="field.value"
           :text="field.text"
@@ -96,6 +143,16 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
       <Button v-if="props.cancelLabel" theme="default" variant="outline" @click="emit('cancel')">
         {{ props.cancelLabel }}
       </Button>
+      <Button
+        v-if="props.secondary"
+        theme="warning"
+        variant="outline"
+        :disabled="props.submitting"
+        @click="emit('secondary')"
+      >
+        {{ props.secondary.label }}
+      </Button>
+      <span v-if="props.secondary?.note" class="tds-hint">{{ props.secondary.note }}</span>
       <span v-if="props.hint" class="tds-hint">{{ props.hint }}</span>
     </div>
   </div>

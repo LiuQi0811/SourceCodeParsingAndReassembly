@@ -74,6 +74,16 @@
   white-space: nowrap;
 }
 
+/* 刷新权限的结果小字：成功与失败同一行，失败了也看得见原因 */
+.tds-note {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tds-main {
   padding: var(--tds-space-page);
 }
@@ -165,6 +175,12 @@
 
 .tds-pickable {
   cursor: pointer;
+}
+
+/* 字段级只读：标签还在，点不动，也看不出是「选中项」的强调 */
+.tds-pickable.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .tds-hint {
@@ -413,6 +429,118 @@
   color: var(--tds-color-error);
 }
 
+/* ---------- 搜索选择（关联字段远程搜索） ---------- */
+.tds-search-select {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tds-search-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 多选：每个已选项一个小胶囊，× 只去掉这一项 */
+.tds-search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-brand-surface);
+  color: var(--tds-color-brand);
+  font-size: var(--tds-font-meta);
+}
+
+.tds-search-chip-x {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: var(--tds-font-body);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tds-search-chip-x:hover {
+  color: var(--tds-color-error);
+}
+
+.tds-search-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tds-color-brand);
+  font-size: var(--tds-font-meta);
+  cursor: pointer;
+}
+
+.tds-search-clear:hover {
+  text-decoration: underline;
+}
+
+.tds-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-sm, 4px);
+  background: var(--tds-color-surface);
+  color: var(--tds-color-text);
+  font-size: var(--tds-font-body);
+}
+
+.tds-search-input:focus {
+  outline: none;
+  border-color: var(--tds-color-brand);
+}
+
+.tds-search-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 180px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-sm, 4px);
+}
+
+.tds-search-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--tds-color-border);
+  background: var(--tds-color-surface);
+  color: var(--tds-color-text);
+  font-size: var(--tds-font-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tds-search-list li:last-child .tds-search-option {
+  border-bottom: 0;
+}
+
+.tds-search-option:hover {
+  background: var(--tds-color-brand-surface);
+  color: var(--tds-color-brand);
+}
+
+.tds-search-code {
+  color: var(--tds-color-text-tertiary);
+  font-size: var(--tds-font-meta);
+}
+
 .tds-link-inline {
   display: inline-block;
   margin-top: 4px;
@@ -437,12 +565,50 @@
   gap: 12px;
 }
 
+/* 视图条（SavedViews）：选一个存过的视图 + 存 / 删；紧跟工具栏按钮，窄屏自动换行 */
+.tds-views {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tds-views .t-select {
+  width: 190px;
+}
+
+/* 改名 / 存视图的内联输入与下拉同宽，一行放得下 */
+.tds-views .tds-views-input {
+  width: 190px;
+}
+
+.tds-views .tds-hint-error {
+  color: var(--tds-color-error);
+}
+
 /* 错误提示与重试按钮同一行；加载中与空态各自占一块 */
 .tds-alert-row {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-bottom: 12px;
+}
+
+/* 选中一条之后出现的批量栏：数字在左，按钮跟着，清空在最后 */
+.tds-batch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-brand-surface);
+}
+
+/* 勾选列只占一个控件宽，不参与内容对齐 */
+.tds-table-check {
+  width: 44px;
 }
 
 /* 窄屏时横向滚动，列不被压扁 */
@@ -473,8 +639,246 @@
   vertical-align: middle;
 }
 
+/* 可排序表头：整块可点，箭头只在悬停或已排序时明显 */
+.tds-sort-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tds-sort-head:hover {
+  color: var(--tds-color-primary);
+}
+
+.tds-sort-arrow {
+  font-size: 10px;
+  color: var(--tds-color-primary);
+}
+
+/* 多列排序：次要列带 1/2 序号，一眼看出哪列先比 */
+.tds-sort-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--tds-color-primary);
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
+}
+
+/* 未排序时的 ↕ 只是暗示可点，不抢视线 */
+.tds-sort-arrow--idle {
+  opacity: 0;
+}
+
+.tds-sort-head:hover .tds-sort-arrow--idle {
+  opacity: 0.6;
+  color: inherit;
+}
+
+.tds-table th.is-sorted {
+  color: var(--tds-color-primary);
+}
+
+/* 列设置：原生 details 下拉，不依赖弹层组件，键盘也能开 */
+.tds-column-settings {
+  position: relative;
+  margin: 0 0 8px;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-column-settings > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-sm);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.tds-column-settings > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tds-column-settings[open] > summary {
+  color: var(--tds-color-primary);
+  border-color: var(--tds-color-primary);
+}
+
+.tds-column-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 160px;
+  padding: 10px 12px;
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-sm);
+  background: var(--tds-color-surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+
+/* 一行 = 勾选框 + 上移/下移；箭头常驻但两端置灰，位置不跳 */
+.tds-column-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* 面板底部：恢复默认（左）+ 同步状态（右）；状态不换行，免得把面板撑宽 */
+.tds-column-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--tds-color-border);
+}
+
+.tds-column-hint {
+  color: var(--tds-color-text-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tds-column-move {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.tds-column-move .t-button {
+  min-width: 20px;
+  padding: 0 2px;
+  line-height: 20px;
+}
+
 .tds-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+/* 有详情页时整行可点：光标与悬停底色给出可点的暗示 */
+.tds-table tbody tr.is-clickable {
+  cursor: pointer;
+}
+
+.tds-table tbody tr.is-clickable:hover td {
+  background: var(--tds-color-brand-surface);
+}
+
+/* 冲突行：服务端说这条被别人改过，左边给一条警示色，行内挂一句说明 */
+.tds-table tbody tr.is-conflict td {
+  background: var(--tds-color-warning-weak);
+}
+
+.tds-row-flag {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--tds-color-warning);
+  background: var(--tds-color-warning-weak);
+}
+
+/* 保存中：请求还没回来，这一行先淡一点、挂一句提示，别让人以为已经存好了 */
+.tds-table tbody tr.is-saving td {
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-row-saving {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--tds-color-text-secondary);
+  background: var(--tds-color-brand-surface);
+}
+
+/* 详情页：标题与返回同一行，字段两列网格，长文本占满 */
+.tds-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+/* 详情页头部按钮组：主操作（编辑）在左，返回在右 */
+.tds-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tds-detail-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  padding: 1px;
+  margin: 0;
+  background: var(--tds-color-border);
+  border-radius: var(--tds-radius-md);
+  overflow: hidden;
+}
+
+.tds-detail-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 20px;
+  background: var(--tds-color-surface);
+}
+
+.tds-detail-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.tds-detail-label {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-detail-value {
+  margin: 0;
+  font-size: var(--tds-font-body);
+  color: var(--tds-color-text);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 768px) {
+  .tds-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .tds-table tbody tr:hover td {
@@ -553,4 +957,25 @@
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+/* 表头右缘的拖拽把手：宽 6px，落点在边框上，拖的时候整列跟着走 */
+.tds-table th {
+  position: relative;
+}
+
+.tds-col-resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  z-index: 1;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+}
+
+.tds-col-resizer:hover {
+  background: var(--tds-color-primary);
+  opacity: 0.35;
 }

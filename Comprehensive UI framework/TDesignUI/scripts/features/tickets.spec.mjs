@@ -73,12 +73,37 @@ export default {
       hint: '日期选择器，存成 2026-12-01',
     },
     {
+      key: 'customerId',
+      label: '客户',
+      type: 'relation',
+      to: 'customers',
+      placeholder: '选择客户档案',
+      hint: '下拉来自 customers 业务，可不填',
+      // 客户一多下拉就翻不动：敲字走远程搜索，空关键字仍用前 100 条兜底
+      search: { placeholder: '输入客户名称搜索，如「苏州」', emptyHint: '没搜到这个客户' },
+    },
+    {
+      key: 'ccCustomerIds',
+      label: '抄送客户',
+      type: 'relation',
+      to: 'customers',
+      // 一个工单可能牵涉好几家客户：multiple 一句，值就变成逗号分隔的编号串
+      multiple: true,
+      // 级联：主客户选的是哪家，抄送候选就只剩同等级的（主客户为空时回全量）
+      dependsOn: { field: 'customerId', filter: 'level' },
+      placeholder: '搜索客户名称，可多选',
+      hint: '保存时通知这些客户，可不填',
+      search: { placeholder: '输入客户名称搜索，可多选', emptyHint: '没搜到这个客户' },
+    },
+    {
       key: 'note',
       label: '处理备注',
       type: 'textarea',
       max: 200,
       placeholder: '排查过程、影响范围，最多 200 个字',
       hint: '多行文本，可不填',
+      // 写权限单独收紧：有 tickets:write 的账号也未必能改处理备注
+      access: { write: 'tickets:note' },
     },
   ],
   seed: [
@@ -90,6 +115,8 @@ export default {
       status: 'open',
       hours: 6,
       dueAt: '2026-12-03',
+      customerId: 'C-1001',
+      ccCustomerIds: 'C-1004',
       note: '线上复现，导出接口 502',
       updatedAt: '2026-11-28',
     },
@@ -101,6 +128,8 @@ export default {
       status: 'doing',
       hours: 3.5,
       dueAt: '2026-12-05',
+      customerId: 'C-1002',
+      ccCustomerIds: '',
       note: '',
       updatedAt: '2026-11-27',
     },
@@ -112,6 +141,8 @@ export default {
       status: 'doing',
       hours: 8,
       dueAt: '2026-12-10',
+      customerId: 'C-1003',
+      ccCustomerIds: 'C-1006',
       note: '首屏图片没走 CDN',
       updatedAt: '2026-11-26',
     },
@@ -123,6 +154,8 @@ export default {
       status: 'done',
       hours: 1,
       dueAt: '2026-11-30',
+      customerId: 'C-1004',
+      ccCustomerIds: 'C-1001',
       note: '已改为「黄金会员」',
       updatedAt: '2026-11-22',
     },
@@ -134,6 +167,8 @@ export default {
       status: 'open',
       hours: 12,
       dueAt: '2026-12-02',
+      customerId: 'C-1005',
+      ccCustomerIds: '',
       note: 'MQ 重试三次后丢弃',
       updatedAt: '2026-11-25',
     },
@@ -145,8 +180,82 @@ export default {
       status: 'done',
       hours: 2,
       dueAt: '2026-11-29',
+      customerId: 'C-1006',
+      ccCustomerIds: 'C-1003',
       note: '',
       updatedAt: '2026-11-18',
+    },
+  ],
+  // 跨字段规则：when + require + message，两端的校验、弹层提示、生成物单测都由它来
+  // when 可以是单条件，也可以 all / any 把几个条件拼起来（数字字段先挡空串再比较）
+  rules: [
+    {
+      when: { field: 'hours', gt: 8 },
+      require: 'note',
+      message: '超过 8 小时的工单要写清楚处理备注',
+    },
+    {
+      when: {
+        any: [
+          { field: 'priority', eq: 'p0' },
+          { field: 'hours', gte: 12 },
+        ],
+      },
+      require: 'note',
+      message: 'P0 工单或工时超过 12 小时，要写清楚处理备注',
+    },
+    // 跨实体：条件落在关联记录上——via 是关联字段，field 是那条记录上的列
+    {
+      when: { via: 'customerId', field: 'level', eq: 'strategic' },
+      require: 'note',
+      message: '战略客户的工单要写清楚交付风险',
+    },
+    // 多选关联：抄送好几位客户时，match 说清是「任一」还是「全部」命中
+    {
+      when: { via: 'ccCustomerIds', field: 'level', eq: 'strategic', match: 'any' },
+      require: 'note',
+      message: '抄送了战略客户，要写清楚对客户的交代',
+    },
+    {
+      when: { via: 'ccCustomerIds', field: 'level', eq: 'strategic', match: 'all' },
+      require: 'dueAt',
+      max: '2026-12-15',
+      message: '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15',
+    },
+    // 数字字段也能当 require：条件成立时它必须落在区间里
+    {
+      when: { field: 'priority', eq: 'p0' },
+      require: 'hours',
+      min: 3,
+      message: 'P0 工单至少排 3 小时',
+    },
+    // 日期同理：ISO 字符串比大小，max 就是「不能晚于这一天」
+    {
+      when: { field: 'status', eq: 'done' },
+      require: 'dueAt',
+      max: '2026-12-20',
+      message: '已完成的工单截止日期不能晚于 2026-12-20',
+    },
+    // 组里还能再套组：any 的每一项都可以是 all，就是「这几档里任意一档成立」
+    {
+      when: {
+        any: [
+          {
+            all: [
+              { field: 'status', eq: 'done' },
+              { field: 'priority', eq: 'p1' },
+            ],
+          },
+          {
+            all: [
+              { field: 'status', eq: 'done' },
+              { field: 'hours', lte: 2 },
+            ],
+          },
+        ],
+      },
+      require: 'note',
+      message: '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注',
     },
   ],
 };

@@ -6,6 +6,7 @@ import {
   connectAuthToApi,
   createAuthStore,
   hasPermission,
+  refreshSession,
   requestSignIn,
   signIn,
   signOut,
@@ -185,6 +186,51 @@ describe('登录请求', () => {
 
     await signOut(store);
     expect(store.get().status).toBe('anonymous');
+  });
+});
+
+describe('刷新会话', () => {
+  it('token 不变、只换 user，订阅者收到新权限', async () => {
+    const storage = memoryStorage();
+    const store = createAuthStore({ storage });
+    store.setSession('t-1', admin);
+    const seen: string[][] = [];
+    store.subscribe((next) => seen.push([...(next.user?.permissions ?? [])]));
+
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async (input) => {
+        expect(String(input)).toBe('https://api.test/auth/me');
+        return jsonResponse({
+          id: 'u-1',
+          name: '管理员',
+          roles: ['admin'],
+          permissions: ['tickets:read', 'customers:read', 'customers:credit'],
+        });
+      },
+    });
+
+    const user = await refreshSession(store);
+    expect(user.permissions).toContain('customers:credit');
+    expect(store.get().token).toBe('t-1');
+    expect(store.get().user?.permissions).toContain('customers:credit');
+    expect(seen.at(-1)).toContain('customers:credit');
+    // 新权限同样落盘：换页签重新打开也认
+    expect(JSON.parse(String(storage.dump()[AUTH_STORAGE_KEY])).value.user.permissions).toContain(
+      'customers:credit',
+    );
+  });
+
+  it('没登录不发请求；回包结构不对直接报错，旧会话保持不变', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    const fetchImpl = vi.fn(async () => jsonResponse({ id: 'u-1' }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+    await expect(refreshSession(store)).rejects.toThrow('当前没有登录');
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    store.setSession('t-1', admin);
+    await expect(refreshSession(store)).rejects.toThrow('user 结构不对');
+    expect(store.get().user?.permissions).toEqual(['tickets:read', 'tickets:write']);
   });
 });
 

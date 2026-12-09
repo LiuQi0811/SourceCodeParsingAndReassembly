@@ -13,6 +13,12 @@ export interface TagPickerProps {
   labelClass?: string;
   /** 筛选区用一行（标签与选项并排），表单里用两行 */
   inline?: boolean;
+  /** 只读：标签照常显示，点了不改（字段级权限用） */
+  disabled?: boolean;
+  /** 多选：点一下加上，再点一下去掉；回传值始终是逗号串 */
+  multiple?: boolean;
+  /** 多选时代表「全部」的那个值，点它等于清空；不传按 'all' */
+  allValue?: string;
   onPick: (value: string) => void;
 }
 
@@ -24,8 +30,40 @@ export function TagPicker({
   error,
   labelClass,
   inline,
+  disabled,
+  multiple,
+  allValue,
   onPick,
 }: TagPickerProps): ReactNode {
+  const all = allValue ?? 'all';
+  // 多选的值是逗号串：`active,paused`。空串 / 只有 all 都等于「全部没选」
+  const picked = (selected ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '' && item !== all);
+
+  const isActive = (option: string): boolean => {
+    if (!multiple) return selected === option;
+    if (option === all) return picked.length === 0;
+    return picked.includes(option);
+  };
+
+  const pick = (option: string) => {
+    if (disabled) return;
+    if (!multiple) {
+      onPick(option);
+      return;
+    }
+    if (option === all) {
+      onPick(all);
+      return;
+    }
+    const next = picked.includes(option)
+      ? picked.filter((item) => item !== option)
+      : [...picked, option];
+    onPick(next.length === 0 ? all : next.join(','));
+  };
+
   return (
     <div className={`tds-field${inline ? ' tds-field--inline' : ''}`}>
       <span className={labelClass ?? 'tds-field-label'}>{label}</span>
@@ -33,10 +71,10 @@ export function TagPicker({
         {options.map((item) => (
           <Tag
             key={item}
-            className="tds-pickable"
-            theme={selected === item ? 'primary' : 'default'}
-            variant={selected === item ? 'light' : 'outline'}
-            onClick={() => onPick(item)}
+            className={`tds-pickable${disabled ? ' is-disabled' : ''}`}
+            theme={isActive(item) ? 'primary' : 'default'}
+            variant={isActive(item) ? 'light' : 'outline'}
+            onClick={() => pick(item)}
           >
             {text ? text(item) : item}
           </Tag>

@@ -1,27 +1,59 @@
 #!/usr/bin/env node
-// 本地联调用的假后端：支持筛选 / 分页 / 统计，GET / POST / PUT / DELETE，数据存在内存里，重启即清空。
+// 本地联调用的假后端：按集合（collection）提供筛选 / 分页 / 统计与 GET / POST / PUT / DELETE，数据在内存里，重启即清空。
 // 用法：npm run mock:api（默认 8099），然后给应用配 VITE_API_BASE=http://localhost:8099/api
+// 加一个实体只要往 collections 里再放一份配置：字段名、枚举、搜索列都在配置里，不再改路由代码。
 import { createServer } from 'node:http';
 
 const port = Number(process.argv[2] ?? 8099);
 
+// 写操作人为慢一点：MOCK_WRITE_DELAY=1500 时每个写请求晚 1.5 秒才回，
+// 「保存中」这种只在请求挂起时看得见的状态才验得了（默认 0，行为不变）
+const writeDelay = Math.max(0, Number(process.env.MOCK_WRITE_DELAY ?? 0) || 0);
+const slowWrite = () =>
+  writeDelay > 0 ? new Promise((done) => setTimeout(done, writeDelay)) : null;
+
 const ALL = 'all';
 
-// 两个演示账号：admin 能读能写，viewer 只能读 —— 用来现场看按钮级权限
+// 三个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，viewer 只能读
+// 权限按「实体:动作」命名，和 gen:feature 产出的 <ENTITY>_PERMISSION_WRITE 对齐；
+// 字段级权限（如 tickets:note）由 collections.<集合>.fieldPermissions 声明
+// 角色权限单独放一份常量：刷新端点在运行时改账号的 permissions，如果直接引用账号对象，
+// 「改成 admin 再改回 editor」会读到被改脏的自己，永远回不去
+const rolePermissions = {
+  admin: [
+    'tickets:read',
+    'tickets:write',
+    'tickets:note',
+    'customers:read',
+    'customers:write',
+    'customers:credit',
+  ],
+  // 少了 tickets:note：能改工单，但改不了处理备注
+  editor: ['tickets:read', 'tickets:write', 'customers:read'],
+  viewer: ['tickets:read', 'customers:read'],
+};
+
 const accounts = {
   admin: {
     id: 'u-admin',
     password: 'admin',
     name: '管理员',
     roles: ['admin'],
-    permissions: ['tickets:read', 'tickets:write'],
+    permissions: [...rolePermissions.admin],
+  },
+  editor: {
+    id: 'u-editor',
+    password: 'editor',
+    name: '工单编辑',
+    roles: ['editor'],
+    permissions: [...rolePermissions.editor],
   },
   viewer: {
     id: 'u-viewer',
     password: 'viewer',
     name: '只读访客',
     roles: ['viewer'],
-    permissions: ['tickets:read'],
+    permissions: [...rolePermissions.viewer],
   },
 };
 
@@ -40,7 +72,9 @@ const currentUser = (req) => {
   return Object.values(accounts).find((user) => `mock-${user.id}` === token) ?? null;
 };
 
-const titles = [
+/* ------------------------------- 种子数据 ------------------------------- */
+
+const ticketTitles = [
   ['登录页偶发白屏', '陈默', 'p0', 'doing'],
   ['列表分页在深色模式下错位', '林一', 'p1', 'open'],
   ['导出 Excel 缺表头', '周舟', 'p2', 'done'],
@@ -57,7 +91,7 @@ const titles = [
   ['导出超过 1 万行超时', '林一', 'p0', 'done'],
 ];
 
-const seed = titles.map(([title, owner, priority, status], index) => ({
+const ticketSeed = ticketTitles.map(([title, owner, priority, status], index) => ({
   id: `T-${index + 1}`,
   title,
   owner,
@@ -66,12 +100,149 @@ const seed = titles.map(([title, owner, priority, status], index) => ({
   // 数字与日期字段：让服务端分页、表单校验和双端列渲染都有真实数据可看
   hours: [6, 3.5, 8, 1, 12, 2][index % 6],
   dueAt: `2026-12-${String(2 + (index % 20)).padStart(2, '0')}`,
-  note: index % 3 === 0 ? '已定位到接口层，待补回归' : '',
+  // 关联字段：存的是 customers 集里的编号，和前端下拉给的值一致
+  customerId: `C-${1001 + (index % 6)}`,
+  // 多选关联：逗号分隔的客户编号，和表单里多选出来的值同形；
+  // 只挑与主客户同等级的另一家——跟级联候选收窄后的结果是同一套数
+  ccCustomerIds: index % 3 === 0 ? `C-${1001 + (((index % 6) + 3) % 6)}` : '',
+  // 规则要求「P0 / 工时 ≥12 / 战略客户」必须带备注，种子得自己先合规
+  // （strategic 是 C-1001 与 C-1004，即 index % 6 为 0 或 3 的那几条）
+  note:
+    priority === 'p0' || index % 6 === 4 || index % 6 === 0 || index % 6 === 3
+      ? '已定位到接口层，待补回归'
+      : '',
   updatedAt: `2026-11-${String(14 + index).padStart(2, '0')}`,
 }));
 
-let rows = [...seed];
-let seq = seed.length + 1;
+const customerSeed = [
+  {
+    id: 'C-1001',
+    name: '徐州云仓供应链有限公司',
+    owner: '张立',
+    level: 'strategic',
+    status: 'active',
+    creditLimit: 2000000,
+    signedAt: '2024-03-12',
+    note: '月结 60 天，季度对账',
+    updatedAt: '2026-11-28',
+  },
+  {
+    id: 'C-1002',
+    name: '苏州蓝湾商贸',
+    owner: '李雯',
+    level: 'major',
+    status: 'active',
+    creditLimit: 800000,
+    signedAt: '2025-01-06',
+    note: '',
+    updatedAt: '2026-11-25',
+  },
+  {
+    id: 'C-1003',
+    name: '杭州拾光文化传媒',
+    owner: '王卓',
+    level: 'normal',
+    status: 'pending',
+    creditLimit: 120000,
+    signedAt: '2026-10-30',
+    note: '合同法务审核中',
+    updatedAt: '2026-11-20',
+  },
+  {
+    id: 'C-1004',
+    name: '南京恒晟建材集团',
+    owner: '赵敏',
+    level: 'strategic',
+    status: 'active',
+    creditLimit: 5000000,
+    signedAt: '2023-07-18',
+    note: '战略框架协议，年框采购',
+    updatedAt: '2026-11-18',
+  },
+  {
+    id: 'C-1005',
+    name: '合肥新禾生鲜',
+    owner: '陈屿',
+    level: 'major',
+    status: 'paused',
+    creditLimit: 300000,
+    signedAt: '2025-05-21',
+    note: '回款逾期，暂停发货',
+    updatedAt: '2026-11-12',
+  },
+  {
+    id: 'C-1006',
+    name: '上海远洲物流',
+    owner: '孙可',
+    level: 'normal',
+    status: 'active',
+    creditLimit: 450000,
+    signedAt: '2025-09-09',
+    note: '',
+    updatedAt: '2026-11-06',
+  },
+];
+
+/* ------------------------------- 集合配置 ------------------------------- */
+// texts / numbers / dates 决定写接口怎么收字段；enums 里 status: true 的那一项用于顶部统计；
+// searchKeys 是关键字搜索聊覆盖的列，filters 是允许出现在查询串里的枚举参数。
+// 日期字段要单独列在 dates 里：当成 texts 存会让空串原样落库，当成 numbers 会被 Number() 变成 0。
+const collections = {
+  tickets: {
+    idPrefix: 'T-',
+    texts: ['title', 'owner', 'note', 'customerId', 'ccCustomerIds'],
+    numbers: ['hours'],
+    dates: ['dueAt'],
+    enums: [
+      { key: 'priority', fallback: 'p0', values: ['p0', 'p1', 'p2'] },
+      { key: 'status', fallback: 'open', status: true, values: ['open', 'doing', 'done'] },
+    ],
+    filters: ['priority', 'status'],
+    searchKeys: ['title', 'owner', 'note'],
+    // 字段级写权限：改这几个字段要额外权限，光有 <集合>:write 不够
+    // labels 只用于 403 文案，让报错能说出字段的中文名
+    fieldPermissions: { note: 'tickets:note' },
+    labels: { note: '处理备注', title: '工单标题' },
+    // 名称唯一由服务端兜底：前端那份名单可能是旧的，两边同时提交时要能给出字段级 422
+    uniqueFields: ['title'],
+    seed: ticketSeed,
+  },
+  customers: {
+    idPrefix: 'C-',
+    texts: ['name', 'owner', 'note'],
+    numbers: ['creditLimit'],
+    enums: [
+      { key: 'level', fallback: 'normal', values: ['strategic', 'major', 'normal'] },
+      { key: 'status', fallback: 'pending', status: true, values: ['active', 'pending', 'paused'] },
+    ],
+    filters: ['level', 'status'],
+    // 多选筛选：这个字段的查询串是逗号串（status=active,pending），命中其中任一即算
+    multiFilters: ['status'],
+    searchKeys: ['name', 'owner', 'note'],
+    // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
+    fieldReadPermissions: { creditLimit: 'customers:credit' },
+    labels: { name: '客户名称' },
+    uniqueFields: ['name'],
+    seed: customerSeed,
+  },
+};
+
+/** 每个集合一个可变状态：rows 是内存表，seq 只增不减（删掉最大编号再新建也不复活旧号） */
+const state = Object.fromEntries(
+  Object.entries(collections).map(([name, config]) => {
+    const maxSeq = config.seed.reduce((acc, row) => {
+      const num = Number.parseInt(String(row.id).replace(config.idPrefix, ''), 10);
+      return Number.isNaN(num) ? acc : Math.max(acc, num);
+    }, 0);
+    return [name, { rows: [...config.seed], seq: maxSeq + 1 }];
+  }),
+);
+
+/**
+ * 账号偏好：按 userId 存一份 JSON（列设置这类「我的视角」）。
+ * 重启即清空——演示环境不需要持久化，真后端换成一张 preferences 表即可。
+ */
+const preferences = new Map();
 
 const json = (res, status, body) => {
   res.writeHead(status, {
@@ -100,26 +271,115 @@ const readBody = (req) =>
     req.on('error', reject);
   });
 
-/** 关键字打标题、负责人和备注，priority / status 支持 all */
-const filterRows = (params) => {
+// 写操作的版本号精确到秒（本地时间）：只到日期的话，同一天两个人先后改就撞不上 409
+const stampNow = () => {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+};
+
+const statusEnum = (config) => config.enums.find((item) => item.status) ?? config.enums[0];
+
+const filterRows = (config, rows, params) => {
   const keyword = (params.get('keyword') ?? '').trim().toLowerCase();
-  const priority = params.get('priority') ?? ALL;
-  const status = params.get('status') ?? ALL;
+  const multi = config.multiFilters ?? [];
+  const wanted = config.filters
+    .map((key) => [key, params.get(key) ?? ALL])
+    .filter(([, value]) => value !== ALL)
+    // 多选字段按逗号拆开：与前端数组语义一致（命中其中一个取值就算）
+    .map(([key, value]) =>
+      multi.includes(key)
+        ? [
+            key,
+            value
+              .split(',')
+              .map((item) => item.trim())
+              .filter((item) => item !== ''),
+          ]
+        : [key, value],
+    );
   return rows.filter((row) => {
-    if (keyword && !`${row.title} ${row.owner} ${row.note}`.toLowerCase().includes(keyword))
-      return false;
-    if (priority !== ALL && row.priority !== priority) return false;
-    if (status !== ALL && row.status !== status) return false;
-    return true;
+    if (keyword) {
+      const haystack = config.searchKeys
+        .map((key) => String(row[key] ?? ''))
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(keyword)) return false;
+    }
+    return wanted.every(([key, value]) =>
+      Array.isArray(value) ? value.includes(row[key]) : row[key] === value,
+    );
   });
 };
 
-const summarize = (list) => {
-  const summary = { open: 0, doing: 0, done: 0 };
-  for (const row of list) {
-    if (summary[row.status] !== undefined) summary[row.status] += 1;
+/**
+ * 排序：与前端 sort<Entity>s 同一套规则 —— 数字按大小、其余按中文本地化比较，
+ * 空值沉底，同值按编号兜底。sort 为空就保持插入顺序（新增的在最前）。
+ */
+const sortRows = (rows, params) => {
+  // 多列排序统一走 sorts=列:方向,列:方向；老调用方仍可只传 sort / order
+  const raw = params.get('sorts') ?? '';
+  const entries = raw
+    ? raw
+        .split(',')
+        .map((part) => {
+          const [key, order] = part.split(':');
+          return key ? { key, direction: order === 'desc' ? -1 : 1 } : null;
+        })
+        .filter(Boolean)
+    : [];
+  if (entries.length === 0) {
+    const key = params.get('sort') ?? '';
+    if (!key) return rows;
+    entries.push({ key, direction: params.get('order') === 'desc' ? -1 : 1 });
+  }
+  return [...rows].sort((left, right) => {
+    for (const { key, direction } of entries) {
+      const a = left[key];
+      const b = right[key];
+      if (typeof a === 'number' && typeof b === 'number') {
+        if (a !== b) return (a - b) * direction;
+        continue;
+      }
+      const textA = String(a ?? '');
+      const textB = String(b ?? '');
+      if (textA === '' || textB === '') {
+        if (textA !== textB) return textA === '' ? 1 : -1;
+        continue;
+      }
+      const delta = textA.localeCompare(textB, 'zh-Hans-CN');
+      if (delta !== 0) return delta * direction;
+    }
+    return String(left.id).localeCompare(String(right.id));
+  });
+};
+
+/** 顶部统计：按状态枚举计数，口径与前端 summarize 一致 */ const summarize = (config, rows) => {
+  const meta = statusEnum(config);
+  const summary = Object.fromEntries(meta.values.map((value) => [value, 0]));
+  for (const row of rows) {
+    if (summary[row[meta.key]] !== undefined) summary[row[meta.key]] += 1;
   }
   return summary;
+};
+
+const pick = (config, body, base = {}) => {
+  const record = { ...base };
+  for (const key of config.texts) {
+    record[key] = body[key] === undefined ? (base[key] ?? '') : String(body[key]).trim();
+  }
+  for (const key of config.numbers) {
+    record[key] = body[key] === undefined ? (base[key] ?? 0) : Number(body[key]) || 0;
+  }
+  // 日期是字符串（YYYY-MM-DD），不参与 trim 以外的任何转换；不传就保持原值
+  for (const key of config.dates ?? []) {
+    record[key] = body[key] === undefined ? (base[key] ?? '') : String(body[key]).trim();
+  }
+  for (const item of config.enums) {
+    const value = body[item.key];
+    record[item.key] = value === undefined ? (base[item.key] ?? item.fallback) : String(value);
+  }
+  return record;
 };
 
 const server = createServer(async (req, res) => {
@@ -130,6 +390,12 @@ const server = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return json(res, 204, undefined);
 
   console.log(`${req.method} ${path}${url.search}`);
+
+  // 写请求按需慢一拍（MOCK_WRITE_DELAY>0 时才生效），让「保存中」来得及被看见
+  if (req.method !== 'GET') {
+    const slow = slowWrite();
+    if (slow) await slow;
+  }
 
   // ------------------------------- 登录 -------------------------------
   if (resource === 'auth') {
@@ -145,76 +411,253 @@ const server = createServer(async (req, res) => {
       const user = currentUser(req);
       return user ? json(res, 200, publicUser(user)) : json(res, 401, { message: '登录态无效' });
     }
+    // 演示用：把自己换成另一个角色。真实系统里这是后台改的（改完要刷新才拿到），
+    // 这里只能给个入口，否则「刷新权限」永远刷不出变化 —— 只换权限，token 不动
+    if (req.method === 'POST' && id === 'demo-role') {
+      const user = currentUser(req);
+      if (!user) return json(res, 401, { message: '登录态无效' });
+      const body = await readBody(req);
+      const role = String(body.role ?? '');
+      if (!Object.prototype.hasOwnProperty.call(rolePermissions, role)) {
+        return json(res, 400, { message: '角色只能是 admin / editor / viewer' });
+      }
+      user.roles = [role];
+      user.permissions = [...rolePermissions[role]];
+      return json(res, 200, publicUser(user));
+    }
     if (req.method === 'POST' && id === 'logout') return json(res, 204, undefined);
     return json(res, 404, { message: `没有这个接口：${path}` });
   }
 
-  if (resource !== 'tickets') return json(res, 404, { message: `没有这个接口：${path}` });
+  // ---------------------------- 账号偏好（列设置等） ----------------------------
+  // GET /me/preferences/<key> → 200 { version, value } / 404「没存过」
+  // PUT 同一路径 + { version, value } → 200；只要求登录，不要求集合写权限（viewer 也能存自己的视角）
+  if (resource === 'me' && id === 'preferences') {
+    const user = currentUser(req);
+    if (!user) return json(res, 401, { message: '请先登录' });
+    const key = decodeURIComponent(path.split('/')[3] ?? '');
+    if (!key) return json(res, 400, { message: '偏好键不能为空' });
+    const saved = preferences.get(user.id) ?? {};
+    if (req.method === 'GET') {
+      return saved[key] === undefined
+        ? json(res, 404, { message: '没有存过' })
+        : json(res, 200, saved[key]);
+    }
+    if (req.method === 'PUT' || req.method === 'POST') {
+      const body = await readBody(req);
+      if (!body || typeof body !== 'object' || typeof body.version !== 'number') {
+        return json(res, 400, { message: '偏好体要 { version, value }' });
+      }
+      preferences.set(user.id, { ...saved, [key]: { version: body.version, value: body.value } });
+      return json(res, 200, { saved: true });
+    }
+    if (req.method === 'DELETE') {
+      delete saved[key];
+      preferences.set(user.id, saved);
+      return json(res, 204, undefined);
+    }
+    return json(res, 404, { message: `没有这个接口：${path}` });
+  }
+
+  const config = collections[resource];
+  if (!config) return json(res, 404, { message: `没有这个接口：${path}` });
+  const store = state[resource];
 
   // 业务接口都要求登录：前端收到 401 会自动清会话并跳登录页
   const user = currentUser(req);
   if (!user) return json(res, 401, { message: '请先登录' });
 
+  // 写操作看权限：viewer 只能读，按钮在前端已经藏了，这里再兜一层
+  const needWrite = req.method !== 'GET';
+  if (needWrite && !user.permissions.includes(`${resource}:write`)) {
+    return json(res, 403, { message: `没有 ${resource}:write 权限` });
+  }
+
+  // 字段级读权限：没权限的字段不出现在回包里——前端就算想做也拿不到值
+  const hideUnreadable = (row) => {
+    const gates = config.fieldReadPermissions ?? {};
+    const hidden = Object.keys(gates).filter((key) => !user.permissions.includes(gates[key]));
+    if (hidden.length === 0) return row;
+    const copy = { ...row };
+    for (const key of hidden) delete copy[key];
+    return copy;
+  };
+
+  // 唯一键：前端手上那份名单可能是旧的，两个人在两个页面同时建同名记录时，
+  // 只能由服务端拦，并且把「哪个字段、怎么说」一起回出去（422 + errors），界面直接标到输入框
+  const duplicateField = (body, exceptId) => {
+    for (const key of config.uniqueFields ?? []) {
+      const value = String(body?.[key] ?? '').trim();
+      if (!value) continue;
+      const taken = store.rows.some(
+        (row) => row.id !== exceptId && String(row[key] ?? '').trim() === value,
+      );
+      if (taken) return { key, value };
+    }
+    return null;
+  };
+  const rejectDuplicate = (found) => {
+    const label = config.labels?.[found.key] ?? found.key;
+    const message = `${label}「${found.value}」已经有人在用了`;
+    return json(res, 422, { message, errors: { [found.key]: message } });
+  };
+
+  // 读权限字段不参与排序：前端会先把这种排序从状态里摘掉，这里再兜一层——
+  // 就算有人自己拼链接，排序的次序本身也不该由看不见的字段决定
+  const sortableParams = () => {
+    const hidden = Object.keys(config.fieldReadPermissions ?? {}).filter(
+      (key) => !user.permissions.includes(config.fieldReadPermissions[key]),
+    );
+    if (hidden.length === 0) return url.searchParams;
+    const copy = new URLSearchParams(url.searchParams);
+    const kept = (copy.get('sorts') ?? '')
+      .split(',')
+      .filter((part) => part && !hidden.includes(part.split(':')[0]));
+    if (kept.length > 0) copy.set('sorts', kept.join(','));
+    else copy.delete('sorts');
+    const single = copy.get('sort') ?? '';
+    if (single && hidden.includes(single)) copy.delete('sort');
+    return copy;
+  };
+
+  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行（前端仍用自己的列定义拼 CSV）
+  if (req.method === 'GET' && id === 'export') {
+    const filtered = filterRows(config, store.rows, url.searchParams);
+    const sorted = sortRows(filtered, sortableParams());
+    return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
+  }
+
   if (req.method === 'GET' && !id) {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
-    const filtered = filterRows(url.searchParams);
-    const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || filtered.length || 10);
-    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const filtered = filterRows(config, store.rows, url.searchParams);
+    // 排序在分页之前：客户端翻到第 2 页看到的仍是全局升序，而不是「每页内部排一下」
+    const sorted = sortRows(filtered, sortableParams());
+    const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || sorted.length || 10);
+    const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
     const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), totalPages);
     const start = (page - 1) * pageSize;
-    const pageRows = filtered.slice(start, start + pageSize);
     return json(res, 200, {
-      rows: pageRows,
-      total: filtered.length,
+      rows: sorted.slice(start, start + pageSize).map(hideUnreadable),
+      total: sorted.length,
       page,
       pageSize,
-      summary: summarize(filtered),
+      summary: summarize(config, filtered),
     });
+  }
+
+  // 批量删除：DELETE /<集合> + body { ids }，一次删一批；不存在的编号只体现在 missing 里
+  if (req.method === 'DELETE' && !id) {
+    const body = await readBody(req);
+    const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item)) : [];
+    if (ids.length === 0) return json(res, 400, { message: 'ids 不能为空' });
+    const wanted = new Set(ids);
+    const before = store.rows.length;
+    store.rows = store.rows.filter((row) => !wanted.has(row.id));
+    const deleted = before - store.rows.length;
+    return json(res, 200, { deleted, missing: ids.length - deleted });
+  }
+
+  // 批量改字段：PATCH /<集合> + body { ids, patch }，只收枚举字段（与前端 BatchPatch 同一口径）；
+  // 不存在的编号只体现在 missing 里，改成功的统一刷新 updatedAt。
+  // 带 expected（编号 → 客户端手上的 updatedAt）时逐条校验：对不上的不写，回在 conflicts 里，
+  // 这样「别人先改过的那几条」不会被一次批量悄悄盖掉。
+  if (req.method === 'PATCH' && !id) {
+    const body = await readBody(req);
+    const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item)) : [];
+    if (ids.length === 0) return json(res, 400, { message: 'ids 不能为空' });
+    const patch = body.patch && typeof body.patch === 'object' ? body.patch : {};
+    const allowed = new Map(config.enums.map((enumField) => [enumField.key, enumField.values]));
+    const clean = {};
+    for (const [key, value] of Object.entries(patch)) {
+      if (!allowed.has(key)) {
+        return json(res, 400, { message: `批量修改只开放枚举字段：${key} 不在此列` });
+      }
+      if (!allowed.get(key).includes(value)) {
+        return json(res, 400, { message: `${key} 不是合法取值：${value}` });
+      }
+      clean[key] = value;
+    }
+    if (Object.keys(clean).length === 0) return json(res, 400, { message: 'patch 不能为空' });
+    const expected = body.expected && typeof body.expected === 'object' ? body.expected : {};
+    const wanted = new Set(ids);
+    const stamp = stampNow();
+    let updated = 0;
+    const conflicts = [];
+    store.rows = store.rows.map((row) => {
+      if (!wanted.has(row.id)) return row;
+      // 客户端没给这一条的版本号（比如没打开过那一页）就按「没冲突」处理，不硬拦
+      const seen = expected[row.id];
+      if (typeof seen === 'string' && seen !== row.updatedAt) {
+        conflicts.push({ id: row.id, updatedAt: row.updatedAt });
+        return row;
+      }
+      updated += 1;
+      return { ...row, ...clean, updatedAt: stamp };
+    });
+    return json(res, 200, { updated, missing: ids.length - updated - conflicts.length, conflicts });
   }
 
   if (req.method === 'POST' && !id) {
     const body = await readBody(req);
+    const duplicate = duplicateField(body, null);
+    if (duplicate) return rejectDuplicate(duplicate);
     const item = {
-      id: `T-${seq++}`,
-      title: String(body.title ?? '').trim(),
-      owner: String(body.owner ?? '').trim(),
-      priority: body.priority ?? 'p0',
-      status: body.status ?? 'open',
-      // 数字原样收（JSON 里就是 number），日期与备注按字符串收
-      hours: Number(body.hours) || 0,
-      dueAt: String(body.dueAt ?? ''),
-      note: String(body.note ?? '').trim(),
-      updatedAt: new Date().toISOString().slice(0, 10),
+      id: `${config.idPrefix}${store.seq++}`,
+      ...pick(config, body),
+      updatedAt: stampNow(),
     };
-    rows = [item, ...rows];
+    store.rows = [item, ...store.rows];
     return json(res, 201, item);
   }
 
-  const index = rows.findIndex((row) => row.id === id);
-  if (index === -1) return json(res, 404, { message: `没有这条工单：${id}` });
+  const index = store.rows.findIndex((row) => row.id === id);
+  if (index === -1) return json(res, 404, { message: `没有这条记录：${id}` });
+
+  // 详情页：GET /<集合>/:id 回单条，找不到已经在上面回 404
+  if (req.method === 'GET') return json(res, 200, hideUnreadable(store.rows[index]));
+
+  // 写回同一条：只回写进去的字段，读不到的一律不返
 
   if (req.method === 'PUT' || req.method === 'PATCH') {
     const body = await readBody(req);
-    rows = rows.map((row, i) =>
-      i === index
-        ? {
-            ...row,
-            title: String(body.title ?? row.title).trim(),
-            owner: String(body.owner ?? row.owner).trim(),
-            priority: body.priority ?? row.priority,
-            status: body.status ?? row.status,
-            hours: body.hours === undefined ? row.hours : Number(body.hours) || 0,
-            dueAt: body.dueAt === undefined ? row.dueAt : String(body.dueAt),
-            note: body.note === undefined ? row.note : String(body.note).trim(),
-            updatedAt: new Date().toISOString().slice(0, 10),
-          }
-        : row,
-    );
-    return json(res, 200, rows[index]);
+    const current = store.rows[index];
+    // 乐观更新带的版本号：跟服务端当前值不一致就 409，让前端回滚，而不是悄悄覆盖别人的改动
+    if (
+      body.force !== true &&
+      typeof body.expectedUpdatedAt === 'string' &&
+      body.expectedUpdatedAt !== current.updatedAt
+    ) {
+      return json(res, 409, {
+        message: `这条已被别人改过（服务端 ${current.updatedAt}），你的改动已回滚`,
+        current: hideUnreadable(current),
+      });
+    }
+    delete body.expectedUpdatedAt;
+    // force 是「我用我的版本覆盖」的开关，不是字段，别写进记录
+    delete body.force;
+    // 字段级权限：值真的变了才拦，原样带回不算「改」（表单会把只读字段一起提交）
+    const fieldPermissions = config.fieldPermissions ?? {};
+    for (const [key, permission] of Object.entries(fieldPermissions)) {
+      if (!(key in body)) continue;
+      if (String(body[key] ?? '') === String(current[key] ?? '')) continue;
+      if (user.permissions.includes(permission)) continue;
+      return json(res, 403, {
+        message: `没有改「${config.labels?.[key] ?? key}」的权限（需要 ${permission}）`,
+      });
+    }
+    const item = {
+      ...current,
+      ...pick(config, body, current),
+      updatedAt: stampNow(),
+    };
+    const duplicate = duplicateField(item, id);
+    if (duplicate) return rejectDuplicate(duplicate);
+    store.rows = store.rows.map((row, i) => (i === index ? item : row));
+    return json(res, 200, hideUnreadable(item));
   }
 
   if (req.method === 'DELETE') {
-    rows = rows.filter((_, i) => i !== index);
+    store.rows = store.rows.filter((_, i) => i !== index);
     return json(res, 204, undefined);
   }
 
@@ -222,7 +665,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(port, () => {
-  console.log(`假后端已启动：http://localhost:${port}/api/tickets`);
+  console.log(`假后端已启动：http://localhost:${port}/api`);
+  console.log(`可用集合：${Object.keys(collections).join(' / ')}`);
   console.log(`给应用配置：VITE_API_BASE=http://localhost:${port}/api`);
-  console.log(`共 ${rows.length} 条种子数据，默认每页 10 条`);
 });

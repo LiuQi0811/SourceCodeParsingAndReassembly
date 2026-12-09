@@ -1,0 +1,1093 @@
+import { describe, expect, it, vi } from 'vitest';
+import { HttpError, configureApi } from '@tdesignui/shared';
+import { fetchCustomers, getCustomer } from './customers-api.gen';
+import {
+  DEFAULT_CUSTOMER_FILTER,
+  CUSTOMER_ALL,
+  CUSTOMER_CATALOG,
+  CUSTOMER_FIELD_READ_PERMISSIONS,
+  CUSTOMER_FIELD_WRITE_PERMISSIONS,
+  CUSTOMER_PAGE_SIZE,
+  CUSTOMER_PAGE_SIZE_OPTIONS,
+  createCustomerListStore,
+  createEmptyCustomerDraft,
+  describeCustomerFilter,
+  isCustomerDraftValid,
+  matchCustomer,
+  moveCustomerView,
+  nextCustomerId,
+  parseCustomerViews,
+  readCustomerUrlState,
+  removeCustomerView,
+  renameCustomerView,
+  sortCustomers,
+  summarizeCustomers,
+  toCustomerDraft,
+  toCustomerInput,
+  toCustomerUrlQuery,
+  toCustomerUrlSearch,
+  upsertCustomerView,
+  validateCustomerDraft,
+  type CustomerFilter,
+  type CustomerPage,
+  type CustomerQuery,
+  type CustomerExportQuery,
+} from './customers.gen';
+
+const first = CUSTOMER_CATALOG[0];
+const later = CUSTOMER_CATALOG[1] ?? first;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('客户中心领域：字段级权限表', () => {
+  it('写表只含 access.write 的字段', () => {
+    expect(CUSTOMER_FIELD_WRITE_PERMISSIONS).toEqual({});
+  });
+
+  it('读表只含 access.read 的字段', () => {
+    expect(CUSTOMER_FIELD_READ_PERMISSIONS).toEqual({ creditLimit: 'customers:credit' });
+  });
+});
+
+describe('客户中心领域：筛选', () => {
+  it('默认筛选命中全部', () => {
+    expect(matchCustomer(first, DEFAULT_CUSTOMER_FILTER)).toBe(true);
+  });
+
+  it('关键字匹配编号与文本字段', () => {
+    const byId = { ...DEFAULT_CUSTOMER_FILTER, keyword: first.id };
+    expect(matchCustomer(first, byId)).toBe(true);
+  });
+
+  it('枚举筛选按取值过滤', () => {
+    const filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER, level: 'major' };
+    expect(matchCustomer(first, filter)).toBe(first.level === 'major');
+  });
+
+  it('全部取值不过滤', () => {
+    const filter: CustomerFilter = { ...DEFAULT_CUSTOMER_FILTER, status: [] };
+    expect(matchCustomer(first, filter)).toBe(true);
+  });
+
+  it('多选筛选：逗号串还原成数组，重复与非法值丢掉', () => {
+    expect(readCustomerUrlState({ status: 'active,active,bogus,pending' }).status).toEqual([
+      'active',
+      'pending',
+    ]);
+  });
+
+  it('多选筛选：带 all 或压根没带都是「全部」', () => {
+    expect(readCustomerUrlState({ status: CUSTOMER_ALL }).status).toEqual([]);
+    expect(readCustomerUrlState({}).status).toEqual([]);
+  });
+
+  it('多选筛选：URL 只写选中的值，空了就不写', () => {
+    const picked = { ...readCustomerUrlState({}), status: ['pending', 'active'] };
+    expect(toCustomerUrlQuery(picked).status).toBe('pending,active');
+    expect(
+      toCustomerUrlQuery(readCustomerUrlState({ status: CUSTOMER_ALL })).status,
+    ).toBeUndefined();
+  });
+
+  it('多选筛选：命中其中任一取值，空数组不过滤', () => {
+    expect(matchCustomer(first, { ...DEFAULT_CUSTOMER_FILTER, status: ['pending'] })).toBe(
+      first.status === 'pending',
+    );
+    expect(matchCustomer(first, { ...DEFAULT_CUSTOMER_FILTER, status: [] })).toBe(true);
+  });
+});
+
+describe('客户中心领域：统计与编号', () => {
+  it('按状态汇总数量', () => {
+    const summary = summarizeCustomers(CUSTOMER_CATALOG);
+    const total = summary['active'] + summary['pending'] + summary['paused'];
+    expect(total).toBe(CUSTOMER_CATALOG.length);
+  });
+
+  it('编号在最大序号上递增', () => {
+    const id = nextCustomerId(CUSTOMER_CATALOG);
+    expect(id.startsWith('C-')).toBe(true);
+    expect(CUSTOMER_CATALOG.some((item) => item.id === id)).toBe(false);
+  });
+});
+
+describe('客户中心领域：列表状态机', () => {
+  it('筛选后页码回到 1，结果只含命中的行', () => {
+    const store = createCustomerListStore();
+    store.setStatus('pending');
+    const snapshot = store.get();
+    expect(snapshot.page).toBe(1);
+    expect(snapshot.result.rows.every((row) => row.status === 'pending')).toBe(true);
+  });
+
+  it('新增排在最前，编号不重复', async () => {
+    const store = createCustomerListStore();
+    const before = store.get().totalItems;
+    const created = await store.addCustomer(
+      toCustomerInput({
+        name: '客户名称样例',
+        owner: '负责人样例',
+        level: 'strategic',
+        status: 'active',
+        creditLimit: '2500000',
+        signedAt: '2026-12-01',
+        note: '合作备注样例',
+      }),
+      new Date(2026, 0, 2),
+    );
+    expect(created).not.toBeNull();
+    expect(store.get().totalItems).toBe(before + 1);
+    expect(store.get().result.rows[0].id).toBe(created?.id);
+    expect(created?.updatedAt).toBe('2026-01-02');
+  });
+
+  it('修改不换编号、刷新日期', async () => {
+    const store = createCustomerListStore();
+    const target = CUSTOMER_CATALOG[0];
+    const updated = await store.updateCustomer(
+      target.id,
+      toCustomerInput({
+        name: '客户名称样例',
+        owner: '负责人样例',
+        level: 'strategic',
+        status: 'active',
+        creditLimit: '2500000',
+        signedAt: '2026-12-01',
+        note: '合作备注样例',
+      }),
+    );
+    expect(updated?.id).toBe(target.id);
+    // 本地演示没后端：改完就把「更新」刷成今天（用到秒的接口时以服务端返回为准）
+    expect(updated?.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('删除后总数减一，找不到返回 false', async () => {
+    const store = createCustomerListStore();
+    const target = CUSTOMER_CATALOG[0];
+    expect(await store.removeCustomer(target.id)).toBe(true);
+    expect(await store.removeCustomer(target.id)).toBe(false);
+  });
+
+  it('导出本地全量：不受分页限制，按当前筛选给', async () => {
+    const store = createCustomerListStore();
+    const all = await store.exportRows();
+    expect(all).toHaveLength(CUSTOMER_CATALOG.length);
+
+    // 换一个筛选条件，导出的就是筛选后的那批，而不是当前页
+    store.setLevel('strategic');
+    const filtered = await store.exportRows();
+    const expected = CUSTOMER_CATALOG.filter((item) => item.level === 'strategic');
+    expect(filtered.map((item) => item.id)).toEqual(expected.map((item) => item.id));
+  });
+
+  it('批量删除走一次批量接口，成功后本地一起消失', async () => {
+    const calls: string[][] = [];
+    const store = createCustomerListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      removeMany: (ids) => {
+        calls.push(ids);
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = CUSTOMER_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store.get().totalItems;
+
+    expect(await store.removeCustomers(ids)).toBe(true);
+    expect(calls).toEqual([ids]);
+    expect(store.get().totalItems).toBe(before - 2);
+    expect(store.get().result.rows.some((row) => ids.includes(row.id))).toBe(false);
+  });
+
+  it('批量接口 404 时逐条退回，单条接口仍然被调用', async () => {
+    const removed: string[] = [];
+    const store = createCustomerListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: (id) => {
+        removed.push(id);
+        return Promise.resolve();
+      },
+      removeMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+    });
+    const ids = CUSTOMER_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.removeCustomers(ids)).toBe(true);
+    expect(removed).toEqual(ids);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态：一次 PATCH 带上 ids 与 patch，本地行跟着变', async () => {
+    const calls: Array<{ ids: string[]; patch: Record<string, string> }> = [];
+    const store = createCustomerListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (ids, patch) => {
+        calls.push({ ids, patch: { ...patch } });
+        return Promise.resolve(ids.length);
+      },
+    });
+    const ids = CUSTOMER_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patchCustomers(ids, { status: 'pending' })).toBe(true);
+    expect(calls).toEqual([{ ids, patch: { status: 'pending' } }]);
+    const touched = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.status);
+    expect(touched).toEqual(['pending', 'pending']);
+    expect(store.get().status).toBe('ready');
+  });
+
+  it('批量改状态带回冲突清单：带出去的版本号是我手上那一版，被拒的那条标出来、整页刷新', async () => {
+    // 第一次取两行；批量 PATCH 只认第一条，第二条被别人改过、回在 conflicts 里
+    const first: CustomerItem = { ...CUSTOMER_CATALOG[0] };
+    const second: CustomerItem = { ...CUSTOMER_CATALOG[1] };
+    let reads = 0;
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: reads === 1 ? [first, second] : [first, { ...second, name: '别人改完的' }],
+        total: 2,
+      });
+    };
+    const seen: Array<Record<string, string> | undefined> = [];
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: (_ids, _patch, expected) => {
+        seen.push(expected);
+        return Promise.resolve({
+          updated: 1,
+          missing: 0,
+          conflicts: [{ id: second.id, updatedAt: second.updatedAt }],
+        });
+      },
+    });
+    await store.refresh();
+
+    expect(await store.patchCustomers([first.id, second.id], { status: 'pending' })).toBe(true);
+    // 每条都带上「我手上那一版」，后端据此逐条比对而不是整批放过
+    expect(seen[0]).toEqual({ [first.id]: first.updatedAt, [second.id]: second.updatedAt });
+    // 被拒的那条挂上冲突标记、说清改了几条；列表重取成服务端那份
+    expect(store.get().conflictIds).toEqual([second.id]);
+    expect(store.get().error).toContain('被别人改过');
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[1]?.name).toBe('别人改完的');
+  });
+
+  it('批量改状态 404 时逐条退回，单条 PATCH 照样落库', async () => {
+    const single: string[] = [];
+    const store = createCustomerListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () =>
+        Promise.reject(new HttpError({ kind: 'http', status: 404, url: '/x', message: '404' })),
+      patchOne: (id) => {
+        single.push(id);
+        return Promise.resolve();
+      },
+    });
+    const ids = CUSTOMER_CATALOG.slice(0, 2).map((item) => item.id);
+
+    expect(await store.patchCustomers(ids, { status: 'pending' })).toBe(true);
+    expect(single).toEqual(ids);
+  });
+
+  it('批量改状态失败时本地一行不动，错误交给页面', async () => {
+    const store = createCustomerListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+      patchMany: () => Promise.reject(new Error('后端 500')),
+    });
+    const ids = CUSTOMER_CATALOG.slice(0, 2).map((item) => item.id);
+    const before = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.status);
+
+    expect(await store.patchCustomers(ids, { status: 'pending' })).toBe(false);
+    expect(store.get().status).toBe('error');
+    const after = store
+      .get()
+      .result.rows.filter((row) => ids.includes(row.id))
+      .map((row) => row.status);
+    expect(after).toEqual(before);
+  });
+
+  it('写远端失败时本地不动，错误交给页面', async () => {
+    const store = createCustomerListStore(undefined, undefined, undefined, {
+      create: () => Promise.reject(new Error('后端 500')),
+      update: () => Promise.reject(new Error('后端 500')),
+      remove: () => Promise.reject(new Error('后端 500')),
+    });
+    const before = store.get().totalItems;
+
+    expect(
+      await store.addCustomer(
+        toCustomerInput({
+          name: '客户名称样例',
+          owner: '负责人样例',
+          level: 'strategic',
+          status: 'active',
+          creditLimit: '2500000',
+          signedAt: '2026-12-01',
+          note: '合作备注样例',
+        }),
+      ),
+    ).toBeNull();
+    expect(store.get().totalItems).toBe(before);
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toBe('后端 500');
+
+    // 成功的写入会把错误状态清掉
+    const store2 = createCustomerListStore(undefined, undefined, undefined, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+    });
+    expect(
+      await store2.addCustomer(
+        toCustomerInput({
+          name: '客户名称样例',
+          owner: '负责人样例',
+          level: 'strategic',
+          status: 'active',
+          creditLimit: '2500000',
+          signedAt: '2026-12-01',
+          note: '合作备注样例',
+        }),
+      ),
+    ).not.toBeNull();
+    expect(store2.get().error).toBe('');
+  });
+
+  it('乐观更新：请求挂起时屏幕已是新值，成功以服务端那条对齐', async () => {
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () =>
+      Promise.resolve({ rows: [first], total: 1 });
+    let release: (value: CustomerItem | null) => void = () => {};
+    const gate = new Promise<CustomerItem | null>((resolve) => {
+      release = resolve;
+    });
+    const versions: Array<string | undefined> = [];
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt) => {
+        versions.push(expectedUpdatedAt);
+        return gate;
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = toCustomerInput({
+      name: '客户名称样例',
+      owner: '负责人样例',
+      level: 'strategic',
+      status: 'active',
+      creditLimit: '2500000',
+      signedAt: '2026-12-01',
+      note: '合作备注样例',
+    });
+    const saving = store.updateCustomer(first.id, draft);
+
+    // 还没等后端回来，这一行已经把草稿摆上屏幕；带上的版本号就是打开这行时的 updatedAt
+    expect(store.get().result.rows[0].name).toBe(draft.name);
+    expect(versions[0]).toBe(first.updatedAt);
+
+    // 请求落地：以服务端那条为准（它可能刷新了日期与文案）
+    release({ ...first, name: '服务端改过的名字', updatedAt: '2026-02-10' });
+    const saved = await saving;
+    expect(saved?.name).toBe('服务端改过的名字');
+  });
+
+  it('409 冲突：整行回滚，服务端提示原样交给页面', async () => {
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () =>
+      Promise.resolve({ rows: [first, later], total: 2 });
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () =>
+        Promise.reject(
+          new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+        ),
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = toCustomerInput({
+      name: '客户名称样例',
+      owner: '负责人样例',
+      level: 'strategic',
+      status: 'active',
+      creditLimit: '2500000',
+      signedAt: '2026-12-01',
+      note: '合作备注样例',
+    });
+
+    expect(await store.updateCustomer(first.id, draft)).toBeNull();
+    expect(store.get().result.rows[0].name).toBe(first.name);
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toContain('别人改过');
+    // 冲突单独记一笔，页面据此刷新这一条；成功写一次就清掉
+    expect(store.get().conflict).toEqual({ id: first.id, message: '这条已被别人改过' });
+    const fine = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () => Promise.resolve(),
+    });
+    await fine.refresh();
+    expect(await fine.updateCustomer(first.id, draft)).not.toBeNull();
+    expect(fine.get().conflict).toBeNull();
+  });
+
+  it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {
+    // 第二次取（冲突后的重取）给的是「别人改完」那份，行里该显示它
+    let reads = 0;
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () => {
+      reads += 1;
+      return Promise.resolve({
+        rows: [reads === 1 ? first : { ...first, name: '别人改完的' }],
+        total: 1,
+      });
+    };
+    const calls: Array<{ expectedUpdatedAt: string | undefined; force: boolean | undefined }> = [];
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: (_id, _input, expectedUpdatedAt, force) => {
+        calls.push({ expectedUpdatedAt, force });
+        return force
+          ? Promise.resolve({ ...first, name: '我覆盖的版本' })
+          : Promise.reject(
+              new HttpError({ kind: 'http', status: 409, url: '/x', message: '这条已被别人改过' }),
+            );
+      },
+      remove: () => Promise.resolve(),
+    });
+    await store.refresh();
+    const draft = toCustomerInput({
+      name: '客户名称样例',
+      owner: '负责人样例',
+      level: 'strategic',
+      status: 'active',
+      creditLimit: '2500000',
+      signedAt: '2026-12-01',
+      note: '合作备注样例',
+    });
+    expect(await store.updateCustomer(first.id, draft)).toBeNull();
+
+    // 撞了版本不只回滚：还重取当前页，列表里那条变服务端最新那份，冲突行留给页面标出来
+    expect(reads).toBe(2);
+    expect(store.get().result.rows[0]?.name).toBe('别人改完的');
+    expect(store.get().conflict?.id).toBe(first.id);
+
+    // 覆盖：不带版本号，force 交出去；成功之后冲突标记与错误一起清掉
+    const forced = await store.updateCustomer(first.id, draft, { force: true });
+    expect(calls[1]).toEqual({ expectedUpdatedAt: undefined, force: true });
+    expect(forced?.name).toBe('我覆盖的版本');
+    expect(store.get().conflict).toBeNull();
+    expect(store.get().error).toBe('');
+  });
+
+  it('保存中：请求还没回来时这一行挂 savingIds，回来就清掉', async () => {
+    const first: CustomerItem = { ...CUSTOMER_CATALOG[0] };
+    let open: () => void = () => {};
+    const gate = new Promise<void>((done) => {
+      open = done;
+    });
+    const store = createCustomerListStore(
+      [],
+      10,
+      () => Promise.resolve({ rows: [first], total: 1 }),
+      {
+        create: () => Promise.resolve(null),
+        update: () => gate.then(() => ({ ...first, name: '存好了' })),
+        remove: () => Promise.resolve(),
+      },
+    );
+    await store.refresh();
+    const draft = toCustomerInput({
+      name: '客户名称样例',
+      owner: '负责人样例',
+      level: 'strategic',
+      status: 'active',
+      creditLimit: '2500000',
+      signedAt: '2026-12-01',
+      note: '合作备注样例',
+    });
+
+    const pending = store.updateCustomer(first.id, draft);
+    // 请求挂起：行已经是新值，同时也被标成「保存中」，慢网下不会假装已经存好
+    expect(store.get().savingIds).toEqual([first.id]);
+    expect(store.get().result.rows[0]?.name).toBe(draft.name.trim());
+    open();
+    expect(await pending).not.toBeNull();
+    expect(store.get().savingIds).toEqual([]);
+  });
+
+  it('订阅能收到快照，取消后不再收到', () => {
+    const store = createCustomerListStore();
+    const seen: number[] = [];
+    const stop = store.subscribe((snapshot) => seen.push(snapshot.totalItems));
+    store.setPage(2);
+    stop();
+    store.setPage(1);
+    expect(seen.length).toBe(1);
+  });
+});
+
+describe('客户中心领域：表单校验', () => {
+  it('空草稿必填项全部报错', () => {
+    const errors = validateCustomerDraft(createEmptyCustomerDraft());
+    expect(isCustomerDraftValid(errors)).toBe(false);
+    for (const key of ['name', 'creditLimit', 'signedAt']) {
+      expect(errors[key as keyof typeof errors]).toBeTruthy();
+    }
+  });
+
+  it('名称重名会被拦下，排除自己则不报', () => {
+    const draft = { ...createEmptyCustomerDraft(), name: '徐州云仓供应链有限公司' };
+    expect(validateCustomerDraft(draft, ['徐州云仓供应链有限公司']).name).toBeTruthy();
+    expect(validateCustomerDraft(draft, []).name).toBeUndefined();
+  });
+
+  it('合法草稿转 input 时会去空格', () => {
+    const draft = toCustomerDraft(CUSTOMER_CATALOG[0]);
+    const input = toCustomerInput(draft);
+    expect(input.name).toBe(input.name.trim());
+    expect(input.owner).toBe(input.owner.trim());
+    expect(input.note).toBe(input.note.trim());
+  });
+
+  it('数字字段要拦非数字与越界值', () => {
+    const base = validateCustomerDraft(toCustomerDraft(CUSTOMER_CATALOG[0]));
+    expect(base.creditLimit).toBeUndefined();
+
+    const notANumber = validateCustomerDraft({
+      ...toCustomerDraft(CUSTOMER_CATALOG[0]),
+      creditLimit: 'abc',
+    });
+    expect(notANumber.creditLimit).toBeTruthy();
+
+    const tooBig = validateCustomerDraft({
+      ...toCustomerDraft(CUSTOMER_CATALOG[0]),
+      creditLimit: String(5000000 + 1),
+    });
+    expect(tooBig.creditLimit).toBeTruthy();
+
+    // 草稿里是字符串，转 input 时必须已经变成 number
+    expect(typeof toCustomerInput(toCustomerDraft(CUSTOMER_CATALOG[0])).creditLimit).toBe('number');
+  });
+
+  it('日期字段要拦格式不对的值', () => {
+    const base = validateCustomerDraft(toCustomerDraft(CUSTOMER_CATALOG[0]));
+    expect(base.signedAt).toBeUndefined();
+
+    const badFormat = validateCustomerDraft({
+      ...toCustomerDraft(CUSTOMER_CATALOG[0]),
+      signedAt: '2026/12/01',
+    });
+    expect(badFormat.signedAt).toBeTruthy();
+  });
+
+  it('跨字段规则：战略客户额度到 50 万要补授信说明', () => {
+    const base = toCustomerDraft(CUSTOMER_CATALOG[0]);
+    const fired = validateCustomerDraft({
+      ...base,
+      level: 'strategic',
+      creditLimit: '500000',
+      note: '',
+    });
+    expect(fired.note).toBe('战略客户额度到 50 万要补授信说明');
+    // 边界值本身不该触发这条
+    const boundary = validateCustomerDraft({
+      ...base,
+      level: 'major',
+      creditLimit: '500000',
+      note: '',
+    });
+    expect(boundary.note).toBeUndefined();
+    const filled = validateCustomerDraft({
+      ...base,
+      level: 'strategic',
+      creditLimit: '500000',
+      note: '补一句说明',
+    });
+    expect(filled.note).toBeUndefined();
+  });
+});
+
+describe('客户中心数据源：接口回包映射', () => {
+  it('后端行转成列表项，缺字段与非法枚举都走兜底', async () => {
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            rows: [{ id: 7, name: '来自后端' }],
+            total: 42,
+            summary: { active: 1, pending: 2, paused: 3 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    });
+
+    const page = await fetchCustomers();
+    expect(page.total).toBe(42);
+    expect(page.summary).toEqual({ active: 1, pending: 2, paused: 3 });
+    const rows = page.rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('7');
+    expect(rows[0].name).toBe('来自后端');
+    for (const field of ['owner', 'note', 'signedAt'] as const) {
+      expect(rows[0][field]).toBe('');
+    }
+    expect(rows[0].creditLimit).toBe(0); // 后端没给数字就兜成 0，别让列表出现 undefined
+    expect(rows[0].level).toBe('strategic'); // 非法/缺失取第一个选项
+    expect(rows[0].status).toBe('active'); // 非法/缺失取第一个选项
+
+    configureApi({ baseUrl: '' });
+  });
+
+  it('query 原样拼进查询串，total 缺失时退回本页行数', async () => {
+    const urls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify({ rows: [first] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    const query: CustomerQuery = {
+      ...DEFAULT_CUSTOMER_FILTER,
+      keyword: '来自后端',
+      level: 'strategic',
+      page: 2,
+      pageSize: 10,
+    };
+    const page = await fetchCustomers(query);
+    expect(page.rows).toHaveLength(1);
+    expect(page.total).toBe(1);
+    expect(page.summary).toBeUndefined(); // 没给 summary 就让页面显示占位，不要编数字
+    expect(urls[0]).toContain('page=2');
+    expect(urls[0]).toContain('pageSize=10');
+    expect(urls[0]).toContain('level=strategic');
+    // 「全部」是界面占位，不该出现在请求里
+    expect(urls[0]).not.toContain(encodeURIComponent(CUSTOMER_ALL));
+
+    configureApi({ baseUrl: '' });
+  });
+
+  it('按编号取单条：样例里能命中，找不到返回 null', async () => {
+    configureApi({ baseUrl: '' });
+    const hit = await getCustomer(first.id);
+    expect(hit?.id).toBe(first.id);
+    expect(await getCustomer('NOPE-404')).toBeNull();
+  });
+});
+
+describe('客户中心领域：远端分页状态机', () => {
+  const makeSource = (pages: CustomerPage[]) => {
+    const source = vi.fn<(CustomerQuery) => Promise<CustomerPage>>();
+    pages.forEach((page) => source.mockResolvedValueOnce(page));
+    return source;
+  };
+
+  it('首屏带默认筛选请求第一页，快照吃 rows / total / summary', async () => {
+    const source = makeSource([
+      { rows: [first, later], total: 25, summary: { active: 2, pending: 0, paused: 0 } },
+    ]);
+    const store = createCustomerListStore([], 10, source);
+    expect(store.get().status).toBe('loading');
+
+    await store.refresh();
+    const snapshot = store.get();
+    expect(source).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }));
+    expect(snapshot.status).toBe('ready');
+    expect(snapshot.result.rows).toHaveLength(2);
+    expect(snapshot.totalItems).toBe(25);
+    expect(snapshot.result.totalPages).toBe(3);
+    expect(snapshot.summaryKnown).toBe(true);
+    expect(snapshot.summary['active']).toBe(2);
+  });
+
+  it('翻页与改筛选都会重新请求，改筛选回到第一页', async () => {
+    const source = makeSource([
+      { rows: [first], total: 25 },
+      { rows: [later], total: 25 },
+      { rows: [], total: 0 },
+    ]);
+    const store = createCustomerListStore([], 10, source);
+    await store.refresh();
+
+    store.setPage(3);
+    await settle();
+    expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }));
+
+    store.setLevel('strategic');
+    await settle();
+    expect(source).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, level: 'strategic' }),
+    );
+    // 远端没给 summary 时页面显示占位，而不是拿当前页瞎算
+    expect(store.get().summaryKnown).toBe(false);
+  });
+
+  it('导出走远端时按 100 条翻页拉全，拉够 total 就停', async () => {
+    const source = makeSource([
+      { rows: [first], total: 2 }, // 首屏
+      { rows: [first], total: 2 }, // 导出第 1 页
+      { rows: [later], total: 2 }, // 导出第 2 页
+    ]);
+    const store = createCustomerListStore([], 10, source);
+    await store.refresh();
+
+    const all = await store.exportRows();
+    expect(all.map((item) => item.id)).toEqual([first.id, later.id]);
+    expect(source).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 100 }));
+    expect(source).toHaveBeenCalledTimes(3); // refresh 一次 + 导出两页
+  });
+
+  it('请求失败保留上一页数据，只把错误交给页面', async () => {
+    const source = makeSource([{ rows: [first], total: 25 }]);
+    source.mockRejectedValueOnce(new Error('后端 502'));
+    const store = createCustomerListStore([], 10, source);
+    await store.refresh();
+    expect(store.get().result.rows).toHaveLength(1);
+
+    await store.refresh();
+    expect(store.get().status).toBe('error');
+    expect(store.get().error).toBe('后端 502');
+    expect(store.get().result.rows).toHaveLength(1); // 失败不清空
+  });
+});
+
+describe('客户中心领域：URL 状态', () => {
+  it('读 URL：非法枚举、页码、排序列一律回默认', () => {
+    const state = readCustomerUrlState({
+      keyword: '  导出 ',
+      level: 'nope',
+      status: ['active', 'x'],
+      page: '0',
+      sort: 'nope',
+      order: 'sideways',
+    });
+    expect(state.keyword).toBe('导出');
+    expect(state.level).toBe(CUSTOMER_ALL);
+    expect(state.status).toEqual(['active']);
+    expect(state.page).toBe(1);
+    expect(state.sorts).toEqual([]);
+  });
+
+  it('写 URL 只带非默认值，规范化串与参数顺序无关', () => {
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        sorts: [],
+      }),
+    ).toEqual({});
+    const state = {
+      ...DEFAULT_CUSTOMER_FILTER,
+      keyword: '导出',
+      status: ['active'],
+      page: 3,
+      sorts: [{ key: 'creditLimit' as const, order: 'desc' as const }],
+    };
+    expect(toCustomerUrlQuery(state)).toEqual({
+      keyword: '导出',
+      status: 'active',
+      sort: 'creditLimit:desc',
+      page: '3',
+    });
+    const shuffled = {
+      page: '3',
+      sort: 'creditLimit:desc',
+      status: 'active',
+      keyword: '导出',
+    };
+    expect(toCustomerUrlSearch(readCustomerUrlState(shuffled))).toBe(toCustomerUrlSearch(state));
+  });
+
+  it('多列排序进 URL：sort=列:方向,列:方向；旧链接 sort+order 仍按单列读', () => {
+    const state = readCustomerUrlState({ sort: 'creditLimit:desc,id:asc' });
+    expect(state.sorts).toEqual([
+      { key: 'creditLimit', order: 'desc' },
+      { key: 'id', order: 'asc' },
+    ]);
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        sorts: state.sorts,
+      }).sort,
+    ).toBe('creditLimit:desc,id:asc');
+
+    // 旧链接（sort + order 两个参数）还是单列语义，刷新不丢
+    expect(readCustomerUrlState({ sort: 'creditLimit', order: 'desc' }).sorts).toEqual([
+      { key: 'creditLimit', order: 'desc' },
+    ]);
+    // 非法列丢掉，合法项照读
+    expect(readCustomerUrlState({ sort: 'nope:asc,creditLimit:asc' }).sorts).toEqual([
+      { key: 'creditLimit', order: 'asc' },
+    ]);
+  });
+
+  it('每页条数进 URL：只认 5 / 10 / 20 / 50，坏值回默认档', () => {
+    // 下拉档位与默认档都出自同一份常量，页面与 URL 不会各说各话
+    expect([...CUSTOMER_PAGE_SIZE_OPTIONS]).toEqual([5, 10, 20, 50]);
+    expect(readCustomerUrlState({ pageSize: '20' }).pageSize).toBe(20);
+    expect(readCustomerUrlState({ pageSize: '7' }).pageSize).toBe(CUSTOMER_PAGE_SIZE);
+    expect(readCustomerUrlState({}).pageSize).toBe(CUSTOMER_PAGE_SIZE);
+
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        pageSize: 50,
+        sorts: [],
+      }).pageSize,
+    ).toBe('50');
+    // 默认档位不写进链接：老链接没有这个参数，行为不变
+    expect(
+      toCustomerUrlQuery({
+        ...DEFAULT_CUSTOMER_FILTER,
+        page: 1,
+        pageSize: CUSTOMER_PAGE_SIZE,
+        sorts: [],
+      }).pageSize,
+    ).toBeUndefined();
+  });
+
+  it('换每页条数回到第 1 页，快照与结果同步；restore 也认链接里的档位', () => {
+    const store = createCustomerListStore();
+    store.setPage(2);
+    store.setPageSize(20);
+    let snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(20);
+    expect(snap.result.pageSize).toBe(20);
+
+    // 档位外的值当没点：页面不会被一个怪参数从 20 打回默认
+    store.setPageSize(7);
+    expect(store.get().pageSize).toBe(20);
+
+    // restore 认链接里的档位；样例只有 6 条，10 条/页时页码回夹到 1
+    store.restore({ ...DEFAULT_CUSTOMER_FILTER, page: 2, pageSize: 10, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(1);
+    expect(snap.pageSize).toBe(10);
+    expect(snap.result.pageSize).toBe(10);
+
+    // 5 条/页时第 2 页是实的，页码原样还原
+    store.restore({ ...DEFAULT_CUSTOMER_FILTER, page: 2, pageSize: 5, sorts: [] });
+    snap = store.get();
+    expect(snap.page).toBe(2);
+    expect(snap.pageSize).toBe(5);
+    expect(snap.result.pageSize).toBe(5);
+  });
+
+  it('restore 一次还原筛选、页码与排序，结果页跟着走', () => {
+    const store = createCustomerListStore();
+    store.restore({
+      ...DEFAULT_CUSTOMER_FILTER,
+      keyword: '客户',
+      page: 1,
+      sorts: [{ key: 'creditLimit', order: 'asc' }],
+    });
+    const snap = store.get();
+    expect(snap.filter.keyword).toBe('客户');
+    expect(snap.page).toBe(1);
+    expect(snap.result.page).toBe(1);
+    expect(snap.sort).toEqual([{ key: 'creditLimit', order: 'asc' }]);
+  });
+
+  it('点表头循环排序：升序 → 降序 → 取消，排序变化回到第 1 页', () => {
+    const store = createCustomerListStore();
+    store.setPage(2);
+    store.setSort('creditLimit');
+    expect(store.get().sort).toEqual([{ key: 'creditLimit', order: 'asc' }]);
+    expect(store.get().page).toBe(1);
+    store.setSort('creditLimit');
+    expect(store.get().sort).toEqual([{ key: 'creditLimit', order: 'desc' }]);
+    store.setSort('creditLimit');
+    expect(store.get().sort).toEqual([]);
+  });
+
+  it('Shift 点表头：追加第二列，再点改方向、第三次去掉', () => {
+    const store = createCustomerListStore();
+    store.setSort('creditLimit');
+    store.setSort('level', true);
+    expect(store.get().sort).toEqual([
+      { key: 'creditLimit', order: 'asc' },
+      { key: 'level', order: 'asc' },
+    ]);
+    // 追加不改变第一列的顺序，页码也回到 1
+    expect(store.get().page).toBe(1);
+
+    store.setSort('level', true);
+    expect(store.get().sort[1]).toEqual({ key: 'level', order: 'desc' });
+    store.setSort('level', true);
+    expect(store.get().sort.map((entry) => entry.key)).toEqual(['creditLimit']);
+
+    // 普通点击换列：只留这一列，从升序开始
+    store.setSort('level');
+    expect(store.get().sort).toEqual([{ key: 'level', order: 'asc' }]);
+  });
+
+  it('多列排序：主列相同才看次列，次列方向独立生效', () => {
+    const base = CUSTOMER_CATALOG[0];
+    const second = CUSTOMER_CATALOG[1];
+    const rows = [
+      { ...base, id: 'Z-1', level: 'strategic' },
+      { ...second, id: 'A-2', level: 'strategic' },
+    ];
+    const sorted = sortCustomers(rows, [
+      { key: 'level', order: 'asc' },
+      { key: 'id', order: 'desc' },
+    ]);
+    // 主列一样，次列按 id 降序；只看第一列应该是按原序稳定排列
+    expect(sorted.map((item) => item.id)).toEqual(['Z-1', 'A-2']);
+  });
+
+  it('本地排序：数字按大小，取消排序回到原序', () => {
+    const asc = sortCustomers(CUSTOMER_CATALOG, {
+      key: 'creditLimit',
+      order: 'asc',
+    });
+    const values = asc.map((item) => item.creditLimit);
+    expect(values).toEqual([...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(sortCustomers(CUSTOMER_CATALOG, null).map((item) => item.id)).toEqual(
+      CUSTOMER_CATALOG.map((item) => item.id),
+    );
+  });
+
+  it('导出跟着当前排序走，而不是原序', async () => {
+    const store = createCustomerListStore();
+    store.setSort('creditLimit');
+    const exported = await store.exportRows();
+    const values = exported.map((item) => item.creditLimit);
+    const expected = [...values].sort((a, b) =>
+      typeof a === 'number' && typeof b === 'number'
+        ? a - b
+        : String(a).localeCompare(String(b), 'zh-Hans-CN'),
+    );
+    expect(values).toEqual(expected);
+  });
+
+  it('服务端导出：一次请求交给 exportSource，带上筛选与排序，不带分页', async () => {
+    const queries: CustomerExportQuery[] = [];
+    const store = createCustomerListStore(undefined, undefined, undefined, undefined, (query) => {
+      queries.push(query);
+      return Promise.resolve([CUSTOMER_CATALOG[0]]);
+    });
+    store.setLevel('strategic');
+    store.setSort('creditLimit');
+
+    const rows = await store.exportRows();
+
+    // 页面拿到的就是后端那批，不再二次筛选或排序
+    expect(rows.map((item) => item.id)).toEqual([CUSTOMER_CATALOG[0].id]);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({
+      level: 'strategic',
+      sorts: 'creditLimit:asc',
+    });
+    // 导出不分页，也就不会把 page/pageSize 传给后端
+    expect(queries[0]).not.toHaveProperty('page');
+    expect(queries[0]).not.toHaveProperty('pageSize');
+  });
+
+  it('视图：读账号上的列表时去问号、按 id 去重，坏条目丢掉', () => {
+    const views = parseCustomerViews([
+      { id: 'v-1', name: '  第一条  ', search: '?page=2' },
+      { id: 'v-1', name: '重复的', search: 'page=3' },
+      { id: 'v-2', name: 'x'.repeat(31), search: 'page=4' },
+      { id: 'v-3', name: '', search: '' },
+      { name: '按名字兜底', search: 'page=5' },
+      null,
+    ]);
+    expect(views.map((view) => view.name)).toEqual(['第一条', '按名字兜底']);
+    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2' });
+    expect(views[1].id).toBe('按名字兜底');
+  });
+
+  it('视图：不是数组或条目不成形，一律当没存过', () => {
+    expect(parseCustomerViews(null)).toEqual([]);
+    expect(parseCustomerViews({ id: 'v-1' })).toEqual([]);
+    expect(parseCustomerViews([{ id: 'v-9' }])).toEqual([]);
+  });
+
+  it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
+    const base = parseCustomerViews([{ id: 'v-1', name: '一号', search: 'page=2' }]);
+    const next = upsertCustomerView(base, { id: 'v-2', name: '二号', search: '' });
+    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    expect(upsertCustomerView(next, { id: 'v-1', name: '一号改', search: 'page=3' })[0]).toEqual({
+      id: 'v-1',
+      name: '一号改',
+      search: 'page=3',
+    });
+    expect(removeCustomerView(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：改名只换名字、不动顺序；空名、超长、撞名、找不到 id 都原样返回', () => {
+    const base = parseCustomerViews([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+    ]);
+    const renamed = renameCustomerView(base, 'v-2', '  二号改  ');
+    expect(renamed.map((view) => view.name)).toEqual(['一号', '二号改']);
+    expect(renamed.map((view) => view.id)).toEqual(['v-1', 'v-2']);
+    expect(renamed[1].search).toBe('');
+    expect(renameCustomerView(renamed, 'v-2', '   ')).toEqual(renamed);
+    expect(renameCustomerView(renamed, 'v-2', 'x'.repeat(31))).toEqual(renamed);
+    expect(renameCustomerView(renamed, 'v-2', '一号')).toEqual(renamed);
+    expect(renameCustomerView(renamed, 'v-9', '新名')).toEqual(renamed);
+  });
+
+  it('视图：挪一位只和邻居换位置，到边界或找不到 id 原样返回', () => {
+    const base = parseCustomerViews([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+      { id: 'v-3', name: '三号', search: 'keyword=a' },
+    ]);
+    expect(moveCustomerView(base, 'v-2', -1).map((view) => view.id)).toEqual(['v-2', 'v-1', 'v-3']);
+    expect(moveCustomerView(base, 'v-2', 1).map((view) => view.id)).toEqual(['v-1', 'v-3', 'v-2']);
+    // 内容跟着走，名字和查询串都不丢
+    expect(moveCustomerView(base, 'v-2', -1)[0]).toEqual({
+      id: 'v-2',
+      name: '二号',
+      search: '',
+    });
+    expect(moveCustomerView(base, 'v-1', -1)).toEqual(base);
+    expect(moveCustomerView(base, 'v-3', 1)).toEqual(base);
+    expect(moveCustomerView(base, 'v-9', 1)).toEqual(base);
+    expect(moveCustomerView(base, 'v-2', 0)).toEqual(base);
+  });
+
+  it('视图：名字由筛选拼出来，空筛选回「全部」', () => {
+    expect(describeCustomerFilter(DEFAULT_CUSTOMER_FILTER)).toBe('全部客户');
+    expect(
+      describeCustomerFilter({
+        ...DEFAULT_CUSTOMER_FILTER,
+        keyword: ' 客户 ',
+        level: 'major',
+      }),
+    ).toBe('搜索“客户” · 重点客户');
+  });
+
+  it('筛选描述：多选枚举按顿号串起来', () => {
+    expect(
+      describeCustomerFilter({
+        ...DEFAULT_CUSTOMER_FILTER,
+        status: ['active', 'pending'],
+      }),
+    ).toBe('合作中、待签约');
+  });
+});

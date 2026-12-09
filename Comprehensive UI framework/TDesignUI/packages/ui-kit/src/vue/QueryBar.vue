@@ -27,6 +27,8 @@ const emit = defineEmits<{ change: [key: string, value: string]; reset: [] }>();
         :options="field.options"
         :selected="field.value"
         :text="field.text"
+        :multiple="field.multiple"
+        :all-value="field.allValue"
         label-class="tds-filter-label"
         inline
         @pick="(value: string) => emit('change', field.key, value)"

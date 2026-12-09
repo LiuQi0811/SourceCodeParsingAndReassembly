@@ -1,0 +1,808 @@
+<script lang="ts" setup>
+import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
+import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
+import type {
+  FormSelectOption,
+  FormSelectSearch,
+  FormSelectCascade,
+  ListAction,
+  ListBatchAction,
+  ListColumn,
+  QueryField,
+  StatItem,
+} from '@tdesignui/ui-kit/contract';
+import {
+  TICKET_ALL,
+  TICKET_PRIORITY_FILTER_OPTIONS,
+  TICKET_STATUS_FILTER_OPTIONS,
+  ticketListStore,
+  TICKET_EXPORT_LIMIT,
+  TICKET_PAGE_SIZE_OPTIONS,
+  TICKET_PERMISSION_WRITE,
+  TICKET_VIEW_PREF_KEY,
+  TICKET_VIEW_PREF_VERSION,
+  CUSTOMER_PERMISSION_READ,
+  DEFAULT_CUSTOMER_FILTER,
+  fetchCustomers,
+  getCustomer,
+  describeTicketFilter,
+  parseTicketViews,
+  readTicketUrlState,
+  removeTicketView,
+  renameTicketView,
+  moveTicketView,
+  toTicketUrlQuery,
+  toTicketUrlSearch,
+  upsertTicketView,
+  ticketPriorityLabel,
+  ticketStatusLabel,
+  ticketStatusTheme,
+  type TicketInput,
+  type TicketItem,
+  type TicketSortKey,
+  type TicketSnapshot,
+  type TicketUrlState,
+  type TicketView,
+  type TicketPriority,
+  type TicketStatus,
+  type TicketPriorityFilter,
+  type TicketStatusFilter,
+} from '@tdesignui/demo-domain';
+import {
+  allows,
+  clearPersisted,
+  clearRemotePreference,
+  columnViewPreferenceKey,
+  csvStamp,
+  defaultStorage,
+  downloadCsv,
+  hasApiBackend,
+  isColumnWidth,
+  normalizeColumnOrder,
+  readColumnView,
+  readPersisted,
+  readRemotePreference,
+  toColumnView,
+  toColumnViewQuery,
+  toCsv,
+  toQueryString,
+  writePersisted,
+  writeRemotePreference,
+  type ColumnView,
+} from '@tdesignui/shared';
+import { useAuth } from '../useAuth';
+import { useRoute, useRouter } from 'vue-router';
+
+// 列表状态机来自领域包的共享单例：同一页面里的增删改查都订阅这一份状态
+const store = ticketListStore;
+const snapshot = ref(store.get());
+const router = useRouter();
+const route = useRoute();
+onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
+
+const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
+  ...state.filter,
+  page: state.page,
+  pageSize: state.pageSize,
+  sorts: state.sort,
+});
+
+// 表头点一下：同一列 升序 → 降序 → 取消；换列从升序开始，页码回 1
+const onSortChange = (key: string, additive?: boolean) =>
+  store.setSort(key as TicketSortKey, additive);
+
+// URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
+store.restore(readTicketUrlState(route.query));
+watch(snapshot, (next) => {
+  const nextState = urlStateOf(next);
+  if (toTicketUrlSearch(nextState) === toTicketUrlSearch(readTicketUrlState(route.query))) return;
+  void router.replace({ query: { ...toTicketUrlQuery(nextState), ...viewQuery() } });
+});
+// 浏览器前进/后退改的是 URL：对得上就不动，对不上才让 store 跟上
+watch(
+  () => route.query,
+  (query) => {
+    const next = readTicketUrlState(query);
+    if (toTicketUrlSearch(next) !== toTicketUrlSearch(urlStateOf(snapshot.value))) {
+      store.restore(next);
+    }
+    // 列设置也随链接走：后退到带另一组列参数的历史记录时，列跟着换
+    const view = readColumnView(query, columnKeys.value);
+    if (view) applyColumnView(view);
+  },
+);
+
+// 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
+const auth = useAuth();
+const canWrite = computed(() => allows(auth.value, TICKET_PERMISSION_WRITE));
+
+// 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
+const customerIdOptions = ref<FormSelectOption[]>([]);
+const customerIdLabel = (id: string) =>
+  customerIdOptions.value.find((option) => option.value === id)?.label ?? (id || '—');
+
+const ccCustomerIdsOptions = ref<FormSelectOption[]>([]);
+const ccCustomerIdsLabel = (ids: string) =>
+  ids === ''
+    ? '—'
+    : ids
+        .split(',')
+        .map((id) => ccCustomerIdsOptions.value.find((option) => option.value === id)?.label ?? id)
+        .join('、');
+
+onMounted(async () => {
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    const page = await fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 });
+    customerIdOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
+    ccCustomerIdsOptions.value = page.rows.map((row) => ({ value: row.id, label: row.name }));
+  }
+});
+
+// 关联字段的远程搜索：敲字后才请求（一次最多 20 条），没有目标表的读权限就不给搜
+const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
+  const searches: Record<string, FormSelectSearch> = {};
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    searches.customerId = {
+      run: async (keyword: string) => {
+        const page = await fetchCustomers({
+          ...DEFAULT_CUSTOMER_FILTER,
+          page: 1,
+          pageSize: 20,
+          keyword,
+        });
+        return page.rows.map((row) => ({ value: row.id, label: row.name }));
+      },
+      placeholder: '输入客户名称搜索，如「苏州」',
+      emptyHint: '没搜到这个客户',
+    };
+  }
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    searches.ccCustomerIds = {
+      run: async (keyword: string) => {
+        const page = await fetchCustomers({
+          ...DEFAULT_CUSTOMER_FILTER,
+          page: 1,
+          pageSize: 20,
+          keyword,
+        });
+        return page.rows.map((row) => ({ value: row.id, label: row.name }));
+      },
+      placeholder: '输入客户名称搜索，可多选',
+      emptyHint: '没搜到这个客户',
+    };
+  }
+  return searches;
+});
+
+// 级联候选：主字段变了才重新取，按主记录的 level 收窄
+const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
+  const cascades: Record<string, FormSelectCascade> = {};
+  if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    cascades.ccCustomerIds = {
+      dependsOn: 'customerId',
+      load: async (parentId: string) => {
+        const base = { ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 };
+        if (parentId === '') {
+          const page = await fetchCustomers(base);
+          return page.rows.map((row) => ({ value: row.id, label: row.name }));
+        }
+        const parent = await getCustomer(parentId);
+        if (!parent) return [];
+        const page = await fetchCustomers({ ...base, level: parent.level });
+        // 主客户自己不算「抄送对象」
+        return page.rows
+          .filter((row) => row.id !== parentId)
+          .map((row) => ({ value: row.id, label: row.name }));
+      },
+    };
+  }
+  return cascades;
+});
+
+const stats = computed<StatItem[]>(() => {
+  const { totalItems, summary, summaryKnown, result } = snapshot.value;
+  return [
+    { key: 'total', label: '共', value: `${totalItems} 个工单`, theme: 'primary' },
+    { key: 'open', label: '待处理', value: summaryKnown ? summary['open'] : '—', theme: 'warning' },
+    {
+      key: 'doing',
+      label: '处理中',
+      value: summaryKnown ? summary['doing'] : '—',
+      theme: 'primary',
+    },
+    { key: 'done', label: '已完成', value: summaryKnown ? summary['done'] : '—', theme: 'success' },
+    { key: 'matched', label: '匹配结果', value: result.total, variant: 'outline' },
+  ];
+});
+
+const priorityText = (value: string) =>
+  value === TICKET_ALL ? '全部优先级' : ticketPriorityLabel(value as TicketPriority);
+
+const statusText = (value: string) =>
+  value === TICKET_ALL ? '全部状态' : ticketStatusLabel(value as TicketStatus);
+
+const filters = computed<QueryField[]>(() => {
+  const { keyword } = snapshot.value.filter;
+  return [
+    { key: 'keyword', type: 'input', value: keyword, placeholder: '搜索工单标题 / 编号 / 负责人' },
+    {
+      key: 'priority',
+      type: 'tags',
+      label: '优先级',
+      options: TICKET_PRIORITY_FILTER_OPTIONS,
+      value: snapshot.value.filter.priority,
+      text: priorityText,
+    },
+    {
+      key: 'status',
+      type: 'tags',
+      label: '状态',
+      options: TICKET_STATUS_FILTER_OPTIONS,
+      value: snapshot.value.filter.status,
+      text: statusText,
+    },
+  ];
+});
+
+const columns: ListColumn<TicketItem>[] = [
+  { key: 'id', label: '编号', width: '96px' },
+  { key: 'title', label: '工单标题' },
+  { key: 'owner', label: '负责人' },
+  {
+    key: 'priority',
+    label: '优先级',
+    text: (row) => ticketPriorityLabel(row.priority),
+  },
+  {
+    key: 'status',
+    label: '状态',
+    tag: (row) => ({ text: ticketStatusLabel(row.status), theme: ticketStatusTheme(row.status) }),
+  },
+  { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
+  { key: 'dueAt', label: '截止日期' },
+  { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
+  { key: 'ccCustomerIds', label: '抄送客户', text: (row) => ccCustomerIdsLabel(row.ccCustomerIds) },
+  { key: 'note', label: '处理备注' },
+  { key: 'updatedAt', label: '更新' },
+];
+
+// 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
+const actions = computed<ListAction<TicketItem>[]>(() =>
+  canWrite.value
+    ? [
+        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        {
+          key: 'delete',
+          label: '删除',
+          theme: 'danger',
+          variant: 'text',
+          confirm: (row) => `删除后不可恢复，确定删除「${row.title}」？`,
+        },
+      ]
+    : [],
+);
+
+const rowKey = (row: TicketItem) => row.id;
+
+/*
+ * 手写层扩展点：额外列 / 额外操作由手写层以 props 传进来，生成物不用改。
+ * 导出 CSV 也按合并后的列走，表头、页面、文件三处一致。
+ */
+const props = defineProps<{
+  extraColumns?: ListColumn<TicketItem>[];
+  extraActions?: ListAction<TicketItem>[];
+}>();
+// 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
+const allColumns = computed(() =>
+  [...columns, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+);
+const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
+
+/*
+ * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
+ * 链接里（分享/刷新都能复现同一张表）与本机存储（没带视图参数的链接沿用上次）。
+ * 至少留一列——全藏起来只剩空表，用户会以为坏了。
+ */
+const COLUMN_STORAGE_KEY = 'tds-columns:tickets';
+const COLUMN_ORDER_KEY = 'tds-column-order:tickets';
+const COLUMN_WIDTH_KEY = 'tds-col-widths:tickets';
+const columnStorage = defaultStorage();
+const isKeyList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+// 记录下来的列宽：只认 64–640 的数字，手改的怪值当没存（组件本身也会夹在这个区间）
+const isWidthMap = (value: unknown): value is Record<string, number> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.values(value).every((item) => isColumnWidth(item));
+const columnKeys = computed(() => allColumns.value.map((column) => column.key));
+
+// 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
+const storedView: ColumnView = {
+  hidden: readPersisted<string[]>(columnStorage, COLUMN_STORAGE_KEY, 1, isKeyList) ?? [],
+  order: readPersisted<string[]>(columnStorage, COLUMN_ORDER_KEY, 1, isKeyList) ?? [],
+  widths:
+    readPersisted<Record<string, number>>(columnStorage, COLUMN_WIDTH_KEY, 1, isWidthMap) ?? {},
+};
+const initialView: ColumnView = readColumnView(route.query, columnKeys.value) ?? {
+  hidden: storedView.hidden,
+  order: normalizeColumnOrder(storedView.order, columnKeys.value),
+  widths: storedView.widths,
+};
+const hiddenColumns = ref<string[]>(initialView.hidden);
+const columnOrder = ref<string[]>(initialView.order);
+const columnWidths = ref<Record<string, number>>(initialView.widths);
+const visibleColumns = computed(() =>
+  allColumns.value.filter((column) => !hiddenColumns.value.includes(column.key)),
+);
+
+// 当前的列设置 → URL 参数；全默认时是空对象，链接保持干净
+function viewQuery(): Record<string, string> {
+  return toColumnViewQuery(
+    { hidden: hiddenColumns.value, order: columnOrder.value, widths: columnWidths.value },
+    columnKeys.value,
+  );
+}
+
+function applyColumnView(view: ColumnView) {
+  if (toQueryString(toColumnViewQuery(view, columnKeys.value)) === toQueryString(viewQuery()))
+    return;
+  hiddenColumns.value = view.hidden;
+  columnOrder.value = view.order;
+  columnWidths.value = view.widths;
+}
+
+/*
+ * 列设置跟着账号走：链接 > 远端（按登录用户）> 本机存储 > 默认。
+ * 本机存储还在（没登录/没后端时它就是唯一的落点），远端只负责跨设备一致。
+ */
+const COLUMN_VIEW_KEY = columnViewPreferenceKey('tickets');
+// 用户手动改过就别让晚到的远端值盖掉（网络慢时也以手上这次为准）
+let viewTouched = false;
+
+async function loadRemoteView() {
+  // 链接带了视图参数就是链接为准，别拿账号上的旧值盖掉别人分享的那张表
+  if (readColumnView(route.query, columnKeys.value)) return;
+  const view = toColumnView(await readRemotePreference(COLUMN_VIEW_KEY, 1), columnKeys.value);
+  if (view && !viewTouched) applyColumnView(view);
+}
+
+// 面板底部的同步状态：只在真正动作之后出现，进页面就挂一句话是噪音
+const columnHint = ref('');
+
+// 改列设置：本机照旧写，再顺手同步到账号上；同步失败只丢这次同步，界面照旧
+function rememberView() {
+  viewTouched = true;
+  void writeRemotePreference(COLUMN_VIEW_KEY, 1, {
+    hidden: hiddenColumns.value,
+    order: columnOrder.value,
+    widths: columnWidths.value,
+  }).then((synced) => {
+    // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
+    columnHint.value = synced ? '已同步到账号' : '仅保存在本机';
+  });
+}
+
+// 恢复默认：本机三键与远端一起清，再套回默认视图（URL 上的 hide / cols / widths 随之消失）
+async function resetColumnView() {
+  viewTouched = true;
+  clearPersisted(columnStorage, COLUMN_STORAGE_KEY);
+  clearPersisted(columnStorage, COLUMN_ORDER_KEY);
+  clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
+  const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
+  columnHint.value = remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机';
+  applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys.value), widths: {} });
+}
+
+// 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
+void loadRemoteView();
+
+function toggleColumn(key: string) {
+  const hiding = !hiddenColumns.value.includes(key);
+  if (hiding && visibleColumns.value.length <= 1) return;
+  hiddenColumns.value = hiding
+    ? [...hiddenColumns.value, key]
+    : hiddenColumns.value.filter((item) => item !== key);
+  writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, hiddenColumns.value);
+  rememberView();
+}
+
+function moveColumn(key: string, offset: -1 | 1) {
+  // 换的是「看得见的邻居」：藏起来的列不参与调序，否则点了箭头画面不动
+  const visibleKeys = columnOrder.value.filter((item) => !hiddenColumns.value.includes(item));
+  const from = visibleKeys.indexOf(key);
+  const target = visibleKeys[from + offset];
+  if (from < 0 || !target) return;
+  const next = [...columnOrder.value];
+  next[next.indexOf(key)] = target;
+  next[next.indexOf(target)] = key;
+  columnOrder.value = next;
+  writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
+  rememberView();
+}
+
+function resizeColumn(key: string, width: number) {
+  columnWidths.value = { ...columnWidths.value, [key]: width };
+  writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, columnWidths.value);
+  rememberView();
+}
+
+// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列与列宽
+watch(
+  [hiddenColumns, columnOrder, columnWidths],
+  () => {
+    const query = { ...toTicketUrlQuery(urlStateOf(snapshot.value)), ...viewQuery() };
+    if (router.resolve({ query }).fullPath === route.fullPath) return;
+    void router.replace({ query });
+  },
+  { deep: true },
+);
+
+/*
+ * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
+ * 查询串本身已经带着筛选、排序和列设置，所以应用视图就是换一条链接。
+ */
+const VIEWS_KEY = TICKET_VIEW_PREF_KEY;
+// 视图比较不看页码（存的时候也去掉）：同一组条件翻到第 3 页仍然算同一条视图
+function normalizeSearch(search: string): string {
+  const query = new URLSearchParams(search);
+  query.delete('page');
+  const keys = [...new Set(query.keys())].sort();
+  return keys
+    .map((key) => encodeURIComponent(key) + '=' + encodeURIComponent(query.get(key) ?? ''))
+    .join('&');
+}
+const views = ref<TicketView[]>([]);
+const viewHint = ref('');
+const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1] ?? ''));
+const activeView = computed(() =>
+  views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
+);
+// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）重算
+const defaultViewName = ref(describeTicketFilter(store.get().filter));
+watch(currentSearch, () => {
+  defaultViewName.value = describeTicketFilter(store.get().filter);
+});
+
+void readRemotePreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION).then((raw) => {
+  views.value = parseTicketViews(raw);
+});
+
+function persistViews(next: TicketView[]) {
+  views.value = next;
+  void writeRemotePreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION, next).then((synced) => {
+    viewHint.value = synced ? '视图已同步到账号' : '视图这次只存在本页，未同步到账号';
+  });
+}
+
+// 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
+function saveView(name?: string) {
+  const nextName = (name ?? '').trim() || describeTicketFilter(store.get().filter);
+  const existing = views.value.find((view) => view.name === nextName);
+  persistViews(
+    upsertTicketView(views.value, {
+      id: existing?.id ?? 'view-' + String(Date.now()),
+      name: nextName,
+      search: currentSearch.value,
+    }),
+  );
+}
+
+// 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
+function renameView(id: string, name: string) {
+  persistViews(renameTicketView(views.value, id, name));
+}
+
+// 挪一位：到边界不动，顺序按账号同步
+function moveView(id: string, offset: number) {
+  persistViews(moveTicketView(views.value, id, offset));
+}
+
+function applyView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
+  void router.replace({ query: Object.fromEntries(new URLSearchParams(view.search)) });
+}
+
+function removeView() {
+  if (!activeView.value) return;
+  persistViews(removeTicketView(views.value, activeView.value.id));
+}
+
+/*
+ * 多选与导出：勾选状态留在页面（列表组件只回传主键），跨页也能攒；
+ * 批量删除按主键走一次请求（本页以外的选中行同样生效），导出直接借列定义的表头与取值函数；
+ * 改筛选条件会清空选择——选中的行已经不在结果里，留着只会删错人。
+ */
+const selectedKeys = ref<string[]>([]);
+const batchActions = computed<ListBatchAction[]>(() =>
+  canWrite.value
+    ? [
+        {
+          key: 'delete',
+          label: '批量删除',
+          theme: 'danger',
+          variant: 'outline',
+          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+        },
+        // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
+        { key: 'batch-status', label: '批量改状态', variant: 'outline' },
+      ]
+    : [],
+);
+
+async function onBatchAction(key: string, rows: TicketItem[], keys: string[]) {
+  if (!canWrite.value) return;
+  if (key !== 'delete' && key !== 'batch-status') return;
+  // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
+  const ids = keys.length > 0 ? [...keys] : rows.map((row) => row.id);
+  if (key === 'batch-status') {
+    batchTargets.value = ids;
+    batchError.value = '';
+    batchVisible.value = true;
+    return;
+  }
+  const ok = await store.removeTickets(ids);
+  if (ok) selectedKeys.value = [];
+}
+
+/*
+ * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+ * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
+ */
+const batchVisible = ref(false);
+const batchSaving = ref(false);
+const batchError = ref('');
+const batchTargets = ref<string[]>([]);
+const batchValue = ref<string>('doing');
+const batchChoices: string[] = ['open', 'doing', 'done'];
+
+async function applyBatchStatus() {
+  batchSaving.value = true;
+  batchError.value = '';
+  const ok = await store.patchTickets(batchTargets.value, {
+    status: batchValue.value as TicketStatus,
+  });
+  batchSaving.value = false;
+  if (!ok) {
+    batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
+    return;
+  }
+  batchVisible.value = false;
+  selectedKeys.value = [];
+}
+
+// 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
+const exportHint = ref('');
+
+async function exportCsv() {
+  exportHint.value = '';
+  let rows: TicketItem[];
+  try {
+    rows = await store.exportRows();
+  } catch (cause) {
+    exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
+    return;
+  }
+  // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
+  if (!hasApiBackend() && rows.length >= TICKET_EXPORT_LIMIT) {
+    exportHint.value = `超过 2000 条，只导出了前 2000 条，请缩小筛选范围`;
+  }
+  const picked =
+    selectedKeys.value.length > 0
+      ? rows.filter((row) => selectedKeys.value.includes(row.id))
+      : rows;
+  // 导出只按「看得见的列」走：藏起来又出现在文件里，用户会以为导错了表
+  const header = visibleColumns.value.map((column) => column.label);
+  const body = picked.map((row) =>
+    visibleColumns.value.map((column) =>
+      column.tag
+        ? column.tag(row).text
+        : column.text
+          ? column.text(row)
+          : String((row as unknown as Record<string, unknown>)[column.key] ?? ''),
+    ),
+  );
+  downloadCsv(`tickets-${csvStamp()}.csv`, toCsv([header, ...body]));
+}
+
+function onFilter(key: string, value: string) {
+  // 换条件等于换结果集，之前的勾选不再对应眼前的行
+  selectedKeys.value = [];
+  if (key === 'keyword') store.setKeyword(value);
+  else if (key === 'priority') store.setPriority(value as TicketPriorityFilter);
+  else if (key === 'status') store.setStatus(value as TicketStatusFilter);
+}
+
+function onFilterReset() {
+  selectedKeys.value = [];
+  store.reset();
+}
+
+async function onAction(key: string, row: TicketItem) {
+  if (!canWrite.value) return;
+  if (key === 'edit') openEdit(row);
+  else if (key === 'delete') {
+    const ok = await store.removeTicket(row.id);
+    // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
+    if (ok) selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+  }
+}
+
+/*
+ * 新建 / 编辑共用同一个弹层（生成的 components/gen/TicketFormDialog.vue）：
+ * 页面只管「打开哪一条」和「保存成功后关掉」，字段、草稿与校验都在弹层里。
+ */
+const dialogVisible = ref(false);
+const editing = ref<TicketItem | null>(null);
+// 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
+const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+const relationOptions = computed<Record<string, FormSelectOption[]>>(() => ({
+  customerId: customerIdOptions.value,
+  ccCustomerIds: ccCustomerIdsOptions.value,
+}));
+// 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
+const saving = ref(false);
+const saveError = ref('');
+// 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
+const pendingInput = ref<TicketInput | null>(null);
+const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+
+function openCreate() {
+  if (!canWrite.value) return;
+  editing.value = null;
+  pendingInput.value = null;
+  saveError.value = '';
+  dialogVisible.value = true;
+}
+
+function openEdit(row: TicketItem) {
+  editing.value = row;
+  pendingInput.value = null;
+  saveError.value = '';
+  dialogVisible.value = true;
+}
+
+function closeDialog() {
+  dialogVisible.value = false;
+  editing.value = null;
+  pendingInput.value = null;
+  saveError.value = '';
+}
+
+async function save(input: TicketInput, force = false) {
+  if (saving.value) return;
+  saving.value = true;
+  saveError.value = '';
+  const target = editing.value;
+  const result = target
+    ? force
+      ? await store.updateTicket(target.id, pendingInput.value ?? input, { force: true })
+      : await store.updateTicket(target.id, input)
+    : await store.addTicket(input);
+  saving.value = false;
+
+  if (!result) {
+    // 409：store 记下了是哪条冲突；把草稿留着，等人决定要不要覆盖
+    const conflict = store.get().conflict;
+    if (target && conflict && conflict.id === target.id) {
+      pendingInput.value = force ? (pendingInput.value ?? input) : input;
+      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      return;
+    }
+    // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
+    const state = store.get();
+    saveError.value =
+      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
+    return;
+  }
+  closeDialog();
+}
+
+// 「仍然保存我的」：用的是撞冲突时的草稿，不是弹层里可能被改过的那份
+function saveAnyway(input: TicketInput) {
+  void save(pendingInput.value ?? input, true);
+}
+</script>
+
+<template>
+  <ListPage
+    title="工单中心"
+    subtitle="由 gen:feature 从同一份 spec 生成，Vue 与 React 两端共用这套领域规则"
+    :stats="stats"
+    :query="filters"
+    filter-reset-label="重置条件"
+    list-title="工单列表"
+    :columns="allColumns"
+    :rows="snapshot.result.rows"
+    :row-key="rowKey"
+    :actions="allActions"
+    :page="snapshot.page"
+    :page-size="snapshot.pageSize"
+    :page-size-options="TICKET_PAGE_SIZE_OPTIONS"
+    :total="snapshot.result.total"
+    :status="snapshot.status"
+    :error="snapshot.error"
+    empty-text="没有匹配的工单，试试放宽筛选条件"
+    row-clickable
+    :conflict-keys="snapshot.conflictIds"
+    :saving-keys="snapshot.savingIds"
+    selectable
+    :selected-keys="selectedKeys"
+    :batch-actions="batchActions"
+    :sorts="snapshot.sort"
+    :hidden-columns="hiddenColumns"
+    :column-order="columnOrder"
+    :column-widths="columnWidths"
+    :column-hint="columnHint"
+    @sort-change="onSortChange"
+    @column-toggle="toggleColumn"
+    @column-move="moveColumn"
+    @column-resize="resizeColumn"
+    @column-reset="resetColumnView"
+    @selection-change="(keys) => (selectedKeys = keys)"
+    @batch-action="onBatchAction"
+    @row-click="
+      (row) => router.push({ path: '/tickets/' + row.id, query: { from: route.fullPath } })
+    "
+    @filter-change="onFilter"
+    @filter-reset="onFilterReset"
+    @page-change="store.setPage"
+    @page-size-change="store.setPageSize"
+    @retry="store.refresh()"
+    @action="onAction"
+  >
+    <template #toolbar>
+      <t-button v-if="canWrite" theme="primary" @click="openCreate">新建工单</t-button>
+      <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
+      <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+      <SavedViews
+        :views="views"
+        :active-id="activeView?.id ?? ''"
+        :default-name="defaultViewName"
+        :hint="viewHint"
+        @apply="applyView"
+        @save="saveView"
+        @rename="renameView"
+        @move="moveView"
+        @remove="removeView"
+      />
+    </template>
+  </ListPage>
+
+  <TicketFormDialog
+    :visible="dialogVisible"
+    :item="editing"
+    :names="dialogNames"
+    :relation-options="relationOptions"
+    :relation-searches="relationSearches"
+    :relation-cascades="relationCascades"
+    :submitting="saving"
+    :error="saveError"
+    :field-errors="snapshot.fieldErrors"
+    :secondary="forceAction"
+    hint="编号与列表顺序不变，保存后更新日期刷新为今天"
+    @submit="save"
+    @secondary="saveAnyway"
+    @cancel="closeDialog"
+  />
+
+  <t-dialog
+    v-model:visible="batchVisible"
+    header="批量改状态"
+    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    @confirm="applyBatchStatus"
+  >
+    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <TagPicker
+      label="状态"
+      :options="batchChoices"
+      :selected="batchValue"
+      :text="ticketStatusLabel"
+      :error="batchError"
+      inline
+      @pick="(value) => (batchValue = value)"
+    />
+  </t-dialog>
+</template>
