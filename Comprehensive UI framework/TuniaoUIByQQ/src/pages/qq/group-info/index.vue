@@ -829,13 +829,16 @@
 				>
 					<text v-if="myNudgeCount" class="group-card__overdue">{{ myNudgeCount }} 项待催</text>
 					<text v-else-if="myOverdueCount" class="group-card__overdue">{{ myOverdueCount }} 项超时</text>
-					<!-- 待催 / 超时已经占了红标位，就别再挤一枚橙标；这枚可以单独点，直达「只差你」那一档 -->
-					<text
-						v-else-if="myOnlyMeCount"
+					<!-- 红标和橙标并存：红标是「别人欠催」，橙标是「一次收尾」的入口，
+					     点它直达「我负责的事」里只差你那一档，逐条收掉 -->
+					<view
+						v-if="myOnlyMeCount"
 						class="group-card__onlyme"
 						@tap.stop="goMyGroupTasks(convId, 'onlyme')"
-						>{{ myOnlyMeCount }} 项只差你</text
 					>
+						<text class="group-card__onlyme-text">{{ myOnlyMeCount }} 项只差你</text>
+						<tn-icon name="right" size="9px" color="#ff8f1a" />
+					</view>
 					<view class="group-card__hint group-card__hint--mine">
 						<text>你负责 {{ myOwnerCount }} 项</text>
 						<tn-icon name="right" size="10px" color="#32c48d" />
@@ -1117,12 +1120,18 @@
 
 	.group-card__onlyme {
 		flex: none;
-		padding: 1px 5px;
+		display: flex;
+		align-items: center;
+		gap: 1px;
+		padding: 1px 4px;
 		border-radius: 4px;
+		background-color: rgba(255, 143, 26, 0.12);
+	}
+
+	.group-card__onlyme-text {
 		font-size: 9.5px;
 		font-weight: 600;
 		color: #ff8f1a;
-		background-color: rgba(255, 143, 26, 0.12);
 	}
 
 	.group-card__hint {
