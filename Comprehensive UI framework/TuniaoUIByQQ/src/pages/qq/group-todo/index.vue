@@ -263,9 +263,10 @@
 	/** 进度行：报「还差几个人」比只报「累计几人完成」更知道离收尾多远 */
 	const doneLineOf = (todo: QQGroupTodo) => {
 		// 先看是不是只剩自己：roster 是别人的名单，全部完成也可能只是「别人都做完了」
-		if (todoWaitsOnlyMe(todo)) return `${todo.doneCount} 人完成 · 只差你`
-		if (todoAllDone(todo)) return `${todo.doneCount} 人全部完成`
+		// 只差你时别人已经全做完，人数直接取「群人数 - 我」，不读累计数（累计数可能被演示数据填过头）
 		const base = todo.memberBase || conv.value?.members || 0
+		if (todoWaitsOnlyMe(todo)) return `${Math.max(0, base - 1)} 人完成 · 只差你`
+		if (todoAllDone(todo)) return `${todo.doneCount} 人全部完成`
 		const rest = Math.max(0, base - todo.doneCount)
 		return `累计 ${todo.doneCount} 人完成 · 还差 ${rest} 人`
 	}

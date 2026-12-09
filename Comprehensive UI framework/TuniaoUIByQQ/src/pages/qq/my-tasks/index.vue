@@ -116,7 +116,8 @@
 						title: t.title,
 						sub: (() => {
 							const base = t.memberBase || conv.value?.members || 0
-							if (todoWaitsOnlyMe(t)) return `${t.doneCount} 人完成 · 只差你`
+							// 只差你 = 别人都做完了，人数按「群人数 - 我」算，别读可能过头的累计数
+							if (todoWaitsOnlyMe(t)) return `${Math.max(0, base - 1)} 人完成 · 只差你`
 							return todoAllDone(t)
 								? `${base} 人全部完成`
 								: `${t.doneCount} 人完成 · 还差 ${restOf(base, t.doneCount)} 人`
@@ -163,7 +164,8 @@
 							key: v.id,
 							title: v.title,
 							sub: voteWaitsOnlyMe(v)
-								? `${total} 人已投 · 只差你`
+								// 只差你一票时别人已经全投过，票数可能被演示数据压低，按群人数减一报更不会自相矛盾
+								? `${Math.max(0, baseOfConv.value - 1)} 人已投 · 只差你`
 								: restOf(baseOfConv.value, total) === 0
 									? `${baseOfConv.value} 人全部投过`
 									: `${total} 人已投 · 还差 ${restOf(baseOfConv.value, total)} 人`,
@@ -251,7 +253,8 @@
 						title: '今天还没来签到的人',
 						sub: (() => {
 							const done = groupCheckinTodayCount(convId.value)
-							if (checkinOnlyMe) return `今日 ${done} 人已签 · 只差你`
+							// 只差你一个没签 = 其余全员已签，人数按群人数减一报
+							if (checkinOnlyMe) return `今日 ${Math.max(0, baseOfConv.value - 1)} 人已签 · 只差你`
 							const rest = restOf(baseOfConv.value, done)
 							return rest === 0 ? `今日 ${done} 人全签到了` : `今日 ${done} 人已签 · 还差 ${rest} 人`
 						})(),
@@ -407,6 +410,12 @@
 		else if (tab.value === 'onlyme' && !onlyMeTotal.value) tab.value = 'all'
 	}
 	// 深链带档位进来时先落档，再当场校验这一档有没有货：被催空的档位没有「变化」可等，不能只靠计数 watch
+	/** hero 那行「其中 N 件只差你」也是一枚入口：点它就是切到「只差你」档，顺手把列表滚上来 */
+	const pickOnlyMe = () => {
+		if (!onlyMeTotal.value) return
+		tab.value = 'onlyme'
+		uni.pageScrollTo({ selector: '#tasks-tabs', duration: 220 })
+	}
 	/** 深链落档后，最急的那条闪一下，免得进来只看到一片列表还得自己找 */
 	const focusKey = ref('')
 	let focusDone = false
@@ -459,12 +468,13 @@
 				<text class="tasks-hero__label">项在你手上</text>
 			</view>
 			<text class="tasks-hero__sub">{{ heroSub }}</text>
-			<text v-if="onlyMeTotal" class="tasks-hero__onlyme"
-				>其中 {{ onlyMeTotal }} 件只差你，点开就能收尾</text
-			>
+			<view v-if="onlyMeTotal" class="tasks-hero__onlyme" @tap="pickOnlyMe">
+				<text class="tasks-hero__onlyme-text">其中 {{ onlyMeTotal }} 件只差你，点开就能收尾</text>
+				<tn-icon name="right" size="9px" color="#ffe1b8" />
+			</view>
 		</view>
 
-		<view v-if="lateTotal || todayTotal || nudgeTotal || onlyMeTotal" class="tasks-tabs">
+		<view id="tasks-tabs" v-if="lateTotal || todayTotal || nudgeTotal || onlyMeTotal" class="tasks-tabs">
 			<view class="tasks-tab" :class="{ 'tasks-tab--on': tab === 'all' }" @tap="tab = 'all'">
 				<text class="tasks-tab__text">全部 {{ total }}</text>
 			</view>
@@ -629,6 +639,17 @@
 	}
 
 	.tasks-hero__onlyme {
+		display: flex;
+		align-self: flex-start;
+		align-items: center;
+		gap: 2px;
+		margin-left: -6px;
+		padding: 2px 7px 2px 6px;
+		border-radius: 999px;
+		background-color: rgba(255, 225, 184, 0.16);
+	}
+
+	.tasks-hero__onlyme-text {
 		font-size: 10.5px;
 		font-weight: 600;
 		color: #ffe1b8;
