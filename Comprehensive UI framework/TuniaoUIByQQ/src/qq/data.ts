@@ -284,7 +284,18 @@ export const conversations: QQConversation[] = [
 		muted: true,
 		members: 128,
 		groupNo: '884213906',
-		noticeReadIds: virtualIds('c3', 92),
+		// 128 人里 96 人已读（75%）：88 位补位成员 + 8 位有真实资料的成员，群主和管理员都在已读里
+		noticeReadIds: [
+			...virtualIds('c3', 88),
+			'u_linjiahe',
+			'u_suwan',
+			'u_chenyu',
+			'u_gunanzhou',
+			'u_xujiashu',
+			'u_zhengyinuo',
+			'u_yansiyuan',
+			'u_lizhixia',
+		],
 		notice: '本周需求评审改到周五下午三点，地点 3F 会议室；请各组提前把原型和接口文档发到群文件。',
 	},
 	{
@@ -310,6 +321,16 @@ export const conversations: QQConversation[] = [
 		unread: 0,
 		members: 9,
 		groupNo: '712305884',
+		// 9 人里 7 人已读，剩下「我」和一位成员没确认
+		noticeReadIds: [
+			'u_linjiahe',
+			'u_suwan',
+			'u_chenyu',
+			'u_gunanzhou',
+			'u_xujiashu',
+			'u_zhengyinuo',
+			'u_yansiyuan',
+		],
 		notice: '本周五晚上一起开黑，语音频道已建好，进群文件看队服尺码表。',
 	},
 	{

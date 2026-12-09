@@ -21,6 +21,7 @@ import type {
 	QQZoneVisitor,
 } from './types'
 import { qqStore, pruneZoneMoveUndo, repairMergeConversationPreviews } from './store'
+import { conversations as seedConversations } from './data'
 import type { ZoneMoveUndoRecord } from './store'
 import { initialZoneAlbums } from './zone-album-seeds'
 
@@ -185,6 +186,14 @@ function restorePersistedState() {
 		replaceArray(qqStore.contacts, saved.contacts)
 		if (Array.isArray(saved.contactGroups)) replaceArray(qqStore.contactGroups, saved.contactGroups)
 		replaceArray(qqStore.conversations, saved.conversations)
+		// 公告已读改成真实成员集合后，旧快照里那批模拟 id 不再对得上，版本 0 的公告按种子重设一次（本人确认保留）
+		qqStore.conversations.forEach((conv) => {
+			if (!conv.noticeReadIds || (conv.noticeVersion || 0) !== 0) return
+			const seed = seedConversations.find((item) => item.id === conv.id)
+			if (!seed?.noticeReadIds) return
+			const mine = conv.noticeReadIds.includes('me')
+			conv.noticeReadIds = mine ? [...seed.noticeReadIds, 'me'] : [...seed.noticeReadIds]
+		})
 		replaceArray(qqStore.moments, saved.moments)
 		replaceArray(qqStore.channels, saved.channels)
 		if (Array.isArray(saved.officialAccounts)) replaceArray(qqStore.officialAccounts, saved.officialAccounts)

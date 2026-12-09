@@ -48,33 +48,16 @@
 
 	const total = computed(() => conv.value?.members || 128)
 
-	/** 已读头像演示名单，移出成员后不再显示在已读列表里 */
-	const READER_IDS = ['u_suwan', 'u_chenyu', 'u_zhengyinuo', 'u_xujiashu']
 	const removedMembers = computed(() => groupMetaOf(convId.value).removed)
-	const removedReaders = computed(() =>
-		READER_IDS.filter((id) => removedMembers.value.includes(id)).length
-	)
-	const readAvatars = computed(() => {
-		if (noticeVersion.value === 0) {
-			return READER_IDS.filter((id) => !removedMembers.value.includes(id)).map((id) => findUser(id))
-		}
-		return readIds.value.slice(0, 4).map((id) => findUser(id))
-	})
-	const readMoreText = computed(() =>
-		noticeVersion.value > 0 && readCount.value === 0 ? '新版公告，暂无成员已读' : `等 ${readCount.value} 人已读`
-	)
-	const initialTotal = computed(() => total.value + removedMembers.value.length)
-	const baseRead = computed(() =>
-		Math.max(0, initialTotal.value - Math.ceil(initialTotal.value * 0.25) - removedReaders.value)
-	)
-	/** 公告版本：0 为初始演示公告（沿用 75% 已读的模拟数据），每编辑一次 +1 */
+	/** 公告版本：0 为初始演示公告，已读同样取种子里的真实集合，每编辑一次 +1 */
 	const noticeVersion = computed(() => conv.value?.noticeVersion || 0)
 	const readIds = computed(() => conv.value?.noticeReadIds || [])
-	const readCount = computed(() =>
-		noticeVersion.value === 0
-			? Math.min(total.value, baseRead.value)
-			: Math.min(total.value, readIds.value.length)
-	)
+	/** 已读名单直接取公告的已读集合（剔掉已移出成员），头像也按这个顺序出 */
+	const readMemberIds = computed(() => {
+		const removed = removedMembers.value
+		return readIds.value.filter((id) => !removed.includes(id))
+	})
+	const readAvatars = computed(() => readMemberIds.value.slice(0, 4).map((id) => findUser(id)))
 	const readPercent = computed(() =>
 		total.value ? Math.round((readCount.value / total.value) * 100) : 0
 	)
@@ -88,19 +71,26 @@
 	/** 群成员名册：与待办 / 投票 / 相册共用同一份（大群里含自动补位的成员） */
 	const memberRoster = computed(() => groupRosterOf(convId.value))
 
-	const readMemberIds = computed(() => {
-		// 版本 0 的示例已读成员 + 名单里真实确认过的人（例如本人）
-		const base = noticeVersion.value === 0 ? READER_IDS.filter((id) => !removedMembers.value.includes(id)) : []
-		const extra = readIds.value.filter((id) => !base.includes(id))
-		return [...extra, ...base]
+	/** 名册里没有「我」，但群人数是含我的：用我替换最后一位补位成员，保证「已读 + 未读 = 群人数」 */
+	const allMembers = computed(() => {
+		const roster = memberRoster.value
+		const mine = findUserOrNull('me')
+		if (!mine || roster.some((user) => user.id === 'me')) return roster
+		const cap = Math.max(0, total.value - 1)
+		return [mine, ...roster.slice(0, cap)]
 	})
 	const readMembers = computed(() =>
-		readMemberIds.value.flatMap((id) => {
-			const user = findUserOrNull(id)
-			return user ? [user] : []
-		})
+		allMembers.value.filter((user) => readMemberIds.value.includes(user.id))
 	)
-	const unreadMembers = computed(() => memberRoster.value.filter((user) => !readMemberIds.value.includes(user.id)))
+	const unreadMembers = computed(() =>
+		allMembers.value.filter((user) => !readMemberIds.value.includes(user.id))
+	)
+	const readCount = computed(() => Math.min(total.value, readMembers.value.length))
+	/** 未读人数直接数名单，不再用「群人数 - 已读」，避免我确认后和名册对不上 */
+	const unreadCount = computed(() => unreadMembers.value.length)
+	const readMoreText = computed(() =>
+		readCount.value === 0 ? '暂无成员已读' : `等 ${readCount.value} 人已读`
+	)
 	const remindMap = computed(() => conv.value?.noticeRemindMap || {})
 	const remindedCount = computed(
 		() => unreadMembers.value.filter((user) => remindMap.value[user.id]).length
@@ -110,8 +100,6 @@
 		return remindMap.value[userId] || ''
 	}
 	const remindMeta = computed(() => remindSummary(remindMap.value))
-
-	const unreadCount = computed(() => Math.max(0, total.value - readCount.value))
 
 	function openReader(tab: 'read' | 'unread' = 'read') {
 		readTab.value = tab

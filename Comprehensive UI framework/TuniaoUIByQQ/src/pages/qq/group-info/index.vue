@@ -73,12 +73,13 @@
 		return `${author} · 今天 09:30`
 	})
 
-	/** 公告已读进度：初始演示公告按 75% 模拟，编辑后只统计真实确认名单 */
+	/** 公告已读进度：直接统计公告的已读集合（已移出的成员不再计入），和公告页同一份数 */
 	const noticeVersion = computed(() => conv.value?.noticeVersion || 0)
 	const noticeReadCount = computed(() => {
 		const total = conv.value?.members || 0
-		if (noticeVersion.value === 0) return Math.max(0, total - Math.ceil(total * 0.25))
-		return Math.min(total, (conv.value?.noticeReadIds || []).length)
+		const removed = groupMetaOf(convId.value).removed
+		const read = (conv.value?.noticeReadIds || []).filter((id) => !removed.includes(id)).length
+		return Math.min(total, read)
 	})
 	const noticeReadPercent = computed(() => {
 		const total = conv.value?.members || 0
