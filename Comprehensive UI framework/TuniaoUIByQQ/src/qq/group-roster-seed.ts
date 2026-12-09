@@ -2,7 +2,7 @@
    保证刷新、清缓存后名字与头像完全一致，也方便按 id 前缀（v_）把演示参与者撒进名单。 */
 import type { QQUser } from './types'
 
-const SURNAMES = '沈唐范邵柳顾裴秦许魏黎薛余商柏岑路尹阎简宁祝芦'.split('')
+const SURNAMES = '沈唐范邵柳顾裴秦许魏黎薛余商柏岑路尹阎简宁祝芦叶邓曾程丁段冯韩何胡洪'.split('')
 
 const GIVEN = [
 	'知远',
@@ -25,7 +25,30 @@ const GIVEN = [
 	'慕白',
 	'怀瑾',
 	'若水',
+	'一鸣',
+	'子昂',
+	'语嫣',
+	'书宁',
+	'沐辰',
+	'亦然',
+	'泊远',
+	'思齐',
+	'允初',
+	'牧之',
+	'云舒',
+	'嘉树',
+	'楚言',
+	'遥岑',
+	'听澜',
+	'照野',
+	'敬亭',
+	'若邻',
+	'拾光',
+	'屿川',
 ]
+
+/** 单字名：让名册里混进一部分「沈舟」「顾岚」这种两字姓名，别全是一种节奏 */
+const MONO_NAMES = ['舟', '禾', '岚', '岑', '溪', '野', '亭', '洲', '岩', '澜', '川', '叙']
 
 const PALETTE: [string, string][] = [
 	['#7F7FD5', '#86A8E7'],
@@ -40,10 +63,22 @@ const PALETTE: [string, string][] = [
 	['#F6D365', '#FDA085'],
 ]
 
+/** 姓 × 名两个名字空间，用「乘一个与空间互质的奇数取模」做置换：128 人以内不会撞名 */
+const DOUBLE_SPACE = SURNAMES.length * GIVEN.length
+const MONO_SPACE = SURNAMES.length * MONO_NAMES.length
+const slotOfDouble = (order: number) => (order * 97) % DOUBLE_SPACE
+const slotOfMono = (order: number) => (order * 97) % MONO_SPACE
+
 /** 第 index 个虚拟成员（index 从 0 开始），同一个 index 永远得到同一个人 */
 export function virtualGroupMember(convId: string, index: number): QQUser {
-	const surname = SURNAMES[(index * 11) % SURNAMES.length]
-	const given = GIVEN[(index * 7) % GIVEN.length]
+	// 每 6 人里挑 1 个用单字名（「祝岩」「阎岚」），其余用双字名，两种节奏交替出现
+	const mono = index % 6 === 4
+	// 双字名用的是「把单字名剔掉之后」的序号，保证置换后仍然一对一、不重名
+	const doubleOrder = index - Math.floor((index + 2) / 6)
+	const slot = mono ? slotOfMono(Math.floor(index / 6)) : slotOfDouble(doubleOrder)
+	const names = mono ? MONO_NAMES : GIVEN
+	const surname = SURNAMES[slot % SURNAMES.length]
+	const given = names[Math.floor(slot / SURNAMES.length) % names.length]
 	const [avatarFrom, avatarTo] = PALETTE[index % PALETTE.length]
 	return {
 		id: `v_${convId}_${String(index + 1).padStart(3, '0')}`,
