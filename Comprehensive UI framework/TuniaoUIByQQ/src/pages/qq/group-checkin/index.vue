@@ -109,6 +109,27 @@
 	/** 我签到后不再挤进榜单名次里，而是单独一条置顶，名字和「第 N 名」都看得见 */
 	const meRankRow = computed(() => rankedAll.value.find((row) => row.isMe) || null)
 	const rankRows = computed(() => rankedAll.value.filter((row) => !row.isMe).slice(0, 10))
+	/** 榜单卡只放前 10 行，更多人要看全部时进面板；面板里带名次、签到时间与连签天数 */
+	const rankAllOpen = ref(false)
+	const rankAllMembers = computed(() =>
+		rankedAll.value.map((row) => ({
+			id: row.userId,
+			name: row.userId === 'me' ? '我' : row.user.name,
+			avatarFrom: row.userId === 'me' ? '#12B7F5' : row.user.avatarFrom,
+			avatarTo: row.userId === 'me' ? '#4776E6' : row.user.avatarTo,
+		}))
+	)
+
+	function rankSubOf(member: { id: string }) {
+		const row = rankedAll.value.find((item) => item.userId === member.id)
+		if (!row) return ''
+		return `第 ${row.rank} 名 · ${row.time} 签到 · 连签 ${row.streak} 天`
+	}
+
+	function openRankAllRow(member: { id: string }) {
+		const row = rankedAll.value.find((item) => item.userId === member.id)
+		if (row) openProfile(row)
+	}
 
 	/** 点榜单某一行，看这个人的签到小档案 */
 	const profile = ref<{
@@ -622,8 +643,28 @@
 					<text class="rank-go">›</text>
 				</view>
 			</view>
+			<view v-if="rankedAll.length > 10" class="rank-more" @tap="rankAllOpen = true">
+				<text class="rank-more__text">查看全部 {{ rankedAll.length }} 人签到</text>
+				<tn-icon name="right" size="11px" color="#FF7A45" />
+			</view>
 			<text v-if="!state.checked" class="rank-tip">签到后你会出现在榜单里</text>
 		</view>
+
+		<qq-roster-sheet
+			:visible="rankAllOpen"
+			title="今日签到榜"
+			:subtitle="`按签到时间排序 · 共 ${rankedAll.length} 人已签`"
+			:tabs="[]"
+			active-tab=""
+			:members="rankAllMembers"
+			state-text=""
+			:sub-of="rankSubOf"
+			empty-text="今天还没有人签到"
+			accent="#FF7A45"
+			:z-index="12120"
+			@close="rankAllOpen = false"
+			@row-tap="openRankAllRow"
+		/>
 
 		<text class="checkin-footer">群签到为本地演示数据 · 每天可签到一次</text>
 		<qq-member-sheet
@@ -1192,6 +1233,22 @@
 		flex-shrink: 0;
 		font-size: 10px;
 		color: var(--qq-text-3);
+	}
+
+	/* 榜单只放前 10 行，剩下的人走这个入口看全部 */
+	.rank-more {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		margin-top: 8px;
+		padding: 8px 0 2px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.rank-more__text {
+		font-size: 11px;
+		color: #ff7a45;
 	}
 
 	.rank-tip {
