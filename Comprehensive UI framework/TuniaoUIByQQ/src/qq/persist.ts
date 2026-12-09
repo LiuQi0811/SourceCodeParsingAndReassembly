@@ -22,6 +22,7 @@ import type {
 } from './types'
 import { qqStore, pruneZoneMoveUndo, repairMergeConversationPreviews } from './store'
 import { conversations as seedConversations } from './data'
+import { groupVotes as seedVotes } from './group-activity'
 import type { ZoneMoveUndoRecord } from './store'
 import { initialZoneAlbums } from './zone-album-seeds'
 
@@ -166,6 +167,7 @@ function restorePersistedState() {
 
 	restoring = true
 	try {
+		let mergedVotes: QQGroupVote[] = []
 		// 个人资料按字段恢复，旧快照没有 user 时保留初始 mock
 		if (saved.user && typeof saved.user === 'object') {
 			const user = saved.user
@@ -249,7 +251,15 @@ function restorePersistedState() {
 		})
 		replaceArray(qqStore.friendRequests, saved.friendRequests)
 		replaceArray(qqStore.groupTodos, saved.groupTodos)
-		replaceArray(qqStore.groupVotes, saved.groupVotes)
+		// 之后新加的种子投票（比如我自己发起的那张）补回快照里，不然早就存过盘的演示永远看不到它
+		mergedVotes = (Array.isArray(saved.groupVotes) ? saved.groupVotes : []).slice()
+		seedVotes.forEach((vote) => {
+			if (mergedVotes.some((item) => item.id === vote.id)) return
+			mergedVotes.push(JSON.parse(JSON.stringify(vote)) as QQGroupVote)
+		})
+		console.info('[qq-demo] 恢复投票', mergedVotes.map((v) => v.id).join(','))
+		replaceArray(qqStore.groupVotes, mergedVotes)
+
 		replaceArray(qqStore.groupAlbums, saved.groupAlbums)
 
 		if (saved.messages && typeof saved.messages === 'object') {

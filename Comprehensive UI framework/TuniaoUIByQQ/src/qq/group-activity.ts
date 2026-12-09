@@ -114,6 +114,28 @@ export const groupVotes: QQGroupVote[] = [
 		closed: false,
 	},
 	{
+		// 我自己发起、今天截止、已经催过一轮的一票：卡片上「已催 3 人」「再催 28 人」「结束投票」同时出现
+		id: 'gv5',
+		convId: 'c3',
+		title: '周五团建要不要统一穿队服？',
+		desc: '我今天发起，今晚 23:59 截止；票多的那个选项直接执行',
+		options: [
+			{ id: 'gv5o1', text: '穿，合影统一', votes: 41, voters: [...virtualIds('c3', 41)] },
+			{ id: 'gv5o2', text: '不穿，随意点', votes: 33, voters: [...virtualIds('c3', 74).slice(41, 74)] },
+			{ id: 'gv5o3', text: '看天气再定', votes: 22, voters: [...virtualIds('c3', 96).slice(74, 96)] },
+		],
+		creatorId: 'me',
+		createdAt: '今天 20:30',
+		deadline: '今天 23:59',
+		closed: false,
+		myVote: 'gv5o2',
+		remindMap: {
+			[virtualIds('c3', 128)[96]]: '21:52',
+			[virtualIds('c3', 128)[97]]: '21:52',
+			[virtualIds('c3', 128)[98]]: '21:52',
+		},
+	},
+	{
 		id: 'gv3',
 		convId: 'c3',
 		title: '周会时间调整到几点？',

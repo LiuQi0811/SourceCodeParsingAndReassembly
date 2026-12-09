@@ -722,7 +722,8 @@
 							class="vote-card__trail"
 							@tap.stop="openVoteTrail(vote)"
 						>
-							<text>已催 {{ voteNudgeTrail(vote)!.count }} 人 · {{ voteNudgeTrail(vote)!.at }}</text>
+							<!-- 时间留给点开的台账，这里只报人数：「已催 8 人 · 21:05」比「再发一次 · 21:05」还长，四枚一起排会顶出卡片 -->
+							<text>已催 {{ voteNudgeTrail(vote)!.count }} 人</text>
 						</view>
 						<view
 							v-if="canNudgeVote(vote)"
@@ -1379,10 +1380,17 @@
 	.vote-card__actions {
 		display: flex;
 		align-items: center;
+		/* 「再发一次 · 21:05」比「发到群聊」宽 38px，四枚一起排会顶出卡片右边，所以自己也要能折行 */
+		justify-content: flex-end;
 		flex-shrink: 0;
 		flex-wrap: wrap;
+		max-width: 100%;
+		min-width: 0;
 		gap: 6px;
-		margin-left: 8px;
+		/* 胶囊里的字不折行：「再催 5 人」被压成两行比按钮换行还难看 */
+		white-space: nowrap;
+		/* auto 而不是 8px：一行放不下换到下一行时，整组仍贴右边，不会孤零零缩在行首 */
+		margin-left: auto;
 	}
 
 	.vote-card__share {
