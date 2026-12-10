@@ -21,3 +21,6 @@ sources/
 !bundle/
 !hghub-bundle/
 !data/
+
+# live 验证的单源日志（结论在 live-verify.md/json，原始日志体积大）
+reports/live/

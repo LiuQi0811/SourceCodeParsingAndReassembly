@@ -40,9 +40,13 @@ export interface CliFlags {
   readonly useCache: boolean;
   /** 严格模式：转换失败即非零退出 */
   readonly strict: boolean;
+  /** 官方 verify-source.mjs 的路径（默认取 $HGHUBX_REPO 或 /tmp/HGhubX） */
+  readonly verifier: string | null;
+  /** 单源验证超时（毫秒） */
+  readonly timeoutMs: number;
 }
 
-const VALUE_FLAGS = new Set(["--repos", "--name", "--converter", "--out", "--jobs"]);
+const VALUE_FLAGS = new Set(["--repos", "--name", "--converter", "--out", "--jobs", "--verifier", "--timeout"]);
 const BOOLEAN_FLAGS = new Set(["--json", "--quiet", "--dry-run", "--no-cache", "--strict"]);
 
 export function parseArgs(argv: string[]): CliFlags {
@@ -54,6 +58,7 @@ export function parseArgs(argv: string[]): CliFlags {
   };
   const reposArg = read("--repos");
   const jobsArg = Number.parseInt(read("--jobs") ?? "6", 10);
+  const timeoutArg = Number.parseInt(read("--timeout") ?? "150000", 10);
   return {
     command,
     json: args.includes("--json"),
@@ -66,6 +71,8 @@ export function parseArgs(argv: string[]): CliFlags {
     jobs: Number.isFinite(jobsArg) && jobsArg > 0 ? jobsArg : 6,
     useCache: !args.includes("--no-cache"),
     strict: args.includes("--strict"),
+    verifier: read("--verifier"),
+    timeoutMs: Number.isFinite(timeoutArg) && timeoutArg > 0 ? timeoutArg : 150_000,
   };
 }
 

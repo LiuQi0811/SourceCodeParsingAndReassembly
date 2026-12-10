@@ -32,6 +32,20 @@ node --experimental-strip-types src/main.ts collect --dry-run
 
 常用参数：`--repos a,b,c`、`--name xxx`、`--converter path`、`--out path`、`--dry-run`、`--quiet`、`--json`。
 
+### 现场可用性验证（`live`）
+
+上面的命令只保证「结构与协议正确」，不保证「网站还活着」。`live` 用官方 `verify-source.mjs` 对每个源真跑一遍首页、搜索、播放：
+
+```bash
+# 需要一份 HGhubX 仓库（脚本来源），默认找 $HGHUBX_REPO 或 /tmp/HGhubX
+export HGHUBX_REPO=/path/to/HGhubX
+node --experimental-strip-types src/main.ts live --jobs 6 --timeout 150000
+```
+
+产出在 `reports/`：`live-verify.md`（人读清单：✅/❌/⛔ + 首页条数 + 搜索命中 + 播放状态 + 原因）、`live-verify.json`（机器可读）、`live/<id>.log`（单源原始日志）。
+
+失败按桶归因（死站/超时/TLS/403/404/需登录/解析失败/空数据），所以统计能收敛成几类而不是 60 句各不相同的报错。注意这是**分类**不是**诊断**：同一个桶里可能混着不同根因。离线环境或站点被墙时失败率会显著偏高，跑之前先确认网络。
+
 ## 分层
 
 依赖方向单向向下，上层不知道下层怎么实现：

@@ -11,6 +11,7 @@ import type { EventBus } from "../core/events.ts";
 import { PIPELINES, PipelineFacade, type FacadeOptions, type StageName } from "../pipeline/facade.ts";
 import type { FileRepository } from "../infra/fs-repository.ts";
 import { ArtifactIntegrity } from "../tools/integrity.ts";
+import { LiveVerifier } from "../tools/live-verify.ts";
 
 export interface Command {
   readonly name: string;
@@ -137,6 +138,48 @@ export class CheckCommand implements Command {
   }
 }
 
+/** 现场验证：并发跑官方 verify-source.mjs，出"能用/不能用"清单。会真实联网。 */
+export class LiveVerifyCommand implements Command {
+  readonly name = "live";
+  readonly description = "联网验证每个源是否真能用（首页/搜索/播放），出清单";
+
+  async execute(
+    ctx: BuildContext,
+    _bus: EventBus,
+    _repo: FileRepository,
+    options: FacadeOptions,
+  ): Promise<number> {
+    const verifier =
+      options.verifier ??
+      path.join(process.env.HGHUBX_REPO ?? "/tmp/HGhubX", "scripts", "verify-source.mjs");
+    const reportsDir = path.join(ctx.root, "reports");
+    const report = await new LiveVerifier({
+      verifier,
+      sourcesDir: ctx.sourcesDir,
+      reportsDir,
+      jobs: options.jobs ?? 6,
+      timeoutMs: options.timeoutMs ?? 150_000,
+    }).run();
+
+    console.log(
+      `\n结果：✅ ${String(report.passed)} 通过 / ❌ ${String(report.failed)} 失败 / ⛔ ${String(
+        report.errored,
+      )} 异常（共 ${String(report.total)} 个）`,
+    );
+    console.log(`清单：${path.relative(process.cwd(), path.join(reportsDir, "live-verify.md"))}`);
+    const byReason = new Map<string, number>();
+    for (const r of report.results) {
+      if (r.verdict === "pass") continue;
+      const key = r.reason;
+      byReason.set(key, (byReason.get(key) ?? 0) + 1);
+    }
+    for (const [reason, count] of [...byReason.entries()].sort((a, b) => b[1] - a[1])) {
+      console.log(`  · ${reason} — ${String(count)} 个`);
+    }
+    return 0;
+  }
+}
+
 export class CommandRegistry {
   private readonly commands = new Map<string, Command>();
 
@@ -162,6 +205,7 @@ export class CommandRegistry {
       .register(new PipelineCommand("repack", "复用 sources/ 重新打包与合并", PIPELINES.repack))
       .register(new PipelineCommand("collect", "只做收集与校验（配合 --dry-run 预览）", PIPELINES.collect))
       .register(new PipelineCommand("build", "收集 + 转换去重，落 sources/", PIPELINES.build));
+    registry.register(new LiveVerifyCommand());
     registry.register(new CheckCommand(path.join(ctx.workspace, "hghubx-all", "bundle", "hghubx-all.json")));
     registry.register(
       new VerifyCommand(

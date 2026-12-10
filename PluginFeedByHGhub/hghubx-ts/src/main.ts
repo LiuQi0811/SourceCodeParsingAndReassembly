@@ -24,6 +24,7 @@ function usage(): void {
   collect    只扫描与校验（配合 --dry-run 预览）
   build      收集 + 转换去重，落 sources/
   verify    把产物与 hghubx-all 的旧产物逐字节比对
+  live      联网验证每个源真能不能用（首页/搜索/播放），出清单
 
 选项：
   --jobs N          子进程并发数（默认 6）
@@ -32,6 +33,8 @@ function usage(): void {
   --repos a,b,c     指定聚合哪些仓库目录（默认 10 个）
   --name  xxx       多源包文件名（默认 hghubx-all）
   --converter path  指定旧转换器（默认 ../hghubx-all/tools/convert.mjs）
+  --verifier path   指定官方 verify-source.mjs（默认 $HGHUBX_REPO 或 /tmp/HGhubX）
+  --timeout N       live 命令的单源超时毫秒数（默认 150000）
   --out path        输出根目录（默认本目录）
   --dry-run         只扫描不落盘
   --quiet           安静模式
@@ -65,6 +68,8 @@ try {
     jobs: flags.jobs,
     cache: flags.useCache,
     strict: flags.strict,
+    verifier: flags.verifier ?? undefined,
+    timeoutMs: flags.timeoutMs,
   });
 } catch (error) {
   console.error(`\n✗ ${error instanceof Error ? error.message : String(error)}`);

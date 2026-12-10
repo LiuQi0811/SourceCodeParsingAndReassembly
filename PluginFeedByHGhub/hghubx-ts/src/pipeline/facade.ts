@@ -33,6 +33,10 @@ export interface FacadeOptions {
   readonly cache?: boolean;
   /** 严格模式：有源转换失败就以非零退出码结束（CI 用） */
   readonly strict?: boolean;
+  /** 官方 verify-source.mjs 路径（仅在 live 命令里用） */
+  readonly verifier?: string;
+  /** 单源验证超时（毫秒） */
+  readonly timeoutMs?: number;
 }
 
 export class PipelineFacade {
