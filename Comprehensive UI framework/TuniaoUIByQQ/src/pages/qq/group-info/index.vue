@@ -8,6 +8,7 @@
 		groupCheckinOf,
 		groupCheckinTodayCount,
 		groupFilesOf,
+		groupAdminIdsOf,
 		groupMetaOf,
 		groupOwnerOf,
 		groupRosterOf,
@@ -58,8 +59,25 @@
 	const conv = computed(() => findConversation(convId.value))
 	const meta = computed(() => groupMetaOf(convId.value))
 
+	const ownerId = computed(() => groupOwnerOf(convId.value))
+	const adminIds = computed(() => groupAdminIdsOf(convId.value))
+
 	// 名单口径统一由 groupRosterOf 提供：c5 用真实群成员，c3 用全量已知用户，均过滤已移出成员
-	const members = computed(() => groupRosterOf(convId.value).filter((user) => user.id !== 'me').slice(0, 8))
+	// 展示顺序和 QQ 一致：群主在第一个，接着管理员，再轮到普通成员
+	const members = computed(() => {
+		const all = groupRosterOf(convId.value).filter((user) => user.id !== 'me')
+		const owner = all.filter((user) => user.id === ownerId.value)
+		const admins = all.filter((user) => user.id !== ownerId.value && adminIds.value.includes(user.id))
+		const others = all.filter((user) => user.id !== ownerId.value && !adminIds.value.includes(user.id))
+		return [...owner, ...admins, ...others].slice(0, 8)
+	})
+
+	/** 头像角标：群主一个金色「主」，管理员一个蓝色「管」 */
+	function badgeOf(id: string) {
+		if (id === ownerId.value) return '主'
+		if (adminIds.value.includes(id)) return '管'
+		return ''
+	}
 
 	const memberTotal = computed(() => conv.value?.members || members.value.length + 1)
 
@@ -706,12 +724,21 @@
 					class="member-grid__item"
 					@tap="goUserDetail(member.id)"
 				>
-					<qq-avatar
-						:name="member.name"
-						:from="member.avatarFrom"
-						:to="member.avatarTo"
-						:size="44"
-					/>
+					<view class="member-grid__avatar">
+						<qq-avatar
+							:name="member.name"
+							:from="member.avatarFrom"
+							:to="member.avatarTo"
+							:size="44"
+						/>
+						<text
+							v-if="badgeOf(member.id)"
+							class="member-grid__badge"
+							:class="{ 'member-grid__badge--owner': badgeOf(member.id) === '主' }"
+						>
+							{{ badgeOf(member.id) }}
+						</text>
+					</view>
 					<text class="member-grid__name">{{ member.name }}</text>
 				</view>
 				<view v-if="!conv.left" class="member-grid__item" @tap="onInvite">
@@ -1267,6 +1294,31 @@
 		gap: 5px;
 		width: 20%;
 		margin-bottom: 12px;
+	}
+
+	.member-grid__avatar {
+		position: relative;
+	}
+
+	/* 角色角标：群主金、管理员蓝，压在头像右上角 */
+	.member-grid__badge {
+		position: absolute;
+		right: -3px;
+		top: -3px;
+		min-width: 14px;
+		height: 14px;
+		padding: 0 3px;
+		box-sizing: border-box;
+		border-radius: 7px;
+		font-size: 9px;
+		line-height: 14px;
+		text-align: center;
+		color: #fff;
+		background-color: #12b7f5;
+	}
+
+	.member-grid__badge--owner {
+		background-color: #ffb020;
 	}
 
 	.member-grid__name {

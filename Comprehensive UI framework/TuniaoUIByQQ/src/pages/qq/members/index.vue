@@ -4,6 +4,7 @@
 	import {
 		findConversation,
 		findUserOrNull,
+		groupAdminIdsOf,
 		groupMetaOf,
 		groupOwnerOf,
 		groupRosterOf,
@@ -60,11 +61,11 @@
 		title?: string
 	}
 
-	const SEED_ADMINS = ['u_suwan', 'u_chenyu']
+	const adminIds = computed(() => groupAdminIdsOf(convId.value))
 
 	function roleOf(id: string): MemberRow['role'] {
 		if (id === groupOwnerOf(convId.value)) return 'owner'
-		if (meta.value.admins.includes(id) || SEED_ADMINS.includes(id)) return 'admin'
+		if (adminIds.value.includes(id)) return 'admin'
 		return 'member'
 	}
 

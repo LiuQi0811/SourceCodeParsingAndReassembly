@@ -369,6 +369,12 @@ export function groupOwnerOf(convId: string): string {
 	return groupMetaOf(convId).ownerId || DEFAULT_GROUP_OWNER
 }
 
+/** 管理员 id 列表（不含群主）：群信息页和成员页共用，避免两处各写一份种子 */
+export function groupAdminIdsOf(convId: string): string[] {
+	const meta = groupMetaOf(convId)
+	return meta.admins.filter((id) => id !== meta.ownerId)
+}
+
 /** 转让群主：新群主从管理员列表里摘掉，原群主降为普通成员，并留一条系统消息 */
 export function setGroupOwner(convId: string, userId: string) {
 	const conv = findConversation(convId)
