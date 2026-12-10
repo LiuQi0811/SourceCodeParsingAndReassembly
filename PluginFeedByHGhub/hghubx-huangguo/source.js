@@ -70,15 +70,13 @@ function absolute(url) {
 }
 
 // 只返回走加密图床的封面；其它域名无法声明 per-host 解密，宁可留空也不交裂图。
+// 不用 URL 对象：QuickJS 沙箱不保证提供全局 URL。
 function coverOf(value) {
   const url = absolute(value);
   if (!url) return '';
-  let host = '';
-  try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch (err) {
-    return '';
-  }
+  const match = /^https?:\/\/([^/?#]+)/i.exec(url);
+  if (!match) return '';
+  const host = match[1].toLowerCase().replace(/:\d+$/, '');
   if (IMG_HOSTS.indexOf(host) < 0) return '';
   return url;
 }
@@ -184,9 +182,6 @@ function cardOf(raw) {
 
   const created = text(raw.created_at);
   if (created) card.created_at = created;
-
-  if (card.hot > 0) card.is_hot = 1;
-  if (raw.rank != null && num(raw.rank) > 0) card.rank = num(raw.rank);
   return card;
 }
 

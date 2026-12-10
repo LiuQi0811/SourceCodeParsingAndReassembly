@@ -66,7 +66,16 @@ npm run check   # 只做包校验
 npm run pack    # 校验并输出 release/（固定名 + 版本名两份）
 ```
 
-打包目录用 `release/` 而不是 `dist/`：仓库根 `.gitignore` 有一条全局 `dist` 规则，放在 `dist/` 会推不上去，导入 URL 就 404。
+打包目录用 `release/` 而不是 `dist/`：仓库根 `.gitignore` 有一条全局 `dist` 规则，放在 `dist/` 会推不上去，导入 URL 就 404。另外 `.gitignore` 还有 `*.json`，新包需要 `git add -f`。
+
+交付前建议再用官方预检跑一遍（在 HGhubX 仓库根执行）：
+
+```sh
+node scripts/pack-source.mjs --check-package <你的 release 包>.json
+# 期望：视频源预检通过：JSON 与脚本语法已检查；未附公钥，未验证签名
+```
+
+它校验的是 `src-tauri/src/source/manifest.rs` 同源的字段约束，比本目录的 `npm run check` 严格，两边都要过。
 
 单测覆盖：数字 ID 转换、分页字段、封面域名过滤、频道与榜单路由、空搜索、详情分集排序、播放请求体与请求头白名单、HTTP 500 与业务错误上报。
 

@@ -56,6 +56,16 @@ function checkPackage(manifest, code) {
     problems.push('声明了网络地址就必须支持 hls 或 mp4 之一');
   }
 
+  const updates = manifest.updateUrls;
+  if (updates !== undefined) {
+    if (!Array.isArray(updates) || updates.length > 8) problems.push('updateUrls 必须是数组且最多 8 项');
+    else {
+      for (const url of updates) {
+        if (typeof url !== 'string' || !/^https:\/\//.test(url)) problems.push('updateUrls 只能是 HTTPS 地址：' + url);
+      }
+    }
+  }
+
   if (!code || !code.trim()) problems.push('source.js 为空');
   if (Buffer.byteLength(code, 'utf8') > MAX_CODE) problems.push('code 超过 2 MiB');
   if (/^\s*(?:import|export)\s/m.test(code)) problems.push('成品代码不能含 ESM import/export');
@@ -83,13 +93,17 @@ console.log('code sha256 = ' + sha256);
 
 if (process.argv.includes('--check')) process.exit(0);
 
+// 与官方 pack-source.mjs 一致：updateUrls 属于包顶层，不写进 manifest。
+const { updateUrls, $schema, ...meta } = manifest;
+
 const packaged = {
   schemaVersion: 1,
   manifest: {
-    ...manifest,
+    ...meta,
     runtime: { kind: 'quickjs', entry: 'inline' }
   },
-  code: code
+  code: code,
+  updateUrls: Array.isArray(updateUrls) ? updateUrls : []
 };
 
 const outDir = resolve(root, 'release');
