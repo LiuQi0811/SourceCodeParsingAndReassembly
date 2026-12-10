@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "av321.source",
+  "name": "321AV",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "321AV 站点数据源：首页分区、分类、搜索、详情与 HLS 直连。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://321av.art",
+      "https://*.321av.art",
+      "https://spic2-88.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://vsd999.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre6v9yi9yv7rlih8y4u4rlr1qr1.vcmathe.com",
+      "https://*.vcmathe.com"
+    ],
+    "mediaOrigins": [
+      "https://321av.art",
+      "https://*.321av.art",
+      "https://spic2-88.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://vsd999.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre6v9yi9yv7rlih8y4u4rlr1qr1.vcmathe.com",
+      "https://*.vcmathe.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "20",
+        "label": "有码影片"
+      },
+      {
+        "id": "21",
+        "label": "无码影片"
+      },
+      {
+        "id": "22",
+        "label": "中文字幕"
+      }
+    ]
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "haose",
+  "name": "好色TV",
+  "version": "1.0.3",
+  "apiVersion": "1",
+  "description": "好色TV（boot.pirvmpmir.cc）：成人视频、好色短剧、好色黑料（图文帖内嵌视频）、精选分类与搜索。播放走站点 playback 接口，封面为 AES-CBC 加密图。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://boot.pirvmpmir.cc",
+      "https://pirvmpmir.cc",
+      "https://qnlycc.cn",
+      "https://tjyyjk.cn",
+      "https://*.pirvmpmir.cc",
+      "https://*.qnlycc.cn",
+      "https://*.tjyyjk.cn",
+      "https://pic.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://yd-iqla-hls.tjyyjk.cn"
+    ],
+    "mediaOrigins": [
+      "https://boot.pirvmpmir.cc",
+      "https://pirvmpmir.cc",
+      "https://qnlycc.cn",
+      "https://tjyyjk.cn",
+      "https://*.pirvmpmir.cc",
+      "https://*.qnlycc.cn",
+      "https://*.tjyyjk.cn",
+      "https://pic.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://yd-iqla-hls.tjyyjk.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "video",
+        "label": "成人视频"
+      },
+      {
+        "id": "drama",
+        "label": "好色短剧"
+      },
+      {
+        "id": "gossip",
+        "label": "好色黑料"
+      }
+    ]
+  }
+}

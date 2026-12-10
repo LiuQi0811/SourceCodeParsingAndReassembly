@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "ai2048",
+  "name": "麻豆传媒AI",
+  "version": "0.1.1",
+  "apiVersion": "1",
+  "description": "麻豆传媒AI（2048ai2.com/media）：AI 短剧首页三区、最近更新、原创精选分类，支持搜索、详情与 HLS 播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://2048ai2.com",
+      "https://mdaiapi.2346dv1m.work",
+      "https://*.2346dv1m.work",
+      "https://*.2048ai2.com"
+    ],
+    "mediaOrigins": [
+      "https://2048ai2.com",
+      "https://mdaiapi.2346dv1m.work",
+      "https://*.2346dv1m.work",
+      "https://*.2048ai2.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "4kav",
+  "name": "4k-av",
+  "version": "1.0.4",
+  "apiVersion": "1",
+  "description": "4kmp 影视源：首页、分类、搜索、详情与直链播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://4k-av.com",
+      "https://4kmp.com",
+      "https://www.4k-av.com",
+      "https://www.4kmp.com",
+      "https://*.4k-av.com",
+      "https://*.4kmp.com"
+    ],
+    "mediaOrigins": [
+      "https://4k-av.com",
+      "https://4kmp.com",
+      "https://www.4k-av.com",
+      "https://www.4kmp.com",
+      "https://*.4k-av.com",
+      "https://*.4kmp.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "home",
+        "label": "首页"
+      },
+      {
+        "id": "tv",
+        "label": "电视剧"
+      },
+      {
+        "id": "movie",
+        "label": "电影"
+      },
+      {
+        "id": "av",
+        "label": "AV"
+      }
+    ]
+  }
+}

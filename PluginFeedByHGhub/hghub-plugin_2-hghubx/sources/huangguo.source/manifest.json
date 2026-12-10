@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "huangguo.source",
+  "name": "黄果短剧",
+  "version": "1.0.5",
+  "apiVersion": "1",
+  "description": "黄果短剧：首页与分类按网站的黄果原创、精选推荐、最近上新、热播短剧、专题推荐排列；支持原创子分类与专题作品、搜索、详情和 HLS 播放，保留 AES 封面与分集缩略图。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://huangguoai.com",
+      "https://www.huangguoai.com",
+      "https://raw.is",
+      "https://2837a.qxeylvrkf.cc",
+      "https://19b9.qdzsjtzsb.cc",
+      "https://state.at",
+      "https://huangguoai.ai",
+      "https://query.is",
+      "https://pic.qnlycc.cn",
+      "https://pic.drleao.cn",
+      "https://pic.eanfog.cn",
+      "https://pic.zdmhyg.cn",
+      "https://pic.tuafjz.cn",
+      "https://*.huangguoai.com",
+      "https://*.qxeylvrkf.cc",
+      "https://*.qdzsjtzsb.cc",
+      "https://*.qnlycc.cn",
+      "https://*.drleao.cn",
+      "https://*.eanfog.cn",
+      "https://*.zdmhyg.cn",
+      "https://*.tuafjz.cn"
+    ],
+    "mediaOrigins": [
+      "https://pic.qnlycc.cn",
+      "https://pic.drleao.cn",
+      "https://pic.eanfog.cn",
+      "https://pic.zdmhyg.cn",
+      "https://pic.tuafjz.cn",
+      "https://huangguoai.com",
+      "https://www.huangguoai.com",
+      "https://raw.is",
+      "https://2837a.qxeylvrkf.cc",
+      "https://19b9.qdzsjtzsb.cc",
+      "https://state.at",
+      "https://huangguoai.ai",
+      "https://query.is",
+      "https://*.huangguoai.com",
+      "https://*.qxeylvrkf.cc",
+      "https://*.qdzsjtzsb.cc",
+      "https://*.qnlycc.cn",
+      "https://*.drleao.cn",
+      "https://*.eanfog.cn",
+      "https://*.zdmhyg.cn",
+      "https://*.tuafjz.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

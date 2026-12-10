@@ -1,0 +1,629 @@
+[
+  {
+    "file": "4kav.js",
+    "id": "4kav",
+    "name": "4k-av",
+    "status": "ok",
+    "channels": 4,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "91porn.js",
+    "id": "91porn",
+    "name": "91porn",
+    "status": "ok",
+    "channels": 12,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval"
+    ]
+  },
+  {
+    "file": "ai2048.js",
+    "id": "ai2048",
+    "name": "麻豆传媒AI",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "apple.js",
+    "id": "apple",
+    "name": "小苹果",
+    "status": "ok",
+    "channels": 4,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "auete.source.js",
+    "id": "auete.source",
+    "name": "Auete影视",
+    "status": "ok",
+    "channels": 6,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "av321.source.js",
+    "id": "av321.source",
+    "name": "321AV",
+    "status": "ok",
+    "channels": 3,
+    "notes": [],
+    "rewrites": [
+      "atob()"
+    ]
+  },
+  {
+    "file": "av591.source.js",
+    "id": "av591.source",
+    "name": "591AV",
+    "status": "ok",
+    "channels": 24,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "avjb.js",
+    "id": "avjb",
+    "name": "AVJB",
+    "status": "ok",
+    "channels": 8,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "avtoday.js",
+    "id": "avtoday",
+    "name": "avtoday",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "bfzy.source.js",
+    "id": "bfzy.source",
+    "name": "暴风资源",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "bl911.js",
+    "id": "bl911",
+    "name": "911爆料网",
+    "status": "ok",
+    "channels": 16,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "cg91.source.js",
+    "id": "cg91.source",
+    "name": "91吃瓜",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "chengguo.source.js",
+    "id": "chengguo.source",
+    "name": "橙果短剧",
+    "status": "ok",
+    "channels": 6,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "ck69.source.js",
+    "id": "ck69.source",
+    "name": "黄色仓库",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "dbku.source.js",
+    "id": "dbku.source",
+    "name": "独播库",
+    "status": "ok",
+    "channels": 8,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "dhvideo.source.js",
+    "id": "dhvideo.source",
+    "name": "豆花电影网",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "duobo.js",
+    "id": "duobo",
+    "name": "多播 duobo",
+    "status": "ok",
+    "channels": 3,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval"
+    ]
+  },
+  {
+    "file": "fanguo.js",
+    "id": "fanguo",
+    "name": "西饭短剧",
+    "status": "ok",
+    "channels": 10,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "gscenes.js",
+    "id": "gscenes",
+    "name": "基色短剧",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "hanime.js",
+    "id": "hanime",
+    "name": "Hanime1",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "hanime16.source.js",
+    "id": "hanime16.source",
+    "name": "H動漫 hanime16",
+    "status": "ok",
+    "channels": 2,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "haose.js",
+    "id": "haose",
+    "name": "好色TV",
+    "status": "ok",
+    "channels": 3,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "hdmoli.js",
+    "id": "hdmoli",
+    "name": "hdmoli",
+    "status": "ok",
+    "channels": 3,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "heiliao.source.js",
+    "id": "heiliao.source",
+    "name": "黑料网",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "hhkan.source.js",
+    "id": "hhkan.source",
+    "name": "好好看",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "hkdoll.js",
+    "id": "hkdoll",
+    "name": "玩偶姐姐",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "hl365.source.js",
+    "id": "hl365.source",
+    "name": "黑料不打烊",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "hlws.source.js",
+    "id": "hlws.source",
+    "name": "51黑料",
+    "status": "ok",
+    "channels": 14,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "huangguo.js",
+    "id": "huangguo",
+    "name": "黄果短剧",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "huangguo.source.js",
+    "id": "huangguo.source",
+    "name": "黄果短剧",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "huangguoac.js",
+    "id": "huangguoac",
+    "name": "黄果漫剧",
+    "status": "ok",
+    "channels": 3,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "huangpp.js",
+    "id": "huangpp",
+    "name": "黄泡泡",
+    "status": "ok",
+    "channels": 4,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "j18.js",
+    "id": "j18",
+    "name": "18J.TV",
+    "status": "ok",
+    "channels": 7,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "jisu.source.js",
+    "id": "jisu.source",
+    "name": "极速追剧",
+    "status": "ok",
+    "channels": 4,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "juzong.source.js",
+    "id": "juzong.source",
+    "name": "剧踪影院",
+    "status": "ok",
+    "channels": 4,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "local.cxkjg.js",
+    "id": "local.cxkjg",
+    "name": "创享影视",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "local.dapian.js",
+    "id": "local.dapian",
+    "name": "大片网",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "local.kanju.js",
+    "id": "local.kanju",
+    "name": "看剧AI",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "local.kanmovie.js",
+    "id": "local.kanmovie",
+    "name": "西瓜影视",
+    "status": "ok",
+    "channels": 8,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "local.pianku.js",
+    "id": "local.pianku",
+    "name": "片库",
+    "status": "ok",
+    "channels": 4,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "local.ppnix.js",
+    "id": "local.ppnix",
+    "name": "PPnix",
+    "status": "ok",
+    "channels": 2,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "madou.js",
+    "id": "madou",
+    "name": "麻豆社",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "meiguo.js",
+    "id": "meiguo",
+    "name": "美果",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval"
+    ]
+  },
+  {
+    "file": "miguo.js",
+    "id": "miguo",
+    "name": "米果",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval",
+      "new URL()"
+    ]
+  },
+  {
+    "file": "mrds.js",
+    "id": "mrds",
+    "name": "每日大赛",
+    "status": "ok",
+    "channels": 20,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "mwxk62.js",
+    "id": "mwxk62",
+    "name": "KKAV",
+    "status": "ok",
+    "channels": 2,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "netflixgc.source.js",
+    "id": "netflixgc.source",
+    "name": "奈飞工厂",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "ningguo.js",
+    "id": "ningguo",
+    "name": "柠果",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval",
+      "new URL()"
+    ]
+  },
+  {
+    "file": "porna91.js",
+    "id": "porna91",
+    "name": "91Porna",
+    "status": "ok",
+    "channels": 12,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "pornhub.js",
+    "id": "pornhub",
+    "name": "Pornhub",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "pornlulu.js",
+    "id": "pornlulu",
+    "name": "撸撸视频 Pornlulu",
+    "status": "ok",
+    "channels": 15,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval",
+      "new URL()"
+    ]
+  },
+  {
+    "file": "porny.js",
+    "id": "porny",
+    "name": "91Porny（九色）",
+    "status": "ok",
+    "channels": 14,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "rou.js",
+    "id": "rou",
+    "name": "Rou Video",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "tangxin.js",
+    "id": "tangxin",
+    "name": "糖心Vlog",
+    "status": "ok",
+    "channels": 1,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "tangxin.vlog.js",
+    "id": "tangxin.vlog",
+    "name": "糖心Vlog",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval"
+    ]
+  },
+  {
+    "file": "taoguo.js",
+    "id": "taoguo",
+    "name": "桃果",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "setTimeout/setInterval"
+    ]
+  },
+  {
+    "file": "wwgz.js",
+    "id": "wwgz",
+    "name": "农民影视",
+    "status": "ok",
+    "channels": 7,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "xhamster.js",
+    "id": "xhamster",
+    "name": "xHamster",
+    "status": "ok",
+    "channels": 3,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "xingya.js",
+    "id": "xingya",
+    "name": "星芽短剧",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": []
+  },
+  {
+    "file": "xx9.js",
+    "id": "xx9",
+    "name": "主播视频",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "yingxi.source.js",
+    "id": "yingxi.source",
+    "name": "影夕视频",
+    "status": "ok",
+    "channels": 5,
+    "notes": [],
+    "rewrites": [
+      "new URL()"
+    ]
+  },
+  {
+    "file": "youguo.js",
+    "id": "youguo",
+    "name": "柚果",
+    "status": "ok",
+    "channels": 0,
+    "notes": [],
+    "rewrites": []
+  }
+]

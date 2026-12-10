@@ -1,0 +1,250 @@
+{
+  "ai2048": {
+    "code": 1,
+    "reason": "home() 解析 JSON 失败（L1184: var err = new Error(message || \"插件出错\");）：最近请求 HTTP 200 https://2048ai2.com/api/v1/short-dramas/home?productId=1 返回 \"<!DOCTYPE html> <ht"
+  },
+  "apple": {
+    "code": 1,
+    "reason": "fetch failed"
+  },
+  "91porn": {
+    "code": 1,
+    "reason": "detail() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://91porn.com/view_video.php?viewkey=b766990d5ac14f98dd2e），离线 Node 脚本不含交互 WebView，无法代替人工通过验证"
+  },
+  "auete.source": {
+    "code": 1,
+    "reason": "fetch failed"
+  },
+  "4kav": {
+    "code": 0,
+    "reason": ""
+  },
+  "avjb": {
+    "code": 0,
+    "reason": ""
+  },
+  "av591.source": {
+    "code": 1,
+    "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://jre15php1arl111rl1qyo.vckeepw.top"
+  },
+  "av321.source": {
+    "code": 1,
+    "reason": "The operation was aborted due to timeout"
+  },
+  "avtoday": {
+    "code": 1,
+    "reason": "首页没有取到内容"
+  },
+  "bl911": {
+    "code": 0,
+    "reason": ""
+  },
+  "bfzy.source": {
+    "code": 1,
+    "reason": "播放真链探活失败（阶段=master，HTTP 404）"
+  },
+  "chengguo.source": {
+    "code": 1,
+    "reason": "接口返回 422"
+  },
+  "cg91.source": {
+    "code": 0,
+    "reason": ""
+  },
+  "ck69.source": {
+    "code": 1,
+    "reason": "fetch failed"
+  },
+  "duobo": {
+    "code": 1,
+    "reason": "clearTimeout is not defined"
+  },
+  "dbku.source": {
+    "code": 0,
+    "reason": ""
+  },
+  "fanguo": {
+    "code": 0,
+    "reason": ""
+  },
+  "hanime": {
+    "code": 1,
+    "reason": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://hanimeone.me/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证"
+  },
+  "dhvideo.source": {
+    "code": 1,
+    "reason": "这条线路取流失败（500），换一条线路试试"
+  },
+  "gscenes": {
+    "code": 1,
+    "reason": "播放真链探活失败（阶段=master，HTTP 403）"
+  },
+  "hdmoli": {
+    "code": 1,
+    "reason": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://www.hdmoli.com/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证"
+  },
+  "haose": {
+    "code": 0,
+    "reason": ""
+  },
+  "heiliao.source": {
+    "code": 0,
+    "reason": ""
+  },
+  "hanime16.source": {
+    "code": 1,
+    "reason": "This operation was aborted"
+  },
+  "hl365.source": {
+    "code": 1,
+    "reason": ""
+  },
+  "hkdoll": {
+    "code": 1,
+    "reason": "这部影片的播放节点连不上（站点下发的 CDN 域名证书已过期，iOS 会拒绝连接）"
+  },
+  "hhkan.source": {
+    "code": 1,
+    "reason": "站点首页与频道都取不到"
+  },
+  "hlws.source": {
+    "code": 1,
+    "reason": "站点返回 404"
+  },
+  "huangguo.source": {
+    "code": 1,
+    "reason": "播放参数无效"
+  },
+  "huangguo": {
+    "code": 1,
+    "reason": "播放参数无效"
+  },
+  "huangguoac": {
+    "code": 0,
+    "reason": ""
+  },
+  "jisu.source": {
+    "code": 0,
+    "reason": ""
+  },
+  "huangpp": {
+    "code": 0,
+    "reason": ""
+  },
+  "j18": {
+    "code": 0,
+    "reason": ""
+  },
+  "juzong.source": {
+    "code": 0,
+    "reason": ""
+  },
+  "local.cxkjg": {
+    "code": 1,
+    "reason": "This operation was aborted"
+  },
+  "local.kanju": {
+    "code": 1,
+    "reason": "站点请求失败（400）"
+  },
+  "local.pianku": {
+    "code": 1,
+    "reason": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://4k01.pianku.online/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证"
+  },
+  "local.dapian": {
+    "code": 1,
+    "reason": "fetch failed"
+  },
+  "local.kanmovie": {
+    "code": 1,
+    "reason": "ORIGIN_NOT_ALLOWED: https://jszyapi.com/api.php/provide/vod?ac=detail&ids=160110（不在 manifest.network.origins 白名单中，mediaOrigins 不计入）"
+  },
+  "local.ppnix": {
+    "code": 0,
+    "reason": ""
+  },
+  "miguo": {
+    "code": 1,
+    "reason": "fetch failed"
+  },
+  "madou": {
+    "code": 0,
+    "reason": ""
+  },
+  "meiguo": {
+    "code": 0,
+    "reason": ""
+  },
+  "netflixgc.source": {
+    "code": 1,
+    "reason": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://www.netflixgc.com/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证"
+  },
+  "mrds": {
+    "code": 0,
+    "reason": ""
+  },
+  "mwxk62": {
+    "code": 1,
+    "reason": "无法解析 KKAV 当前可用域名（入口 https://62mwxk.com 的跳转目标都打不开）"
+  },
+  "porna91": {
+    "code": 0,
+    "reason": ""
+  },
+  "pornlulu": {
+    "code": 1,
+    "reason": "安全验证未通过（HTTP 400）"
+  },
+  "pornhub": {
+    "code": 1,
+    "reason": "页面暂时不可用（HTTP 404）"
+  },
+  "ningguo": {
+    "code": 0,
+    "reason": ""
+  },
+  "porny": {
+    "code": 1,
+    "reason": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://91porny.com/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证"
+  },
+  "rou": {
+    "code": 0,
+    "reason": ""
+  },
+  "tangxin.vlog": {
+    "code": 0,
+    "reason": ""
+  },
+  "wwgz": {
+    "code": 1,
+    "reason": "fetch failed"
+  },
+  "tangxin": {
+    "code": 0,
+    "reason": ""
+  },
+  "xingya": {
+    "code": 0,
+    "reason": ""
+  },
+  "xx9": {
+    "code": 1,
+    "reason": "ORIGIN_NOT_ALLOWED: https://api.778c.xyz/fast-endecode/main/request（不在 manifest.network.origins 白名单中，mediaOrigins 不计入）"
+  },
+  "taoguo": {
+    "code": 0,
+    "reason": ""
+  },
+  "xhamster": {
+    "code": 1,
+    "reason": "未解析到播放地址（解密失败）"
+  },
+  "youguo": {
+    "code": 0,
+    "reason": ""
+  },
+  "yingxi.source": {
+    "code": 0,
+    "reason": ""
+  }
+}

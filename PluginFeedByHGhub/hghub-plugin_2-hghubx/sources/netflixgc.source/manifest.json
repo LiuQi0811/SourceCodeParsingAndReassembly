@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "id": "netflixgc.source",
+  "name": "奈飞工厂",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "奈飞工厂（netflixgc.com）：首页与分类走站内 ds_api/vod 接口（POST 返回 JSON），搜索走 /vodsearch，播放页 player_aaaa 的 encrypt=2 用 base64+unescape 解开就是 m3u8。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.netflixgc.com",
+      "https://netflixgc.com",
+      "https://p.bfp261112.com",
+      "https://vip.ffzy-play7.com",
+      "https://img1.wsyzy.org",
+      "https://image.baidu.com",
+      "https://*.netflixgc.com",
+      "https://*.bfp261112.com",
+      "https://*.ffzy-play7.com",
+      "https://*.wsyzy.org",
+      "https://*.baidu.com"
+    ],
+    "mediaOrigins": [
+      "https://img1.wsyzy.org",
+      "https://image.baidu.com",
+      "https://www.netflixgc.com",
+      "https://netflixgc.com",
+      "https://p.bfp261112.com",
+      "https://vip.ffzy-play7.com",
+      "https://*.netflixgc.com",
+      "https://*.bfp261112.com",
+      "https://*.ffzy-play7.com",
+      "https://*.wsyzy.org",
+      "https://*.baidu.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "连续剧"
+      },
+      {
+        "id": "24",
+        "label": "纪录片"
+      },
+      {
+        "id": "3",
+        "label": "漫剧"
+      },
+      {
+        "id": "23",
+        "label": "综艺"
+      }
+    ]
+  }
+}

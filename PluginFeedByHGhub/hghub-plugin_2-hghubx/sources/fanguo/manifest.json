@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "id": "fanguo",
+  "name": "西饭短剧",
+  "version": "0.1.0",
+  "apiVersion": "1",
+  "description": "西饭短剧（fanguo）：按题材关键词浏览、搜索、详情与直链播放。接口为 App 端 JSON，无需签名。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://xifan-api-cn.youlishipin.com",
+      "https://dj.youlishipin.com",
+      "https://*.youlishipin.com",
+      "https://xifan.heytapimage.com",
+      "https://*.heytapimage.com",
+      "https://img-cdn.youlishipin.com",
+      "https://xifan.heytapdownload.com",
+      "https://*.heytapdownload.com"
+    ],
+    "mediaOrigins": [
+      "https://xifan-api-cn.youlishipin.com",
+      "https://dj.youlishipin.com",
+      "https://*.youlishipin.com",
+      "https://xifan.heytapimage.com",
+      "https://*.heytapimage.com",
+      "https://img-cdn.youlishipin.com",
+      "https://xifan.heytapdownload.com",
+      "https://*.heytapdownload.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "都市",
+        "label": "都市"
+      },
+      {
+        "id": "战神",
+        "label": "战神"
+      },
+      {
+        "id": "逆袭",
+        "label": "逆袭"
+      },
+      {
+        "id": "甜宠",
+        "label": "甜宠"
+      },
+      {
+        "id": "悬疑",
+        "label": "悬疑"
+      },
+      {
+        "id": "古装",
+        "label": "古装"
+      },
+      {
+        "id": "复仇",
+        "label": "复仇"
+      },
+      {
+        "id": "重生",
+        "label": "重生"
+      },
+      {
+        "id": "豪门",
+        "label": "豪门"
+      },
+      {
+        "id": "穿越",
+        "label": "穿越"
+      }
+    ]
+  }
+}

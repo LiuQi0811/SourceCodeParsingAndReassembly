@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "id": "bl911",
+  "name": "911爆料网",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "911爆料网（吃瓜爆料、网红黑料）：图文文章列表与详情，以及帖子内嵌视频（DPlayer HLS）的分类、搜索、播放。封面按站点前端的 AES-CBC 图片协议解密。站点常换 CloudFront 地址，可在线路中切换或刷新。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://blw66.com",
+      "https://911bla.com",
+      "https://911bl.com",
+      "https://911bb3.com",
+      "https://d1k1nd82ice0a7.cloudfront.net",
+      "https://d9altmxkp5q0i.cloudfront.net",
+      "https://pic.nsxxlj.cn",
+      "https://*.cloudfront.net",
+      "https://*.nsxxlj.cn",
+      "https://*.blw66.com",
+      "https://*.911bl.com",
+      "https://*.911bla.com",
+      "https://*.911bb3.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ],
+    "mediaOrigins": [
+      "https://d1k1nd82ice0a7.cloudfront.net",
+      "https://d9altmxkp5q0i.cloudfront.net",
+      "https://pic.nsxxlj.cn",
+      "https://blw66.com",
+      "https://911bla.com",
+      "https://911bl.com",
+      "https://911bb3.com",
+      "https://*.cloudfront.net",
+      "https://*.nsxxlj.cn",
+      "https://*.blw66.com",
+      "https://*.911bl.com",
+      "https://*.911bla.com",
+      "https://*.911bb3.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "all",
+        "label": "最新"
+      },
+      {
+        "id": "jrgb",
+        "label": "今日大瓜"
+      },
+      {
+        "id": "ssdbl",
+        "label": "热点吃瓜"
+      },
+      {
+        "id": "mrds",
+        "label": "每日大赛"
+      },
+      {
+        "id": "blqw",
+        "label": "猎奇吃瓜"
+      },
+      {
+        "id": "hjsq",
+        "label": "海角社区"
+      },
+      {
+        "id": "whbl",
+        "label": "网红黑料"
+      },
+      {
+        "id": "mxhl",
+        "label": "明星吃瓜"
+      },
+      {
+        "id": "xyss",
+        "label": "校园吃瓜"
+      },
+      {
+        "id": "bgzq",
+        "label": "反差爆料"
+      },
+      {
+        "id": "rmgb",
+        "label": "911独家爆料"
+      },
+      {
+        "id": "fljq",
+        "label": "福利视频"
+      },
+      {
+        "id": "crfys",
+        "label": "午夜剧场"
+      },
+      {
+        "id": "thjx",
+        "label": "探花经典"
+      },
+      {
+        "id": "aidj",
+        "label": "AI短剧"
+      },
+      {
+        "id": "sgpjs",
+        "label": "水果派解说"
+      }
+    ]
+  }
+}

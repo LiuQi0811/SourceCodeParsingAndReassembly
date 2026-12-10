@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "id": "local.dapian",
+  "name": "大片网",
+  "version": "0.1.3",
+  "apiVersion": "1",
+  "description": "mxpro 模板点播源，两条播放线路，播放地址需 base64 + URL 解码",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.77dpw.vip",
+      "https://www.66dpw.vip",
+      "https://*.77dpw.vip",
+      "https://*.66dpw.vip",
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://m.ykimg.com",
+      "https://*.ykimg.com",
+      "https://vcover-vt-pic.puui.qpic.cn",
+      "https://*.qpic.cn",
+      "https://i0.hdslb.com",
+      "https://*.hdslb.com",
+      "https://4img.hitv.com",
+      "https://*.hitv.com",
+      "https://2img.hitv.com",
+      "https://pic6.iqiyipic.com",
+      "https://*.iqiyipic.com",
+      "https://1img.hitv.com",
+      "https://0img.hitv.com",
+      "https://puui.qpic.cn",
+      "https://pic7.iqiyipic.com",
+      "https://vv.jisuzyv.com",
+      "https://*.jisuzyv.com"
+    ],
+    "mediaOrigins": [
+      "https://www.77dpw.vip",
+      "https://www.66dpw.vip",
+      "https://*.77dpw.vip",
+      "https://*.66dpw.vip",
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://m.ykimg.com",
+      "https://*.ykimg.com",
+      "https://vcover-vt-pic.puui.qpic.cn",
+      "https://*.qpic.cn",
+      "https://i0.hdslb.com",
+      "https://*.hdslb.com",
+      "https://4img.hitv.com",
+      "https://*.hitv.com",
+      "https://2img.hitv.com",
+      "https://pic6.iqiyipic.com",
+      "https://*.iqiyipic.com",
+      "https://1img.hitv.com",
+      "https://0img.hitv.com",
+      "https://puui.qpic.cn",
+      "https://pic7.iqiyipic.com",
+      "https://vv.jisuzyv.com",
+      "https://*.jisuzyv.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "动漫"
+      },
+      {
+        "id": "3",
+        "label": "剧集"
+      },
+      {
+        "id": "4",
+        "label": "短剧"
+      },
+      {
+        "id": "5",
+        "label": "综艺"
+      }
+    ]
+  }
+}

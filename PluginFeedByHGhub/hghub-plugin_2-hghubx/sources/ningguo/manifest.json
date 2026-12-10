@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "ningguo",
+  "name": "柠果",
+  "version": "0.1.5",
+  "apiVersion": "1",
+  "description": "柠果（toptv15.cyou）：MacCMS 页面站，分类、列表、搜索、详情与 m3u8 直连播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://toptv15.cyou",
+      "https://www.toptv15.cyou",
+      "https://catscache.at",
+      "https://img.uyjthen.com",
+      "https://*.toptv15.cyou",
+      "https://*.uyjthen.com",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://hsm3.hwzcfz.com",
+      "https://*.hwzcfz.com",
+      "https://hsckey.khvwn.com",
+      "https://*.khvwn.com",
+      "https://dpew.erlgnf.com",
+      "https://*.erlgnf.com"
+    ],
+    "mediaOrigins": [
+      "https://img.uyjthen.com",
+      "https://toptv15.cyou",
+      "https://www.toptv15.cyou",
+      "https://catscache.at",
+      "https://*.toptv15.cyou",
+      "https://*.uyjthen.com",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://hsm3.hwzcfz.com",
+      "https://*.hwzcfz.com",
+      "https://hsckey.khvwn.com",
+      "https://*.khvwn.com",
+      "https://dpew.erlgnf.com",
+      "https://*.erlgnf.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

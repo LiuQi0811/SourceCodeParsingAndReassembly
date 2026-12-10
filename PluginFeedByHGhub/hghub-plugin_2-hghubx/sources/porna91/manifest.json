@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "id": "porna91",
+  "name": "91Porna",
+  "version": "1.0.5",
+  "apiVersion": "1",
+  "description": "91Porna（91porna.com）：12 个榜单分类、搜索、详情与 HLS 播放（播放接口 + CDN 鉴权头）。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://91porna.com",
+      "https://qnlycc.cn",
+      "https://tjyyjk.cn",
+      "https://expose.eisees.com",
+      "https://pic.qnlycc.cn",
+      "https://*.eisees.com",
+      "https://*.qnlycc.cn",
+      "https://*.91porna.com",
+      "https://*.tjyyjk.cn",
+      "https://yd-jhph-hls.tjyyjk.cn",
+      "https://tp7.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://tp1.jshdwz.cn"
+    ],
+    "mediaOrigins": [
+      "https://pic.qnlycc.cn",
+      "https://91porna.com",
+      "https://qnlycc.cn",
+      "https://tjyyjk.cn",
+      "https://expose.eisees.com",
+      "https://*.eisees.com",
+      "https://*.qnlycc.cn",
+      "https://*.91porna.com",
+      "https://*.tjyyjk.cn",
+      "https://yd-jhph-hls.tjyyjk.cn",
+      "https://tp7.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://tp1.jshdwz.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "play",
+        "label": "正在播放"
+      },
+      {
+        "id": "now_hot",
+        "label": "当前最热"
+      },
+      {
+        "id": "new_update",
+        "label": "最近更新"
+      },
+      {
+        "id": "original",
+        "label": "91原创"
+      },
+      {
+        "id": "now_month_hot",
+        "label": "本月最热"
+      },
+      {
+        "id": "ten_minutes",
+        "label": "10分钟以上"
+      },
+      {
+        "id": "twenty_minutes",
+        "label": "20分钟以上"
+      },
+      {
+        "id": "now_month_collect",
+        "label": "本月收藏"
+      },
+      {
+        "id": "hd",
+        "label": "高清"
+      },
+      {
+        "id": "month_hot",
+        "label": "上月最热"
+      },
+      {
+        "id": "now_month_comment",
+        "label": "本月讨论"
+      },
+      {
+        "id": "max_collect",
+        "label": "收藏最多"
+      }
+    ]
+  }
+}

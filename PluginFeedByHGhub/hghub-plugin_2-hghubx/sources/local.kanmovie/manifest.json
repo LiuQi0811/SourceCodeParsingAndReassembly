@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "id": "local.kanmovie",
+  "name": "西瓜影视",
+  "version": "0.1.2",
+  "apiVersion": "1",
+  "description": "HGhubX 版 西瓜影视",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.kanmovie.com.cn",
+      "https://pz.v88.qzz.io",
+      "https://lovedan.net",
+      "https://*.kanmovie.com.cn",
+      "https://*.qzz.io"
+    ],
+    "mediaOrigins": [
+      "https://www.kanmovie.com.cn",
+      "https://pz.v88.qzz.io",
+      "https://lovedan.net",
+      "https://*.kanmovie.com.cn",
+      "https://*.qzz.io"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "电影",
+        "label": "电影"
+      },
+      {
+        "id": "电视剧",
+        "label": "电视剧"
+      },
+      {
+        "id": "动漫",
+        "label": "动漫"
+      },
+      {
+        "id": "综艺",
+        "label": "综艺"
+      },
+      {
+        "id": "美剧",
+        "label": "美剧"
+      },
+      {
+        "id": "日剧",
+        "label": "日剧"
+      },
+      {
+        "id": "韩剧",
+        "label": "韩剧"
+      },
+      {
+        "id": "泰剧",
+        "label": "泰剧"
+      }
+    ]
+  }
+}

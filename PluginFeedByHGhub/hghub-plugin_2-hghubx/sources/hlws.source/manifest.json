@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "id": "hlws.source",
+  "name": "51黑料",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "51黑料网（51hlws.com）：首页分区、十四分类分页、搜索、详情与 HLS 直连；封面自动切到明文图源。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://51hlws.com",
+      "https://www.51hlws.com",
+      "https://imgpublic.ycomesc.live",
+      "https://pic.gyezbp.cn",
+      "https://*.51hlws.com",
+      "https://*.ycomesc.live",
+      "https://*.gyezbp.cn",
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn"
+    ],
+    "mediaOrigins": [
+      "https://imgpublic.ycomesc.live",
+      "https://pic.gyezbp.cn",
+      "https://51hlws.com",
+      "https://www.51hlws.com",
+      "https://*.51hlws.com",
+      "https://*.ycomesc.live",
+      "https://*.gyezbp.cn",
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "今日黑料"
+      },
+      {
+        "id": "2",
+        "label": "必吃热瓜"
+      },
+      {
+        "id": "3",
+        "label": "主题大赛"
+      },
+      {
+        "id": "4",
+        "label": "素人私拍"
+      },
+      {
+        "id": "5",
+        "label": "乱伦社区"
+      },
+      {
+        "id": "6",
+        "label": "网黄专区"
+      },
+      {
+        "id": "7",
+        "label": "探花精选"
+      },
+      {
+        "id": "8",
+        "label": "明星网红"
+      },
+      {
+        "id": "9",
+        "label": "偷拍泄密"
+      },
+      {
+        "id": "10",
+        "label": "校园淫乱"
+      },
+      {
+        "id": "11",
+        "label": "AI短剧"
+      },
+      {
+        "id": "12",
+        "label": "AV女优"
+      },
+      {
+        "id": "13",
+        "label": "精选动漫"
+      },
+      {
+        "id": "14",
+        "label": "猎奇重口"
+      }
+    ]
+  }
+}

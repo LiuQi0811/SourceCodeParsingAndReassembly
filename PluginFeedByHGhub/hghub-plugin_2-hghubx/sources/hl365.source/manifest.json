@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "hl365.source",
+  "name": "黑料不打烊",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "黑料不打烊（hl365.com）：Typecho + Mirages 主题，首页最新流、二十个吃瓜分区、关键词搜索、详情与分集 HLS。播放地址由服务端渲染进播放器 data-config，带 auth_key 直连，key 与切片都是绝对地址。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://hl365.com",
+      "https://micgqv.cn",
+      "https://ucjosl.cn",
+      "https://pic.biacea.cn",
+      "https://pic.vojggi.cn",
+      "https://*.biacea.cn",
+      "https://*.vojggi.cn",
+      "https://*.hl365.com",
+      "https://*.micgqv.cn",
+      "https://*.ucjosl.cn",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn"
+    ],
+    "mediaOrigins": [
+      "https://pic.biacea.cn",
+      "https://pic.vojggi.cn",
+      "https://hl365.com",
+      "https://micgqv.cn",
+      "https://ucjosl.cn",
+      "https://*.biacea.cn",
+      "https://*.vojggi.cn",
+      "https://*.hl365.com",
+      "https://*.micgqv.cn",
+      "https://*.ucjosl.cn",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

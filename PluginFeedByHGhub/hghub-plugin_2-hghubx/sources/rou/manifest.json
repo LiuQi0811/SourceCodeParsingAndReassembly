@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "rou",
+  "name": "Rou Video",
+  "version": "1.0.3",
+  "apiVersion": "1",
+  "description": "Rou Video（肉視頻 rou.video）：分类（主分类/题材）、排序、搜索、首页与详情播放。播放清单与 TS 分片被包在 PNG 自定义块 roUd 里，由插件 transformResource 解包（bit0=1 时 zlib 解压，纯 JS inflate；实测分片均为未压缩直接截取）。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://rou.video",
+      "https://www.rou.video",
+      "https://*.rou.video",
+      "https://v.rn252.xyz",
+      "https://*.rn252.xyz",
+      "https://kamq40.xyz"
+    ],
+    "mediaOrigins": [
+      "https://rou.video",
+      "https://www.rou.video",
+      "https://*.rou.video",
+      "https://v.rn252.xyz",
+      "https://*.rn252.xyz",
+      "https://kamq40.xyz"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

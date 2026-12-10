@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "gscenes",
+  "name": "基色短剧",
+  "version": "0.1.1",
+  "apiVersion": "1",
+  "description": "基色短剧 GScenes（x4bny.cc）：BL / 真人 / AI 成人短剧，分类、搜索、详情与 HLS 播放。VIP 作品按协议返回 CONTENT_LOCKED。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.x4bny.cc",
+      "https://x4bny.cc",
+      "https://saved.at",
+      "https://c.is",
+      "https://*.x4bny.cc",
+      "https://d8j16aonpq18w.cloudfront.net",
+      "https://*.cloudfront.net"
+    ],
+    "mediaOrigins": [
+      "https://www.x4bny.cc",
+      "https://x4bny.cc",
+      "https://saved.at",
+      "https://c.is",
+      "https://*.x4bny.cc",
+      "https://d8j16aonpq18w.cloudfront.net",
+      "https://*.cloudfront.net"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

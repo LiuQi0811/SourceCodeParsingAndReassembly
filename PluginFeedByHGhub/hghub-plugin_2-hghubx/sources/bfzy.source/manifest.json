@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "id": "bfzy.source",
+  "name": "暴风资源",
+  "version": "1.0.4",
+  "apiVersion": "1",
+  "description": "暴风资源采集接口单文件数据源：搜索、分类、详情与 m3u8 直连播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://bfzyapi.com",
+      "https://v.fengbao8.com",
+      "https://v.fengbao14.com",
+      "https://fengbao13.com",
+      "https://v.baofeng9.com",
+      "https://bfeng11.com",
+      "https://s3.bfllvip.com",
+      "https://p.bvvvvvvv7f.com",
+      "https://p.bvvvvvvvvv1f.com",
+      "https://c1.rrcdnbf6.com",
+      "https://c1.rrcdnbf5.com",
+      "https://c1.rrcdnbf4.com",
+      "https://c1.ddbbffcdn.com",
+      "https://*.fengbao8.com",
+      "https://*.fengbao14.com",
+      "https://*.baofeng9.com",
+      "https://*.bfllvip.com",
+      "https://*.bvvvvvvv7f.com",
+      "https://*.bvvvvvvvvv1f.com",
+      "https://*.rrcdnbf6.com",
+      "https://*.rrcdnbf5.com",
+      "https://*.rrcdnbf4.com",
+      "https://*.ddbbffcdn.com",
+      "https://p.bfp261112.com",
+      "https://*.bfp261112.com",
+      "https://v.fengbao15.com",
+      "https://*.fengbao15.com"
+    ],
+    "mediaOrigins": [
+      "https://c1.rrcdnbf6.com",
+      "https://c1.rrcdnbf5.com",
+      "https://c1.rrcdnbf4.com",
+      "https://c1.ddbbffcdn.com",
+      "https://bfzyapi.com",
+      "https://v.fengbao8.com",
+      "https://v.fengbao14.com",
+      "https://fengbao13.com",
+      "https://v.baofeng9.com",
+      "https://bfeng11.com",
+      "https://s3.bfllvip.com",
+      "https://p.bvvvvvvv7f.com",
+      "https://p.bvvvvvvvvv1f.com",
+      "https://*.fengbao8.com",
+      "https://*.fengbao14.com",
+      "https://*.baofeng9.com",
+      "https://*.bfllvip.com",
+      "https://*.bvvvvvvv7f.com",
+      "https://*.bvvvvvvvvv1f.com",
+      "https://*.rrcdnbf6.com",
+      "https://*.rrcdnbf5.com",
+      "https://*.rrcdnbf4.com",
+      "https://*.ddbbffcdn.com",
+      "https://v.fengbao15.com",
+      "https://*.fengbao15.com",
+      "https://p.bfp261112.com",
+      "https://*.bfp261112.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

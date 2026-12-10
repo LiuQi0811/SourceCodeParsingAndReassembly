@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "tangxin.vlog",
+  "name": "糖心Vlog",
+  "version": "1.0.3",
+  "apiVersion": "1",
+  "description": "糖心Vlog 站点数据源：首页分区、演员与标签、全量索引搜索、m3u8 直连播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://tangxinvlog.app",
+      "https://cache.at",
+      "https://t.5gcdn.xyz",
+      "https://*.5gcdn.xyz",
+      "https://*.tangxinvlog.app"
+    ],
+    "mediaOrigins": [
+      "https://t.5gcdn.xyz",
+      "https://tangxinvlog.app",
+      "https://cache.at",
+      "https://*.5gcdn.xyz",
+      "https://*.tangxinvlog.app"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

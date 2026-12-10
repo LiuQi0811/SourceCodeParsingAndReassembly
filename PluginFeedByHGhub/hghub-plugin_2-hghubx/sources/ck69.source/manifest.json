@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "id": "ck69.source",
+  "name": "黄色仓库",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "黄色仓库（69ck1）数据源：首页分区、五个分类、搜索、详情与 m3u8 直连。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.69ck1.com",
+      "https://69ck1.com",
+      "https://*.69ck1.com",
+      "https://stimg1.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://23.225.11.173:8443",
+      "https://t0.97img.com",
+      "https://*.97img.com"
+    ],
+    "mediaOrigins": [
+      "https://www.69ck1.com",
+      "https://69ck1.com",
+      "https://*.69ck1.com",
+      "https://t0.97img.com",
+      "https://*.97img.com",
+      "https://stimg1.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://23.225.11.173:8443"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "麻豆"
+      },
+      {
+        "id": "2",
+        "label": "中字"
+      },
+      {
+        "id": "3",
+        "label": "国产"
+      },
+      {
+        "id": "4",
+        "label": "欧美"
+      },
+      {
+        "id": "5",
+        "label": "日韩"
+      }
+    ]
+  }
+}

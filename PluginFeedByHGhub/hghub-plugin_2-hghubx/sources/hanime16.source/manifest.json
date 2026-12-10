@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "hanime16.source",
+  "name": "H動漫 hanime16",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "hanime16 数据源：首页分区、类型与排序、搜索、详情，直连 1080P/720P/480P。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.hanime16.com",
+      "https://hanime16.com",
+      "https://*.hanime16.com",
+      "https://simg-165.lirober.com",
+      "https://*.lirober.com",
+      "https://jre1igqaobqpgrl59r1w9grc.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre1igqaobqpgrl59r1w9grc.vckeepw.top",
+      "https://*.vckeepw.top"
+    ],
+    "mediaOrigins": [
+      "https://www.hanime16.com",
+      "https://hanime16.com",
+      "https://*.hanime16.com",
+      "https://simg-165.lirober.com",
+      "https://*.lirober.com",
+      "https://jre1igqaobqpgrl59r1w9grc.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre1igqaobqpgrl59r1w9grc.vckeepw.top",
+      "https://*.vckeepw.top"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "sort",
+        "label": "排序"
+      },
+      {
+        "id": "genre",
+        "label": "类型"
+      }
+    ]
+  }
+}

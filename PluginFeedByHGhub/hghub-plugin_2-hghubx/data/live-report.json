@@ -1,0 +1,801 @@
+{
+  "91porn": {
+    "checkedAt": "2026-12-09T15:26:40.559Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:24",
+      "search": "ok:24",
+      "detail": "fail:页面暂时不可用（HTTP 403）",
+      "category": "ok:24"
+    },
+    "requests": 4,
+    "ms": 7975
+  },
+  "4kav": {
+    "checkedAt": "2026-12-09T15:26:53.063Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:42",
+      "detail": "ok:60ep",
+      "playback": "ok",
+      "category": "ok:42"
+    },
+    "requests": 6,
+    "ms": 20495
+  },
+  "ai2048": {
+    "checkedAt": "2026-12-09T15:26:37.229Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:接口返回的不是 JSON",
+      "search": "fail:接口返回的不是 JSON"
+    },
+    "requests": 2,
+    "ms": 4639
+  },
+  "apple": {
+    "checkedAt": "2026-12-09T15:26:37.092Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:fetch failed",
+      "search": "fail:fetch failed",
+      "category": "fail:fetch failed"
+    },
+    "requests": 0,
+    "ms": 4591
+  },
+  "avjb": {
+    "checkedAt": "2026-12-09T15:26:57.988Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:9",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:0"
+    },
+    "requests": 7,
+    "ms": 13147
+  },
+  "av591.source": {
+    "checkedAt": "2026-12-09T15:26:57.443Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:59",
+      "search": "ok:0",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:24"
+    },
+    "requests": 7,
+    "ms": 16884
+  },
+  "av321.source": {
+    "checkedAt": "2026-12-09T15:27:14.940Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:24",
+      "search": "ok:16",
+      "detail": "ok:1ep",
+      "playback": "fail:The operation was aborted due to timeout",
+      "category": "ok:16"
+    },
+    "requests": 5,
+    "ms": 37713
+  },
+  "avtoday": {
+    "checkedAt": "2026-12-09T15:27:01.956Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:首页没有取到内容",
+      "search": "fail:站点搜索被 Cloudflare 人机验证拦截，暂不可用；请从分类浏览"
+    },
+    "requests": 2,
+    "ms": 8884
+  },
+  "auete.source": {
+    "checkedAt": "2026-12-09T15:26:44.840Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:39",
+      "search": "fail:Cannot read properties of undefined (reading 'search')",
+      "detail": "ok:3ep",
+      "playback": "ok",
+      "category": "ok:20"
+    },
+    "requests": 6,
+    "ms": 7654
+  },
+  "bfzy.source": {
+    "checkedAt": "2026-12-09T15:27:23.373Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:20",
+      "detail": "ok:10ep",
+      "playback": "ok"
+    },
+    "requests": 14,
+    "ms": 25930
+  },
+  "bl911": {
+    "checkedAt": "2026-12-09T15:27:10.618Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:15",
+      "search": "ok:30",
+      "detail": "ok:2ep",
+      "playback": "ok",
+      "category": "ok:15"
+    },
+    "requests": 6,
+    "ms": 12629
+  },
+  "chengguo.source": {
+    "checkedAt": "2026-12-09T15:27:23.645Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:15",
+      "detail": "ok:13ep",
+      "playback": "ok",
+      "category": "ok:30"
+    },
+    "requests": 7,
+    "ms": 13025
+  },
+  "dbku.source": {
+    "checkedAt": "2026-12-09T15:27:35.061Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:1",
+      "detail": "ok:47ep",
+      "playback": "ok",
+      "category": "ok:48"
+    },
+    "requests": 7,
+    "ms": 11686
+  },
+  "duobo": {
+    "checkedAt": "2026-12-09T15:27:24.380Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:clearTimeout is not defined",
+      "search": "fail:clearTimeout is not defined",
+      "category": "fail:clearTimeout is not defined"
+    },
+    "requests": 0,
+    "ms": 53
+  },
+  "fanguo": {
+    "checkedAt": "2026-12-09T15:27:26.686Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:30",
+      "search": "ok:10",
+      "detail": "ok:100ep",
+      "playback": "ok",
+      "category": "ok:10"
+    },
+    "requests": 7,
+    "ms": 2306
+  },
+  "ck69.source": {
+    "checkedAt": "2026-12-09T15:27:24.326Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:25",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:40"
+    },
+    "requests": 7,
+    "ms": 9384
+  },
+  "cg91.source": {
+    "checkedAt": "2026-12-09T15:27:24.773Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:18",
+      "search": "ok:30",
+      "detail": "ok:1ep",
+      "playback": "ok"
+    },
+    "requests": 7,
+    "ms": 22816
+  },
+  "dhvideo.source": {
+    "checkedAt": "2026-12-09T15:27:41.865Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:2",
+      "detail": "ok:1ep",
+      "playback": "fail:这条线路取流失败（500），换一条线路试试",
+      "category": "ok:24"
+    },
+    "requests": 10,
+    "ms": 18220
+  },
+  "gscenes": {
+    "checkedAt": "2026-12-09T15:27:38.672Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:fetch failed",
+      "search": "ok:10"
+    },
+    "requests": 3,
+    "ms": 13899
+  },
+  "hanime": {
+    "checkedAt": "2026-12-09T15:27:32.982Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:页面暂时不可用（HTTP 403）",
+      "search": "fail:页面暂时不可用（HTTP 403）"
+    },
+    "requests": 2,
+    "ms": 6295
+  },
+  "hdmoli": {
+    "checkedAt": "2026-12-09T15:27:43.188Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:页面暂时不可用（HTTP 403）",
+      "search": "fail:页面暂时不可用（HTTP 403）",
+      "category": "fail:页面暂时不可用（HTTP 403）"
+    },
+    "requests": 3,
+    "ms": 4515
+  },
+  "heiliao.source": {
+    "checkedAt": "2026-12-09T15:27:51.307Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:16",
+      "search": "ok:10",
+      "detail": "ok:4ep",
+      "playback": "ok"
+    },
+    "requests": 9,
+    "ms": 9442
+  },
+  "haose": {
+    "checkedAt": "2026-12-09T15:27:47.446Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:32",
+      "search": "ok:32",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:19"
+    },
+    "requests": 6,
+    "ms": 12384
+  },
+  "hl365.source": {
+    "checkedAt": "2026-12-09T15:27:57.904Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:30",
+      "search": "ok:6",
+      "detail": "ok:1ep",
+      "playback": "ok"
+    },
+    "requests": 6,
+    "ms": 6597
+  },
+  "hkdoll": {
+    "checkedAt": "2026-12-09T15:27:58.681Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:0",
+      "detail": "ok:1ep",
+      "playback": "fail:这部影片的播放节点连不上（站点下发的 CDN 域名证书已过期，iOS 会拒绝连接）"
+    },
+    "requests": 5,
+    "ms": 11232
+  },
+  "huangguo": {
+    "checkedAt": "2026-12-09T15:28:05.460Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:The operation was aborted due to timeout",
+      "search": "ok:20"
+    },
+    "requests": 3,
+    "ms": 6779
+  },
+  "huangguo.source": {
+    "checkedAt": "2026-12-09T15:28:18.436Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:54",
+      "search": "ok:15",
+      "detail": "ok:1ep",
+      "playback": "fail:播放参数无效"
+    },
+    "requests": 13,
+    "ms": 12975
+  },
+  "hanime16.source": {
+    "checkedAt": "2026-12-09T15:28:23.056Z",
+    "ok": false,
+    "note": "hanime16.source 超时 50000ms"
+  },
+  "huangguoac": {
+    "checkedAt": "2026-12-09T15:28:26.612Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:29",
+      "search": "ok:4",
+      "detail": "ok:4ep",
+      "playback": "ok",
+      "category": "ok:18"
+    },
+    "requests": 6,
+    "ms": 10898
+  },
+  "hhkan.source": {
+    "checkedAt": "2026-12-09T15:28:15.711Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:站点首页与频道都取不到",
+      "search": "fail:站点返回 850",
+      "category": "fail:站点返回 850"
+    },
+    "requests": 41,
+    "ms": 32523
+  },
+  "hlws.source": {
+    "checkedAt": "2026-12-09T15:28:26.965Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:3",
+      "detail": "ok:2ep",
+      "playback": "ok",
+      "category": "ok:30"
+    },
+    "requests": 11,
+    "ms": 29060
+  },
+  "j18": {
+    "checkedAt": "2026-12-09T15:28:54.857Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:44",
+      "search": "ok:19",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:0"
+    },
+    "requests": 7,
+    "ms": 31797
+  },
+  "jisu.source": {
+    "checkedAt": "2026-12-09T15:28:53.719Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:3",
+      "detail": "ok:16ep",
+      "playback": "ok",
+      "category": "ok:12"
+    },
+    "requests": 7,
+    "ms": 27107
+  },
+  "juzong.source": {
+    "checkedAt": "2026-12-09T15:28:50.474Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:The operation was aborted due to timeout",
+      "search": "ok:12",
+      "category": "ok:42"
+    },
+    "requests": 3,
+    "ms": 23508
+  },
+  "local.kanju": {
+    "checkedAt": "2026-12-09T15:29:10.138Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:30",
+      "search": "ok:15",
+      "detail": "ok:48ep",
+      "playback": "fail:站点请求失败（400）"
+    },
+    "requests": 11,
+    "ms": 15281
+  },
+  "huangpp": {
+    "checkedAt": "2026-12-09T15:29:08.447Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:20",
+      "detail": "ok:2ep",
+      "playback": "ok",
+      "category": "ok:16"
+    },
+    "requests": 9,
+    "ms": 26986,
+    "note": "huangpp 超时 50000ms"
+  },
+  "local.pianku": {
+    "checkedAt": "2026-12-09T15:29:15.522Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:来源返回 403",
+      "search": "fail:上游返回非 JSON",
+      "category": "fail:上游返回非 JSON"
+    },
+    "requests": 3,
+    "ms": 6447
+  },
+  "local.ppnix": {
+    "checkedAt": "2026-12-09T15:29:23.109Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:24",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:24"
+    },
+    "requests": 6,
+    "ms": 12971
+  },
+  "local.dapian": {
+    "checkedAt": "2026-12-09T15:29:09.075Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:50",
+      "search": "ok:20",
+      "detail": "ok:3ep",
+      "playback": "ok",
+      "category": "ok:10"
+    },
+    "requests": 10,
+    "ms": 15356
+  },
+  "local.kanmovie": {
+    "checkedAt": "2026-12-09T15:29:17.726Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:fetch failed",
+      "search": "ok:0",
+      "category": "fail:fetch failed"
+    },
+    "requests": 0,
+    "ms": 9278
+  },
+  "meiguo": {
+    "checkedAt": "2026-12-09T15:29:26.112Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:20",
+      "detail": "ok:2ep",
+      "playback": "ok"
+    },
+    "requests": 5,
+    "ms": 8386
+  },
+  "miguo": {
+    "checkedAt": "2026-12-09T15:29:29.564Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:fetch failed",
+      "search": "fail:fetch failed"
+    },
+    "requests": 0,
+    "ms": 9004
+  },
+  "madou": {
+    "checkedAt": "2026-12-09T15:29:28.711Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:20",
+      "search": "ok:20",
+      "detail": "ok:1ep",
+      "playback": "ok"
+    },
+    "requests": 6,
+    "ms": 13188
+  },
+  "netflixgc.source": {
+    "checkedAt": "2026-12-09T15:29:33.441Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:站点返回 403",
+      "search": "fail:站点返回 403",
+      "category": "fail:站点返回 403"
+    },
+    "requests": 3,
+    "ms": 4730
+  },
+  "mrds": {
+    "checkedAt": "2026-12-09T15:29:31.383Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:27",
+      "search": "ok:29",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:28"
+    },
+    "requests": 6,
+    "ms": 8274
+  },
+  "local.cxkjg": {
+    "checkedAt": "2026-12-09T15:29:20.559Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:The operation was aborted due to timeout",
+      "search": "fail:The operation was aborted due to timeout"
+    },
+    "requests": 0,
+    "ms": 30085
+  },
+  "porna91": {
+    "checkedAt": "2026-12-09T15:29:42.824Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:23",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:23"
+    },
+    "requests": 7,
+    "ms": 11440
+  },
+  "mwxk62": {
+    "checkedAt": "2026-12-09T15:29:41.321Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:无法解析 KKAV 当前可用域名（入口 https://62mwxk.com 的跳转目标都打不开）",
+      "search": "fail:无法解析 KKAV 当前可用域名（入口 https://62mwxk.com 的跳转目标都打不开）",
+      "category": "fail:无法解析 KKAV 当前可用域名（入口 https://62mwxk.com 的跳转目标都打不开）"
+    },
+    "requests": 12,
+    "ms": 15203
+  },
+  "porny": {
+    "checkedAt": "2026-12-09T15:29:46.477Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:页面暂时不可用（HTTP 403）",
+      "search": "fail:页面暂时不可用（HTTP 403）",
+      "category": "fail:页面暂时不可用（HTTP 403）"
+    },
+    "requests": 3,
+    "ms": 5156
+  },
+  "pornlulu": {
+    "checkedAt": "2026-12-09T15:29:50.607Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "fail:安全验证未通过（HTTP 400）",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:44"
+    },
+    "requests": 8,
+    "ms": 10477
+  },
+  "pornhub": {
+    "checkedAt": "2026-12-09T15:30:08.697Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:36",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:33"
+    },
+    "requests": 9,
+    "ms": 35255
+  },
+  "ningguo": {
+    "checkedAt": "2026-12-09T15:29:40.128Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:24",
+      "search": "ok:20",
+      "detail": "ok:2ep",
+      "playback": "ok"
+    },
+    "requests": 5,
+    "ms": 10564
+  },
+  "rou": {
+    "checkedAt": "2026-12-09T15:29:54.480Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:26",
+      "detail": "ok:1ep",
+      "playback": "ok"
+    },
+    "requests": 5,
+    "ms": 11656
+  },
+  "tangxin.vlog": {
+    "checkedAt": "2026-12-09T15:29:59.159Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:20",
+      "detail": "ok:1ep",
+      "playback": "ok"
+    },
+    "requests": 3,
+    "ms": 8550
+  },
+  "tangxin": {
+    "checkedAt": "2026-12-09T15:29:54.708Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:24",
+      "search": "ok:24",
+      "detail": "ok:1ep",
+      "playback": "ok",
+      "category": "ok:24"
+    },
+    "requests": 7,
+    "ms": 8228
+  },
+  "xingya": {
+    "checkedAt": "2026-12-09T15:30:07.336Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:24",
+      "search": "ok:2",
+      "detail": "ok:49ep",
+      "playback": "ok",
+      "category": "ok:24"
+    },
+    "requests": 7,
+    "ms": 2382
+  },
+  "xx9": {
+    "checkedAt": "2026-12-09T15:30:09.295Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:aesEcbEncrypt 未实现",
+      "search": "fail:aesEcbEncrypt 未实现"
+    },
+    "requests": 1,
+    "ms": 2262
+  },
+  "wwgz": {
+    "checkedAt": "2026-12-09T15:30:07.032Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "fail:fetch failed",
+      "search": "fail:fetch failed",
+      "category": "fail:fetch failed"
+    },
+    "requests": 0,
+    "ms": 12324
+  },
+  "taoguo": {
+    "checkedAt": "2026-12-09T15:30:04.954Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:30",
+      "search": "ok:20",
+      "detail": "ok:2ep",
+      "playback": "ok"
+    },
+    "requests": 8,
+    "ms": 10472
+  },
+  "xhamster": {
+    "checkedAt": "2026-12-09T15:30:18.679Z",
+    "ok": false,
+    "steps": {
+      "init": "ok",
+      "home": "ok:7",
+      "search": "ok:7",
+      "detail": "ok:1ep",
+      "playback": "fail:未解析到播放地址（解密失败）",
+      "category": "ok:7"
+    },
+    "requests": 6,
+    "ms": 19519
+  },
+  "youguo": {
+    "checkedAt": "2026-12-09T15:30:14.791Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:60",
+      "search": "ok:20",
+      "detail": "ok:1ep",
+      "playback": "ok"
+    },
+    "requests": 4,
+    "ms": 6094
+  },
+  "yingxi.source": {
+    "checkedAt": "2026-12-09T15:30:13.110Z",
+    "ok": true,
+    "steps": {
+      "init": "ok",
+      "home": "ok:42",
+      "search": "ok:15",
+      "detail": "ok:18ep",
+      "playback": "ok",
+      "category": "ok:60"
+    },
+    "requests": 6,
+    "ms": 5774
+  }
+}

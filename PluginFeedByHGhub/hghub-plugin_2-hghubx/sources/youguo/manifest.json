@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "youguo",
+  "name": "柚果",
+  "version": "0.1.2",
+  "apiVersion": "1",
+  "description": "柚果（Youavhub）：MacCMS JSON 接口，分类、列表、搜索、详情与 m3u8 直连播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://youavhub.com",
+      "https://www.youavhub.com",
+      "https://*.youavhub.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://img.uyjthen.com",
+      "https://*.uyjthen.com",
+      "https://img1.souavzyw.vip",
+      "https://*.souavzyw.vip",
+      "https://pp2.xbp261111.top",
+      "https://*.xbp261111.top",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://2609.lbsl2026.com",
+      "https://*.lbsl2026.com"
+    ],
+    "mediaOrigins": [
+      "https://youavhub.com",
+      "https://www.youavhub.com",
+      "https://*.youavhub.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://img.uyjthen.com",
+      "https://*.uyjthen.com",
+      "https://img1.souavzyw.vip",
+      "https://*.souavzyw.vip",
+      "https://pp2.xbp261111.top",
+      "https://*.xbp261111.top",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://2609.lbsl2026.com",
+      "https://*.lbsl2026.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

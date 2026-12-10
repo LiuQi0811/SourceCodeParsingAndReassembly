@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "id": "av591.source",
+  "name": "591AV",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "591AV / PPP.Porn（591av.ws）：首页五个分区、三十三个分类的 from 翻页、搜索、详情与 HLS 直链；取流带 Referer，并按地址里的时间戳声明有效期。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://591av.ws",
+      "https://www.591av.ws",
+      "https://simg-94.vcwinford.cc",
+      "https://player.centercdn.top",
+      "https://*.591av.ws",
+      "https://*.vcwinford.cc",
+      "https://*.centercdn.top",
+      "https://jre15php1arl111rl1qyo.vcjuligi.com",
+      "https://*.vcjuligi.com",
+      "https://jre15q0hp1rl111rl1qyo.vcmathe.com",
+      "https://*.vcmathe.com",
+      "https://jre15php1arl111rl1qyo.vcsheaye.cc",
+      "https://*.vcsheaye.cc"
+    ],
+    "mediaOrigins": [
+      "https://simg-94.vcwinford.cc",
+      "https://player.centercdn.top",
+      "https://591av.ws",
+      "https://www.591av.ws",
+      "https://*.591av.ws",
+      "https://*.vcwinford.cc",
+      "https://*.centercdn.top",
+      "https://jre15php1arl111rl1qyo.vcjuligi.com",
+      "https://*.vcjuligi.com",
+      "https://jre15q0hp1rl111rl1qyo.vcmathe.com",
+      "https://*.vcmathe.com",
+      "https://jre15php1arl111rl1qyo.vcsheaye.cc",
+      "https://*.vcsheaye.cc"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "中国AV"
+      },
+      {
+        "id": "2",
+        "label": "日本片商"
+      },
+      {
+        "id": "3",
+        "label": "素人自拍"
+      },
+      {
+        "id": "4",
+        "label": "中国"
+      },
+      {
+        "id": "5",
+        "label": "台湾"
+      },
+      {
+        "id": "6",
+        "label": "日本"
+      },
+      {
+        "id": "7",
+        "label": "东南亚"
+      },
+      {
+        "id": "8",
+        "label": "韩国"
+      },
+      {
+        "id": "9",
+        "label": "香港"
+      },
+      {
+        "id": "10",
+        "label": "Cosplay"
+      },
+      {
+        "id": "11",
+        "label": "主播"
+      },
+      {
+        "id": "12",
+        "label": "主观视角"
+      },
+      {
+        "id": "13",
+        "label": "凌辱"
+      },
+      {
+        "id": "14",
+        "label": "剧情"
+      },
+      {
+        "id": "15",
+        "label": "多P"
+      },
+      {
+        "id": "16",
+        "label": "探花"
+      },
+      {
+        "id": "17",
+        "label": "流出"
+      },
+      {
+        "id": "18",
+        "label": "无码"
+      },
+      {
+        "id": "19",
+        "label": "百合"
+      },
+      {
+        "id": "20",
+        "label": "野外露出"
+      },
+      {
+        "id": "21",
+        "label": "OL"
+      },
+      {
+        "id": "22",
+        "label": "动漫"
+      },
+      {
+        "id": "23",
+        "label": "古装"
+      },
+      {
+        "id": "24",
+        "label": "女仆"
+      }
+    ]
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "id": "dhvideo.source",
+  "name": "豆花电影网",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "豆花电影网（dhvideo.cc）：五个频道分页、搜索、多线路详情；播放走 /api/m3u8 跳转到 HLS，遇 sha1 工作量校验时插件内自行求解。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://box.dyrs.com.de",
+      "https://vip1.mt320.com",
+      "https://v.fengbao14.com",
+      "https://hg.log.info",
+      "https://dhvideo.cc",
+      "https://vip1.wzzym3u8.cc",
+      "https://*.com.de",
+      "https://*.mt320.com",
+      "https://*.fengbao14.com",
+      "https://*.log.info",
+      "https://*.wzzym3u8.cc",
+      "https://*.dhvideo.cc"
+    ],
+    "mediaOrigins": [
+      "https://dhvideo.cc",
+      "https://vip1.wzzym3u8.cc",
+      "https://box.dyrs.com.de",
+      "https://vip1.mt320.com",
+      "https://v.fengbao14.com",
+      "https://hg.log.info",
+      "https://*.com.de",
+      "https://*.mt320.com",
+      "https://*.fengbao14.com",
+      "https://*.log.info",
+      "https://*.wzzym3u8.cc",
+      "https://*.dhvideo.cc"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "dianying",
+        "label": "电影"
+      },
+      {
+        "id": "dianshiju",
+        "label": "电视剧"
+      },
+      {
+        "id": "zongyi",
+        "label": "综艺"
+      },
+      {
+        "id": "dongman",
+        "label": "动漫"
+      },
+      {
+        "id": "duanju",
+        "label": "短剧"
+      }
+    ]
+  }
+}

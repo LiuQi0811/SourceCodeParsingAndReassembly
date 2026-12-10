@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "id": "chengguo.source",
+  "name": "橙果短剧",
+  "version": "1.0.3",
+  "apiVersion": "1",
+  "description": "橙果短剧（chengguodj.com）：首页分区、五个频道分页、搜索、详情与 HLS 直连；接口走 AES+签名，插件内自解。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://chengguodj.com",
+      "https://api2.chengguodj.com",
+      "https://www.chengguodj.com",
+      "https://imgpublic.ycomesc.live",
+      "https://hls.ohjzmm.cn",
+      "https://pic.gyezbp.cn",
+      "https://pic.mmgbaa.cn",
+      "https://*.chengguodj.com",
+      "https://*.ycomesc.live",
+      "https://*.ohjzmm.cn",
+      "https://*.gyezbp.cn",
+      "https://*.mmgbaa.cn",
+      "https://pic.tukqxb.cn",
+      "https://*.tukqxb.cn"
+    ],
+    "mediaOrigins": [
+      "https://imgpublic.ycomesc.live",
+      "https://hls.ohjzmm.cn",
+      "https://pic.gyezbp.cn",
+      "https://pic.mmgbaa.cn",
+      "https://chengguodj.com",
+      "https://api2.chengguodj.com",
+      "https://www.chengguodj.com",
+      "https://*.chengguodj.com",
+      "https://*.ycomesc.live",
+      "https://*.ohjzmm.cn",
+      "https://*.gyezbp.cn",
+      "https://*.mmgbaa.cn",
+      "https://pic.tukqxb.cn",
+      "https://*.tukqxb.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "all",
+        "label": "全部"
+      },
+      {
+        "id": "yuanchuang",
+        "label": "橙果原创"
+      },
+      {
+        "id": "aiduanju",
+        "label": "AI短剧"
+      },
+      {
+        "id": "zhenren",
+        "label": "真人短剧"
+      },
+      {
+        "id": "mogai",
+        "label": "AI魔改"
+      },
+      {
+        "id": "manju",
+        "label": "AI漫剧"
+      }
+    ]
+  }
+}

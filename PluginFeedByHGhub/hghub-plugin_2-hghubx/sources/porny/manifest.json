@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "id": "porny",
+  "name": "91Porny（九色）",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "91Porny / 九色（91porny.com）：14 个榜单分类、搜索、详情与 HLS 播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://91porny.com",
+      "https://jiuse3.cloud",
+      "https://ucloud165.xyz",
+      "https://*.91porny.com",
+      "https://*.jiuse3.cloud",
+      "https://*.ucloud165.xyz"
+    ],
+    "mediaOrigins": [
+      "https://91porny.com",
+      "https://jiuse3.cloud",
+      "https://ucloud165.xyz",
+      "https://*.91porny.com",
+      "https://*.jiuse3.cloud",
+      "https://*.ucloud165.xyz"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "latest",
+        "label": "最近更新"
+      },
+      {
+        "id": "hd",
+        "label": "高清视频"
+      },
+      {
+        "id": "recent-favorite",
+        "label": "最近加精"
+      },
+      {
+        "id": "hot-list",
+        "label": "当前最热"
+      },
+      {
+        "id": "recent-rating",
+        "label": "最近得分"
+      },
+      {
+        "id": "nonpaid",
+        "label": "非付费"
+      },
+      {
+        "id": "ori",
+        "label": "91原创"
+      },
+      {
+        "id": "long-list",
+        "label": "10分钟以上"
+      },
+      {
+        "id": "longer-list",
+        "label": "20分钟以上"
+      },
+      {
+        "id": "month-discuss",
+        "label": "本月讨论"
+      },
+      {
+        "id": "top-favorite",
+        "label": "本月收藏"
+      },
+      {
+        "id": "most-favorite",
+        "label": "收藏最多"
+      },
+      {
+        "id": "top-list",
+        "label": "本月最热"
+      },
+      {
+        "id": "top-last",
+        "label": "上月最热"
+      }
+    ]
+  }
+}

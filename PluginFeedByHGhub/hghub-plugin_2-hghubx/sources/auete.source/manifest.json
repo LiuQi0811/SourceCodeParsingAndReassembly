@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "id": "auete.source",
+  "name": "Auete影视",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "Auete影视网（aeete.com）：首页五组热映/最新分区、五个频道与子频道分页、详情多线路；播放页把 m3u8 以 base64 内联，插件内解码。站内搜索需图形验证码，未提供搜索。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.aeete.com",
+      "https://aeete.com",
+      "https://vip.dytt-network.com",
+      "https://i1.vvmp4.com",
+      "https://*.aeete.com",
+      "https://*.dytt-network.com",
+      "https://*.vvmp4.com",
+      "https://tu.iqiyizyimg.com",
+      "https://*.iqiyizyimg.com",
+      "https://www.mdzypic.com",
+      "https://*.mdzypic.com",
+      "https://image.jinyingimg.com",
+      "https://*.jinyingimg.com",
+      "https://i.imgs.ovh",
+      "https://*.imgs.ovh",
+      "https://image.jinyingimage.com",
+      "https://*.jinyingimage.com",
+      "https://img.guangsuimage.com",
+      "https://*.guangsuimage.com",
+      "https://www.imgzy360.com:7788",
+      "https://*.imgzy360.com",
+      "https://play.ly166.com:65",
+      "https://*.ly166.com",
+      "https://img.dytt-tupian.com",
+      "https://*.dytt-tupian.com"
+    ],
+    "mediaOrigins": [
+      "https://www.aeete.com",
+      "https://aeete.com",
+      "https://vip.dytt-network.com",
+      "https://i1.vvmp4.com",
+      "https://*.aeete.com",
+      "https://*.dytt-network.com",
+      "https://*.vvmp4.com",
+      "https://play.ly166.com:65",
+      "https://*.ly166.com",
+      "https://tu.iqiyizyimg.com",
+      "https://*.iqiyizyimg.com",
+      "https://www.mdzypic.com",
+      "https://*.mdzypic.com",
+      "https://image.jinyingimg.com",
+      "https://*.jinyingimg.com",
+      "https://i.imgs.ovh",
+      "https://*.imgs.ovh",
+      "https://image.jinyingimage.com",
+      "https://*.jinyingimage.com",
+      "https://img.guangsuimage.com",
+      "https://*.guangsuimage.com",
+      "https://www.imgzy360.com:7788",
+      "https://*.imgzy360.com",
+      "https://img.dytt-tupian.com",
+      "https://*.dytt-tupian.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "Movie",
+        "label": "电影"
+      },
+      {
+        "id": "Tv",
+        "label": "电视剧"
+      },
+      {
+        "id": "Zy",
+        "label": "综艺"
+      },
+      {
+        "id": "Dm",
+        "label": "动漫"
+      },
+      {
+        "id": "qita",
+        "label": "其他"
+      },
+      {
+        "id": "aigcyingshi",
+        "label": "AI影视"
+      }
+    ]
+  }
+}
