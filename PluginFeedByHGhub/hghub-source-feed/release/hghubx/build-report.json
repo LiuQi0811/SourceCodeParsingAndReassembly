@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T08:19:45.299Z",
+  "generatedAt": "2026-12-10T08:46:46.827Z",
   "offline": false,
   "results": [
     {
@@ -30,7 +30,7 @@
       "channels": 1,
       "playbackOk": true,
       "searchOk": true,
-      "sample": "与血族契约后,我强得可怕?"
+      "sample": "哥！哥哥"
     },
     {
       "id": "zhenguo.wuguo",
@@ -41,6 +41,141 @@
       "playbackOk": true,
       "searchOk": true,
       "sample": "女主不追主角，却倒追我反派"
+    },
+    {
+      "id": "zhenguo.dsd",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.faguo",
+      "ok": false,
+      "reason": "发果 未返回播放位址"
+    },
+    {
+      "id": "zhenguo.fanguo",
+      "ok": false,
+      "reason": "首页没有可用条目"
+    },
+    {
+      "id": "zhenguo.guanguo",
+      "ok": false,
+      "reason": "首页没有可用条目"
+    },
+    {
+      "id": "zhenguo.guipian",
+      "ok": true,
+      "fileName": "zhenguo.guipian-v1.0.0.json",
+      "sections": 60,
+      "channels": 15,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "吸血讼师"
+    },
+    {
+      "id": "zhenguo.huaguo",
+      "ok": false,
+      "reason": "花果暫時不可用"
+    },
+    {
+      "id": "zhenguo.huangju",
+      "ok": false,
+      "reason": "劇果分類資料格式無效"
+    },
+    {
+      "id": "zhenguo.piguo",
+      "ok": false,
+      "reason": "皮果暫時不可用"
+    },
+    {
+      "id": "zhenguo.heitao",
+      "ok": true,
+      "fileName": "zhenguo.heitao-v1.0.0.json",
+      "sections": 60,
+      "channels": 7,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "龙门镖局"
+    },
+    {
+      "id": "zhenguo.ikanbot",
+      "ok": true,
+      "fileName": "zhenguo.ikanbot-v1.0.0.json",
+      "sections": 52,
+      "channels": 11,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "泥面人"
+    },
+    {
+      "id": "zhenguo.jinguoduanju",
+      "ok": true,
+      "fileName": "zhenguo.jinguoduanju-v1.0.0.json",
+      "sections": 48,
+      "channels": 15,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "如何成为鸭王"
+    },
+    {
+      "id": "zhenguo.missav",
+      "ok": false,
+      "reason": "MissAV 请求失败"
+    },
+    {
+      "id": "zhenguo.4kav",
+      "ok": false,
+      "reason": "首页没有可用条目"
+    },
+    {
+      "id": "zhenguo.avtoday",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.hanime",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.hdmoli",
+      "ok": false,
+      "reason": "首页没有可用条目"
+    },
+    {
+      "id": "zhenguo.hkdoll",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.jpyy",
+      "ok": true,
+      "fileName": "zhenguo.jpyy-v1.0.0.json",
+      "sections": 30,
+      "channels": 4,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "我家有个孙悟空"
+    },
+    {
+      "id": "zhenguo.madou",
+      "ok": false,
+      "reason": "首页没有可用条目"
+    },
+    {
+      "id": "zhenguo.pornhub",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.wwgz",
+      "ok": false,
+      "reason": "首页没有可用条目"
+    },
+    {
+      "id": "zhenguo.xhamster",
+      "ok": false,
+      "reason": "fetch failed"
     }
   ]
 }

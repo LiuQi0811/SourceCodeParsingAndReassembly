@@ -20,6 +20,14 @@
     return Number.isFinite(n) ? Math.floor(n) : 0;
   }
 
+  function toBytes(value) {
+    if (value === undefined || value === null) return new Uint8Array(0);
+    if (typeof value === 'string') return __HPP_LIB__.utf8Bytes(value);
+    if (value instanceof Uint8Array) return value;
+    if (typeof value.length === 'number') return new Uint8Array(value);
+    return __HPP_LIB__.utf8Bytes(String(value));
+  }
+
   function buildQuery(params) {
     if (!params) return '';
     var parts = [];
@@ -239,11 +247,18 @@
       },
       codec: {
         utf: { encode: utf8Encode, decode: utf8Decode },
+        // 不同上游写法不一样：hg.codec.utf.encode / hg.codec.utf8Encode / decodeText 都有。
+        utf8: { encode: utf8Encode, decode: utf8Decode },
+        utf8Encode: utf8Encode,
+        utf8Decode: utf8Decode,
         base: { encode: function (value) { return bytesToBase64(typeof value === 'string' ? utf8Encode(value) : value); }, decode: function (value) { return utf8Decode(base64ToBytes(value)); } },
         base64: { encode: function (value) { return bytesToBase64(typeof value === 'string' ? utf8Encode(value) : value); }, decode: function (value) { return utf8Decode(base64ToBytes(value)); } },
+        base64Encode: function (value) { return bytesToBase64(typeof value === 'string' ? utf8Encode(value) : value); },
+        base64Decode: function (value) { return utf8Decode(base64ToBytes(value)); },
         hexEncode: hexEncode,
         hexDecode: hexDecode,
-        decodeText: function (bytes) { return utf8Decode(bytes); }
+        decodeText: function (bytes) { return utf8Decode(bytes); },
+        encodeText: function (text) { return utf8Encode(text); }
       },
       log: { debug: noop, info: noop, warn: noop, error: noop },
       env: {
@@ -254,9 +269,20 @@
       },
       cookies: { get: function () { return null; }, clear: noop },
       webview: { open: function () { throw PluginError('UNSUPPORTED', '该源依赖网页登录，HGhubX 暂不支持'); } },
+      html: {
+        parse: function (text) { return __HPP_LIB__.parseHtml(text); }
+      },
       crypto: {
-        digests: {},
-        digest: function () { throw PluginError('UNSUPPORTED', '该源依赖宿主哈希能力'); }
+        digest: function (algo, bytes) { return __HPP_LIB__.digest(algo, toBytes(bytes)); },
+        hmac: function (algo, key, data) {
+          var name = String(algo || 'sha256').toLowerCase();
+          if (name.indexOf('sha256') === -1) throw PluginError('UNSUPPORTED', '仅支持 hmac-sha256');
+          return __HPP_LIB__.hmacSha256(toBytes(key), toBytes(data));
+        },
+        randomBytes: function (n) { return __HPP_LIB__.randomBytes(n); },
+        randomUUID: function () { return __HPP_LIB__.randomUUID(); },
+        aesDecrypt: function () { throw PluginError('UNSUPPORTED', '该源依赖 AES 解密，垫片暂未实现'); },
+        aesEncrypt: function () { throw PluginError('UNSUPPORTED', '该源依赖 AES 加密，垫片暂未实现'); }
       }
     };
   }
@@ -268,19 +294,41 @@
     var plugin = factory(hg);
     var ctx = { signal: { aborted: false } };
     var prefix = config.idPrefix || '';
+    var inferred = null;
 
+    // 有的源 ID 是「站名:123」，有的是「123」，还有的是纯数字内部 ID。
+    // 配置里没写前缀时，从「前缀+数字」里把前缀推断出来并记住。
     function encodeId(raw) {
       var value = str(raw);
-      if (prefix && value.indexOf(prefix) === 0) value = value.slice(prefix.length);
-      if (/^\d+$/.test(value)) {
-        var n = Number(value);
-        if (Number.isSafeInteger(n) && n > 0) return n;
+      if (prefix) {
+        if (value.indexOf(prefix) !== 0) return 0;
+        return numeric(value.slice(prefix.length));
       }
-      return 0;
+      var m = value.match(/^([^0-9]*)(\d+)$/);
+      if (!m) return 0;
+      if (inferred === null) {
+        inferred = m[1];
+        Promise.resolve(host.storage.set(PREFIX + 'idPrefix', inferred)).then(noop, noop);
+      }
+      if (inferred !== m[1]) return 0;
+      return numeric(m[2]);
     }
 
-    function decodeId(id) {
-      return prefix + String(toInt(id));
+    function numeric(text) {
+      if (!/^\d+$/.test(text)) return 0;
+      var n = Number(text);
+      return Number.isSafeInteger(n) && n > 0 ? n : 0;
+    }
+
+    async function decodeId(id) {
+      var p = prefix || inferred;
+      if (!p) {
+        try {
+          var saved = await host.storage.get(PREFIX + 'idPrefix');
+          p = saved ? String(saved) : '';
+        } catch (error) { p = ''; }
+      }
+      return p + String(toInt(id));
     }
 
     function coverUrl(item) {
@@ -452,7 +500,7 @@
         if (!id) throw new Error('影片 ID 无效');
         var detail;
         try {
-          detail = await plugin.media.getDetail({ id: decodeId(id) }, ctx);
+          detail = await plugin.media.getDetail({ id: await decodeId(id) }, ctx);
         } catch (error) { fail(error); }
         if (!detail) throw new Error('详情为空');
         var playlists = detail.playlists || [];
@@ -497,7 +545,7 @@
         var id = toInt(input && input.id);
         var ep = toInt(input && input.ep) || 1;
         if (!id) throw new Error('影片 ID 无效');
-        var mediaId = decodeId(id);
+        var mediaId = await decodeId(id);
         var episodeId = mediaId + ':' + ep;
         var play;
         try {

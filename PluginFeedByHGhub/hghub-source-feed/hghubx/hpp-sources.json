@@ -1,41 +1,48 @@
 {
-  "note": "HPP 源 → HGhubX v1 包的迁移清单。每条 = 一个上游 HPP 插件 + 编码配置。只有通过联网探针的源才会产出包。",
+  "note": "HPP 源 → HGhubX v1 包的迁移清单。idPrefix 留空时由垫片从「前缀+数字」自动推断；探针不过的源不会出包。",
   "sources": [
-    {
-      "source": "src/zhenguojian/heguo.js",
-      "id": "zhenguo.heguo",
-      "name": "河果短剧",
-      "idPrefix": "heguo:",
-      "mature": false,
-      "site": "https://www.kuaikaw.cn"
-    },
-    {
-      "source": "src/zhenguojian/hanxiaoquan.js",
-      "id": "zhenguo.hanxiaoquan",
-      "name": "韓小圈",
-      "idPrefix": "hanxiaoquan:",
-      "mature": false
-    },
-    {
-      "source": "src/zhenguojian/wangguo.js",
-      "id": "zhenguo.wangguo",
-      "name": "网果短剧",
-      "idPrefix": "wangguo:",
-      "mature": false
-    },
-    {
-      "source": "src/zhenguojian/wuguo.js",
-      "id": "zhenguo.wuguo",
-      "name": "伍果短剧",
-      "idPrefix": "wuguo:",
-      "mature": false
-    }
+    { "source": "src/zhenguojian/heguo.js", "id": "zhenguo.heguo", "name": "河果短剧", "idPrefix": "heguo:", "site": "https://www.kuaikaw.cn" },
+    { "source": "src/zhenguojian/hanxiaoquan.js", "id": "zhenguo.hanxiaoquan", "name": "韓小圈", "idPrefix": "hanxiaoquan:" },
+    { "source": "src/zhenguojian/wangguo.js", "id": "zhenguo.wangguo", "name": "网果短剧", "idPrefix": "wangguo:" },
+    { "source": "src/zhenguojian/wuguo.js", "id": "zhenguo.wuguo", "name": "伍果短剧", "idPrefix": "wuguo:" },
+
+    { "source": "src/zhenguojian/dsd.js", "id": "zhenguo.dsd", "name": "帝果" },
+    { "source": "src/zhenguojian/faguo.js", "id": "zhenguo.faguo", "name": "发果" },
+    { "source": "src/zhenguojian/fanguo.js", "id": "zhenguo.fanguo", "name": "飯果" },
+    { "source": "src/zhenguojian/guanguo.js", "id": "zhenguo.guanguo", "name": "觀果" },
+    { "source": "src/zhenguojian/guipian.js", "id": "zhenguo.guipian", "name": "鬼片網" },
+    { "source": "src/zhenguojian/huaguo.js", "id": "zhenguo.huaguo", "name": "花果" },
+    { "source": "src/zhenguojian/huangju.js", "id": "zhenguo.huangju", "name": "劇果" },
+    { "source": "src/zhenguojian/piguo.js", "id": "zhenguo.piguo", "name": "皮果" },
+
+    { "source": "src/guoapp/heitao.js", "id": "zhenguo.heitao", "name": "黑桃影视" },
+    { "source": "src/guoapp/ikanbot.js", "id": "zhenguo.ikanbot", "name": "Ikanbot" },
+    { "source": "src/guoapp/jinguoduanju.js", "id": "zhenguo.jinguoduanju", "name": "禁果短剧" },
+    { "source": "src/guoapp/missav.js", "id": "zhenguo.missav", "name": "MissAV", "mature": true },
+
+    { "source": "src/coder98/4kav.js", "id": "zhenguo.4kav", "name": "4k-av", "mature": true },
+    { "source": "src/coder98/avtoday.js", "id": "zhenguo.avtoday", "name": "avtoday", "mature": true },
+    { "source": "src/coder98/hanime.js", "id": "zhenguo.hanime", "name": "Hanime1", "mature": true },
+    { "source": "src/coder98/hdmoli.js", "id": "zhenguo.hdmoli", "name": "hdmoli" },
+    { "source": "src/coder98/hkdoll.js", "id": "zhenguo.hkdoll", "name": "玩偶姐姐", "mature": true },
+    { "source": "src/coder98/jpyy.js", "id": "zhenguo.jpyy", "name": "金牌影视" },
+    { "source": "src/coder98/madou.js", "id": "zhenguo.madou", "name": "麻豆社", "mature": true },
+    { "source": "src/coder98/pornhub.js", "id": "zhenguo.pornhub", "name": "Pornhub", "mature": true },
+    { "source": "src/coder98/wwgz.js", "id": "zhenguo.wwgz", "name": "农民影视" },
+    { "source": "src/coder98/xhamster.js", "id": "zhenguo.xhamster", "name": "xHamster", "mature": true }
   ],
   "excluded": [
-    {
-      "source": "src/zhenguojian/xingguo.js",
-      "reason": "作品 ID 是「数字@超长中文简介」，HGhubX 要求正整数 ID 且无映射存储，暂不迁移"
-    }
+    { "source": "src/hongguo.js", "reason": "CENC 加密，宿主无解密能力" },
+    { "source": "src/qingkong.js", "reason": "依赖 WebView 登录态" },
+    { "source": "src/agedm.js", "reason": "依赖 WebView iframe" },
+    { "source": "src/maoguo.js", "reason": "依赖 WebView 登录态" },
+    { "source": "src/cg51.js", "reason": "封面 transform 为数组，v1 只能声明单一算法" },
+    { "source": "src/coder98/huangguo.js", "reason": "封面 transform；已由 hghubx-huangguo 手写源覆盖" },
+    { "source": "src/guoapp/beabox.js", "reason": "封面 XOR 变换，v1 无法表达" },
+    { "source": "src/guoapp/chaoliu.js", "reason": "依赖 AES 解密，垫片未实现" },
+    { "source": "src/zhenguojian/huangdou.js", "reason": "依赖 AES + HMAC 签名，垫片未实现" },
+    { "source": "src/zhenguojian/niuguo.js", "reason": "接口返回 AES-ECB 密文，垫片未实现" },
+    { "source": "src/zhenguojian/yeguo.js", "reason": "接口返回 AES 密文，垫片未实现" },
+    { "source": "src/zhenguojian/xingguo.js", "reason": "作品 ID 是「数字@超长中文简介」，无法编码成正整数" }
   ]
 }
-

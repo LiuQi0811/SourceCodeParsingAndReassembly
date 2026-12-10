@@ -18,6 +18,7 @@ const BASE = (process.env.FEED_BASE
 
 const config = JSON.parse(await readFile(resolve(root, 'hghubx/hpp-sources.json'), 'utf8'));
 const shim = await readFile(resolve(root, 'hghubx/runtime/hpp-shim.js'), 'utf8');
+const shimLib = await readFile(resolve(root, 'hghubx/runtime/hpp-lib.js'), 'utf8');
 const cacheHelper = (await readFile(resolve(upstream, 'src/_shared/cache.js'), 'utf8'))
   .replace(/^export\s+/gm, '')
   .replace(/\bexport\s*\{[^}]*\}\s*;?/g, '');
@@ -31,13 +32,24 @@ function transform(sourceText) {
     code = code.replace(/^import\s*\{[^}]*\}\s*from\s*['"]\.{1,2}\/_shared\/cache\.js['"];?\s*$/gm, '');
     prelude = cacheHelper + '\n';
   }
-  const match = code.match(/export default\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/);
-  if (!match) throw new Error('找不到 export default function');
+  const named = code.match(/export default\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/);
+  let factory;
+  if (named) {
+    factory = named[1];
+    code = code.replace(/export default\s+(?:async\s+)?function\s*/, 'function ');
+  } else if (/export default\s+(?:async\s+)?function\s*\(/.test(code)) {
+    factory = '__plugin';
+    code = code.replace(/export default\s+(?:async\s+)?function\s*\(/, 'function __plugin(');
+  } else if (/export default\s+(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(code)) {
+    factory = '__plugin';
+    code = code.replace(/export default\s+/, 'const __plugin = ');
+  } else {
+    throw new Error('找不到 export default function');
+  }
   code = code.replace(/export const meta/, 'const meta');
-  code = code.replace(/export default\s+(?:async\s+)?function\s*/, 'function ');
   if (/\bimport\s/.test(code)) throw new Error('仍有未处理的 ESM import');
   if (/\bexport\s/.test(code)) throw new Error('仍有未处理的 ESM export');
-  return { code: prelude + code, factory: match[1] };
+  return { code: prelude + code, factory };
 }
 
 function collectOrigins(text) {
@@ -91,7 +103,7 @@ function runBundle(bundle) {
 }
 
 function packCode(transformed, meta, runtimeConfig) {
-  return shim
+  return shimLib + '\n' + shim
     + '\nconst __meta = ' + JSON.stringify(meta) + ';\n'
     + transformed.code
     + '\nmodule.exports = __HPP__.create(__meta, ' + transformed.factory + ', ' + JSON.stringify(runtimeConfig) + ');\n';

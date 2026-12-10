@@ -1,6 +1,6 @@
 {
   "version": "0.6.15",
-  "generatedAt": "2026-12-10T08:19:49.760Z",
+  "generatedAt": "2026-12-10T08:46:52.469Z",
   "hghub": {
     "manifestUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/manifest.json",
     "count": 40,
@@ -383,7 +383,7 @@
     ]
   },
   "hghubx": {
-    "count": 5,
+    "count": 10,
     "sources": [
       {
         "id": "huangguoai.drama",
@@ -392,6 +392,14 @@
         "mature": true,
         "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/huangguoai.drama-v1.0.0.json",
         "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fhuangguoai.drama-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.guipian",
+        "name": "鬼片網",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.guipian-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.guipian-v1.0.0.json"
       },
       {
         "id": "zhenguo.hanxiaoquan",
@@ -408,6 +416,38 @@
         "mature": false,
         "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.heguo-v1.0.0.json",
         "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.heguo-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.heitao",
+        "name": "黑桃影视",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.heitao-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.heitao-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.ikanbot",
+        "name": "Ikanbot",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.ikanbot-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.ikanbot-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.jinguoduanju",
+        "name": "禁果短剧",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.jinguoduanju-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.jinguoduanju-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.jpyy",
+        "name": "金牌影视",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.jpyy-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.jpyy-v1.0.0.json"
       },
       {
         "id": "zhenguo.wangguo",
