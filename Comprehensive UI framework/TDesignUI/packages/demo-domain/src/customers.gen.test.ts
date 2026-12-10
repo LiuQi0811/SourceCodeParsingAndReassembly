@@ -33,6 +33,7 @@ import {
   type CustomerQuery,
   type CustomerExportQuery,
   type CustomerCsvColumn,
+  invisibleCustomerFields,
 } from './customers.gen';
 
 const first = CUSTOMER_CATALOG[0];
@@ -617,6 +618,35 @@ describe('客户中心领域：表单校验', () => {
       note: '补一句说明',
     });
     expect(filled.note).toBeUndefined();
+  });
+});
+
+describe('客户中心领域：看不见的字段', () => {
+  it('缺读权限的字段：判定命中，保存时整个键都不发', () => {
+    expect(invisibleCustomerFields(() => true)).toEqual([]);
+    expect(invisibleCustomerFields(() => false)).toEqual(['creditLimit']);
+    const draft = toCustomerDraft(CUSTOMER_CATALOG[0]);
+    expect(draft.creditLimit).toBe(String(CUSTOMER_CATALOG[0].creditLimit));
+    const input = toCustomerInput(
+      draft,
+      invisibleCustomerFields(() => false),
+    );
+    for (const key of ['creditLimit'])
+      expect(key in (input as Record<string, unknown>)).toBe(false);
+  });
+
+  it('缺权限时不判必填，看得见的必填照旧拦', () => {
+    const hidden = invisibleCustomerFields(() => false);
+    const draft = { ...toCustomerDraft(CUSTOMER_CATALOG[0]), creditLimit: '' };
+    expect(validateCustomerDraft(draft, [], hidden).creditLimit).toBeUndefined();
+    expect(validateCustomerDraft(draft).creditLimit).toBeTruthy();
+    expect(validateCustomerDraft(createEmptyCustomerDraft(), []).name).toBeTruthy();
+  });
+
+  it('后端没给这个字段时，草稿是空串，不是字面量 undefined', () => {
+    const rest = { ...CUSTOMER_CATALOG[0] } as Partial<CustomerItem>;
+    delete rest.creditLimit;
+    expect(toCustomerDraft(rest as CustomerItem).creditLimit).toBe('');
   });
 });
 

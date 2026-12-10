@@ -14,7 +14,9 @@ const slowWrite = () =>
 
 const ALL = 'all';
 
-// 三个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，viewer 只能读
+// 四个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，
+// clerk 能管客户但没有 customers:credit——授信额度对他整列隐身，表单里也不该出现，
+// viewer 只能读
 // 权限按「实体:动作」命名，和 gen:feature 产出的 <ENTITY>_PERMISSION_WRITE 对齐；
 // 字段级权限（如 tickets:note）由 collections.<集合>.fieldPermissions 声明
 // 角色权限单独放一份常量：刷新端点在运行时改账号的 permissions，如果直接引用账号对象，
@@ -30,6 +32,8 @@ const rolePermissions = {
   ],
   // 少了 tickets:note：能改工单，但改不了处理备注
   editor: ['tickets:read', 'tickets:write', 'customers:read'],
+  // 少了 customers:credit：客户能建能改，就是看不见授信额度
+  clerk: ['tickets:read', 'customers:read', 'customers:write'],
   viewer: ['tickets:read', 'customers:read'],
 };
 
@@ -47,6 +51,13 @@ const accounts = {
     name: '工单编辑',
     roles: ['editor'],
     permissions: [...rolePermissions.editor],
+  },
+  clerk: {
+    id: 'u-clerk',
+    password: 'clerk',
+    name: '客户专员',
+    roles: ['clerk'],
+    permissions: [...rolePermissions.clerk],
   },
   viewer: {
     id: 'u-viewer',
@@ -744,13 +755,21 @@ const server = createServer(async (req, res) => {
     const body = await readBody(req);
     const duplicate = duplicateField(body, null);
     if (duplicate) return rejectDuplicate(duplicate);
+    // 新建时也一样：读不到的字段不许自己填一个值进来
+    for (const [key, permission] of Object.entries(config.fieldReadPermissions ?? {})) {
+      if (!(key in body)) continue;
+      if (user.permissions.includes(permission)) continue;
+      return json(res, 403, {
+        message: `看不见「${config.labels?.[key] ?? key}」，也就不能填它（需要 ${permission}）`,
+      });
+    }
     const item = {
       id: `${config.idPrefix}${store.seq++}`,
       ...pick(config, body),
       updatedAt: stampNow(),
     };
     store.rows = [item, ...store.rows];
-    return json(res, 201, item);
+    return json(res, 201, hideUnreadable(item));
   }
 
   const index = store.rows.findIndex((row) => row.id === id);
@@ -786,6 +805,15 @@ const server = createServer(async (req, res) => {
       if (user.permissions.includes(permission)) continue;
       return json(res, 403, {
         message: `没有改「${config.labels?.[key] ?? key}」的权限（需要 ${permission}）`,
+      });
+    }
+    // 看不见的字段也不能闭着眼改：连读权限都没有，就别借着写接口把它改掉
+    const readGates = config.fieldReadPermissions ?? {};
+    for (const [key, permission] of Object.entries(readGates)) {
+      if (!(key in body)) continue;
+      if (user.permissions.includes(permission)) continue;
+      return json(res, 403, {
+        message: `看不见「${config.labels?.[key] ?? key}」，也就不能改它（需要 ${permission}）`,
       });
     }
     const item = {

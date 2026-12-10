@@ -26,7 +26,7 @@ const fields = computed<FormField[]>(() => [
     label: '账号',
     value: username.value,
     placeholder: 'admin',
-    hint: '演示账号：admin / admin（可写）、editor / editor（可写工单、不能改处理备注）、viewer / viewer（只读）',
+    hint: '演示账号：admin / admin（可写）、editor / editor（可写工单、不能改处理备注）、clerk / clerk（能改客户、看不见授信额度）、viewer / viewer（只读）',
   },
   {
     key: 'password',

@@ -1357,14 +1357,14 @@ export function toTicketInput(draft: TicketDraft): TicketInput {
 
 export function toTicketDraft(item: TicketItem): TicketDraft {
   return {
-    title: item.title,
-    owner: item.owner,
+    title: item.title ?? '',
+    owner: item.owner ?? '',
     priority: item.priority,
     status: item.status,
-    hours: String(item.hours),
-    dueAt: item.dueAt,
-    customerId: item.customerId,
-    ccCustomerIds: item.ccCustomerIds,
-    note: item.note,
+    hours: String(item.hours ?? ''),
+    dueAt: item.dueAt ?? '',
+    customerId: item.customerId ?? '',
+    ccCustomerIds: item.ccCustomerIds ?? '',
+    note: item.note ?? '',
   };
 }

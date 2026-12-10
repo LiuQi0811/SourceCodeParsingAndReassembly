@@ -293,7 +293,7 @@ export function TicketFormDialog({
       readonly: !allows(auth, 'tickets:note'),
       error: shown.note,
     },
-  ];
+  ] as FormField[];
 
   const onFieldChange = (key: string, value: string) => {
     const next = { ...draft, [key]: value } as TicketDraft;

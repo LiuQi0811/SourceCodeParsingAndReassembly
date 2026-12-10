@@ -41,11 +41,12 @@ export interface CustomerItem {
   updatedAt: string;
 }
 
-/** 新建 / 修改时需要用户填写的那部分 */
+/** 新建 / 修改时需要用户填写的那部分；读权限门后的字段可以不传——不归这个账号填，服务端保持原值 */
 export type CustomerInput = Pick<
   CustomerItem,
-  'name' | 'owner' | 'level' | 'status' | 'creditLimit' | 'signedAt' | 'note'
->;
+  'name' | 'owner' | 'level' | 'status' | 'signedAt' | 'note'
+> &
+  Partial<Pick<CustomerItem, 'creditLimit'>>;
 
 export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
   {
@@ -605,6 +606,17 @@ export const CUSTOMER_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> =
 };
 
 /**
+ * 看不见的字段（缺对应读权限）：草稿里留空、表单不渲染、保存时整个键不发。
+ * 列表列、排序、导出早就按这条处理了；弹层与校验都调这一个判定，别再各写一份。
+ */
+export function invisibleCustomerFields(
+  canRead: (permission: string) => boolean,
+): readonly (keyof CustomerDraft)[] {
+  const gates: Readonly<Record<string, string>> = CUSTOMER_FIELD_READ_PERMISSIONS;
+  return (Object.keys(gates) as (keyof CustomerDraft)[]).filter((key) => !canRead(gates[key]));
+}
+
+/**
  * 列表状态机：筛选条件、页码、派生结果都在这里算。
  * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。
  * 传了 source 就是「远端模式」：筛选/翻页直接查服务端，本地不再过滤；
@@ -967,7 +979,7 @@ export function createCustomerListStore(
         owner: input.owner.trim(),
         level: input.level,
         status: input.status,
-        creditLimit: input.creditLimit,
+        creditLimit: input.creditLimit ?? 0,
         signedAt: input.signedAt,
         note: input.note.trim(),
         updatedAt: formatDate(today),
@@ -1001,7 +1013,7 @@ export function createCustomerListStore(
         owner: input.owner.trim(),
         level: input.level,
         status: input.status,
-        creditLimit: input.creditLimit,
+        creditLimit: input.creditLimit ?? base.creditLimit,
         signedAt: input.signedAt,
         note: input.note.trim(),
         updatedAt: formatDate(new Date()),
@@ -1206,8 +1218,11 @@ export function createEmptyCustomerDraft(): CustomerDraft {
 export function validateCustomerDraft(
   draft: CustomerDraft,
   existingNames: readonly string[] = [],
+  hidden: readonly string[] = [],
 ): CustomerDraftErrors {
   const errors: CustomerDraftErrors = {};
+  // 看不见的字段不归这个账号填：必填、区间、跨字段一律不判（保存时这个键也不会发出去）
+  const invisible = new Set(hidden);
   const name = draft.name.trim();
   if (name === '') {
     errors.name = '客户名称不能为空';
@@ -1225,7 +1240,7 @@ export function validateCustomerDraft(
     errors.note = '合作备注最多 200 个字';
   }
   const creditLimit = draft.creditLimit.trim();
-  if (creditLimit === '') {
+  if (!invisible.has('creditLimit') && creditLimit === '') {
     errors.creditLimit = '授信额度（元）不能为空';
   } else if (creditLimit !== '' && !Number.isFinite(Number(creditLimit))) {
     errors.creditLimit = '授信额度（元）得填数字';
@@ -1260,8 +1275,11 @@ export function isCustomerDraftValid(errors: CustomerDraftErrors): boolean {
 }
 
 /** 草稿（全是字符串）→ 领域输入；数字字段在这里转成 number，别把 `'3'` 写进数据 */
-export function toCustomerInput(draft: CustomerDraft): CustomerInput {
-  return {
+export function toCustomerInput(
+  draft: CustomerDraft,
+  hidden: readonly string[] = [],
+): CustomerInput {
+  const input: CustomerInput = {
     name: draft.name.trim(),
     owner: draft.owner.trim(),
     level: draft.level,
@@ -1270,16 +1288,19 @@ export function toCustomerInput(draft: CustomerDraft): CustomerInput {
     signedAt: draft.signedAt.trim(),
     note: draft.note.trim(),
   };
+  // 看不见的字段整个不发：服务端按「没带这个键 = 不动」处理，别拿空值把人家的数覆盖掉
+  for (const key of hidden) delete (input as Record<string, unknown>)[key];
+  return input;
 }
 
 export function toCustomerDraft(item: CustomerItem): CustomerDraft {
   return {
-    name: item.name,
-    owner: item.owner,
+    name: item.name ?? '',
+    owner: item.owner ?? '',
     level: item.level,
     status: item.status,
-    creditLimit: String(item.creditLimit),
-    signedAt: item.signedAt,
-    note: item.note,
+    creditLimit: String(item.creditLimit ?? ''),
+    signedAt: item.signedAt ?? '',
+    note: item.note ?? '',
   };
 }
