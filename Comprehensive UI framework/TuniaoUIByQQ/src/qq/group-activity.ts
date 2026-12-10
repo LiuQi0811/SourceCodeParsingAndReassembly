@@ -193,6 +193,17 @@ export const groupAlbums: QQGroupAlbum[] = [
 		uploaders: ['u_linjiahe', 'u_suwan', 'u_chenyu'],
 		// 周五 18:00 早过点了：演示「收照片已经超时」这一档
 		due: '周五 18:00',
+		// 昨天下午已经在群里催过一轮：三个人各一次，周予宁下午又被单独催过一次
+		remindMap: {
+			[virtualIds('c3', 128)[10]]: '昨天 15:20',
+			[virtualIds('c3', 128)[11]]: '昨天 15:20',
+			[virtualIds('c3', 128)[12]]: '昨天 18:40',
+		},
+		remindTimes: {
+			[virtualIds('c3', 128)[10]]: 1,
+			[virtualIds('c3', 128)[11]]: 1,
+			[virtualIds('c3', 128)[12]]: 2,
+		},
 	},
 	{
 		id: 'ga2',
