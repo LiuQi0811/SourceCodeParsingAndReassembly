@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 
 	type FavType = 'image' | 'file' | 'link' | 'text' | 'voice'
 
@@ -22,6 +22,10 @@
 	const playingId = ref('')
 	const actionFav = ref<Favorite | null>(null)
 	const removeTarget = ref<Favorite | null>(null)
+	/** 管理态：卡片左侧出勾选框，底部出批量条 */
+	const manage = ref(false)
+	const selected = ref<string[]>([])
+	const batchOpen = ref(false)
 
 	const list = ref<Favorite[]>([
 		{
@@ -204,16 +208,60 @@
 	}
 
 	function onManage() {
-		uni.showToast({ title: '演示：批量管理收藏', icon: 'none' })
+		manage.value = !manage.value
+		selected.value = []
+		batchOpen.value = false
+	}
+
+	/** 管理态下点卡片是勾选，非管理态还是原来的打开行为 */
+	function onTapCard(fav: Favorite) {
+		if (!manage.value) {
+			onOpen(fav)
+			return
+		}
+		const index = selected.value.indexOf(fav.id)
+		if (index >= 0) selected.value.splice(index, 1)
+		else selected.value.push(fav.id)
+	}
+
+	const allShownSelected = computed(
+		() => filtered.value.length > 0 && filtered.value.every((fav) => selected.value.includes(fav.id))
+	)
+
+	/** 全选只作用于当前筛选出来的这一屏，切到「文件」里全选不会顺手把图片也选上 */
+	function toggleAllShown() {
+		selected.value = allShownSelected.value ? [] : filtered.value.map((fav) => fav.id)
+	}
+
+	/** 切筛选时保留已勾选的，但只在当前屏里操作，避免「勾了 8 条删掉 3 条」的对不上 */
+	watch(filter, () => {
+		if (manage.value) batchOpen.value = false
+	})
+
+	function askBatchRemove() {
+		if (!selected.value.length) {
+			uni.showToast({ title: '先勾选要移除的收藏', icon: 'none' })
+			return
+		}
+		batchOpen.value = true
+	}
+
+	function doBatchRemove() {
+		const count = selected.value.length
+		list.value = list.value.filter((fav) => !selected.value.includes(fav.id))
+		selected.value = []
+		batchOpen.value = false
+		manage.value = false
+		uni.showToast({ title: `已移除 ${count} 条收藏`, icon: 'none' })
 	}
 </script>
 
 <template>
-	<view class="qq-page fav-page">
+	<view class="qq-page fav-page" :class="{ 'fav-page--manage': manage }">
 		<qq-navbar title="我的收藏" bg="#F7F8FA">
 			<template #right>
 				<view class="fav-hd" @tap="onManage">
-					<text class="fav-hd__text">管理</text>
+					<text class="fav-hd__text">{{ manage ? '完成' : '管理' }}</text>
 				</view>
 			</template>
 		</qq-navbar>
@@ -243,8 +291,11 @@
 
 		<view v-if="filtered.length" class="fav-list">
 			<view v-for="fav in filtered" :key="fav.id" class="fav-item">
-				<qq-swipe :options="[{ text: '删除', bg: '#FA5151' }]" @select="onSwipe($event, fav)">
-					<view class="fav-card" @tap="onOpen(fav)">
+				<qq-swipe :options="manage ? [] : [{ text: '删除', bg: '#FA5151' }]" @select="onSwipe($event, fav)">
+					<view class="fav-card" :class="{ 'fav-card--pick': manage }" @tap="onTapCard(fav)">
+						<view v-if="manage" class="fav-check" :class="{ 'fav-check--on': selected.includes(fav.id) }">
+							<text v-if="selected.includes(fav.id)" class="fav-check__tick">✓</text>
+						</view>
 						<image v-if="fav.type === 'image'" class="fav-card__thumb" :src="fav.image" mode="aspectFill" />
 						<view
 							v-else-if="fav.type === 'voice'"
@@ -307,7 +358,40 @@
 			</view>
 		</view>
 
+		<view v-if="batchOpen" class="fav-confirm-mask" @tap="batchOpen = false">
+			<view class="fav-confirm" @tap.stop>
+				<text class="fav-confirm__title">移除 {{ selected.length }} 条收藏</text>
+				<text class="fav-confirm__sub">这 {{ selected.length }} 条会从收藏夹消失，原聊天里的消息和文件不受影响。</text>
+				<view class="fav-confirm__btns">
+					<view class="fav-confirm__btn" @tap="batchOpen = false">
+						<text class="fav-confirm__btn-text">取消</text>
+					</view>
+					<view class="fav-confirm__btn fav-confirm__btn--danger" @tap="doBatchRemove">
+						<text class="fav-confirm__btn-text fav-confirm__btn-text--danger">移除</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
 		<text class="fav-tip">左滑可取消收藏 · 收藏内容仅自己可见</text>
+
+		<!-- 管理态底部条：只对当前筛选屏生效，勾了几条写几 条 -->
+		<view v-if="manage" class="fav-batch">
+			<view class="fav-batch__all" @tap="toggleAllShown">
+				<view class="fav-check" :class="{ 'fav-check--on': allShownSelected }">
+					<text v-if="allShownSelected" class="fav-check__tick">✓</text>
+				</view>
+				<text class="fav-batch__all-text">{{ allShownSelected ? '取消全选' : '全选' }}</text>
+			</view>
+			<text class="fav-batch__count">已选 {{ selected.length }} 条</text>
+			<view
+				class="fav-batch__btn"
+				:class="{ 'fav-batch__btn--idle': !selected.length }"
+				@tap="askBatchRemove"
+			>
+				<text class="fav-batch__btn-text">移除</text>
+			</view>
+		</view>
 	</view>
 </template>
 
@@ -315,6 +399,11 @@
 	.fav-page {
 		min-height: 100vh;
 		padding-bottom: 30px;
+	}
+
+	/* 管理态给底部批量条让位 */
+	.fav-page--manage {
+		padding-bottom: 88px;
 	}
 
 	.fav-hd__text {
@@ -564,6 +653,96 @@
 		text-align: center;
 		font-size: 9px;
 		color: var(--qq-text-4);
+	}
+
+	/* 勾选框：管理态才出现，放在卡片最左侧，不挤动右侧内容 */
+	.fav-check {
+		width: 20px;
+		height: 20px;
+		margin-right: 10px;
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 50%;
+		border: 1px solid var(--qq-line);
+		background-color: var(--qq-card);
+	}
+
+	.fav-check--on {
+		border-color: #12b7f5;
+		background-color: #12b7f5;
+	}
+
+	.fav-check__tick {
+		font-size: 11px;
+		line-height: 1;
+		color: #fff;
+	}
+
+	/* 底部批量条：贴在视口底部，和页面内容同宽 */
+	.fav-batch {
+		position: fixed;
+		left: 50%;
+		transform: translateX(-50%);
+		right: 0;
+		bottom: 0;
+		z-index: 12050;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		max-width: 480px;
+		padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+		background-color: var(--qq-card);
+		box-shadow: 0 -1px 0 var(--qq-line);
+	}
+
+	.fav-batch__all {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		.fav-check {
+			margin-right: 0;
+		}
+	}
+
+	.fav-batch__all-text {
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.fav-batch__count {
+		flex: 1;
+		text-align: right;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.fav-batch__btn {
+		padding: 7px 16px;
+		border-radius: 15px;
+		background-color: #fa5151;
+	}
+
+	.fav-batch__btn--idle {
+		background-color: var(--qq-card-2);
+		border: 1px solid var(--qq-line);
+	}
+
+	.fav-batch__btn-text {
+		font-size: 12px;
+		font-weight: 600;
+		color: #fff;
+	}
+
+	.fav-batch__btn--idle .fav-batch__btn-text {
+		color: var(--qq-text-3);
+	}
+
+	html.qq-dark .fav-batch__btn--idle {
+		background-color: rgba(255, 255, 255, 0.08);
+		border-color: rgba(255, 255, 255, 0.14);
 	}
 
 	.fav-confirm-mask {
