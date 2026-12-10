@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 /* 草稿箱：跨会话汇总尚未发送的聊天草稿 */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { qqStore, setConversationDraft } from '@/qq/store'
 import { goChatByConversation, goChatWithUser } from '@/qq/router'
 import type { QQConversation } from '@/qq/types'
@@ -21,6 +21,8 @@ const drafts = computed(() =>
 
 const latestTime = computed(() => drafts.value.find((item) => item.conv.draftTime)?.conv.draftTime || '')
 
+const confirmTarget = ref<QQConversation | null>(null)
+
 function openDraft(conv: QQConversation) {
 	goChatByConversation(conv.id)
 }
@@ -31,17 +33,19 @@ function continueDraft(conv: QQConversation, event?: any) {
 }
 
 function clearDraft(conv: QQConversation) {
-	uni.showModal({
-		title: '删除草稿',
-		content: `确定删除「${conv.name}」里的草稿吗？`,
-		confirmText: '删除',
-		confirmColor: '#E5484D',
-		success: (res) => {
-			if (!res.confirm) return
-			setConversationDraft(conv.id, '')
-			uni.showToast({ title: '草稿已删除', icon: 'none' })
-		},
-	})
+	confirmTarget.value = conv
+}
+
+function closeConfirm() {
+	confirmTarget.value = null
+}
+
+function doClearDraft() {
+	const conv = confirmTarget.value
+	if (!conv) return
+	confirmTarget.value = null
+	setConversationDraft(conv.id, '')
+	uni.showToast({ title: '草稿已删除', icon: 'none' })
 }
 
 function onSwipe(option: any, conv: QQConversation) {
@@ -117,6 +121,24 @@ function goChat() {
 			action-text="去聊天写一条"
 			@action="goChat"
 		/>
+
+		<!-- 删除草稿确认：页面内面板，避免系统弹窗遮住草稿列表 -->
+		<view v-if="confirmTarget" class="drafts-confirm-mask" @tap="closeConfirm">
+			<view class="drafts-confirm" @tap.stop>
+				<text class="drafts-confirm__title">删除草稿</text>
+				<text class="drafts-confirm__sub">
+					确定删除「{{ confirmTarget.name }}」里的草稿吗？
+				</text>
+				<view class="drafts-confirm__btns">
+					<view class="drafts-confirm__btn" @tap="closeConfirm">
+						<text class="drafts-confirm__btn-text">取消</text>
+					</view>
+					<view class="drafts-confirm__btn drafts-confirm__btn--danger" @tap="doClearDraft">
+						<text class="drafts-confirm__btn-text drafts-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
+			</view>
+		</view>
 	</view>
 </template>
 
@@ -272,5 +294,77 @@ function goChat() {
 		text-align: center;
 		font-size: 10px;
 		color: var(--qq-text-4);
+	}
+
+	.drafts-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.drafts-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.drafts-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.drafts-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.drafts-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.drafts-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.drafts-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.drafts-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.drafts-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>

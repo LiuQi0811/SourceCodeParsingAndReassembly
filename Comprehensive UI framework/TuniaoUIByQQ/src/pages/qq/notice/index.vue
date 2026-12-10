@@ -1,39 +1,314 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { findConversation } from '@/qq/store'
+	import {
+		findConversation,
+		findUser,
+		findUserOrNull,
+		groupMetaOf,
+		groupRosterOf,
+		coolingRemindIds,
+		remindAllNotice,
+		remindNoticeMembers,
+		remindOneMember,
+		markNoticeReminded,
+		remindSummary,
+		toggleNoticeAck,
+		updateGroupNotice,
+	} from '@/qq/store'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 
 	const convId = ref('c3')
-	const acknowledged = ref(false)
+	const remindTick = useRemindTick()
+	const acknowledged = computed(() => (conv.value?.noticeReadIds || []).includes('me'))
 	const likes = ref(12)
 	const liked = ref(false)
+	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
+		if (!ensureGroup()) return
+		if (options?.open === 'unread') openReader('unread')
 	})
 
 	const conv = computed(() => findConversation(convId.value))
 
-	const publisher = computed(() =>
-		convId.value === 'c5'
+	const publisher = computed(() => {
+		if (conv.value?.noticeOwner === 'me') {
+			return { name: '江屿', role: '群主', from: '#12B7F5', to: '#0A83C4' }
+		}
+		return convId.value === 'c5'
 			? { name: '许嘉树', role: '管理员', from: '#12B7F5', to: '#0A83C4' }
 			: { name: '林嘉禾', role: '群主', from: '#FF6B6B', to: '#F5576C' }
-	)
+	})
+
+	const publishedAt = computed(() => conv.value?.noticeUpdatedAt || '今天 09:30')
 
 	const total = computed(() => conv.value?.members || 128)
-	const baseRead = computed(() => Math.max(0, total.value - Math.ceil(total.value * 0.25)))
-	const readCount = computed(() => baseRead.value + (acknowledged.value ? 1 : 0))
-	const readPercent = computed(() => Math.round((readCount.value / total.value) * 100))
+
+	/** 已读头像演示名单，移出成员后不再显示在已读列表里 */
+	const READER_IDS = ['u_suwan', 'u_chenyu', 'u_zhengyinuo', 'u_xujiashu']
+	const removedMembers = computed(() => groupMetaOf(convId.value).removed)
+	const removedReaders = computed(() =>
+		READER_IDS.filter((id) => removedMembers.value.includes(id)).length
+	)
+	const readAvatars = computed(() => {
+		if (noticeVersion.value === 0) {
+			return READER_IDS.filter((id) => !removedMembers.value.includes(id)).map((id) => findUser(id))
+		}
+		return readIds.value.slice(0, 4).map((id) => findUser(id))
+	})
+	const readMoreText = computed(() =>
+		noticeVersion.value > 0 && readCount.value === 0 ? '新版公告，暂无成员已读' : `等 ${readCount.value} 人已读`
+	)
+	const initialTotal = computed(() => total.value + removedMembers.value.length)
+	const baseRead = computed(() =>
+		Math.max(0, initialTotal.value - Math.ceil(initialTotal.value * 0.25) - removedReaders.value)
+	)
+	/** 公告版本：0 为初始演示公告（沿用 75% 已读的模拟数据），每编辑一次 +1 */
+	const noticeVersion = computed(() => conv.value?.noticeVersion || 0)
+	const readIds = computed(() => conv.value?.noticeReadIds || [])
+	const readCount = computed(() =>
+		noticeVersion.value === 0
+			? Math.min(total.value, baseRead.value)
+			: Math.min(total.value, readIds.value.length)
+	)
+	const readPercent = computed(() =>
+		total.value ? Math.round((readCount.value / total.value) * 100) : 0
+	)
 
 	const noticeText = computed(() => conv.value?.notice || '暂无群公告')
 
+	/** 已读成员面板 */
+	const readOpen = ref(false)
+	const readTab = ref<'read' | 'unread'>('read')
+
+	/** 群成员名册：与待办 / 投票 / 相册共用同一份（大群里含自动补位的成员） */
+	const memberRoster = computed(() => groupRosterOf(convId.value))
+
+	const readMemberIds = computed(() => {
+		// 版本 0 的示例已读成员 + 名单里真实确认过的人（例如本人）
+		const base = noticeVersion.value === 0 ? READER_IDS.filter((id) => !removedMembers.value.includes(id)) : []
+		const extra = readIds.value.filter((id) => !base.includes(id))
+		return [...extra, ...base]
+	})
+	const readMembers = computed(() =>
+		readMemberIds.value.flatMap((id) => {
+			const user = findUserOrNull(id)
+			return user ? [user] : []
+		})
+	)
+	const unreadMembers = computed(() => memberRoster.value.filter((user) => !readMemberIds.value.includes(user.id)))
+	const remindMap = computed(() => conv.value?.noticeRemindMap || {})
+	const remindedCount = computed(
+		() => unreadMembers.value.filter((user) => remindMap.value[user.id]).length
+	)
+
+	function remindedAt(userId: string) {
+		return remindMap.value[userId] || ''
+	}
+	const remindMeta = computed(() => remindSummary(remindMap.value))
+
+	const unreadCount = computed(() => Math.max(0, total.value - readCount.value))
+
+	function openReader(tab: 'read' | 'unread' = 'read') {
+		readTab.value = tab
+		readOpen.value = true
+	}
+
+	function revealAck() {
+		if (!toggleNoticeAck(convId.value, false)) return
+		uni.showToast({ title: '已撤回已读状态', icon: 'none' })
+	}
+
+	/** 行内说明：已读页都是「已确认已读」，未读页本人多一个「我」前缀 */
+	function readerSub(user: { id: string }) {
+		if (readTab.value === 'read') return user.id === 'me' ? '我 · 已确认已读' : '已确认已读'
+		return user.id === 'me' ? '我 · 还没确认' : '还没确认'
+	}
+
+	/** 行尾标签：已读页只有本人能撤回，未读页都能点提醒 */
+	function readerAction(user: { id: string }) {
+		if (readTab.value === 'read') return user.id === 'me' ? '撤回' : ''
+		const at = remindedAt(user.id)
+		return at ? `已提醒 ${at}` : '提醒'
+	}
+
+	function readerActionDone(user: { id: string }) {
+		return readTab.value === 'unread' && !!remindedAt(user.id)
+	}
+
+	/** 单独提醒某位成员看公告：10 分钟内同一个人不重复 @ */
+	function remindOneNotice(user: { id: string; name: string }) {
+		if (blocked()) return
+		if (user.id === 'me') {
+			uni.showToast({ title: '自己确认一下就好', icon: 'none' })
+			return
+		}
+		const out = remindOneMember(convId.value, user.id, '请查看群公告并确认已读。', 'notice', '群公告', { kind: 'notice' })
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markNoticeReminded(convId.value, user.id)
+		readOpen.value = false
+		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
+	}
+
+	/** 面板里点行尾标签：已读页撤回自己的确认，未读页催办该成员 */
+	function onReaderAction(user: { id: string; name: string }) {
+		if (blocked()) return
+		if (readTab.value === 'read') revealAck()
+		else remindOneNotice(user)
+	}
+
+	/** 面板里点某一行看小档案：已读的人看「什么时候确认的」，没读的人看催过几次 */
+	const memberCard = ref<{
+		id: string
+		actionText: string
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		subtitle: string
+		headline: string
+		tone: 'ok' | 'off'
+		lines: { label: string; value: string }[]
+		note: string
+	} | null>(null)
+
+	function openMemberCard(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const read = readMemberIds.value.includes(member.id)
+		const at = remindedAt(member.id)
+		const mine = member.id === 'me'
+		memberCard.value = {
+			id: member.id,
+			actionText: read || mine || at ? '' : '在群里提醒他',
+			name: member.name,
+			avatarFrom: mine ? '#12B7F5' : member.avatarFrom,
+			avatarTo: mine ? '#4776E6' : member.avatarTo,
+			subtitle: '群公告',
+			headline: read ? '已确认已读' : '还没确认',
+			tone: read ? 'ok' : 'off',
+			lines: [
+				{ label: '公告已读', value: `${readCount.value} / ${total.value} 人` },
+				...(mine
+					? [{ label: '我的操作', value: acknowledged.value ? '已点「我已知晓」' : '还没点「我已知晓」' }]
+					: []),
+				{ label: '催办记录', value: at ? `已提醒 ${at}` : '还没催过' },
+			],
+			note: mine
+				? '本人的已读状态来自公告页底部「我已知晓」，切页后不再可撤回'
+				: '已读与未读两页加起来正好是群成员总数',
+		}
+	}
+
+
+	/** 档案里的按钮：直接催这一次，催完收起档案 */
+	function remindFromCard() {
+		if (blocked()) return
+		const card = memberCard.value
+		if (!card) return
+		memberCard.value = null
+		remindOneNotice({ id: card.id, name: card.name })
+	}
+
+	/** 这版公告是否已经提醒过全体成员 */
+	const reminded = computed(() =>
+		conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
+	)
+	const remindLabel = computed(() => (reminded.value ? '再次提醒' : '提醒全体'))
+	/** 底部主按钮：按未读人数与 10 分钟冷却，说清这次能 @ 几个人 */
+	function remindPanelLabel() {
+		// 冷却到点后按钮人数要自己变
+		void remindTick.value
+		const cooling = coolingRemindIds(convId.value, 'notice')
+		const rest = unreadMembers.value.filter((user) => !cooling.includes(user.id)).length
+		if (!rest) return '这些人 10 分钟内都催过了'
+		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
+		return `在群里提醒 ${rest} 人`
+	}
+
+	/** 小字入口：仍然保留 @全体成员 这条更重的提醒 */
+	const remindAllLabel = computed(() => (reminded.value ? '再次 @全体成员' : '改为 @全体成员'))
+
+	/** 3 秒内连点视为误触，避免刷屏 */
+	let lastRemindAt = 0
+
+	/** 未读页底部批量：一次 @ 未读里的 5 个人，走逐人冷却 */
+	function remindUnreadInGroup() {
+		if (blocked()) return
+		const count = remindNoticeMembers(convId.value, unreadMembers.value.map((user) => user.id))
+		if (!count) {
+			uni.showToast({ title: '这些成员 10 分钟内都催过了', icon: 'none' })
+			return
+		}
+		readOpen.value = false
+		uni.showToast({ title: `已在群里 @${count} 位未读成员`, icon: 'none' })
+	}
+
+	/** 在群里发 @全体成员 提醒查看公告，落到聊天页与消息列表预览 */
+	function remindAllInGroup() {
+		if (blocked()) return
+		const now = Date.now()
+		if (now - lastRemindAt < 3000) {
+			uni.showToast({ title: '刚提醒过，请稍后再试', icon: 'none' })
+			return
+		}
+		const again = reminded.value
+		if (!remindAllNotice(convId.value)) {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		lastRemindAt = now
+		readOpen.value = false
+		uni.showToast({ title: again ? '已再次提醒全体成员' : '已在群里提醒全体成员', icon: 'none' })
+	}
+
+
+	const editOpen = ref(false)
+	const editText = ref('')
+	const EDIT_MAX = 200
+
 	function onEdit() {
-		uni.showToast({ title: '演示：仅群主 / 管理员可编辑公告', icon: 'none' })
+		if (blocked()) return
+		editText.value = conv.value?.notice || ''
+		editOpen.value = true
+	}
+
+	function closeEdit() {
+		editOpen.value = false
+	}
+
+	function submitEdit() {
+		if (blocked()) return
+		const content = editText.value.trim()
+		if (!content) {
+			uni.showToast({ title: '公告内容不能为空', icon: 'none' })
+			return
+		}
+		if (content === (conv.value?.notice || '')) {
+			uni.showToast({ title: '公告内容没有变化', icon: 'none' })
+			return
+		}
+		if (!updateGroupNotice(convId.value, content)) {
+			uni.showToast({ title: '发布失败，请重试', icon: 'none' })
+			return
+		}
+		editOpen.value = false
+		uni.showToast({ title: '群公告已更新', icon: 'none' })
 	}
 
 	function toggleAck() {
-		acknowledged.value = !acknowledged.value
-		uni.showToast({ title: acknowledged.value ? '已标记为已知晓' : '已取消知晓', icon: 'none' })
+		if (blocked()) return
+		const next = !acknowledged.value
+		if (!toggleNoticeAck(convId.value, next)) return
+		uni.showToast({ title: next ? '已标记为已知晓' : '已取消知晓', icon: 'none' })
 	}
 
 	function onLike() {
@@ -53,11 +328,13 @@
 	<view class="qq-page notice-page">
 		<qq-navbar title="群公告" bg="#F7F8FA">
 			<template #right>
-				<view class="notice-hd" @tap="onEdit">
+				<view class="notice-hd" @tap="onEdit" :class="{ 'is-ro': readOnly }">
 					<text class="notice-hd__text">编辑</text>
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="notice-body">
 			<view class="notice-card">
@@ -68,7 +345,7 @@
 							<text class="notice-author__name">{{ publisher.name }}</text>
 							<text class="notice-author__role">{{ publisher.role }}</text>
 						</view>
-						<text class="notice-author__meta">{{ conv ? conv.name : '群聊' }} · 今天 09:30</text>
+						<text class="notice-author__meta">{{ conv ? conv.name : '群聊' }} · {{ publishedAt }}</text>
 					</view>
 					<view class="notice-author__tag">
 						<tn-icon name="notice-fill" size="12px" color="#12B7F5" />
@@ -89,27 +366,119 @@
 			</view>
 
 			<view class="notice-read">
-				<view class="notice-read__top">
+				<view class="notice-read__top" @tap="openReader('read')">
 					<text class="notice-read__label">已读</text>
-					<text class="notice-read__num">{{ readCount }} / {{ total }}</text>
+					<view class="notice-read__enter">
+						<text class="notice-read__num">{{ readCount }} / {{ total }}</text>
+						<text class="notice-read__chev">›</text>
+					</view>
 				</view>
 				<view class="notice-read__bar">
 					<view class="notice-read__fill" :style="{ width: `${readPercent}%` }" />
 				</view>
 				<view class="notice-read__avatars">
-					<view class="notice-read__avatar"><qq-avatar name="苏晚" from="#FF9A8B" to="#FF6A88" :size="24" /></view>
-					<view class="notice-read__avatar"><qq-avatar name="陈屿" from="#5B8DEF" to="#3560D4" :size="24" /></view>
-					<view class="notice-read__avatar"><qq-avatar name="郑一诺" from="#F2709C" to="#FF9472" :size="24" /></view>
-					<view class="notice-read__avatar"><qq-avatar name="许嘉树" from="#32C48D" to="#0E9A6B" :size="24" /></view>
-					<text class="notice-read__more">等 {{ readCount }} 人已读</text>
+					<view v-for="user in readAvatars" :key="user.id" class="notice-read__avatar">
+						<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="24" />
+					</view>
+					<text class="notice-read__more">{{ readMoreText }}</text>
+					<view class="notice-read__spacer" />
+					<text class="notice-read__detail" @tap.stop="openReader(readTab)">查看成员</text>
 				</view>
+			</view>
+
+			<view v-if="reminded" class="notice-remind" @tap="remindAllInGroup">
+				<tn-icon name="time" size="12px" color="#8A9099" />
+				<text class="notice-remind__text">已于 {{ conv?.noticeRemindAt }} 在群里提醒全体成员</text>
 			</view>
 
 			<view class="notice-tip">
 				<tn-icon name="safe" size="13px" color="#8A9099" />
 				<text class="notice-tip__text">群公告仅本群成员可见，重要通知建议同时 @全体成员</text>
+				<text class="notice-tip__act" @tap="remindAllInGroup">{{ remindLabel }}</text>
 			</view>
 		</view>
+
+		<!-- 编辑公告面板 -->
+		<view v-if="editOpen" class="notice-edit-mask" @tap="closeEdit">
+			<view class="notice-edit" @tap.stop>
+				<view class="notice-edit__head">
+					<text class="notice-edit__title">编辑群公告</text>
+					<text class="notice-edit__sub">发布后本群成员会看到新公告，需重新确认已读</text>
+				</view>
+				<textarea
+					v-model="editText"
+					class="notice-edit__input"
+					:maxlength="EDIT_MAX"
+					placeholder="填写群公告，例如会议时间、地点或注意事项"
+					placeholder-class="notice-edit__placeholder"
+				/>
+				<view class="notice-edit__meta">
+					<text class="notice-edit__hint">仅群主与管理员可编辑</text>
+					<text class="notice-edit__count">{{ editText.length }} / {{ EDIT_MAX }}</text>
+				</view>
+				<view class="notice-edit__btns">
+					<view class="notice-edit__btn" @tap="closeEdit">
+						<text class="notice-edit__btn-text">取消</text>
+					</view>
+					<view class="notice-edit__btn notice-edit__btn--primary" @tap="submitEdit">
+						<text class="notice-edit__btn-text notice-edit__btn-text--primary">发布</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 已读成员面板 -->
+		<qq-roster-sheet
+			:visible="readOpen"
+			:title="'群公告已读'"
+			:subtitle="`已读 ${readCount} 人 · 未读 ${unreadCount} 人`"
+			:tabs="[
+				{ key: 'read', label: `已读 ${readMembers.length}` },
+				{ key: 'unread', label: `未读 ${unreadMembers.length}` },
+			]"
+			:active-tab="readTab"
+			:members="readTab === 'read' ? readMembers : unreadMembers"
+			:state-text="readTab === 'read' ? '已读' : '还没确认'"
+			:sub-of="readerSub"
+			:action-of="readerAction"
+			:action-done-of="readerActionDone"
+			:note="
+				readTab === 'read'
+					? readCount > readMembers.length
+						? `列表仅展示有资料的成员，其余 ${readCount - readMembers.length} 人按模拟计数`
+						: ''
+					: unreadMembers.length && remindedCount
+						? `已单独提醒 ${remindedCount} 位成员，点右侧标签可再次提醒`
+						: ''
+			"
+			:empty-text="readTab === 'read' ? '暂无成员确认已读' : '所有成员都已确认'"
+			:footer-text="remindPanelLabel()"
+			:alt-text="remindAllLabel"
+			:meta-text="remindMeta"
+			accent="#12B7F5"
+			@tab-change="readTab = $event === 'unread' ? 'unread' : 'read'"
+			@member-action="onReaderAction"
+			@footer="remindUnreadInGroup"
+			@alt="remindAllInGroup"
+			@row-tap="openMemberCard"
+			@close="readOpen = false"
+		/>
+
+		<qq-member-sheet
+			v-if="memberCard"
+			:visible="!!memberCard"
+			:name="memberCard.name"
+			:avatar-from="memberCard.avatarFrom"
+			:avatar-to="memberCard.avatarTo"
+			:subtitle="memberCard.subtitle"
+			:headline="memberCard.headline"
+			:tone="memberCard.tone"
+			:lines="memberCard.lines"
+			:note="memberCard.note"
+			:action-text="memberCard.actionText"
+			@action="remindFromCard"
+			@close="memberCard = null"
+		/>
 
 		<view class="notice-footer">
 			<view class="notice-btn" :class="{ 'notice-btn--done': acknowledged }" @tap="toggleAck">
@@ -304,18 +673,26 @@
 		color: var(--qq-text-4);
 	}
 
-	.notice-tip {
+	.notice-read__enter {
 		display: flex;
-		align-items: flex-start;
-		gap: 5px;
-		padding: 12px 4px 0;
+		align-items: center;
+		gap: 2px;
 	}
 
-	.notice-tip__text {
-		flex: 1;
-		font-size: 10px;
-		line-height: 1.6;
+	.notice-read__chev {
+		font-size: 14px;
+		line-height: 1;
 		color: var(--qq-text-4);
+	}
+
+	.notice-read__spacer {
+		flex: 1;
+	}
+
+	.notice-read__detail {
+		margin-left: 8px;
+		font-size: 10px;
+		color: #12b7f5;
 	}
 
 	.notice-footer {

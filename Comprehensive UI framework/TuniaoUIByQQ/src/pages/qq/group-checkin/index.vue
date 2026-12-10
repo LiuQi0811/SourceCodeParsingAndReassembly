@@ -1,16 +1,46 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
-	import { checkInGroup, findConversation, findUser, groupCheckinOf, sendGroupCard } from '@/qq/store'
+	import {
+		checkInGroup,
+		checkinWaitsOnlyMe,
+		findConversation,
+		findUser,
+		groupCheckinOf,
+		groupCheckinTodayCount,
+		groupMetaOf,
+		groupRosterOf,
+		coolingRemindIds,
+		remindCheckinMembers,
+		remindOneMember,
+		markReminded,
+		remindSummary,
+		shareGroupCheckin,
+		assignGroupCheckin,
+		clearGroupCheckinAssignee,
+		findUserOrNull,
+	} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 
 	const convId = ref('c3')
+	const remindTick = useRemindTick()
 	const conv = computed(() => findConversation(convId.value))
 	const state = computed(() => groupCheckinOf(convId.value))
 	const pop = ref(false)
+	const shareTipOpen = ref(false)
+	const shareTipContent = ref('现在去群聊看看这张签到卡片吗？')
+	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
+		if (!ensureGroup()) return
+		if (options?.open === 'pending') {
+			boardTab.value = 'pending'
+			boardOpen.value = true
+		}
 	})
 
 	const dateText = computed(() => {
@@ -19,25 +49,141 @@
 		return `${d.getMonth() + 1} 月 ${d.getDate()} 日 · ${week}`
 	})
 
+	/** 本地日期键，与 store 里写入 week 的格式保持一致 */
+	function dateKey(date: Date) {
+		const month = `${date.getMonth() + 1}`.padStart(2, '0')
+		const day = `${date.getDate()}`.padStart(2, '0')
+		return `${date.getFullYear()}-${month}-${day}`
+	}
+
+	/** 本周周历：过去几天读 state.week 的真实记录，今天看是否已签，未来置灰 */
 	const weekDays = computed(() => {
-		const today = (new Date().getDay() + 6) % 7
-		return ['一', '二', '三', '四', '五', '六', '日'].map((label, index) => ({
-			label,
-			today: index === today,
-			done: index < today || (index === today && state.value.checked),
-	}))
+		const now = new Date()
+		const todayIndex = (now.getDay() + 6) % 7
+		const monday = new Date(now)
+		monday.setDate(now.getDate() - todayIndex)
+		return ['一', '二', '三', '四', '五', '六', '日'].map((label, index) => {
+			const date = new Date(monday)
+			date.setDate(monday.getDate() + index)
+			const isToday = index === todayIndex
+			const future = index > todayIndex
+			return {
+				label,
+				date: date.getDate(),
+				key: dateKey(date),
+				today: isToday,
+				future,
+				done: isToday ? state.value.checked : !future && state.value.week.includes(dateKey(date)),
+			}
+		})
 	})
 
-	const rankRows = computed(() =>
-		state.value.board.slice(0, 10).map((entry, index) => ({
+	const weekDone = computed(() => weekDays.value.filter((day) => day.done).length)
+	const weekMissed = computed(() => weekDays.value.filter((day) => !day.done && !day.future).length)
+
+	function tapWeekDay(day: { date: number; done: boolean; future: boolean }) {
+		if (day.future) {
+			uni.showToast({ title: '还没到这一天', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `${day.date} 日 · ${day.done ? '已签到' : '未签到'}`, icon: 'none' })
+	}
+
+	/** 今日签到榜原始顺序：按签到时间升序，早签的在前，名次才对得上「按签到时间排序」 */
+	const boardSorted = computed(() =>
+		state.value.board
+			// 已移出群聊的成员不再出现在今日签到榜，避免旧成员留在当前名次里
+			.filter((entry) => !groupMetaOf(convId.value).removed.includes(entry.userId))
+			.slice()
+			.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
+	)
+	/** 全员名次（含我）：榜单里别人跳过我的位置继续排，我的名次单独显示在置顶那行 */
+	const rankedAll = computed(() =>
+		boardSorted.value.map((entry, index) => ({
 			...entry,
 			rank: index + 1,
 			user: findUser(entry.userId),
 			isMe: entry.userId === 'me',
 		}))
 	)
+	/** 我签到后不再挤进榜单名次里，而是单独一条置顶，名字和「第 N 名」都看得见 */
+	const meRankRow = computed(() => rankedAll.value.find((row) => row.isMe) || null)
+	const rankRows = computed(() => rankedAll.value.filter((row) => !row.isMe).slice(0, 10))
+
+	/** 点榜单某一行，看这个人的签到小档案 */
+	const profile = ref<{
+		userId: string
+		rank: number
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		time: string
+		streak: number
+		checked: boolean
+	} | null>(null)
+
+	function openProfile(row: { userId: string; rank: number; time: string; streak: number; user: { name: string; avatarFrom: string; avatarTo: string } }) {
+		profile.value = {
+			userId: row.userId,
+			rank: row.rank,
+			name: row.user.name,
+			avatarFrom: row.userId === 'me' ? '#12B7F5' : row.user.avatarFrom,
+			avatarTo: row.userId === 'me' ? '#4776E6' : row.user.avatarTo,
+			time: row.time,
+			streak: row.streak,
+			checked: true,
+		}
+	}
+
+	/** 从名单面板点人：今天签过就复用榜单数据，没签就按断签展示 */
+	function openMemberProfile(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const board = state.value.board.filter((entry) => !groupMetaOf(convId.value).removed.includes(entry.userId))
+		const index = board.findIndex((entry) => entry.userId === member.id)
+		if (index >= 0) {
+			openProfile({ ...board[index], rank: index + 1, user: findUser(member.id) })
+			return
+		}
+		profile.value = {
+			userId: member.id,
+			rank: 0,
+			name: member.name,
+			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
+			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
+			time: '',
+			streak: 0,
+			checked: false,
+		}
+	}
+
+	/** 近 7 天：连续天数是从今天往回数的，今天必为已签 */
+	const profileDays = computed(() => {
+		const streak = profile.value?.streak || 0
+		const now = new Date()
+		return ['一', '二', '三', '四', '五', '六', '日'].map((_, index) => {
+			const back = 6 - index
+			const date = new Date(now)
+			date.setDate(now.getDate() - back)
+			return {
+				label: '日一二三四五六'[date.getDay()],
+				date: date.getDate(),
+				today: back === 0,
+				done: back < streak,
+			}
+		})
+	})
+
+	/** 今日已签人数同步扣除已移出且原本在签到榜里的成员 */
+	const todayCount = computed(() => groupCheckinTodayCount(convId.value))
+	/** 只差我一个没签：别人全签了，主卡和名单都该直说 */
+	const onlyMe = computed(() => checkinWaitsOnlyMe(convId.value))
+	/** 展示用的今日人数：只差你一个时其余全员必然已签，别让统计卡报一个比群人数还少了十几人的数 */
+	const membersBase = computed(() => conv.value?.members ?? 128)
+	const todayShown = computed(() =>
+		onlyMe.value ? Math.max(todayCount.value, Math.max(0, membersBase.value - 1)) : todayCount.value
+	)
 
 	function doCheckin() {
+		if (blocked()) return
 		if (state.value.checked) {
 			uni.showToast({ title: '今天已经签到过了', icon: 'none' })
 			return
@@ -51,28 +197,214 @@
 	}
 
 	function shareCheckin() {
-		sendGroupCard(convId.value, {
-			kind: 'checkin',
-			refId: convId.value,
-			title: `${conv.value?.name || '群聊'} · 今日打卡`,
-			sub: `连续 ${state.value.streak} 天 · 今日 ${state.value.todayCount} 人已签到`,
-			badge: '群签到',
+		if (blocked()) return
+		const again = !!state.value.sharedAt
+		if (!shareGroupCheckin(convId.value)) return
+		shareTipOpen.value = true
+		shareTipContent.value = again ? '已经再发一次，去群聊看看卡片吧' : '今日打卡卡片已发到群聊，去看看吗？'
+	}
+
+	/** 今日签到名单面板 */
+	const boardOpen = ref(false)
+	const boardTab = ref<'checked' | 'pending'>('checked')
+	const roster = computed(() => groupRosterOf(convId.value))
+	const checkedIds = computed(() => new Set(state.value.board.map((entry) => entry.userId)))
+	const checkedMembers = computed(() => roster.value.filter((user) => checkedIds.value.has(user.id)))
+	const pendingMembers = computed(() => {
+		const pending = roster.value.filter((user) => !checkedIds.value.has(user.id))
+		// roster 里没有「我」；我还没签时把自己摆在未签到名单最前面
+		const mePending = state.value.checked
+			? []
+			: [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
+		const assigneeId = state.value.assigneeId
+		if (!assigneeId) return [...mePending, ...pending]
+		// 负责人置顶，未签到名单里先看到他
+		return [
+			...mePending.filter((user) => user.id === assigneeId),
+			...pending.filter((user) => user.id === assigneeId),
+			...mePending.filter((user) => user.id !== assigneeId),
+			...pending.filter((user) => user.id !== assigneeId),
+		]
+	})
+
+	/** 今日签到的负责人 */
+	const assignOpen = ref(false)
+	const assignMembers = computed(() => [
+		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
+		...roster.value.map((user) => ({
+			id: user.id,
+			name: user.name,
+			avatarFrom: user.avatarFrom,
+			avatarTo: user.avatarTo,
+		})),
+	])
+	const checkinAssignee = computed(() => {
+		const id = state.value.assigneeId
+		if (!id) return ''
+		return id === 'me' ? '我' : findUserOrNull(id)?.name || ''
+	})
+	/** 这位负责人上次被催的时刻，与群信息卡同一个 remindMap */
+	const checkinNudgedAt = computed(() => {
+		const id = state.value.assigneeId
+		if (!id) return ''
+		return (state.value.remindMap || {})[id] || ''
+	})
+	const assignHistoryOf = computed(() => {
+		const log = state.value.assigneeLog || []
+		if (!log.length) return ''
+		const last = log[log.length - 1]
+		const who = last.userId
+			? last.userId === 'me'
+				? '我'
+				: findUserOrNull(last.userId)?.name || ''
+			: ''
+		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
+	})
+	/** 直接催当前负责人打卡 */
+	function nudgeAssignee() {
+		if (blocked()) return
+		const id = state.value.assigneeId
+		if (!id) return
+		if (id === 'me') {
+			uni.showToast({ title: '今天的签到在你自己手上', icon: 'none' })
+			return
+		}
+		const user = findUserOrNull(id)
+		if (!user) return
+		const out = remindOneMember(
+			convId.value,
+			id,
+			'今天的签到交给你盯了，记得催大家打卡',
+			'checkin:' + new Date().toDateString(),
+			'群签到',
+			{ kind: 'checkin' }
+		)
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('checkin', convId.value, id)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
+
+	function openAssign() {
+		if (blocked()) return
+		assignOpen.value = true
+	}
+	function clearAssignee() {
+		if (blocked()) return
+		const ok = clearGroupCheckinAssignee(convId.value)
+		assignOpen.value = false
+		uni.showToast({ title: ok ? '已取消指派' : '还没有指派', icon: 'none' })
+	}
+	function pickAssignee(member: { id: string; name: string }) {
+		if (blocked()) return
+		if (state.value.assigneeId === member.id) {
+			clearAssignee()
+			return
+		}
+		const ok = assignGroupCheckin(convId.value, member.id)
+		assignOpen.value = false
+		uni.showToast({
+			title: ok ? `已指派给 ${member.name}` : '已经指派给这位成员了',
+			icon: 'none',
 		})
-		uni.showModal({
-			title: '已发送到群聊',
-			content: '现在去群聊看看这张签到卡片吗？',
-			confirmText: '去看看',
-			cancelText: '留在本页',
-			success: (res) => {
-				if (res.confirm) setTimeout(() => goChatByConversation(convId.value), 220)
-			},
-		})
+	}
+	function assignState(member: { id: string; name: string }) {
+		if (state.value.assigneeId === member.id) return '已指派'
+		return checkedIds.value.has(member.id) ? '已签到' : '选择'
+	}
+	function assignDone(member: { id: string; name: string }) {
+		return state.value.assigneeId === member.id || checkedIds.value.has(member.id)
+	}
+	/** 未签到名单里给负责人打标 */
+	function memberSub(user: { id: string }) {
+		if (boardTab.value !== 'pending') return ''
+		return state.value.assigneeId === user.id ? '负责人' : ''
+	}
+
+	function openBoard() {
+		// 只差我一个没签时直接落「未签到」，别让用户再点一下
+		boardTab.value = onlyMe.value ? 'pending' : 'checked'
+		boardOpen.value = true
+	}
+
+	/** 只有「未完成/未投票/未上传/未签到」页的行才有催办按钮 */
+	function memberAction(user: { id: string }) {
+		if (boardTab.value !== 'pending' || user.id === 'me') return ''
+		const at = state.value.remindMap?.[user.id]
+		return at ? `已提醒 ${at}` : '提醒'
+	}
+
+	/** 已经被催过的行，标签置灰 */
+	function memberDone(user: { id: string }) {
+		return !(boardTab.value !== 'pending') && !!state.value.remindMap?.[user.id]
+	}
+
+
+	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
+	function footerLabel() {
+		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
+		void remindTick.value
+		if (onlyMe.value) return '就等你签了，别催别人'
+		const cooling = coolingRemindIds(convId.value, 'checkin', '')
+		// 名单里含我自己，但「提醒 N 人」只算别人
+		const rest = pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
+		if (!rest) return '这些人 10 分钟内都催过了'
+		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
+		return `在群里提醒 ${rest} 人`
+	}
+
+	const remindMeta = computed(() => remindSummary(state.value.remindMap))
+
+
+	function remindMember(user: { id: string; name: string }) {
+		if (blocked()) return
+		const out = remindOneMember(convId.value, user.id, '今天还没打卡，记得来群里签到。', 'checkin:' + new Date().toDateString(), '群签到', { kind: 'checkin' })
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('checkin', convId.value, user.id)
+		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
+	}
+
+	function remindPendingCheckin() {
+		if (blocked()) return
+		// 缺口的就我一个，底部按钮直接签到，不去 @ 一张已经全签的名单
+		if (onlyMe.value) {
+			boardOpen.value = false
+			doCheckin()
+			return
+		}
+		const count = remindCheckinMembers(convId.value)
+		if (!count) {
+			uni.showToast({ title: pendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未签到成员', icon: 'none' })
+			return
+		}
+		boardOpen.value = false
+		uni.showToast({ title: `已在群里 @${count} 位未签到成员`, icon: 'none' })
+	}
+
+	function goShareChat() {
+		shareTipOpen.value = false
+		setTimeout(() => goChatByConversation(convId.value), 180)
 	}
 </script>
 
 <template>
 	<view class="qq-page checkin-page">
 		<qq-navbar title="群签到" bg="#F7F8FA" />
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<!-- 签到主卡 -->
 		<view class="checkin-hero">
@@ -92,23 +424,29 @@
 				<view class="checkin-main__right">
 					<view
 						class="checkin-btn"
-						:class="{ 'checkin-btn--checked': state.checked }"
+						:class="{ 'checkin-btn--checked': state.checked, 'is-ro': readOnly }"
 						@tap="doCheckin"
 					>
 						<tn-icon :name="state.checked ? 'check' : 'success-circle'" size="16px" color="#4776E6" />
 						<text class="checkin-btn__text">{{ state.checked ? '今日已签到' : '立即签到' }}</text>
 					</view>
-					<text class="checkin-main__tip">
-						{{ state.checked ? '明天再来，保持连续签到' : '签到 +1 天，解锁群勋章' }}
+					<text class="checkin-main__tip" :class="{ 'checkin-main__tip--act': !state.checked && onlyMe }">
+						{{
+							state.checked
+								? '明天再来，保持连续签到'
+								: onlyMe
+									? '今天就差你一个，签一下收尾'
+									: '签到 +1 天，解锁群勋章'
+						}}
 					</text>
 					<text v-if="state.checked" class="checkin-main__time">签到于 {{ state.time }}</text>
 				</view>
 			</view>
 
 			<view class="checkin-stats">
-				<view class="checkin-stat">
-					<text class="checkin-stat__num">{{ state.todayCount }}</text>
-					<text class="checkin-stat__label">今日已签</text>
+				<view class="checkin-stat" @tap="openBoard">
+					<text class="checkin-stat__num">{{ todayShown }}</text>
+					<text class="checkin-stat__label">今日已签 ›</text>
 				</view>
 				<view class="checkin-stat__line" />
 				<view class="checkin-stat">
@@ -125,25 +463,115 @@
 
 		<view class="checkin-share" @tap="shareCheckin">
 			<tn-icon name="share-triangle" size="13px" color="#12B7F5" />
-			<text>分享今日打卡到群聊</text>
+			<text>{{ state.sharedAt ? `再发一次 · ${state.sharedAt}` : '分享今日打卡到群聊' }}</text>
 		</view>
+
+		<!-- 今日签到名单 -->
+		<qq-roster-sheet
+			:visible="boardOpen"
+			:title="'今日签到'"
+			:subtitle="
+				onlyMe
+					? '别人都签了，就等你'
+					: `已签到 ${todayShown} 人 · 未签到 ${Math.max(0, membersBase - todayShown)} 人`
+			"
+			:tabs="[
+				{ key: 'checked', label: `已签到 ${todayShown}` },
+				{ key: 'pending', label: onlyMe ? '未签到 1' : '未签到' },
+			]"
+			:active-tab="boardTab"
+			:members="boardTab === 'checked' ? checkedMembers : pendingMembers"
+			:state-text="boardTab === 'checked' ? '已签到' : '未签到'"
+			:note="
+				boardTab === 'checked' && todayShown > checkedMembers.length
+					? `列表仅展示有资料的成员，其余 ${todayShown - checkedMembers.length} 人按模拟计数`
+					: ''
+			"
+			:empty-text="boardTab === 'checked' ? '今天还没有人签到' : '所有成员都已签到'"
+			:footer-text="footerLabel()"
+			:action-of="memberAction"
+			:action-done-of="memberDone"
+			:sub-of="memberSub"
+			:meta-text="remindMeta"
+			accent="#FF7A45"
+			@tab-change="boardTab = $event"
+			@close="boardOpen = false"
+			@footer="remindPendingCheckin"
+			@member-action="remindMember"
+			@row-tap="openMemberProfile"
+		>
+			<template #header>
+				<view class="checkin-part__assign-row">
+					<view class="checkin-part__assign" @tap="openAssign">
+						<tn-icon name="user" size="12px" color="#FF7A45" />
+						<text class="checkin-part__assign-text">
+							{{
+								checkinAssignee
+									? `${checkinAssignee === '我' ? '我负责' : `指派给 ${checkinAssignee}`}${
+											checkedIds.has(state.assigneeId || '') ? ' · 已签到' : ''
+										}`
+									: '指派给成员'
+							}}
+						</text>
+						<tn-icon name="right" size="10px" color="#FF7A45" />
+					</view>
+					<text v-if="checkinNudgedAt" class="checkin-part__nudged">上次 {{ checkinNudgedAt }}</text>
+					<view
+						v-if="checkinAssignee && state.assigneeId !== 'me' && !checkedIds.has(state.assigneeId || '')"
+						class="checkin-part__nudge"
+						@tap.stop="nudgeAssignee"
+					>
+						<text class="checkin-part__nudge-text">催他</text>
+					</view>
+				</view>
+			</template>
+		</qq-roster-sheet>
+
+		<qq-roster-sheet
+			:visible="assignOpen"
+			title="指派给谁"
+			subtitle="指派后会在群里留一条系统消息，催办时也会先 @ 他"
+			:tabs="[]"
+			active-tab=""
+			:members="assignMembers"
+			state-text="选择"
+			:action-of="assignState"
+			:action-done-of="assignDone"
+			:sub-of="() => ''"
+			:note="
+				checkinAssignee
+					? `当前指派给 ${checkinAssignee} · 再点一次可取消｜${assignHistoryOf}`
+					: `还没指派，点一位成员即可指派${assignHistoryOf ? '｜' + assignHistoryOf : ''}`
+			"
+			accent="#FF7A45"
+			@row-tap="pickAssignee"
+			@member-action="pickAssignee"
+			@close="assignOpen = false"
+		/>
 
 		<!-- 本周 -->
 		<view class="checkin-card">
 			<view class="checkin-card__head">
 				<text class="checkin-card__title">本周签到</text>
-				<text class="checkin-card__sub">坚持每天来群里打个卡</text>
+				<text class="checkin-card__sub">本周已签 {{ weekDone }} 天 · 缺签 {{ weekMissed }} 天</text>
 			</view>
 			<view class="week-row">
-				<view v-for="day in weekDays" :key="day.label" class="week-day">
+				<view
+					v-for="day in weekDays"
+					:key="day.key"
+					class="week-day"
+					:class="{ 'week-day--future': day.future }"
+					@tap="tapWeekDay(day)"
+				>
 					<view
 						class="week-day__dot"
 						:class="{ 'week-day__dot--done': day.done, 'week-day__dot--today': day.today }"
 					>
 						<tn-icon v-if="day.done" name="check" size="12px" color="#FFFFFF" />
-						<text v-else class="week-day__dot-text">{{ day.today ? '今' : '' }}</text>
+						<text v-else class="week-day__dot-text">{{ day.date }}</text>
 					</view>
 					<text class="week-day__label" :class="{ 'week-day__label--today': day.today }">周{{ day.label }}</text>
+					<text v-if="day.today" class="week-day__now">今天</text>
 				</view>
 			</view>
 		</view>
@@ -155,11 +583,24 @@
 				<text class="checkin-card__sub">按签到时间排序</text>
 			</view>
 			<view class="rank-list">
+				<view v-if="meRankRow" class="rank-row rank-row--me" @tap="openProfile(meRankRow)">
+					<view class="rank-no rank-no--me"><text>我</text></view>
+					<qq-avatar name="我" from="#12B7F5" to="#4776E6" :size="30" />
+					<view class="rank-main">
+						<text class="rank-name">
+							我
+							<text class="rank-me">刚签</text>
+						</text>
+						<text class="rank-sub">连续签到 {{ meRankRow.streak }} 天 · 今日第 {{ meRankRow.rank }} 名</text>
+					</view>
+					<text class="rank-time">{{ meRankRow.time }}</text>
+					<text class="rank-go">›</text>
+				</view>
 				<view
 					v-for="row in rankRows"
 					:key="row.userId + row.rank"
 					class="rank-row"
-					:class="{ 'rank-row--me': row.isMe }"
+					@tap="openProfile(row)"
 				>
 					<view class="rank-no" :class="'rank-no--' + row.rank">
 						<text>{{ row.rank }}</text>
@@ -178,12 +619,41 @@
 						<text class="rank-sub">连续签到 {{ row.streak }} 天</text>
 					</view>
 					<text class="rank-time">{{ row.time }}</text>
+					<text class="rank-go">›</text>
 				</view>
 			</view>
 			<text v-if="!state.checked" class="rank-tip">签到后你会出现在榜单里</text>
 		</view>
 
 		<text class="checkin-footer">群签到为本地演示数据 · 每天可签到一次</text>
+		<qq-member-sheet
+			v-if="profile"
+			:visible="!!profile"
+			:name="profile.name"
+			:avatar-from="profile.avatarFrom"
+			:avatar-to="profile.avatarTo"
+			:subtitle="profile.checked ? `今日第 ${profile.rank} 名 · ${profile.time} 签到` : '今天还没签到，连签已断'"
+			note="连续天数取自今日签到榜，历史格子按连续天数倒推"
+			@close="profile = null"
+		>
+			<template #body>
+				<view class="profile-streak">
+					<text class="profile-streak__num" :class="{ 'profile-streak__num--off': !profile.checked }">{{ profile.streak }}</text>
+					<text class="profile-streak__unit">{{ profile.checked ? '天连续签到' : '天（今天未签，已归零）' }}</text>
+				</view>
+				<text class="profile-label">最近 7 天</text>
+				<view class="profile-week">
+					<view v-for="day in profileDays" :key="day.date" class="profile-day">
+						<text class="profile-day__label">{{ day.label }}</text>
+						<view class="profile-day__dot" :class="{ 'profile-day__dot--done': day.done, 'profile-day__dot--today': day.today }">
+							<text class="profile-day__num" :class="{ 'profile-day__num--done': day.done }">{{ day.date }}</text>
+						</view>
+					</view>
+				</view>
+			</template>
+		</qq-member-sheet>
+
+		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>
 
@@ -332,6 +802,11 @@
 		color: rgba(255, 255, 255, 0.8);
 	}
 
+	.checkin-main__tip--act {
+		color: #ffd9a0;
+		font-weight: 600;
+	}
+
 	.checkin-main__time {
 		display: block;
 		margin-top: 3px;
@@ -372,6 +847,52 @@
 		width: 1px;
 		height: 22px;
 		background-color: rgba(255, 255, 255, 0.18);
+	}
+
+	.checkin-part__assign-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 2px;
+	}
+
+	.checkin-part__nudged {
+		font-size: 10px;
+		line-height: 15px;
+		color: var(--qq-text-3);
+	}
+
+	.checkin-part__nudge {
+		display: flex;
+		align-items: center;
+		height: 15px;
+		padding: 0 7px;
+		border-radius: 8px;
+		background-color: rgba(255, 122, 69, 0.12);
+	}
+
+	.checkin-part__nudge-text {
+		font-size: 10px;
+		line-height: 15px;
+		color: #ff7a45;
+	}
+
+	.checkin-part__assign {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		height: 24px;
+		padding: 0 8px;
+		margin-bottom: 2px;
+		border-radius: 12px;
+		background-color: rgba(255, 122, 69, 0.12);
+	}
+
+	.checkin-part__assign-text {
+		font-size: 11px;
+		line-height: 24px;
+		color: #ff7a45;
+		white-space: nowrap;
 	}
 
 	.checkin-share {
@@ -460,9 +981,119 @@
 		color: var(--qq-text-3);
 	}
 
+	.week-day__now {
+		display: block;
+		margin-top: 2px;
+		font-size: 8.5px;
+		color: #ff7a45;
+	}
+
+	.week-day--future .week-day__dot-text,
+	.week-day--future .week-day__label {
+		opacity: 0.4;
+	}
+
 	.week-day__label--today {
 		font-weight: 600;
 		color: #ff9f1c;
+	}
+
+	.rank-go {
+		margin-left: 6px;
+		font-size: 14px;
+		color: var(--qq-text-3);
+	}
+
+
+
+
+
+
+
+
+	.profile-streak {
+		display: flex;
+		align-items: baseline;
+		margin: 16px 0 4px;
+	}
+
+	.profile-streak__num {
+		font-size: 26px;
+		font-weight: 700;
+		line-height: 1;
+		color: #ff9f1c;
+	}
+
+	.profile-streak__num--off {
+		color: var(--qq-text-3);
+	}
+
+	.profile-streak__unit {
+		margin-left: 5px;
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.profile-label {
+		display: block;
+		margin-top: 12px;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-week {
+		display: flex;
+		justify-content: space-between;
+		margin-top: 8px;
+	}
+
+	.profile-day {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		width: 34px;
+	}
+
+	.profile-day__label {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-day__dot {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		margin-top: 5px;
+		border-radius: 50%;
+		background-color: var(--qq-card-2);
+	}
+
+	.profile-day__dot--done {
+		background-color: rgba(255, 159, 28, 0.16);
+	}
+
+	.profile-day__dot--today {
+		box-shadow: 0 0 0 1px rgba(255, 159, 28, 0.6);
+	}
+
+	.profile-day__num {
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.profile-day__num--done {
+		font-weight: 600;
+		color: #ff9f1c;
+	}
+
+	.profile-note {
+		display: block;
+		margin-top: 14px;
+		font-size: 10px;
+		line-height: 1.4;
+		color: var(--qq-text-3);
 	}
 
 	.rank-list {
@@ -480,14 +1111,16 @@
 		border-bottom: none;
 	}
 
+	/* 我这条单独置顶：橙底表示「我的收尾」，不再借用蓝色底 */
 	.rank-row--me {
 		margin: 0 -6px;
 		padding-left: 6px;
 		padding-right: 6px;
 		border-radius: 9px;
 		border-bottom-color: transparent;
-		background-color: var(--qq-blue-light);
+		background-color: rgba(255, 143, 26, 0.1);
 	}
+
 
 	.rank-no {
 		display: flex;
@@ -519,6 +1152,13 @@
 		color: #6a4527;
 	}
 
+	/* 「我」那枚名次位：橙底橙字，和榜首金银铜三档区分开 */
+	.rank-no--me {
+		background-color: rgba(255, 143, 26, 0.16);
+		font-size: 9px;
+		color: #ff8f1a;
+	}
+
 	.rank-main {
 		flex: 1;
 		min-width: 0;
@@ -535,10 +1175,10 @@
 		margin-left: 4px;
 		padding: 0 3px;
 		border-radius: 3px;
-		background-color: rgba(18, 183, 245, 0.14);
+		background-color: rgba(255, 143, 26, 0.14);
 		font-size: 8.5px;
 		font-weight: 600;
-		color: #12b7f5;
+		color: #ff8f1a;
 	}
 
 	.rank-sub {
@@ -561,6 +1201,7 @@
 		font-size: 9.5px;
 		color: var(--qq-text-4);
 	}
+
 
 	.checkin-footer {
 		display: block;

@@ -70,6 +70,17 @@ html.qq-dark .chat-clean__action {
 	color: #ffb454 !important;
 }
 
+/* 聊天照片卡来源行的多选徽标，深色下保持可读的选中绿 */
+html.qq-dark .gc-relocation__readonly--multi {
+	background-color: rgba(255, 255, 255, 0.08);
+	color: var(--qq-text-3);
+}
+
+html.qq-dark .gc-relocation__readonly--selected {
+	background-color: rgba(50, 196, 141, 0.2);
+	color: #7fe0b4;
+}
+
 /* 导航栏 / 底栏使用组件内联背景，深色下强制覆盖；渐变头图上的透明导航保持透明 */
 html.qq-dark .qq-navbar:not([style*="transparent"]) {
 	background-color: var(--qq-card) !important;
@@ -131,7 +142,8 @@ html.qq-dark .uni-actionsheet__cancel {
 	background-color: var(--qq-bg);
 	overflow-x: hidden;
 	box-shadow: 0 0 28px rgba(20, 30, 40, 0.1);
-	animation: qq-page-enter 0.22s ease-out both;
+	/* 不用 both：真机上后台标签页会把动画停在第一帧，整页就一直是透明的 */
+	animation: qq-page-enter 0.22s ease-out;
 }
 
 @keyframes qq-page-enter {
@@ -140,6 +152,47 @@ html.qq-dark .uni-actionsheet__cancel {
 	}
 	to {
 		opacity: 1;
+	}
+}
+
+/* 底部弹层：遮罩淡入 + 面板上滑，v-if 打开时自动播一次 */
+.roster-mask,
+.member-mask {
+	animation: qq-mask-in 0.18s ease-out;
+}
+
+.roster-sheet,
+.member-sheet {
+	animation: qq-sheet-up 0.24s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@keyframes qq-mask-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes qq-sheet-up {
+	from {
+		transform: translateY(24px);
+		opacity: 0.6;
+	}
+	to {
+		transform: translateY(0);
+		opacity: 1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.qq-page,
+	.roster-mask,
+	.member-mask,
+	.roster-sheet,
+	.member-sheet {
+		animation: none;
 	}
 }
 
@@ -358,6 +411,43 @@ html.qq-dark .chat-bg--peach {
 		linear-gradient(160deg, #201514 0%, #1b1313 48%, #21161c 100%);
 }
 
+
+/* 已退出群的只读提示条：群活动各页共用 */
+.qq-ro-bar {
+	margin: 8px 12px 0;
+	padding: 8px 12px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	border-radius: 10px;
+	background: #fff6e6;
+	color: #a4701d;
+	font-size: 12px;
+	line-height: 17px;
+}
+
+.qq-ro-bar::before {
+	content: '';
+	flex: 0 0 6px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: #e0a03a;
+}
+
+html.qq-dark .qq-ro-bar {
+	background: rgba(224, 160, 58, 0.14);
+	color: #ddb375;
+}
+
+/* 只读态下不可用的主按钮：整体压暗，点击仍会提示原因 */
+.is-ro {
+	opacity: 0.38;
+}
+
+html.qq-dark .qq-ro-bar::before {
+	background: #b8853a;
+}
 
 /* 隐藏 H5 端滚动条，保留滚动能力 */
 ::-webkit-scrollbar {

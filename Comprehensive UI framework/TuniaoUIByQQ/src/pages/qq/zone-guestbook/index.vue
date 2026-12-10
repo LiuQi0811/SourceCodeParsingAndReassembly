@@ -3,22 +3,35 @@
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		addGuestbookEntry,
+		canViewUserSpace,
 		deleteGuestbookEntry,
 		findUser,
+		findUserOrNull,
 		guestbookOf,
 		qqStore,
 		todayGuestbookCount,
 	} from '@/qq/store'
-	import { goChatWithUser, goUserDetail } from '@/qq/router'
+	import { goChatWithUser, goMissingUser, goUserDetail } from '@/qq/router'
 	import type { QQGuestbookEntry, QQUser } from '@/qq/types'
 
 	const userId = ref('me')
 	const user = ref<QQUser>(qqStore.user)
 	const draft = ref('')
+	const confirmTarget = ref<QQGuestbookEntry | null>(null)
+	const confirmName = ref('')
 
 	onLoad((options: any) => {
 		userId.value = options?.id || 'me'
-		user.value = findUser(userId.value)
+		const owner = findUserOrNull(userId.value)
+		if (!owner) {
+			goMissingUser()
+			return
+		}
+		if (!canViewUserSpace(owner.id)) {
+			goMissingUser('该好友空间不可见')
+			return
+		}
+		user.value = owner
 	})
 
 	const isSelf = computed(() => userId.value === 'me')
@@ -67,17 +80,22 @@
 
 	function onDelete(entry: QQGuestbookEntry) {
 		const name = entry.userId === 'me' ? '我' : findUser(entry.userId).name
-		uni.showModal({
-			title: '删除留言',
-			content: `确定删除「${name}」的这条留言吗？`,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm) return
-				if (deleteGuestbookEntry(userId.value, entry.id)) {
-					uni.showToast({ title: '已删除', icon: 'none' })
-				}
-			},
-		})
+		confirmTarget.value = entry
+		confirmName.value = name
+	}
+
+	function closeConfirm() {
+		confirmTarget.value = null
+		confirmName.value = ''
+	}
+
+	function doDeleteEntry() {
+		const entry = confirmTarget.value
+		if (!entry) return
+		closeConfirm()
+		if (deleteGuestbookEntry(userId.value, entry.id)) {
+			uni.showToast({ title: '已删除', icon: 'none' })
+		}
 	}
 
 	function openAuthor(entry: QQGuestbookEntry) {
@@ -211,6 +229,22 @@
 
 		<view class="guestbook-footer">
 			留言板为本地演示，留言会保存在当前浏览器；仅支持文字，最多 80 字
+		</view>
+
+		<!-- 删除留言确认：页面内面板，避免系统弹窗遮住留言列表 -->
+		<view v-if="confirmTarget" class="gb-confirm-mask" @tap="closeConfirm">
+			<view class="gb-confirm" @tap.stop>
+				<text class="gb-confirm__title">删除留言</text>
+				<text class="gb-confirm__sub">确定删除「{{ confirmName }}」的这条留言吗？</text>
+				<view class="gb-confirm__btns">
+					<view class="gb-confirm__btn" @tap="closeConfirm">
+						<text class="gb-confirm__btn-text">取消</text>
+					</view>
+					<view class="gb-confirm__btn gb-confirm__btn--danger" @tap="doDeleteEntry">
+						<text class="gb-confirm__btn-text gb-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
+			</view>
 		</view>
 	</view>
 </template>
@@ -479,5 +513,77 @@
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
+	}
+
+	.gb-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.gb-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.gb-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.gb-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.gb-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.gb-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.gb-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.gb-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.gb-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>

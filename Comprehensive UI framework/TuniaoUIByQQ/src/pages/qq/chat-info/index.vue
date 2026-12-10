@@ -7,17 +7,12 @@
 		findUser,
 		getMessages,
 		isBlocked,
-		qqStore,
 		removeConversation,
+		sharedGroupsOf,
 		toggleBlockedUser,
 	} from '@/qq/store'
-	import {
-		TAB_PATHS,
-		goBack,
-		goChatHistory,
-		goGroupInfo,
-		goUserDetail,
-	} from '@/qq/router'
+	import { TAB_PATHS, goChatHistory, goGroupInfo, goUserDetail, isSingleConversation } from '@/qq/router'
+	import { useConversationGuard } from '@/qq/conversation-guard'
 	import type { QQConversation, QQUser } from '@/qq/types'
 
 	const convId = ref('')
@@ -27,23 +22,38 @@
 	const messageCount = computed(() => (conv.value ? getMessages(conv.value.id).length : 0))
 	const blocked = computed(() => (conv.value ? isBlocked(conv.value.targetId) : false))
 
-	/** 演示共同群聊：产品设计组包含全部联系人，前端小分队额外包含几位核心成员 */
-	const commonGroups = computed(() => {
-		const userId = conv.value?.targetId || ''
-		const frontendMembers = ['u_linjiahe', 'u_suwan', 'u_chenyu', 'u_xujiashu', 'u_zhengyinuo', 'u_yansiyuan']
-		return qqStore.conversations.filter((item) => {
-			if (item.type !== 'group') return false
-			if (item.id === 'c3') return true
-			return item.id === 'c5' && frontendMembers.includes(userId)
-		})
+	const commonGroups = computed(() => sharedGroupsOf(conv.value?.targetId || ''))
+
+	const confirmOpen = ref(false)
+	const confirmTitle = ref('')
+	const confirmContent = ref('')
+	const confirmText = ref('')
+	const pendingConfirm = ref<'clear' | 'delete' | 'block' | ''>('')
+	const reportOpen = ref(false)
+
+	function openConfirm(type: 'clear' | 'delete' | 'block', title: string, content: string, text: string) {
+		pendingConfirm.value = type
+		confirmTitle.value = title
+		confirmContent.value = content
+		confirmText.value = text
+		confirmOpen.value = true
+	}
+
+	function closeConfirm() {
+		confirmOpen.value = false
+		pendingConfirm.value = ''
+	}
+
+	const ensureConversation = useConversationGuard(() => convId.value, {
+		// 聊天信息页只接受单聊，群聊链接一律按不存在处理
+		isValid: (id) => isSingleConversation(id),
+		loadTitle: '聊天信息不存在',
+		showTitle: '会话已删除',
 	})
 
 	onLoad((options: any) => {
 		convId.value = options?.id || ''
-		if (!conv.value || conv.value.type !== 'single') {
-			uni.showToast({ title: '聊天信息不存在', icon: 'none' })
-			setTimeout(() => goBack(), 500)
-		}
+		ensureConversation()
 	})
 
 	function onProfile() {
@@ -68,36 +78,42 @@
 		}
 		const name = conv.value.name
 		const count = messageCount.value
-		uni.showModal({
-			title: '清空聊天记录',
-			content: `将删除与「${name}」的 ${count} 条聊天记录，且无法恢复。`,
-			confirmText: '清空',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm) return
-				clearConversationMessages(convId.value)
-				uni.showToast({ title: '聊天记录已清空', icon: 'none' })
-			},
-		})
+		openConfirm(
+			'clear',
+			'清空聊天记录',
+			`将删除与「${name}」的 ${count} 条聊天记录，且无法恢复。`,
+			'清空',
+		)
 	}
 
 	function onDeleteConversation() {
 		if (!conv.value) return
 		const name = conv.value.name
-		uni.showModal({
-			title: '删除会话',
-			content: `删除后「${name}」会从消息列表移除，聊天记录仍保留在本地演示数据中。`,
-			confirmText: '删除',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm) return
-				removeConversation(convId.value)
-				uni.showToast({ title: '会话已删除', icon: 'none' })
-				setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), 600)
-			},
-		})
+		openConfirm(
+			'delete',
+			'删除会话',
+			`删除后「${name}」会从消息列表移除，聊天记录仍保留在本地演示数据中。`,
+			'删除',
+		)
+	}
+
+	function doConfirm() {
+		const type = pendingConfirm.value
+		if (!type || !conv.value) return
+		closeConfirm()
+		if (type === 'clear') {
+			clearConversationMessages(convId.value)
+			uni.showToast({ title: '聊天记录已清空', icon: 'none' })
+			return
+		}
+		if (type === 'delete') {
+			removeConversation(convId.value)
+			uni.showToast({ title: '会话已删除', icon: 'none' })
+			setTimeout(() => uni.reLaunch({ url: TAB_PATHS.message }), 600)
+			return
+		}
+		toggleBlockedUser(conv.value.targetId)
+		uni.showToast({ title: '已加入黑名单', icon: 'none' })
 	}
 
 	function onBlock() {
@@ -108,28 +124,27 @@
 			uni.showToast({ title: '已移出黑名单', icon: 'none' })
 			return
 		}
-		uni.showModal({
-			title: '加入黑名单',
-			content: `加入后你将不再收到「${name}」的消息，也不会看到对方的空间动态。`,
-			confirmText: '加入',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm || !conv.value) return
-				toggleBlockedUser(conv.value.targetId)
-				uni.showToast({ title: '已加入黑名单', icon: 'none' })
-			},
-		})
+		openConfirm(
+			'block',
+			'加入黑名单',
+			`加入后你将不再收到「${name}」的消息，也不会看到对方的空间动态。`,
+			'加入',
+		)
 	}
 
 	function onReport() {
-		const items = ['骚扰信息', '诈骗 / 广告', '侵权内容', '其他问题']
-		uni.showActionSheet({
-			itemList: items,
-			success: (res) => {
-				uni.showToast({ title: `已提交投诉：${items[res.tapIndex]}`, icon: 'none' })
-			},
-		})
+		reportOpen.value = true
+	}
+
+	function onReportSelect(key: string) {
+		reportOpen.value = false
+		const labels: Record<string, string> = {
+			harass: '骚扰信息',
+			fraud: '诈骗 / 广告',
+			infringe: '侵权内容',
+			other: '其他问题',
+		}
+		uni.showToast({ title: `已提交投诉：${labels[key] || '其他问题'}`, icon: 'none' })
 	}
 </script>
 
@@ -295,6 +310,36 @@
 		<view class="ci-delete" @tap="onDeleteConversation">删除会话</view>
 
 		<view class="ci-footer">聊天信息只保存在当前浏览器的本地演示快照</view>
+
+		<qq-action-menu
+			:visible="reportOpen"
+			title="投诉该聊天"
+			description="选择最接近的问题类型，演示环境会直接提交"
+			:items="[
+				{ key: 'harass', label: '骚扰信息', sub: '频繁发送无关内容或恶意打扰' },
+				{ key: 'fraud', label: '诈骗 / 广告', sub: '诱导转账、虚假活动或批量广告' },
+				{ key: 'infringe', label: '侵权内容', sub: '冒用身份、搬运作品或泄露隐私' },
+				{ key: 'other', label: '其他问题', sub: '以上类型都不完全匹配' },
+			]"
+			@close="reportOpen = false"
+			@select="onReportSelect"
+		/>
+
+		<!-- 清空 / 删除 / 拉黑确认：页面内面板，避免系统弹窗在跳转后残留 -->
+		<view v-if="confirmOpen" class="ci-confirm-mask" @tap="closeConfirm">
+			<view class="ci-confirm" @tap.stop>
+				<text class="ci-confirm__title">{{ confirmTitle }}</text>
+				<text class="ci-confirm__sub">{{ confirmContent }}</text>
+				<view class="ci-confirm__btns">
+					<view class="ci-confirm__btn" @tap="closeConfirm">
+						<text class="ci-confirm__btn-text">取消</text>
+					</view>
+					<view class="ci-confirm__btn ci-confirm__btn--danger" @tap="doConfirm">
+						<text class="ci-confirm__btn-text ci-confirm__btn-text--danger">{{ confirmText }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
 	</view>
 </template>
 
@@ -594,5 +639,74 @@
 		text-align: center;
 		font-size: 10px;
 		color: var(--qq-text-3);
+	}
+
+	.ci-confirm-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0 24px;
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.ci-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.ci-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.ci-confirm__sub {
+		margin-top: 10px;
+		font-size: 13px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.ci-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.ci-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.ci-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.ci-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.ci-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>

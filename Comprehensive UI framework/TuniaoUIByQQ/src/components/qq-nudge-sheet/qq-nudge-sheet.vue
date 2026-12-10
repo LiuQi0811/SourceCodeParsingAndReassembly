@@ -1,0 +1,155 @@
+<script lang="ts" setup>
+	/** 催办明细：谁被催过、几点催的，「我负责的事」和群信息页共用这一张面板 */
+	interface NudgeEntry {
+		id: string
+		name: string
+		at: string
+	}
+
+	const props = defineProps<{
+		/** 副标题，一般是「待办 · 事项名」 */
+		sub: string
+		entries: NudgeEntry[]
+		/** 给了就出底部按钮：还没催完时报「还有 N 人没催」，催完置灰 */
+		actText?: string
+		actDone?: boolean
+		/** 按钮跟行的压力档走：超时红、今天橙 */
+		late?: boolean
+	}>()
+
+	const emit = defineEmits<{
+		(e: 'close'): void
+		(e: 'act'): void
+	}>()
+</script>
+
+<template>
+	<view class="nudge-mask" @tap="emit('close')">
+		<view class="nudge-sheet" @tap.stop>
+			<view class="nudge-sheet__head">
+				<text class="nudge-sheet__title">已催 {{ props.entries.length }} 人</text>
+				<text class="nudge-sheet__sub">{{ props.sub }}</text>
+			</view>
+			<scroll-view scroll-y class="nudge-sheet__body">
+				<view v-for="entry in props.entries" :key="entry.id" class="nudge-sheet__row">
+					<text class="nudge-sheet__name">{{ entry.name }}</text>
+					<text class="nudge-sheet__at">{{ entry.at }}</text>
+				</view>
+			</scroll-view>
+			<view
+				v-if="props.actText"
+				class="nudge-sheet__act"
+				:class="{ 'nudge-sheet__act--late': props.late, 'nudge-sheet__act--done': props.actDone }"
+				@tap="emit('act')"
+			>
+				<text class="nudge-sheet__act-text">{{ props.actText }}</text>
+			</view>
+			<text class="nudge-sheet__tip">10 分钟内不会重复 @ 同一个人</text>
+		</view>
+	</view>
+</template>
+
+<style lang="scss" scoped>
+	.nudge-mask {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		background-color: rgba(0, 0, 0, 0.4);
+	}
+
+	.nudge-sheet {
+		width: 430px;
+		max-width: 100%;
+		max-height: 60vh;
+		padding: 14px 14px 8px;
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.nudge-sheet__head {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		padding-bottom: 8px;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.nudge-sheet__title {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.nudge-sheet__sub {
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.nudge-sheet__body {
+		max-height: 38vh;
+	}
+
+	.nudge-sheet__row {
+		display: flex;
+		align-items: center;
+		height: 38px;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.nudge-sheet__name {
+		font-size: 12.5px;
+		color: var(--qq-text);
+	}
+
+	.nudge-sheet__at {
+		margin-left: auto;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.nudge-sheet__act {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 36px;
+		margin-top: 10px;
+		border-radius: 18px;
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.nudge-sheet__act--late {
+		background-color: rgba(250, 81, 81, 0.14);
+	}
+
+	.nudge-sheet__act-text {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: #ff8d1a;
+	}
+
+	.nudge-sheet__act--late .nudge-sheet__act-text {
+		color: #fa5151;
+	}
+
+	.nudge-sheet__act--done {
+		background-color: var(--qq-card-2);
+	}
+
+	.nudge-sheet__act--done .nudge-sheet__act-text {
+		color: var(--qq-text-3);
+	}
+
+	.nudge-sheet__tip {
+		display: block;
+		padding: 8px 0 4px;
+		text-align: center;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+</style>

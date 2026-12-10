@@ -5,12 +5,19 @@
 		appendMessage,
 		clearDeletedChatCards,
 		conversationDraftOf,
+		deletedChatCardCount,
 		conversationMentionMessages,
 		findConversation,
 		findUser,
 		forwardMessages,
+		forwardMergedMessages,
 		getMessages,
+		groupAlbumsOf,
+		albumAllUploaded,
+		todoAllDone,
 		groupMetaOf,
+		groupTodosOf,
+		groupVotesOf,
 		groupCardLabel,
 		markConversationRead,
 		nowTime,
@@ -19,7 +26,9 @@
 		receiveText,
 		removeMessage,
 		removeMessages,
+		revokeMessage,
 		sendRedPacket,
+		rejoinGroup,
 		sendText,
 		sendTransfer,
 		sendLocationMessage,
@@ -28,16 +37,19 @@
 		setConversationDraft,
 		sortedConversations,
 		takeChatFocus,
+		unhideConversation,
 		zoneAlbumById,
 		zoneAlbumCover,
 		zoneAlbumPhotoByUrl,
 	} from '@/qq/store'
+	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
 	import {
 		goBack,
 		goCall,
 		goChannelDetail,
 		goChatHistory,
 		goChatInfo,
+		goGroupAlbum,
 		goGroupCheckin,
 		goGroupInfo,
 		goGroupTodo,
@@ -48,13 +60,34 @@
 		goUserDetail,
 		goZoneAlbum,
 	} from '@/qq/router'
-	import type { QQConversation, QQGroupCard, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
+	import { useConversationGuard } from '@/qq/conversation-guard'
+	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
+	import type { QQConversation, QQGroupCard, QQMergeItem, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
 	const convId = ref('')
 	const conv = ref<QQConversation | undefined>()
 	const groupMuted = computed(() =>
 		conv.value?.type === 'group' ? groupMetaOf(conv.value.id).allMuted : false
 	)
+	/** 已退出该群：保留历史消息，输入与互动关闭 */
+	const leftGroup = computed(() => !!conv.value?.left)
+	const { armed: rejoinArmed, tap: rejoinTap } = useRejoinConfirm(() => conv.value?.id || '')
+
+	function doRejoin() {
+		const id = conv.value?.id
+		if (!id) return
+		if (!rejoinTap()) return
+		conv.value = findConversation(id)
+		messages.value = getMessages(id)
+		uni.showToast({ title: '已重新加入群聊', icon: 'none' })
+		scrollToBottom()
+	}
+
+	function blockedByLeft() {
+		if (!leftGroup.value) return false
+		uni.showToast({ title: '你已退出该群聊，不能发言', icon: 'none' })
+		return true
+	}
 	const draft = ref('')
 	const emojiOpen = ref(false)
 	const moreOpen = ref(false)
@@ -87,10 +120,68 @@
 	const deleteConfirmOpen = ref(false)
 	const forwardOpen = ref(false)
 	const selectedCount = computed(() => selectedIds.value.length)
+	const forwardMulti = ref(false)
+	const forwardTargetIds = ref<string[]>([])
+	const mergeOpen = ref<QQGroupCard | null>(null)
+	const mergeExpandIndex = ref(-1)
+	const forwardTargetCount = computed(() => forwardTargetIds.value.length)
 	const cleanConfirmOpen = ref(false)
+	/** 聊天里转发的待办 / 投票卡片：右上角跟列表页同一套四档色，用实体当前状态算，不看发卡片那一刻 */
+	const cardDueTagOf = (card: any): '' | 'm-late' | 'm-today' | 'm-tomorrow' | 'm-done' => {
+		if (!card || card.deleted) return ''
+		const convIdNow = conv.value?.id || ''
+		if (card.kind === 'todo') {
+			const todo = groupTodosOf(convIdNow).find((t) => t.id === card.refId)
+			if (!todo) return ''
+			// 全员都勾完了：这张卡上的压力同样清零
+			if (todoAllDone(todo)) return 'm-done'
+			if (todo.joined) return ''
+			if (isOverdue(todo.due)) return 'm-late'
+			if (dueToday(todo.due)) return 'm-today'
+			if (dueTomorrow(todo.due)) return 'm-tomorrow'
+			return ''
+		}
+		if (card.kind === 'vote') {
+			const vote = groupVotesOf(convIdNow).find((v) => v.id === card.refId)
+			if (!vote || vote.closed) return ''
+			if (isOverdue(vote.deadline)) return 'm-late'
+			if (dueToday(vote.deadline)) return 'm-today'
+			if (dueTomorrow(vote.deadline)) return 'm-tomorrow'
+			return ''
+		}
+		if (card.kind === 'group-album') {
+			const album = groupAlbumsOf(convIdNow).find((a) => a.id === card.albumId)
+			if (!album) return ''
+			// 除我之外全员都传过了：压力清零，换成「已收齐」，别继续挂红橙
+			if (albumAllUploaded(album)) return 'm-done'
+			if (!album.due) return ''
+			if ((album.uploaders || []).includes('me')) return ''
+			if (isOverdue(album.due)) return 'm-late'
+			if (dueToday(album.due)) return 'm-today'
+			if (dueTomorrow(album.due)) return 'm-tomorrow'
+			return ''
+		}
+		return ''
+	}
+	const cardDueTagText = (card: any) => {
+		const kind = cardDueTagOf(card)
+		return kind === 'm-late'
+			? '已超时'
+			: kind === 'm-today'
+				? '今天截止'
+				: kind === 'm-tomorrow'
+					? '明天截止'
+					: kind === 'm-done'
+						? card.kind === 'todo'
+							? '已完工'
+							: '已收齐'
+						: ''
+	}
+
 	const deletedCardCount = computed(
 		() => messages.value.filter((msg) => msg.type === 'group-card' && msg.card?.deleted).length
 	)
+	const allDeletedCardCount = computed(() => deletedChatCardCount())
 	const forwardTargets = computed(() =>
 		sortedConversations.value.filter((item) => item.id !== convId.value)
 	)
@@ -264,6 +355,20 @@
 		})
 	}
 
+	/** 点催办气泡回到对应群活动名单面板 */
+	function openRemindTarget(msg: QQMessage) {
+		const target = msg.remind
+		if (!target) return
+		const base = (path: string, extra = '') => `/pages/qq/${path}/index?id=${msg.convId}${extra}`
+		let url = ''
+		if (target.kind === 'notice') url = base('notice', '&open=unread')
+		else if (target.kind === 'checkin') url = base('group-checkin', '&open=pending')
+		else if (target.kind === 'todo') url = base('group-todo', `&open=${target.itemId || ''}`)
+		else if (target.kind === 'vote') url = base('group-vote', `&open=${target.itemId || ''}`)
+		else url = base('group-album', `&open=${target.itemId || ''}`)
+		uni.navigateTo({ url })
+	}
+
 	function jumpToQuote(source: { id?: string; name: string; text: string }) {
 		if (!source.id) {
 			uni.showToast({ title: '原消息已撤回或不存在', icon: 'none' })
@@ -281,19 +386,31 @@
 		if (conv.value) setConversationDraft(conv.value.id, value)
 	})
 
+	const ensureConversation = useConversationGuard(() => convId.value, {
+		loadTitle: '会话不存在',
+		showTitle: '会话已删除',
+		// 删除好友后返回：先清掉旧聊天内容，避免回跳动画里闪出已删除的会话
+		onGone: () => {
+			conv.value = undefined
+			messages.value = []
+			draft.value = ''
+		},
+	})
+
 	onLoad((options: any) => {
 		convId.value = options?.id || ''
 		conv.value = findConversation(convId.value)
-		if (!conv.value) {
-			uni.showToast({ title: '会话不存在', icon: 'none' })
-			return
-		}
+		if (!ensureConversation()) return
+		const target = conv.value
+		if (!target) return
 		draft.value = conversationDraftOf(convId.value)
 		messages.value = getMessages(convId.value)
 		// 在清空未读之前记下新消息起点，用于聊天页的「以下为新消息」分隔
-		const unread = Math.max(0, conv.value.unread || 0)
+		const unread = Math.max(0, target.unread || 0)
 		newCount.value = Math.min(unread, messages.value.length)
 		newFromIndex.value = newCount.value ? messages.value.length - newCount.value : -1
+		// 从「我的群聊」重新进入被移除会话的群时，会话自动回到消息列表
+		unhideConversation(convId.value)
 		markConversationRead(convId.value)
 		// 有未读时先停在「以下是新消息」分隔线，否则滑到最新消息
 		nextTick(() => {
@@ -309,6 +426,8 @@
 	})
 
 	onShow(() => {
+		// 会话被删除时 useConversationGuard 已清空内容并回跳消息页，这里不再处理
+		if (!conv.value) return
 		const focusId = takeChatFocus(convId.value)
 		if (!focusId) return
 		nextTick(() => jumpToMessage(focusId, '已定位到聊天记录'))
@@ -330,10 +449,11 @@
 	})
 
 	function scrollToBottom() {
-		const last = messages.value[messages.value.length - 1]
-		if (last) scrollTarget.value = ''
+		// 卡片消息比普通文字高，滚到最后一条消息顶部会把卡片底部（来源行 / 脚注）
+		// 留在输入栏后面；统一滚到底部锚点，让整张最新卡片完整露出。
+		scrollTarget.value = ''
 		nextTick(() => {
-			if (last) scrollTarget.value = `msg-${last.id}`
+			scrollTarget.value = 'chat-bottom'
 		})
 	}
 
@@ -345,6 +465,7 @@
 
 	function send() {
 		if (!canSend.value || !conv.value) return
+		if (blockedByLeft()) return
 		if (blockedByMute()) return
 		const askMention = /在吗|@/.test(draft.value)
 		const sent = sendText(conv.value.id, draft.value)
@@ -396,6 +517,11 @@
 	}
 
 	function toggleMore() {
+		if (moreOpen.value) {
+			moreOpen.value = false
+			return
+		}
+		if (blockedByLeft()) return
 		moreOpen.value = !moreOpen.value
 		emojiOpen.value = false
 		nextTick(() => scrollToBottom())
@@ -734,9 +860,65 @@
 		uni.previewImage({ urls: [url] })
 	}
 
+	/** 把 @全体成员 与 @成员昵称 从正文里拆出来单独着色 */
+	function textSegments(text: string) {
+		const special = '@全体成员'
+		if (text.includes(special)) {
+			return text
+				.split(new RegExp(`(${special})`, 'g'))
+				.filter((seg) => seg.length > 0)
+				.map((seg) => ({ text: seg, at: seg === special }))
+		}
+		return [{ text, at: false }]
+	}
+
+	function messageSegments(msg: QQMessage) {
+		const text = msg.text || ''
+		if (!msg.mentionNames?.length) return textSegments(text)
+		const names = [...msg.mentionNames].sort((a, b) => b.length - a.length)
+		const pattern = new RegExp(`(@(?:${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}))`, 'g')
+		return text
+			.split(pattern)
+			.filter((seg) => seg.length > 0)
+			.map((seg) => ({ text: seg, at: names.some((n) => seg === `@${n}`) }))
+	}
+
 	function previewMessageImages(msg: QQMessage) {
 		if (multiMode.value) return
 		if (msg.image) uni.previewImage({ urls: [msg.image] })
+	}
+
+	function isLongMergeText(item: QQMergeItem) {
+		return item.type === 'text' && (item.text || '').length > 72
+	}
+
+	function mergeTextOf(item: QQMergeItem, index: number) {
+		const text = item.text || item.preview || ''
+		if (!isLongMergeText(item) || mergeExpandIndex.value === index) return text
+		return `${text.slice(0, 72).trimEnd()}…`
+	}
+
+	function toggleMergeText(index: number) {
+		mergeExpandIndex.value = mergeExpandIndex.value === index ? -1 : index
+	}
+
+	function previewMergeImage(item: QQMergeItem) {
+		if (!item.image) return
+		uni.previewImage({ urls: [item.image] })
+	}
+
+	function mergeGroupStart(index: number) {
+		const items = mergeOpen.value?.mergeItems || []
+		const current = items[index]
+		const previous = items[index - 1]
+		return !previous || !current || previous.senderId !== current.senderId
+	}
+
+	function mergeGroupEnd(index: number) {
+		const items = mergeOpen.value?.mergeItems || []
+		const current = items[index]
+		const next = items[index + 1]
+		return !next || !current || next.senderId !== current.senderId
 	}
 
 	function openProfile(senderId: string) {
@@ -744,10 +926,26 @@
 		goUserDetail(senderId)
 	}
 
+	/** 文件气泡：有真实文件地址就直接在新标签打开，没有就老实说这是演示条目 */
+	function openFileMsg(msg: QQMessage) {
+		if (multiMode.value) return
+		const url = msg.file?.url
+		if (!url) {
+			uni.showToast({ title: `「${msg.text}」是演示条目，没有真实文件`, icon: 'none' })
+			return
+		}
+		window.open(url, '_blank')
+	}
+
 	function openGroupCard(card: QQGroupCard) {
 		if (multiMode.value || !conv.value) return
 		if (card.deleted) {
 			uni.showToast({ title: card.deletedHint || '原内容已被删除', icon: 'none' })
+			return
+		}
+		if (card.kind === 'merge') {
+			mergeOpen.value = card
+			mergeExpandIndex.value = -1
 			return
 		}
 		if (card.kind === 'todo') return goGroupTodo(conv.value.id)
@@ -757,6 +955,10 @@
 		}
 		if (card.kind === 'article') {
 			return goOfficialArticle(card.refId)
+		}
+		if (card.kind === 'group-album') {
+			goGroupAlbum(conv.value.id)
+			return
 		}
 		if (card.kind === 'album' && card.albumId) {
 			return goZoneAlbum(card.albumId, card.albumOwnerId || 'me', card.refId)
@@ -800,6 +1002,42 @@
 		}
 		if (info.relocatedName) return `来自「${info.name}」·移至「${info.relocatedName}」`
 		return `来自「${info.name}」 · 共 ${info.count} 张`
+	}
+
+	/** 单张照片分享卡记住原相册，照片被跨相册移动后展示来源与当前位置 */
+	function albumCardRelocation(card: QQGroupCard) {
+		if (card.kind !== 'album' || !card.refId || !card.albumId || !card.originAlbumId) return null
+		const ownerId = card.albumOwnerId || 'me'
+		const current = zoneAlbumById(ownerId, card.albumId)
+		const origin = zoneAlbumById(ownerId, card.originAlbumId)
+		const fromName = origin?.name || card.originAlbumName || ''
+		const toName = current?.name || ''
+		if (!fromName || !toName || fromName === toName) return null
+		return { fromName, toName, fromDeleted: !origin }
+	}
+
+	function openCardOrigin(card: QQGroupCard, msgId: string, e?: Event) {
+		e?.stopPropagation()
+		if (multiMode.value) {
+			const msg = messages.value.find((item) => item.id === msgId)
+			if (msg && msg.type !== 'system') toggleSelect(msgId)
+			return
+		}
+		const info = albumCardRelocation(card)
+		if (!info || !card.originAlbumId) return
+		if (info.fromDeleted) {
+			uni.showToast({ title: '原相册已删除', icon: 'none' })
+			return
+		}
+		const query = [
+			`id=${encodeURIComponent(card.originAlbumId)}`,
+			`owner=${encodeURIComponent(card.albumOwnerId || 'me')}`,
+			'sourceMoved=1',
+			`sourceAlbum=${encodeURIComponent(card.albumId || '')}`,
+			`sourceName=${encodeURIComponent(info.toName)}`,
+		]
+		if (card.refId) query.push(`sourcePhoto=${encodeURIComponent(card.refId)}`)
+		uni.navigateTo({ url: `/pages/qq/zone-album/index?${query.join('&')}` })
 	}
 
 	function momentAlbumMissing(card: QQGroupCard) {
@@ -911,17 +1149,7 @@
 		const msg = menuMsg.value
 		if (!msg || !conv.value || msg.senderId !== 'me') return
 		const id = conv.value.id
-		const list = getMessages(id)
-		const index = list.findIndex((m) => m.id === msg.id)
-		removeMessage(id, msg.id)
-		list.splice(Math.max(0, index), 0, {
-			id: `msg-sys-${Date.now()}`,
-			convId: id,
-			senderId: 'system',
-			type: 'system',
-			text: '你撤回了一条消息',
-			time: nowTime(),
-		})
+		if (!revokeMessage(id, msg.id)) return
 		messages.value = getMessages(id)
 		closeMenu()
 		scrollToBottom()
@@ -1003,24 +1231,50 @@
 		cleanConfirmOpen.value = false
 	}
 
+	function finishCleanDeletedCards(count: number) {
+		if (conv.value) messages.value = getMessages(conv.value.id)
+		cleanConfirmOpen.value = false
+		if (!count) return
+		uni.showToast({ title: `已清理 ${count} 张失效卡片`, icon: 'none' })
+		scrollToBottom()
+	}
+
 	function confirmCleanDeletedCards() {
 		if (!conv.value || !deletedCardCount.value) return
-		const count = clearDeletedChatCards(conv.value.id)
-		messages.value = getMessages(conv.value.id)
-		cleanConfirmOpen.value = false
-		if (count) {
-			uni.showToast({ title: `已清理 ${count} 张失效卡片`, icon: 'none' })
-			scrollToBottom()
-		}
+		finishCleanDeletedCards(clearDeletedChatCards(conv.value.id))
+	}
+
+	function confirmCleanAllDeletedCards() {
+		if (!allDeletedCardCount.value) return
+		finishCleanDeletedCards(clearDeletedChatCards())
 	}
 
 	function openForwardPicker() {
 		if (!selectedCount.value) return
+		forwardMulti.value = false
+		forwardTargetIds.value = []
+		mergeOpen.value = null
 		forwardOpen.value = true
 	}
 
 	function closeForwardPicker() {
 		forwardOpen.value = false
+		forwardMulti.value = false
+		forwardTargetIds.value = []
+	}
+
+	function toggleForwardMulti() {
+		forwardMulti.value = !forwardMulti.value
+		forwardTargetIds.value = []
+	}
+
+	function toggleForwardTarget(targetConvId: string) {
+		const index = forwardTargetIds.value.indexOf(targetConvId)
+		if (index >= 0) {
+			forwardTargetIds.value.splice(index, 1)
+			return
+		}
+		forwardTargetIds.value.push(targetConvId)
 	}
 
 	function forwardTo(targetConvId: string) {
@@ -1032,6 +1286,19 @@
 		selectedIds.value = []
 		uni.showToast({
 			title: count ? `已转发 ${count} 条到 ${target?.name || '会话'}` : '没有可转发的消息',
+			icon: 'none',
+		})
+	}
+
+	function sendMergedForward() {
+		if (!conv.value || !selectedCount.value || !forwardTargetCount.value) return
+		const count = forwardMergedMessages(conv.value.id, selectedIds.value, forwardTargetIds.value)
+		const targets = forwardTargetCount.value
+		closeForwardPicker()
+		multiMode.value = false
+		selectedIds.value = []
+		uni.showToast({
+			title: count ? `已合并 ${count} 条到 ${targets} 个聊天` : '没有可转发的消息',
 			icon: 'none',
 		})
 	}
@@ -1222,6 +1489,7 @@
 							v-if="msg.type === 'text'"
 							class="chat-bubble"
 							:class="msg.senderId === 'me' ? 'chat-bubble--self' : 'chat-bubble--other'"
+							@tap="openRemindTarget(msg)"
 						>
 							<view
 								v-if="msg.quote"
@@ -1234,7 +1502,14 @@
 								</text>
 								<text class="chat-quote-block__hint">点击定位</text>
 							</view>
-							<text class="chat-text">{{ msg.text }}</text>
+							<view class="chat-text">
+								<text
+									v-for="(seg, si) in messageSegments(msg)"
+									:key="si"
+									:class="{ 'chat-text__at': seg.at }"
+								>{{ seg.text }}</text>
+							</view>
+								<text v-if="msg.remind" class="chat-remind-hint">点击查看名单 ›</text>
 						</view>
 
 						<view
@@ -1267,12 +1542,14 @@
 							v-else-if="msg.type === 'file'"
 							class="chat-bubble chat-file"
 							:class="msg.senderId === 'me' ? 'chat-bubble--self' : 'chat-bubble--other'"
+							@tap="openFileMsg(msg)"
 						>
 							<tn-icon name="folder" size="20px" color="#4776E6" />
 							<view class="chat-file__main">
 								<text class="chat-file__name">{{ msg.text }}</text>
 								<text v-if="msg.file" class="chat-file__meta">{{ msg.file.size }} · {{ msg.file.kind }}</text>
 							</view>
+							<text v-if="msg.file?.url" class="chat-file__real">可看</text>
 						</view>
 
 						<view
@@ -1297,7 +1574,7 @@
 									:class="`gc-icon--${msg.card.kind}`"
 								>
 									<tn-icon
-										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : 'check'"
+										:name="msg.card.kind === 'todo' ? 'success-circle' : msg.card.kind === 'vote' ? 'comment' : msg.card.kind === 'channel' ? 'team' : msg.card.kind === 'article' ? 'message' : msg.card.kind === 'moment' ? 'message' : msg.card.kind === 'group-album' ? 'image' : msg.card.kind === 'merge' ? 'message' : 'check'"
 										size="18px"
 										color="#FFFFFF"
 									/>
@@ -1320,6 +1597,13 @@
 									>
 										{{ msg.card.desc }}
 									</text>
+									<view v-if="cardDueTagOf(msg.card)" class="gc-due-row">
+										<text
+											class="gc-due"
+											:class="`gc-due--${cardDueTagOf(msg.card)}`"
+											>{{ cardDueTagText(msg.card) }}</text
+										>
+									</view>
 								</view>
 								<tn-icon
 									v-if="!msg.card.deleted"
@@ -1328,6 +1612,34 @@
 									color="#C9CDD4"
 								/>
 								<tn-icon v-else name="warning" size="13px" color="#C9CDD4" />
+							</view>
+							<view
+								v-if="!msg.card.deleted && albumCardRelocation(msg.card)"
+								class="gc-relocation"
+								:class="{ 'gc-relocation--link': !albumCardRelocation(msg.card)?.fromDeleted }"
+								@tap.stop="openCardOrigin(msg.card, msg.id, $event)"
+							>
+								<text class="gc-relocation__glyph">↪</text>
+								<view class="gc-relocation__body">
+									<view class="gc-relocation__line">
+										<text class="gc-relocation__text">{{ albumCardRelocation(msg.card)?.fromDeleted ? '原相册' : '来自' }}「{{ albumCardRelocation(msg.card)?.fromName }}」</text>
+										<text
+											class="gc-relocation__readonly"
+											:class="{
+												'gc-relocation__readonly--deleted': albumCardRelocation(msg.card)?.fromDeleted,
+												'gc-relocation__readonly--multi': multiMode && !albumCardRelocation(msg.card)?.fromDeleted && !isSelected(msg.id),
+												'gc-relocation__readonly--selected': multiMode && isSelected(msg.id) && !albumCardRelocation(msg.card)?.fromDeleted
+											}"
+										>{{ albumCardRelocation(msg.card)?.fromDeleted ? '已删除' : multiMode ? (isSelected(msg.id) ? '已选中' : '点选') : '可回看' }}</text>
+										<tn-icon
+											v-if="!albumCardRelocation(msg.card)?.fromDeleted && !multiMode"
+											name="right"
+											size="10px"
+											color="#7C5CFF"
+										/>
+									</view>
+									<text class="gc-relocation__text gc-relocation__text--sub">当前在「{{ albumCardRelocation(msg.card)?.toName }}」</text>
+								</view>
 							</view>
 							<view
 								v-if="msg.card.kind === 'moment' && !msg.card.deleted && momentAlbumOf(msg.card)"
@@ -1358,10 +1670,10 @@
 									class="gc-foot__badge"
 									:class="{ 'gc-foot__badge--deleted': msg.card.deleted }"
 								>
-									{{ msg.card.deleted ? (msg.card.deletedBadge || '说说 · 已删除') : groupCardLabel(msg.card) }}
+									{{ msg.card.deleted ? (msg.card.deletedBadge || '说说 · 已删除') : (msg.card.badge || groupCardLabel(msg.card)) }}
 								</text>
 								<text class="gc-foot__hint">
-									{{ msg.card.deleted ? (msg.card.deletedHint || '原内容已删除') : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : '点击查看详情' }}
+									{{ msg.card.deleted ? (msg.card.deletedHint || '原内容已删除') : msg.card.kind === 'album' ? (msg.card.refId ? '点击查看照片' : '点击查看相册') : msg.card.kind === 'moment' ? '点击查看说说' : msg.card.kind === 'merge' ? '点击查看聊天记录' : '点击查看详情' }}
 								</text>
 							</view>
 						</view>
@@ -1499,7 +1811,7 @@
 				<text class="chat-typing__text">对方正在输入…</text>
 			</view>
 
-			<view class="chat-body__footer" />
+			<view id="chat-bottom" class="chat-body__footer" />
 		</scroll-view>
 
 		<!-- 多选操作栏 -->
@@ -1525,6 +1837,13 @@
 				<text>删除</text>
 			</view>
 			<view class="chat-multi__cancel" @tap="exitMulti">取消</view>
+		</view>
+
+		<!-- 已退出该群：只读提示，替代输入栏 -->
+		<view v-else-if="leftGroup" class="chat-left">
+			<tn-icon name="notice-forbid" size="15px" color="#9AA0A8" />
+			<text class="chat-left__text">你已退出该群聊，仅可查看历史消息</text>
+			<text class="chat-left__action" @tap="doRejoin">{{ rejoinArmed ? '确认重新加入' : '重新加入' }}</text>
 		</view>
 
 		<!-- 输入栏 -->
@@ -1909,14 +2228,20 @@
 				<view class="forward-head">
 					<text class="forward-head__title">转发给</text>
 					<text class="forward-head__sub">已选 {{ selectedCount }} 条消息</text>
-					<text class="forward-head__close" @tap="closeForwardPicker">关闭</text>
+					<view class="forward-head__actions">
+						<text class="forward-head__mode" @tap="toggleForwardMulti">
+							{{ forwardMulti ? '取消多选' : '多选' }}
+						</text>
+						<text class="forward-head__close" @tap="closeForwardPicker">关闭</text>
+					</view>
 				</view>
 				<scroll-view class="forward-list" scroll-y>
 					<view
 						v-for="target in forwardTargets"
 						:key="target.id"
 						class="forward-item"
-						@tap="forwardTo(target.id)"
+						:class="{ 'forward-item--selected': forwardMulti && forwardTargetIds.includes(target.id) }"
+						@tap="forwardMulti ? toggleForwardTarget(target.id) : forwardTo(target.id)"
 					>
 						<qq-avatar
 							:name="target.name"
@@ -1928,10 +2253,84 @@
 							<text class="forward-item__name">{{ target.name }}</text>
 							<text class="forward-item__sub">{{ target.type === 'group' ? '群聊' : '好友' }} · {{ target.lastMessage }}</text>
 						</view>
-						<tn-icon name="right" size="14px" color="#C9CDD4" />
+						<view v-if="forwardMulti" class="forward-check" :class="{ 'forward-check--on': forwardTargetIds.includes(target.id) }">
+							<text v-if="forwardTargetIds.includes(target.id)" class="forward-check__tick">✓</text>
+						</view>
+						<tn-icon v-else name="right" size="14px" color="#C9CDD4" />
 					</view>
 					<view v-if="!forwardTargets.length" class="forward-empty">暂无可转发的会话</view>
 				</scroll-view>
+				<view v-if="forwardMulti" class="forward-foot">
+					<text class="forward-foot__count">已选 {{ forwardTargetCount }} 个聊天</text>
+					<view
+						class="forward-foot__send"
+						:class="{ 'forward-foot__send--disabled': !forwardTargetCount }"
+						@tap="sendMergedForward"
+					>
+						合并转发
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 合并转发聊天记录 -->
+		<view v-if="mergeOpen" class="merge-mask" @tap="mergeOpen = null">
+			<view class="merge-sheet" @tap.stop>
+				<view class="merge-head">
+					<view>
+						<text class="merge-head__title">聊天记录</text>
+						<text class="merge-head__sub">来自「{{ mergeOpen.mergeSource || '聊天' }}」 · {{ (mergeOpen.mergeItems || []).length }} 条</text>
+					</view>
+					<text class="merge-head__close" @tap="mergeOpen = null">关闭</text>
+				</view>
+				<scroll-view
+					class="merge-list"
+					:class="{
+						'merge-list--short': (mergeOpen.mergeItems || []).length <= 2,
+						'merge-list--medium': (mergeOpen.mergeItems || []).length >= 3 && (mergeOpen.mergeItems || []).length <= 4,
+					}"
+					scroll-y
+				>
+					<view
+						v-for="(item, index) in mergeOpen.mergeItems || []"
+						:key="index"
+						class="merge-item"
+						:class="{
+							'merge-item--continuation': !mergeGroupStart(index),
+							'merge-item--group-end': mergeGroupEnd(index),
+						}"
+					>
+						<view v-if="mergeGroupStart(index)" class="merge-avatar">{{ item.senderName.slice(0, 1) }}</view>
+						<view v-else class="merge-avatar merge-avatar--ghost" />
+						<view class="merge-main">
+							<view class="merge-meta" :class="{ 'merge-meta--grouped': !mergeGroupStart(index) }">
+								<text v-if="mergeGroupStart(index)" class="merge-meta__name">{{ item.senderName }}</text>
+								<text class="merge-meta__time">{{ item.time }}</text>
+							</view>
+							<image
+								v-if="item.image && (item.type === 'image' || item.type === 'video')"
+								class="merge-image"
+								:src="item.image"
+								mode="aspectFill"
+								@tap="previewMergeImage(item)"
+							/>
+							<view v-else class="merge-text-wrap">
+								<text class="merge-text">
+									{{ mergeTextOf(item, index) }}
+								</text>
+								<text
+									v-if="isLongMergeText(item)"
+									class="merge-expand"
+									@tap="toggleMergeText(index)"
+								>
+									{{ mergeExpandIndex === index ? '收起' : '展开全文' }}
+								</text>
+							</view>
+						</view>
+					</view>
+					<view v-if="!(mergeOpen.mergeItems || []).length" class="merge-empty">没有可展示的消息</view>
+				</scroll-view>
+				<text class="merge-foot">合并转发内容仅供演示，不支持逐条恢复或再次转发</text>
 			</view>
 		</view>
 
@@ -1952,6 +2351,14 @@
 			<view class="confirm-box" @tap.stop>
 				<text class="confirm-box__title">清理 {{ deletedCardCount }} 张失效卡片？</text>
 				<text class="confirm-box__sub">这些分享卡片的原内容已被删除，仅移除聊天里的卡片，清理后不可恢复。</text>
+				<view
+					v-if="allDeletedCardCount > deletedCardCount"
+					class="confirm-box__extra"
+					@tap="confirmCleanAllDeletedCards"
+				>
+					<text>清理全部会话的 {{ allDeletedCardCount }} 张</text>
+					<text class="confirm-box__extra-arrow">›</text>
+				</view>
 				<view class="confirm-box__actions">
 					<view class="confirm-box__btn" @tap="closeCleanConfirm">取消</view>
 					<view class="confirm-box__btn confirm-box__btn--danger" @tap="confirmCleanDeletedCards">清理</view>
@@ -1994,6 +2401,30 @@
 	.chat-mute__text {
 		font-size: 11.5px;
 		color: var(--qq-text-3);
+	}
+
+	/* 已退出该群：底部的只读提示条，替代输入栏 */
+	.chat-left {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		height: 52px;
+		padding: 0 14px;
+		background-color: var(--qq-card);
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.chat-left__text {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.chat-left__action {
+		margin-left: 8px;
+		font-size: 12px;
+		font-weight: 500;
+		color: var(--qq-blue, #12b7f5);
 	}
 
 	.chat-notice {
@@ -2077,6 +2508,19 @@
 		color: var(--qq-text-3);
 	}
 
+	.chat-remind-hint {
+		display: block;
+		margin-top: 4px;
+		font-size: 10px;
+		line-height: 1.2;
+		color: var(--qq-primary, #12b7f5);
+		opacity: 0.9;
+	}
+
+	.chat-bubble--self .chat-remind-hint {
+		color: rgba(255, 255, 255, 0.82);
+	}
+
 	.chat-bubble {
 		position: relative;
 		padding: 9px 12px;
@@ -2101,6 +2545,16 @@
 	.chat-text {
 		font-size: 14px;
 		line-height: 1.5;
+		word-break: break-word;
+	}
+
+	.chat-text__at {
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.chat-bubble--self .chat-text__at {
+		color: #ffe08a;
 	}
 
 	/* 设置里的聊天字号：只影响消息正文与文件 / 名片标题，不改布局 */
@@ -2403,6 +2857,16 @@
 		color: rgba(255, 255, 255, 0.72);
 	}
 
+	.chat-file__real {
+		flex: none;
+		padding: 1px 4px;
+		border-radius: 4px;
+		font-size: 9px;
+		line-height: 13px;
+		color: #32c48d;
+		background-color: rgba(50, 196, 141, 0.12);
+	}
+
 	/* 群互动卡片消息 */
 	.chat-group-card {
 		width: 232px;
@@ -2412,6 +2876,38 @@
 		background-color: var(--qq-card);
 		box-shadow: 0 4px 12px rgba(20, 30, 40, 0.05);
 		animation: qq-rise 0.3s ease-out both;
+	}
+
+	.gc-due-row {
+		margin-top: 4px;
+		display: flex;
+	}
+
+	.gc-due {
+		flex: none;
+		height: 15px;
+		padding: 0 4px;
+		border-radius: 4px;
+		font-size: 9px;
+		line-height: 15px;
+		background-color: rgba(250, 81, 81, 0.12);
+		color: #fa5151;
+	}
+
+	.gc-due--m-today {
+		background-color: rgba(255, 141, 26, 0.14);
+		color: #ff8d1a;
+	}
+
+	.gc-due--m-tomorrow {
+		background-color: rgba(64, 128, 200, 0.12);
+		color: #4080c8;
+	}
+
+	/* 收齐是好事，用相册主线的绿，别跟压力档抢红橙 */
+	.gc-due--m-done {
+		background-color: rgba(50, 196, 141, 0.12);
+		color: #32c48d;
 	}
 
 	.chat-group-card:active {
@@ -2482,12 +2978,20 @@
 		background: linear-gradient(135deg, #ff9a44, #fc6076);
 	}
 
+	.gc-icon--group-album {
+		background: linear-gradient(135deg, #4776e6, #12b7f5);
+	}
+
 	.gc-icon--album {
 		background: linear-gradient(135deg, #ff8aa0, #4776e6);
 	}
 
 	.gc-icon--moment {
 		background: linear-gradient(135deg, #12b7f5, #4776e6);
+	}
+
+	.gc-icon--merge {
+		background: linear-gradient(135deg, #6d7cff, #9b6cff);
 	}
 
 	.gc-main {
@@ -2550,6 +3054,82 @@
 		padding: 5px 7px;
 		border-radius: 8px;
 		background-color: var(--qq-blue-light);
+	}
+
+	.gc-relocation {
+		display: flex;
+		align-items: flex-start;
+		gap: 5px;
+		margin-top: 8px;
+		padding: 5px 7px;
+		border: 1px dashed rgba(124, 92, 255, 0.22);
+		border-radius: 8px;
+		background-color: rgba(124, 92, 255, 0.07);
+	}
+
+	.gc-relocation--link:active {
+		border-color: rgba(124, 92, 255, 0.42);
+		background-color: rgba(124, 92, 255, 0.12);
+	}
+
+	.gc-relocation__glyph {
+		flex-shrink: 0;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: #7c5cff;
+	}
+
+	.gc-relocation__body {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.gc-relocation__line {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.gc-relocation__text {
+		flex: 1;
+		min-width: 0;
+		font-size: 9.5px;
+		line-height: 1.4;
+		color: var(--qq-text-2);
+		white-space: normal;
+		word-break: break-all;
+	}
+
+	.gc-relocation__text--sub {
+		display: block;
+		margin-top: 1px;
+	}
+
+	.gc-relocation__readonly {
+		flex-shrink: 0;
+		padding: 1px 4px;
+		border-radius: 4px;
+		background-color: rgba(124, 92, 255, 0.12);
+		font-size: 8.5px;
+		line-height: 1.4;
+		color: #7c5cff;
+		white-space: nowrap;
+	}
+
+	.gc-relocation__readonly--deleted {
+		background-color: rgba(224, 90, 90, 0.12);
+		color: #d95757;
+	}
+
+	.gc-relocation__readonly--multi {
+		background-color: rgba(124, 130, 140, 0.12);
+		color: var(--qq-text-3);
+	}
+
+	.gc-relocation__readonly--selected {
+		background-color: rgba(54, 179, 126, 0.14);
+		color: #2f9e6e;
 	}
 
 	.gc-source--deleted {
@@ -4416,6 +4996,18 @@
 		color: var(--qq-text-3);
 	}
 
+	.forward-head__actions {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		margin-left: auto;
+	}
+
+	.forward-head__mode {
+		font-size: 12px;
+		color: #12b7f5;
+	}
+
 	.forward-head__close {
 		font-size: 12px;
 		color: var(--qq-text-2);
@@ -4423,6 +5015,60 @@
 
 	.forward-list {
 		height: 48vh;
+	}
+
+	.forward-item--selected {
+		border-radius: 10px;
+		background-color: var(--qq-blue-light);
+	}
+
+	.forward-check {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		border: 1px solid var(--qq-line);
+		background-color: var(--qq-card);
+	}
+
+	.forward-check--on {
+		border-color: #12b7f5;
+		background-color: #12b7f5;
+	}
+
+	.forward-check__tick {
+		font-size: 12px;
+		font-weight: 700;
+		color: #ffffff;
+	}
+
+	.forward-foot {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding-top: 10px;
+		border-top: 1px solid var(--qq-line);
+	}
+
+	.forward-foot__count {
+		flex: 1;
+		font-size: 11.5px;
+		color: var(--qq-text-3);
+	}
+
+	.forward-foot__send {
+		padding: 8px 16px;
+		border-radius: 8px;
+		background-color: #12b7f5;
+		font-size: 12px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.forward-foot__send--disabled {
+		opacity: 0.42;
 	}
 
 	.forward-item {
@@ -4466,6 +5112,177 @@
 		color: var(--qq-text-3);
 	}
 
+	.merge-mask {
+		position: fixed;
+		top: 0;
+		bottom: 0;
+		left: 50%;
+		transform: translateX(-50%);
+		width: 100%;
+		max-width: 430px;
+		z-index: 88;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		background-color: rgba(0, 0, 0, 0.38);
+	}
+
+	.merge-sheet {
+		max-height: 78vh;
+		display: flex;
+		flex-direction: column;
+		padding: 14px 14px calc(10px + env(safe-area-inset-bottom));
+		border-radius: 16px 16px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.merge-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		padding-bottom: 10px;
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.merge-head__title {
+		display: block;
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.merge-head__sub {
+		display: block;
+		margin-top: 3px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.merge-head__close {
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.merge-list {
+		height: 56vh;
+	}
+
+	.merge-list--short {
+		height: 30vh;
+	}
+
+	.merge-list--medium {
+		height: 46vh;
+	}
+
+	.merge-item {
+		display: flex;
+		gap: 9px;
+		padding: 10px 0;
+	}
+
+	.merge-item--continuation {
+		padding-top: 4px;
+	}
+
+	.merge-item--group-end {
+		border-bottom: 1px solid var(--qq-line);
+	}
+
+	.merge-item:last-child {
+		border-bottom: none;
+	}
+
+	.merge-avatar {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 8px;
+		flex-shrink: 0;
+		background: linear-gradient(135deg, #6d7cff, #9b6cff);
+		font-size: 12px;
+		font-weight: 600;
+		color: #ffffff;
+	}
+
+	.merge-avatar--ghost {
+		visibility: hidden;
+	}
+
+	.merge-main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.merge-meta {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.merge-meta--grouped {
+		justify-content: flex-end;
+	}
+
+	.merge-meta__name {
+		font-size: 11px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.merge-meta__time {
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+	}
+
+	.merge-text-wrap {
+		margin-top: 4px;
+	}
+
+	.merge-text {
+		display: block;
+		padding: 6px 9px;
+		border-radius: 8px;
+		background-color: var(--qq-bg);
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--qq-text);
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+
+	.merge-expand {
+		display: inline-block;
+		margin-top: 2px;
+		font-size: 10px;
+		color: #12b7f5;
+	}
+
+	.merge-image {
+		width: 90px;
+		height: 90px;
+		margin-top: 4px;
+		border-radius: 8px;
+		background-color: var(--qq-bg);
+	}
+
+	.merge-empty {
+		padding: 30px 0;
+		text-align: center;
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.merge-foot {
+		padding: 9px 0 2px;
+		text-align: center;
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
 	.confirm-mask {
 		position: fixed;
 		top: 0;
@@ -4502,6 +5319,22 @@
 		margin-top: 8px;
 		font-size: 11.5px;
 		line-height: 1.5;
+		color: var(--qq-text-3);
+	}
+
+	.confirm-box__extra {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin: 14px -18px 0;
+		padding: 11px 18px;
+		border-top: 1px solid var(--qq-line);
+		font-size: 13px;
+		color: #fa5151;
+	}
+
+	.confirm-box__extra-arrow {
+		font-size: 16px;
 		color: var(--qq-text-3);
 	}
 

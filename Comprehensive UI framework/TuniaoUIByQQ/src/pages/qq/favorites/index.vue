@@ -18,6 +18,8 @@
 
 	const filter = ref<'all' | FavType>('all')
 	const playingId = ref('')
+	const actionFav = ref<Favorite | null>(null)
+	const removeTarget = ref<Favorite | null>(null)
 
 	const list = ref<Favorite[]>([
 		{
@@ -98,6 +100,7 @@
 		{ key: 'image', label: '图片' },
 		{ key: 'file', label: '文件' },
 		{ key: 'link', label: '链接' },
+		{ key: 'text', label: '文字' },
 		{ key: 'voice', label: '语音' },
 	] as const
 
@@ -124,13 +127,7 @@
 			return
 		}
 		if (fav.type === 'file') {
-			uni.showActionSheet({
-				itemList: ['预览文件', '转发到聊天', '取消收藏'],
-				success: (res) => {
-					if (res.tapIndex === 2) remove(fav.id)
-					else uni.showToast({ title: res.tapIndex === 0 ? '演示：预览文件' : '演示：转发到聊天', icon: 'none' })
-				},
-			})
+			actionFav.value = fav
 			return
 		}
 		if (fav.type === 'link') {
@@ -148,8 +145,38 @@
 		uni.showToast({ title: '已取消收藏', icon: 'none' })
 	}
 
+	function onFavAction(key: string) {
+		const fav = actionFav.value
+		actionFav.value = null
+		if (!fav) return
+		if (key === 'preview') {
+			uni.showToast({ title: '演示：预览文件', icon: 'none' })
+			return
+		}
+		if (key === 'forward') {
+			uni.showToast({ title: '演示：转发到聊天', icon: 'none' })
+			return
+		}
+		if (key === 'remove') askRemove(fav)
+	}
+
+	function askRemove(fav: Favorite) {
+		removeTarget.value = fav
+	}
+
+	function closeRemove() {
+		removeTarget.value = null
+	}
+
+	function doRemove() {
+		const fav = removeTarget.value
+		if (!fav) return
+		closeRemove()
+		remove(fav.id)
+	}
+
 	function onSwipe(option: any, fav: Favorite) {
-		if (option?.text === '删除') remove(fav.id)
+		if (option?.text === '删除') askRemove(fav)
 	}
 
 	function onManage() {
@@ -231,6 +258,34 @@
 			<text class="fav-empty__desc">聊天里的图片、文件、链接都可以长按收藏</text>
 		</view>
 
+		<qq-action-menu
+			:visible="!!actionFav"
+			:title="actionFav ? actionFav.title : ''"
+			:description="actionFav ? actionFav.meta : ''"
+			:items="[
+				{ key: 'preview', label: '预览文件', sub: '演示环境不打开真实附件' },
+				{ key: 'forward', label: '转发到聊天', sub: '选择会话后以文件卡片发送' },
+				{ key: 'remove', label: '取消收藏', sub: '仅移除收藏记录，不影响原聊天文件', danger: true },
+			]"
+			@close="actionFav = null"
+			@select="onFavAction"
+		/>
+
+		<view v-if="removeTarget" class="fav-confirm-mask" @tap="closeRemove">
+			<view class="fav-confirm" @tap.stop>
+				<text class="fav-confirm__title">取消收藏</text>
+				<text class="fav-confirm__sub">《{{ removeTarget.title }}》将从收藏夹移除，原聊天中的内容不受影响。</text>
+				<view class="fav-confirm__btns">
+					<view class="fav-confirm__btn" @tap="closeRemove">
+						<text class="fav-confirm__btn-text">取消</text>
+					</view>
+					<view class="fav-confirm__btn fav-confirm__btn--danger" @tap="doRemove">
+						<text class="fav-confirm__btn-text fav-confirm__btn-text--danger">移除</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
 		<text class="fav-tip">左滑可取消收藏 · 收藏内容仅自己可见</text>
 	</view>
 </template>
@@ -285,18 +340,29 @@
 
 	.fav-filters {
 		display: flex;
+		flex-wrap: nowrap;
 		gap: 6px;
 		padding: 12px 12px 4px;
+		overflow-x: auto;
+		overflow-y: hidden;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+	}
+
+	.fav-filters::-webkit-scrollbar {
+		display: none;
 	}
 
 	.fav-filter {
 		display: flex;
+		flex-shrink: 0;
 		align-items: center;
 		gap: 3px;
 		padding: 5px 10px;
 		border-radius: 12px;
 		background-color: var(--qq-card);
 		border: 1px solid transparent;
+		white-space: nowrap;
 	}
 
 	.fav-filter--on {
@@ -469,5 +535,77 @@
 		text-align: center;
 		font-size: 9px;
 		color: var(--qq-text-4);
+	}
+
+	.fav-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.fav-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.fav-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.fav-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.fav-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.fav-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.fav-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.fav-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.fav-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 </style>

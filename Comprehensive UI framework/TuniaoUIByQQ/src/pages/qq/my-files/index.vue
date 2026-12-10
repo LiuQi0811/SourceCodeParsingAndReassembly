@@ -10,6 +10,7 @@ type FileFilter = 'all' | 'sent' | 'received'
 
 const keyword = ref('')
 const filter = ref<FileFilter>('all')
+const fileAction = ref<QQChatFileEntry | null>(null)
 
 const allFiles = computed(() => collectChatFiles())
 
@@ -79,22 +80,24 @@ function openFile(entry: QQChatFileEntry) {
 }
 
 function showMore(entry: QQChatFileEntry) {
-	uni.showActionSheet({
-		itemList: ['打开原聊天', '预览文件', '复制文件名'],
-		success: (res) => {
-			if (res.tapIndex === 0) {
-				openFile(entry)
-				return
-			}
-			if (res.tapIndex === 1) {
-				uni.showToast({ title: '演示：暂不支持真实文件预览', icon: 'none' })
-				return
-			}
-			uni.setClipboardData({
-				data: entry.file.name,
-				success: () => uni.showToast({ title: '文件名已复制', icon: 'none' }),
-			})
-		},
+	fileAction.value = entry
+}
+
+function onFileAction(key: string) {
+	const entry = fileAction.value
+	fileAction.value = null
+	if (!entry) return
+	if (key === 'chat') {
+		openFile(entry)
+		return
+	}
+	if (key === 'preview') {
+		uni.showToast({ title: '演示：暂不支持真实文件预览', icon: 'none' })
+		return
+	}
+	uni.setClipboardData({
+		data: entry.file.name,
+		success: () => uni.showToast({ title: '文件名已复制', icon: 'none' }),
 	})
 }
 </script>
@@ -172,6 +175,19 @@ function showMore(entry: QQChatFileEntry) {
 			:sub="emptySub"
 			:action-text="keyword.trim() || filter !== 'all' ? '查看全部文件' : '去群文件看看'"
 			@action="onEmptyAction"
+		/>
+
+		<qq-action-menu
+			:visible="!!fileAction"
+			:title="fileAction ? fileAction.file.name : ''"
+			:description="fileAction ? `${fileAction.convName} · ${fileAction.senderName}` : ''"
+			:items="[
+				{ key: 'chat', label: '打开原聊天', sub: '回到发送这条文件的会话并定位消息' },
+				{ key: 'preview', label: '预览文件', sub: '演示环境不加载真实文件内容' },
+				{ key: 'copy', label: '复制文件名', sub: '复制到剪贴板，便于粘贴搜索' },
+			]"
+			@close="fileAction = null"
+			@select="onFileAction"
 		/>
 
 		<view v-if="filtered.length" class="my-files-footer">文件只汇总聊天消息里的记录，不保存真实文件内容</view>

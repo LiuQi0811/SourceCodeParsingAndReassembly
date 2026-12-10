@@ -5,15 +5,16 @@
 		acceptFriendRequest,
 		addFriend,
 		deleteFriend,
-		findUser,
+		findUserOrNull,
 		isContact,
 		pendingRequestOf,
 		qqStore,
+		sharedGroupsOf,
 		updateContactRemark,
 		updateContactTags,
 		updateProfile,
 	} from '@/qq/store'
-	import { goChatWithUser, goZone, TAB_PATHS } from '@/qq/router'
+	import { goChatWithUser, goMissingConversation, goMissingUser, goZone, TAB_PATHS } from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const userId = ref('me')
@@ -21,6 +22,12 @@
 	const isSelf = computed(() => userId.value === 'me')
 	const isFriend = computed(() => isContact(userId.value))
 	const pendingRequest = computed(() => pendingRequestOf(userId.value))
+	const friendConfirm = ref<'accept' | 'add' | ''>('')
+	const friendConfirmText = computed(() =>
+		friendConfirm.value === 'accept'
+			? `同意「${user.value.name}」的好友申请？`
+			: `向「${user.value.name}」发送好友申请？演示环境会自动通过。`
+	)
 
 	const remarkOpen = ref(false)
 	const remarkDraft = ref('')
@@ -29,6 +36,25 @@
 	const customTag = ref('')
 	const editOpen = ref(false)
 	const cardOpen = ref(false)
+	const deleteOpen = ref(false)
+	const moreActionOpen = ref(false)
+	const moreActionItems = computed(() => {
+		if (isSelf.value) {
+			return [
+				{ key: 'editProfile', label: '编辑资料', sub: '修改昵称、签名和所在地' },
+				{ key: 'myCard', label: '我的名片', sub: '查看可分享的名片样式' },
+			]
+		}
+		if (isFriend.value) {
+			return [
+				{ key: 'remark', label: '设置备注', sub: '只改变本机的显示名称' },
+				{ key: 'tags', label: '管理标签', sub: '给好友添加自定义标签' },
+				{ key: 'report', label: '举报该用户', sub: '演示环境会直接提交' },
+				{ key: 'delete', label: '删除好友', sub: '同时清理聊天记录和空间互动', danger: true },
+			]
+		}
+		return [{ key: 'report', label: '举报该用户', sub: '演示环境会直接提交' }]
+	})
 	const profileDraft = ref({
 		name: '',
 		signature: '',
@@ -118,10 +144,15 @@
 
 	onLoad((options: any) => {
 		userId.value = options?.id || 'me'
-		user.value = findUser(userId.value)
+		const found = findUserOrNull(userId.value)
+		if (!found) {
+			goMissingUser()
+			return
+		}
+		user.value = found
 	})
 
-	const groups = computed(() => qqStore.conversations.filter((c) => c.type === 'group'))
+	const groups = computed(() => sharedGroupsOf(userId.value))
 
 	function copyQQ() {
 		uni.setClipboardData({
@@ -183,32 +214,24 @@
 	}
 
 	function onMore() {
+		moreActionOpen.value = true
+	}
+
+	function onMoreAction(key: string) {
+		moreActionOpen.value = false
 		if (isSelf.value) {
-			uni.showActionSheet({
-				itemList: ['编辑资料', '我的名片'],
-				success: (res) => {
-					if (res.tapIndex === 0) openProfileEdit()
-					else if (res.tapIndex === 1) openMyCard()
-				},
-			})
+			if (key === 'editProfile') openProfileEdit()
+			if (key === 'myCard') openMyCard()
 			return
 		}
-		const items = isFriend.value
-			? ['设置备注', '管理标签', '举报该用户', '删除好友']
-			: ['举报该用户']
-		uni.showActionSheet({
-			itemList: items,
-			success: (res) => {
-				if (!isFriend.value) {
-					uni.showToast({ title: '已提交举报', icon: 'none' })
-					return
-				}
-				if (res.tapIndex === 0) openRemark()
-				else if (res.tapIndex === 1) openTags()
-				else if (res.tapIndex === 2) uni.showToast({ title: '已提交举报', icon: 'none' })
-				else if (res.tapIndex === 3) confirmDelete()
-			},
-		})
+		if (!isFriend.value) {
+			if (key === 'report') uni.showToast({ title: '已提交举报', icon: 'none' })
+			return
+		}
+		if (key === 'remark') openRemark()
+		if (key === 'tags') openTags()
+		if (key === 'report') uni.showToast({ title: '已提交举报', icon: 'none' })
+		if (key === 'delete') confirmDelete()
 	}
 
 	function openRemark() {
@@ -262,49 +285,55 @@
 	}
 
 	function confirmDelete() {
+		deleteOpen.value = true
+	}
+
+	function doDelete() {
 		const name = user.value.remark || user.value.name
-		uni.showModal({
-			title: '删除好友',
-			content: `确定删除「${name}」吗？删除后会同时移除联系人关系和聊天会话，历史消息不再展示。`,
-			confirmText: '删除',
-			confirmColor: '#E5484D',
-			success: (res) => {
-				if (!res.confirm) return
-				deleteFriend(userId.value)
-				uni.showToast({ title: '已删除好友', icon: 'none' })
-				setTimeout(() => {
-					const pages = getCurrentPages()
-					if (pages.length > 1) uni.navigateBack()
-					else uni.reLaunch({ url: TAB_PATHS.contact })
-				}, 400)
-			},
-		})
+		const stack = getCurrentPages()
+		const previousRoute = stack.length > 1 ? String((stack[stack.length - 2] as any)?.route || '').replace(/^\/+/, '') : ''
+		const fromChatPage = /^pages\/qq\/chat(-info)?\/index$/.test(previousRoute)
+		deleteOpen.value = false
+		deleteFriend(userId.value)
+		uni.showToast({ title: `已删除「${name}」`, icon: 'none' })
+		setTimeout(() => {
+			// 从聊天页 / 聊天信息页删除时直接关闭聊天栈，回到消息列表
+			if (fromChatPage) {
+				goMissingConversation('会话已删除')
+				return
+			}
+			const pages = getCurrentPages()
+			if (pages.length > 1) uni.navigateBack()
+			else uni.reLaunch({ url: TAB_PATHS.contact })
+		}, 360)
 	}
 
 	function onAddFriend() {
 		if (pendingRequest.value) {
-			uni.showModal({
-				title: '好友申请',
-				content: `同意「${user.value.name}」的好友申请？`,
-				confirmText: '同意',
-				success: (res) => {
-					if (!res.confirm) return
-					acceptFriendRequest(pendingRequest.value!.id)
-					uni.showToast({ title: '已添加为好友', icon: 'none' })
-				},
-			})
+			friendConfirm.value = 'accept'
 			return
 		}
-		uni.showModal({
-			title: '加好友',
-			content: `向「${user.value.name}」发送好友申请？演示环境会自动通过。`,
-			confirmText: '发送',
-			success: (res) => {
-				if (!res.confirm) return
-				addFriend(userId.value)
-				uni.showToast({ title: '好友申请已通过', icon: 'none' })
-			},
-		})
+		friendConfirm.value = 'add'
+	}
+
+	function closeFriendConfirm() {
+		friendConfirm.value = ''
+	}
+
+	function doAddFriend() {
+		if (friendConfirm.value === 'accept') {
+			const request = pendingRequest.value
+			if (!request) return
+			friendConfirm.value = ''
+			acceptFriendRequest(request.id)
+			uni.showToast({ title: '已添加为好友', icon: 'none' })
+			return
+		}
+		if (friendConfirm.value === 'add') {
+			friendConfirm.value = ''
+			addFriend(userId.value)
+			uni.showToast({ title: '好友申请已通过', icon: 'none' })
+		}
 	}
 
 	function openZone() {
@@ -462,7 +491,7 @@
 					<text class="detail-group__name">{{ group.name }}</text>
 				</view>
 			</view>
-			<view class="detail-zone" @tap="openZone">
+			<view v-if="isSelf || isFriend" class="detail-zone" @tap="openZone">
 				<tn-icon name="moments" size="16px" color="#12B7F5" />
 				<text class="detail-zone__text">{{ isSelf ? '进入我的 QQ 空间' : `进入 ${user.name} 的空间` }}</text>
 				<tn-icon name="right" size="13px" color="#C9CDD4" />
@@ -527,6 +556,22 @@
 				<view class="detail-sheet__actions">
 					<view class="detail-sheet__btn" @tap="tagOpen = false">取消</view>
 					<view class="detail-sheet__btn detail-sheet__btn--primary" @tap="saveTags">保存</view>
+				</view>
+			</view>
+		</view>
+		<!-- 删除好友确认 -->
+		<view v-if="deleteOpen" class="detail-mask" @tap="deleteOpen = false">
+			<view class="detail-sheet" @tap.stop>
+				<view class="detail-sheet__head">
+					<text class="detail-sheet__title">删除好友</text>
+					<text class="detail-sheet__sub">同时移除联系人和聊天记录</text>
+				</view>
+				<view class="delete-note">
+					确定删除「{{ user.remark || user.name }}」吗？历史消息不会继续展示。
+				</view>
+				<view class="detail-sheet__actions">
+					<view class="detail-sheet__btn" @tap="deleteOpen = false">取消</view>
+					<view class="detail-sheet__btn detail-sheet__btn--danger" @tap="doDelete">删除</view>
 				</view>
 			</view>
 		</view>
@@ -680,6 +725,35 @@
 				<view class="detail-sheet__actions">
 					<view class="detail-sheet__btn" @tap="copyQQ">复制 QQ 号</view>
 					<view class="detail-sheet__btn detail-sheet__btn--primary" @tap="cardOpen = false">收好名片</view>
+				</view>
+			</view>
+		</view>
+
+		<qq-action-menu
+			:visible="moreActionOpen"
+			:title="isSelf ? '我的资料' : user.name"
+			:description="isSelf ? '管理自己的资料与名片' : '资料和操作仅保存在本机演示数据'"
+			:items="moreActionItems"
+			@close="moreActionOpen = false"
+			@select="onMoreAction"
+		/>
+
+		<!-- 加好友 / 同意申请确认：页面内面板，避免系统弹窗遮住资料页 -->
+		<view v-if="friendConfirm" class="cd-confirm-mask" @tap="closeFriendConfirm">
+			<view class="cd-confirm" @tap.stop>
+				<text class="cd-confirm__title">
+					{{ friendConfirm === 'accept' ? '好友申请' : '加好友' }}
+				</text>
+				<text class="cd-confirm__sub">{{ friendConfirmText }}</text>
+				<view class="cd-confirm__btns">
+					<view class="cd-confirm__btn" @tap="closeFriendConfirm">
+						<text class="cd-confirm__btn-text">取消</text>
+					</view>
+					<view class="cd-confirm__btn cd-confirm__btn--primary" @tap="doAddFriend">
+						<text class="cd-confirm__btn-text cd-confirm__btn-text--primary">
+							{{ friendConfirm === 'accept' ? '同意' : '发送' }}
+						</text>
+					</view>
 				</view>
 			</view>
 		</view>
@@ -1103,6 +1177,22 @@
 		font-weight: 600;
 	}
 
+	.detail-sheet__btn--danger {
+		background-color: rgba(229, 72, 77, 0.1);
+		color: #e5484d;
+		font-weight: 600;
+	}
+
+	.delete-note {
+		margin-top: 12px;
+		padding: 11px 12px;
+		border-radius: 10px;
+		background-color: rgba(229, 72, 77, 0.07);
+		font-size: 12.5px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
 	/* 本人资料编辑 */
 	.profile-sheet {
 		max-height: 88vh;
@@ -1358,5 +1448,77 @@
 		font-size: 9.5px;
 		color: rgba(255, 255, 255, 0.78);
 		text-shadow: 0 1px 3px rgba(20, 30, 50, 0.35);
+	}
+
+	.cd-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12000;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.cd-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.cd-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.cd-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.cd-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.cd-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.cd-confirm__btn--primary {
+		background-color: #12b7f5;
+	}
+
+	.cd-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.cd-confirm__btn-text--primary {
+		color: #ffffff;
 	}
 </style>

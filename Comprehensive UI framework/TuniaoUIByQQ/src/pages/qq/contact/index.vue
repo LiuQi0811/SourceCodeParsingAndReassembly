@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
 		contactGroupCount,
@@ -12,16 +12,29 @@
 	import {
 		goContactGroups,
 		goNewFriends,
+		goMyGroups,
 		goNewGroup,
 		goOfficial,
 		goSearch,
 		goTab,
 		goUserDetail,
+		missingUserTip,
 	} from '@/qq/router'
 	import type { QQUser } from '@/qq/types'
 
 	const statusBarHeight = ref(0)
 	const windowHeight = ref(700)
+
+	// 联系人页可能被 Tab 复用，onShow 不一定触发，改用响应式提示并由页面消费
+	watch(
+		missingUserTip,
+		(value) => {
+			if (!value) return
+			missingUserTip.value = ''
+			setTimeout(() => uni.showToast({ title: value, icon: 'none', duration: 1600 }), 2000)
+		},
+		{ immediate: true },
+	)
 
 	onLoad(() => {
 		try {
@@ -106,7 +119,7 @@
 
 	function onQuick(key: string) {
 		if (key === 'new') return goNewFriends()
-		if (key === 'group') return goNewGroup()
+		if (key === 'group') return goMyGroups()
 		if (key === 'channel') return goTab('channel')
 		if (key === 'official') return goOfficial()
 		uni.showToast({ title: '演示：公众号列表', icon: 'none' })

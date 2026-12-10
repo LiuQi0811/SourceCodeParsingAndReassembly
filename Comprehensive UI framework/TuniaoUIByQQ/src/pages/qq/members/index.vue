@@ -3,23 +3,40 @@
 	import { onLoad, onShow } from '@dcloudio/uni-app'
 	import {
 		findConversation,
-		findUser,
+		findUserOrNull,
 		groupMetaOf,
+		groupOwnerOf,
+		groupRosterOf,
 		qqStore,
 		removeGroupMember,
+		restoreGroupMember,
 		setGroupAdmin,
 	} from '@/qq/store'
-	import { goUserDetail } from '@/qq/router'
+	import { goMissingConversation, goUserDetail, isGroupConversation } from '@/qq/router'
+	import { useGroupReadOnly } from '@/qq/group-page-guard'
 	import type { QQUser } from '@/qq/types'
 
 	const convId = ref('')
 	const keyword = ref('')
 	const manageMode = ref(false)
 	const sheetRow = ref<MemberRow | null>(null)
+	const removeRow = ref<MemberRow | null>(null)
+	const inviteOpen = ref(false)
+	let missingRedirected = false
+
+	const ensureGroup = () => {
+		if (missingRedirected) return false
+		if (isGroupConversation(convId.value)) return true
+		missingRedirected = true
+		goMissingConversation('群聊不存在')
+		return false
+	}
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
+		if (!ensureGroup()) return
 		manageMode.value = options?.manage === '1'
+		if (options?.invite === '1') inviteOpen.value = true
 	})
 
 	onShow(() => {
@@ -27,8 +44,10 @@
 		const current = pages[pages.length - 1] as any
 		const id = current?.options?.id
 		if (id) convId.value = id
+		ensureGroup()
 	})
 
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
 	const conv = computed(() => findConversation(convId.value))
 	const total = computed(() => conv.value?.members || 128)
 	const meta = computed(() => groupMetaOf(convId.value))
@@ -39,48 +58,36 @@
 		title?: string
 	}
 
-	function contactUser(id: string): QQUser | undefined {
-		if (id === 'me') return qqStore.user
-		const friend = qqStore.contacts.find((u) => u.id === id)
-		if (friend) return friend
-		const known = findUser(id)
-		return known.id === id ? known : undefined
+	const SEED_ADMINS = ['u_suwan', 'u_chenyu']
+
+	function roleOf(id: string): MemberRow['role'] {
+		if (id === groupOwnerOf(convId.value)) return 'owner'
+		if (meta.value.admins.includes(id) || SEED_ADMINS.includes(id)) return 'admin'
+		return 'member'
 	}
 
-	/** 演示群成员：群主 林嘉禾、管理员取群管理状态，其余取通讯录好友 */
+	/** 群成员列表：与各活动名单共用同一份名册（大群里含自动补位的成员），自己排在最前 */
 	const roster = computed<MemberRow[]>(() => {
 		const rows: MemberRow[] = []
-		const add = (id: string, role: MemberRow['role']) => {
-			if (meta.value.removed.includes(id)) return
-			if (meta.value.admins.includes(id)) role = 'admin'
-			else if (role === 'admin') role = 'member'
-			const user = contactUser(id)
-			if (user) rows.push({ user, role })
+		const removed = meta.value.removed
+		const push = (user: QQUser) => {
+			if (removed.includes(user.id)) return
+			rows.push({ user, role: roleOf(user.id) })
 		}
-		add('u_linjiahe', 'owner')
-		;[ 'u_suwan', 'u_chenyu' ].forEach((id) => add(id, 'admin'))
-		if (convId.value === 'c5') add('u_gunanzhou', 'member')
-		;[
-			'me',
-			'u_xujiashu',
-			'u_zhengyinuo',
-			'u_yansiyuan',
-			'u_lizhixia',
-			'u_fangyuan',
-			'u_liangxingye',
-			'u_songqinghe',
-			'u_wangyan',
-			'u_yangman',
-			'u_zhouyuning',
-			'u_zhangke',
-		].forEach((id) => add(id, 'member'))
-		return rows.slice(0, Math.max(1, Math.min(total.value, rows.length)))
+		push(qqStore.user)
+		groupRosterOf(convId.value).forEach((user) => {
+			if (user.id !== 'me') push(user)
+		})
+		return rows.slice(0, Math.max(1, total.value))
 	})
 
 	const filtered = computed(() => {
 		const kw = keyword.value.trim()
 		if (!kw) return roster.value
-		return roster.value.filter((row) => row.user.name.includes(kw))
+		// 名字、备注、QQ 号、群昵称都能搜到
+		return roster.value.filter((row) =>
+			[row.user.name, row.user.qq || '', row.user.signature || ''].some((field) => field.includes(kw))
+		)
 	})
 
 	const ownerRows = computed(() => filtered.value.filter((r) => r.role === 'owner'))
@@ -106,8 +113,12 @@
 	}
 
 	function toggleManage() {
+		if (blocked()) return
 		manageMode.value = !manageMode.value
-		if (!manageMode.value) sheetRow.value = null
+		if (!manageMode.value) {
+			sheetRow.value = null
+			removeRow.value = null
+		}
 	}
 
 	function closeSheet() {
@@ -126,6 +137,7 @@
 	}
 
 	function sheetToggleAdmin() {
+		if (blocked()) return
 		const row = sheetRow.value
 		if (!row) return
 		const next = row.role !== 'admin'
@@ -137,22 +149,43 @@
 	function sheetRemove() {
 		const row = sheetRow.value
 		if (!row) return
-		uni.showModal({
-			title: '移出群聊',
-			content: `确定将「${row.user.name}」移出本群吗？`,
-			confirmText: '移出',
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm) return
-				removeGroupMember(convId.value, row.user.id)
-				closeSheet()
-				uni.showToast({ title: '已移出群聊', icon: 'none' })
-			},
-		})
+		removeRow.value = row
+		closeSheet()
 	}
 
+	function closeRemove() {
+		removeRow.value = null
+	}
+
+	function doRemove() {
+		if (blocked()) return
+		const row = removeRow.value
+		if (!row) return
+		removeGroupMember(convId.value, row.user.id)
+		removeRow.value = null
+		// 搜索只剩被移出的成员时清空关键词，避免 127 人的群停在空结果页
+		if (keyword.value.trim() && !filtered.value.length) keyword.value = ''
+		uni.showToast({ title: '已移出群聊', icon: 'none' })
+	}
+
+	/** 可邀请的人：最近被移出本群的成员，重新邀请后人数与参与记录一起回来 */
+	const removedRows = computed(() =>
+		meta.value.removed.flatMap((id) => {
+			const user = findUserOrNull(id)
+			return user ? [user] : []
+		})
+	)
+
 	function onInvite() {
-		uni.showToast({ title: '演示：邀请好友加入群聊', icon: 'none' })
+		if (blocked()) return
+		inviteOpen.value = true
+	}
+
+	function doInvite(user: QQUser) {
+		if (blocked()) return
+		if (!restoreGroupMember(convId.value, user.id)) return
+		uni.showToast({ title: `已邀请「${user.name}」加入群聊`, icon: 'none' })
+		if (!removedRows.value.length) inviteOpen.value = false
 	}
 </script>
 
@@ -160,11 +193,13 @@
 	<view class="qq-page members-page" :class="{ 'members-page--manage': manageMode }">
 		<qq-navbar title="群成员" bg="#F7F8FA">
 			<template #right>
-				<view class="members-hd" @tap="toggleManage">
+				<view class="members-hd" :class="{ 'is-ro': readOnly }" @tap="toggleManage">
 					<text class="members-hd__text">{{ manageMode ? '完成' : '管理' }}</text>
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="members-head">
 			<view class="members-head__text">
@@ -172,7 +207,7 @@
 				<text v-if="total > roster.length" class="members-head__tips">演示只展示部分成员</text>
 				<text v-if="manageMode" class="members-head__tips members-head__tips--manage">管理模式：点击成员可设为管理员或移出群聊</text>
 			</view>
-			<view class="members-head__invite" @tap="onInvite">
+			<view v-if="!readOnly" class="members-head__invite" @tap="onInvite">
 				<tn-icon name="my-add" size="15px" color="#12B7F5" />
 				<text class="members-head__invite-text">邀请</text>
 			</view>
@@ -267,6 +302,41 @@
 
 		<text class="members-footer">群成员数据为本地演示</text>
 
+		<!-- 邀请进群：只列出可邀请的成员，避免与好友列表混淆 -->
+		<view v-if="inviteOpen" class="mbs-mask" @tap="inviteOpen = false">
+			<view class="mbs" @tap.stop>
+				<view class="mbs-head mbs-head--invite">
+					<view class="mbs-head__main">
+						<text class="mbs-head__name">邀请进群</text>
+						<text class="mbs-head__sub">从最近退出的成员里重新邀请，群人数会同步增加</text>
+					</view>
+				</view>
+
+				<view v-if="removedRows.length" class="mbs-actions">
+					<view
+						v-for="user in removedRows"
+						:key="user.id"
+						class="mbs-action mbs-action--invite"
+						@tap="doInvite(user)"
+					>
+						<qq-avatar :name="user.name" :from="user.avatarFrom" :to="user.avatarTo" :size="34" />
+						<view class="mbs-action__main">
+							<text class="mbs-action__name">{{ user.name }}</text>
+							<text class="mbs-action__hint">已退出本群</text>
+						</view>
+						<text class="mbs-action__invite">邀请</text>
+					</view>
+				</view>
+				<view v-else class="mbs-invite-empty">
+					<text class="mbs-invite-empty__text">当前没有已退出的成员</text>
+				</view>
+
+				<view class="mbs-cancel" @tap="inviteOpen = false">
+					<text class="mbs-cancel__text">取消</text>
+				</view>
+			</view>
+		</view>
+
 		<!-- 成员管理操作面板 -->
 		<view v-if="sheetRow" class="mbs-mask" @tap="closeSheet">
 			<view class="mbs" @tap.stop>
@@ -307,6 +377,24 @@
 
 				<view class="mbs-cancel" @tap="closeSheet">
 					<text class="mbs-cancel__text">取消</text>
+				</view>
+			</view>
+		</view>
+
+		<!-- 移出成员确认：使用页面内面板，避免系统弹窗在后续页面留下空壳 -->
+		<view v-if="removeRow" class="mbs-mask" @tap="closeRemove">
+			<view class="mbs mbs-confirm" @tap.stop>
+				<text class="mbs-confirm__title">移出群聊</text>
+				<text class="mbs-confirm__sub">
+					确定将「{{ removeRow.user.name }}」移出本群吗？移出后 TA 不再出现在群成员、签到榜和共同群聊里。
+				</text>
+				<view class="mbs-confirm__btns">
+					<view class="mbs-confirm__btn" @tap="closeRemove">
+						<text class="mbs-confirm__btn-text">取消</text>
+					</view>
+					<view class="mbs-confirm__btn mbs-confirm__btn--danger" @tap="doRemove">
+						<text class="mbs-confirm__btn-text mbs-confirm__btn-text--danger">移出</text>
+					</view>
 				</view>
 			</view>
 		</view>
@@ -551,6 +639,48 @@
 		color: #fa5151;
 	}
 
+	.mbs-head--invite {
+		padding-bottom: 10px;
+	}
+
+	.mbs-action--invite {
+		gap: 10px;
+	}
+
+	.mbs-action__main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.mbs-action__name {
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.mbs-action__hint {
+		margin-top: 2px;
+		font-size: 10.5px;
+		color: var(--qq-text-3);
+	}
+
+	.mbs-action__invite {
+		font-size: 12.5px;
+		color: #12b7f5;
+	}
+
+	.mbs-invite-empty {
+		padding: 26px 0;
+		text-align: center;
+	}
+
+	.mbs-invite-empty__text {
+		font-size: 12.5px;
+		color: var(--qq-text-3);
+	}
+
 	.mbs-cancel {
 		margin-top: 8px;
 		padding: 13px 0;
@@ -562,5 +692,56 @@
 	.mbs-cancel__text {
 		font-size: 13.5px;
 		color: var(--qq-text-2);
+	}
+
+	.mbs-confirm {
+		padding: 22px 18px calc(16px + env(safe-area-inset-bottom));
+	}
+
+	.mbs-confirm__title {
+		display: block;
+		text-align: center;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.mbs-confirm__sub {
+		display: block;
+		margin-top: 10px;
+		text-align: center;
+		font-size: 12.5px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.mbs-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 18px;
+	}
+
+	.mbs-confirm__btn {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 42px;
+		border-radius: 10px;
+		background-color: var(--qq-card);
+	}
+
+	.mbs-confirm__btn--danger {
+		background-color: rgba(250, 81, 81, 0.1);
+	}
+
+	.mbs-confirm__btn-text {
+		font-size: 14px;
+		color: var(--qq-text);
+	}
+
+	.mbs-confirm__btn-text--danger {
+		color: #fa5151;
+		font-weight: 600;
 	}
 </style>

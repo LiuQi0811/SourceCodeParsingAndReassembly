@@ -19,6 +19,7 @@
 	const channel = ref<QQChannel | null>(null)
 	const channelId = ref('')
 	const focusPostId = ref('')
+	const exitOpen = ref(false)
 
 	const posts = computed(() => (channel.value ? channelPostsOf(channel.value.id) : []))
 	const joined = computed(() => Boolean(channel.value?.joined))
@@ -54,19 +55,18 @@
 	function onJoin() {
 		if (!channel.value) return
 		if (channel.value.joined) {
-			uni.showModal({
-				title: '退出频道',
-				content: `退出「${channel.value.name}」后仍可浏览公开内容。`,
-				success: (res) => {
-					if (!res.confirm || !channel.value) return
-					toggleChannel(channel.value)
-					uni.showToast({ title: '已退出频道', icon: 'none' })
-				},
-			})
+			exitOpen.value = true
 			return
 		}
 		toggleChannel(channel.value)
 		uni.showToast({ title: '已加入频道', icon: 'none' })
+	}
+
+	function doExitChannel() {
+		if (!channel.value) return
+		toggleChannel(channel.value)
+		exitOpen.value = false
+		uni.showToast({ title: '已退出频道', icon: 'none' })
 	}
 
 	function onLike(post: QQChannelPost) {
@@ -151,6 +151,7 @@
 	/* 我的动态菜单 */
 	const postMenuOpen = ref(false)
 	const menuPost = ref<QQChannelPost | null>(null)
+	const deleteTarget = ref<QQChannelPost | null>(null)
 
 	function openPostMenu(post: QQChannelPost) {
 		if (!isMine(post)) return
@@ -170,19 +171,19 @@
 	function confirmDeletePost() {
 		const post = menuPost.value
 		if (!post) return
+		deleteTarget.value = post
 		postMenuOpen.value = false
-		uni.showModal({
-			title: '删除动态',
-			content: '删除后，已经分享到聊天的卡片也无法再打开这条动态。',
-			success: (res) => {
-				if (!res.confirm) return
-				removeChannelPost(post.id)
-				if (commentPost.value?.id === post.id) closeComments()
-				if (sharePost.value?.id === post.id) closeShare()
-				menuPost.value = null
-				uni.showToast({ title: '动态已删除', icon: 'none' })
-			},
-		})
+		menuPost.value = null
+	}
+
+	function doDeletePost() {
+		const post = deleteTarget.value
+		if (!post) return
+		deleteTarget.value = null
+		removeChannelPost(post.id)
+		if (commentPost.value?.id === post.id) closeComments()
+		if (sharePost.value?.id === post.id) closeShare()
+		uni.showToast({ title: '动态已删除', icon: 'none' })
 	}
 
 	/* 评论面板 */
@@ -421,6 +422,39 @@
 				</view>
 				<view class="cd-postmenu-cancel" @tap="closePostMenu">
 					<text class="cd-postmenu-cancel__text">取消</text>
+				</view>
+			</view>
+		</view>
+
+		<!-- 删除动态确认：页面内面板，避免系统弹窗在删除后残留 -->
+		<view v-if="deleteTarget" class="cd-confirm-mask" @tap="deleteTarget = null">
+			<view class="cd-confirm" @tap.stop>
+				<text class="cd-confirm__title">删除动态</text>
+				<text class="cd-confirm__preview">{{ deleteTarget.content || '图片动态' }}</text>
+				<text class="cd-confirm__sub">删除后，已经分享到聊天的卡片也无法再打开这条动态。</text>
+				<view class="cd-confirm__btns">
+					<view class="cd-confirm__btn" @tap="deleteTarget = null">
+						<text class="cd-confirm__btn-text">取消</text>
+					</view>
+					<view class="cd-confirm__btn cd-confirm__btn--danger" @tap="doDeletePost">
+						<text class="cd-confirm__btn-text cd-confirm__btn-text--danger">删除</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 退出频道确认：页面内面板，避免系统弹窗在退出后残留 -->
+		<view v-if="exitOpen" class="cd-confirm-mask" @tap="exitOpen = false">
+			<view class="cd-confirm" @tap.stop>
+				<text class="cd-confirm__title">退出频道</text>
+				<text class="cd-confirm__sub">退出「{{ channel?.name }}」后仍可浏览公开内容。</text>
+				<view class="cd-confirm__btns">
+					<view class="cd-confirm__btn" @tap="exitOpen = false">
+						<text class="cd-confirm__btn-text">取消</text>
+					</view>
+					<view class="cd-confirm__btn cd-confirm__btn--primary" @tap="doExitChannel">
+						<text class="cd-confirm__btn-text cd-confirm__btn-text--primary">退出</text>
+					</view>
 				</view>
 			</view>
 		</view>
@@ -923,6 +957,97 @@
 		text-align: center;
 		font-size: 10.5px;
 		color: var(--qq-text-3);
+	}
+
+	.cd-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 98;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.cd-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.cd-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.cd-confirm__preview {
+		display: -webkit-box;
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--qq-text-3);
+		overflow: hidden;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+
+	.cd-confirm__sub {
+		margin-top: 8px;
+		font-size: 13px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.cd-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.cd-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.cd-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.cd-confirm__btn--primary {
+		background-color: #12b7f5;
+	}
+
+	.cd-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.cd-confirm__btn-text--danger {
+		color: #ffffff;
+	}
+
+	.cd-confirm__btn-text--primary {
+		color: #ffffff;
 	}
 
 	.cd-mask {

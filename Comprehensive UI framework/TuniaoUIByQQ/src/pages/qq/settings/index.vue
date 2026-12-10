@@ -44,6 +44,25 @@
 	const sheet = ref<SheetName>('')
 	const storage = ref({ total: '0 KB', snapshot: '0 KB', other: '0 KB', messages: 0, files: 0 })
 
+	const confirmOpen = ref(false)
+	const confirmTitle = ref('')
+	const confirmContent = ref('')
+	const confirmText = ref('')
+	const pendingConfirm = ref<'logout' | 'devices' | 'reset' | ''>('')
+
+	function openConfirm(type: 'logout' | 'devices' | 'reset', title: string, content: string, text: string) {
+		pendingConfirm.value = type
+		confirmTitle.value = title
+		confirmContent.value = content
+		confirmText.value = text
+		confirmOpen.value = true
+	}
+
+	function closeConfirm() {
+		confirmOpen.value = false
+		pendingConfirm.value = ''
+	}
+
 	const fontLabel = computed(() => FONT_LABELS[qqStore.setting.fontScale])
 	const currentBackground = computed(
 		() => CHAT_BACKGROUNDS.find((item) => item.id === qqStore.setting.chatBackground) || CHAT_BACKGROUNDS[0]
@@ -62,15 +81,37 @@
 	const sheetTitle = computed(() => SHEET_TITLES[sheet.value] || '')
 
 	function onExit() {
-		uni.showModal({
-			title: '退出登录',
-			content: '退出后需要重新登录才能继续使用',
-			success: (res) => {
-				if (!res.confirm) return
-				logout()
-				uni.reLaunch({ url: '/pages/qq/login/index' })
-			},
-		})
+		openConfirm('logout', '退出登录', '退出后需要重新登录才能继续使用', '退出')
+	}
+
+	function doConfirm() {
+		const action = pendingConfirm.value
+		if (!action) return
+		closeConfirm()
+		if (action === 'logout') {
+			logout()
+			uni.reLaunch({ url: '/pages/qq/login/index' })
+			return
+		}
+		if (action === 'devices') {
+			removeOtherDevices()
+			toast('已退出其他设备')
+			return
+		}
+		clearPersistedState()
+		qqStore.setting.dark = false
+		uni.removeStorageSync('qq-demo-dark')
+		applyTheme()
+		uni.showToast({ title: '已重置，即将刷新', icon: 'none' })
+		setTimeout(() => {
+			// #ifdef H5
+			window.location.hash = '#/pages/qq/message/index'
+			window.location.reload()
+			// #endif
+			// #ifndef H5
+			uni.reLaunch({ url: '/pages/qq/message/index' })
+			// #endif
+		}, 500)
 	}
 
 	function toast(title: string) {
@@ -143,17 +184,12 @@
 	}
 
 	function exitOtherDevices() {
-		uni.showModal({
-			title: '退出其他设备',
-			content: '其他设备上的登录会失效，当前设备保持在线。',
-			confirmText: '退出',
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm) return
-				removeOtherDevices()
-				toast('已退出其他设备')
-			},
-		})
+		openConfirm(
+			'devices',
+			'退出其他设备',
+			'其他设备上的登录会失效，当前设备保持在线。',
+			'退出',
+		)
 	}
 
 	function onDark() {
@@ -162,30 +198,12 @@
 
 	function onResetDemo() {
 		sheet.value = ''
-		uni.showModal({
-			title: '重置演示数据',
-			content: '将清空本地保存的聊天、群互动、动态等进度，恢复到初始演示状态；登录状态会保留。',
-			confirmText: '重置',
-			confirmColor: '#FA5151',
-			cancelText: '取消',
-			success: (res) => {
-				if (!res.confirm) return
-				clearPersistedState()
-				qqStore.setting.dark = false
-				uni.removeStorageSync('qq-demo-dark')
-				applyTheme()
-				uni.showToast({ title: '已重置，即将刷新', icon: 'none' })
-				setTimeout(() => {
-					// #ifdef H5
-					window.location.hash = '#/pages/qq/message/index'
-					window.location.reload()
-					// #endif
-					// #ifndef H5
-					uni.reLaunch({ url: '/pages/qq/message/index' })
-					// #endif
-				}, 500)
-			},
-		})
+		openConfirm(
+			'reset',
+			'重置演示数据',
+			'将清空本地保存的聊天、群互动、动态等进度，恢复到初始演示状态；登录状态会保留。',
+			'重置',
+		)
 	}
 </script>
 
@@ -483,6 +501,22 @@
 		</view>
 
 		<view class="settings-footer">TuniaoUI · QQ UI Demo</view>
+
+		<!-- 退出登录 / 退出设备 / 重置数据确认：页面内面板，避免系统弹窗在跳转或刷新后残留 -->
+		<view v-if="confirmOpen" class="set-confirm-mask" @tap="closeConfirm">
+			<view class="set-confirm" @tap.stop>
+				<text class="set-confirm__title">{{ confirmTitle }}</text>
+				<text class="set-confirm__sub">{{ confirmContent }}</text>
+				<view class="set-confirm__btns">
+					<view class="set-confirm__btn" @tap="closeConfirm">
+						<text class="set-confirm__btn-text">取消</text>
+					</view>
+					<view class="set-confirm__btn set-confirm__btn--danger" @tap="doConfirm">
+						<text class="set-confirm__btn-text set-confirm__btn-text--danger">{{ confirmText }}</text>
+					</view>
+				</view>
+			</view>
+		</view>
 	</view>
 </template>
 
@@ -590,6 +624,75 @@
 	.settings-exit__text {
 		font-size: 13.5px;
 		color: #fa5151;
+	}
+
+	.set-confirm-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 100;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0 24px;
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.set-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.set-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.set-confirm__sub {
+		margin-top: 10px;
+		font-size: 13px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.set-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.set-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.set-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.set-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.set-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 	.settings-footer {

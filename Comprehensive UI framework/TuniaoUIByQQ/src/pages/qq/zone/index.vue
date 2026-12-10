@@ -2,8 +2,11 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
+		canViewUserSpace,
 		findUser,
+		findUserOrNull,
 		guestbookOf,
+		momentForViewer,
 		momentsOfUser,
 		qqStore,
 		todayGuestbookCount,
@@ -11,7 +14,7 @@
 		zoneAlbumsOf,
 		zoneVisitorTotalOf,
 	} from '@/qq/store'
-	import { goChatWithUser, goGuestbook, goZoneAlbum, goZoneAlbums, goZoneVisitors } from '@/qq/router'
+	import { goChatWithUser, goGuestbook, goMissingUser, goZoneAlbum, goZoneAlbums, goZoneVisitors } from '@/qq/router'
 	import { initialZoneAlbums } from '@/qq/zone-album-seeds'
 	import type { QQMoment, QQUser, QQZoneAlbum } from '@/qq/types'
 
@@ -21,12 +24,21 @@
 
 	onLoad((options: any) => {
 		userId.value = options?.id || 'me'
-		user.value = findUser(userId.value)
+		const owner = findUserOrNull(userId.value)
+		if (!owner) {
+			goMissingUser()
+			return
+		}
+		if (!canViewUserSpace(owner.id)) {
+			goMissingUser('该好友空间不可见')
+			return
+		}
+		user.value = owner
 	})
 
 	const isSelf = computed(() => userId.value === 'me')
 
-	const feed = computed<QQMoment[]>(() => momentsOfUser(userId.value))
+	const feed = computed<QQMoment[]>(() => momentsOfUser(userId.value).map(momentForViewer))
 
 	const albums = computed(() => {
 		if (isSelf.value) return zoneAlbumsOf(userId.value)

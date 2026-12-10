@@ -100,6 +100,13 @@
 			}
 		},
 		{
+			"path": "pages/qq/my-groups/index",
+			"style": {
+				"navigationBarTitleText": "我的群聊",
+				"navigationStyle": "custom"
+			}
+		},
+		{
 			"path": "pages/qq/new-group/index",
 			"style": {
 				"navigationBarTitleText": "创建群聊",
@@ -208,6 +215,13 @@
 			"path": "pages/qq/group-checkin/index",
 			"style": {
 				"navigationBarTitleText": "群签到",
+				"navigationStyle": "custom"
+			}
+		},
+		{
+			"path": "pages/qq/my-tasks/index",
+			"style": {
+				"navigationBarTitleText": "我负责的事",
 				"navigationStyle": "custom"
 			}
 		},

@@ -84,6 +84,8 @@ export interface QQConversation {
 	avatarFrom: string
 	avatarTo: string
 	avatarText?: string
+	/** 自己已退出该群（会话保留，只读） */
+	left?: boolean
 	lastMessage: string
 	time: string
 	unread: number
@@ -94,8 +96,24 @@ export interface QQConversation {
 	draft?: string
 	/** 草稿最近编辑时间，用于草稿箱展示 */
 	draftTime?: string
+	/** 已从消息列表移除（群会话专用）：群数据与记录仍在，可从「联系人 · 群聊」找回 */
+	hidden?: boolean
 	/** 群公告 */
 	notice?: string
+	/** 群公告最后编辑人（'me' 表示本人编辑过） */
+	noticeOwner?: string
+	/** 群公告最后编辑时间文案 */
+	noticeUpdatedAt?: string
+	/** 群公告版本号，每次编辑 +1，用于重置已读记录 */
+	noticeVersion?: number
+	/** 当前版本公告下已确认已读的成员 id（含 'me'），演示数据 */
+	noticeReadIds?: string[]
+	/** 上次在群里提醒查看公告的时间文案 */
+	noticeRemindAt?: string
+	/** 上次提醒对应的公告版本，用于判断这版公告是否已经提醒过 */
+	noticeRemindVersion?: number
+	/** 这版公告下已单独催过的成员：成员 id → 提醒时间，用于列表上显示「已提醒」 */
+	noticeRemindMap?: Record<string, string>
 	/** 群号 */
 	groupNo?: string
 }
@@ -113,7 +131,27 @@ export type QQMessageType =
 	| 'location'
 	| 'contact'
 
-export type QQGroupCardKind = 'todo' | 'vote' | 'checkin' | 'channel' | 'article' | 'album' | 'moment'
+export type QQGroupCardKind =
+	| 'todo'
+	| 'vote'
+	| 'checkin'
+	| 'channel'
+	| 'article'
+	| 'album'
+	| 'group-album'
+	| 'moment'
+	| 'merge'
+
+/** 合并转发卡里的单条消息快照，用于打开「聊天记录」面板 */
+export interface QQMergeItem {
+	senderId: string
+	senderName: string
+	type: QQMessageType
+	text?: string
+	image?: string
+	preview?: string
+	time: string
+}
 
 /** 位置消息里保存的地点信息（本地演示，不接地图 SDK） */
 export interface QQLocationInfo {
@@ -133,9 +171,15 @@ export interface QQGroupFile {
 	bytes: number
 	time: string
 	owner: string
+	/** 上传者 id；名字可能已不在群里（已退群 / 被移出），页面据此显示离开标记 */
+	ownerId?: string
 	icon: string
 	color: string
 	kind: string
+	/** 真实文件在 static 目录里的地址；有值表示这条能真预览 / 真下载，没有就是纯演示条目 */
+	url?: string
+	/** 最近一次把文件卡片发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
 }
 
 /** 文件消息里保存的文件摘要 */
@@ -143,6 +187,8 @@ export interface QQFileInfo {
 	name: string
 	size: string
 	kind: string
+	/** 真实文件地址；有值时点气泡能直接打开真文件，没有就是演示条目 */
+	url?: string
 }
 
 /** 发到群聊里的群互动卡片（待办 / 投票 / 签到） */
@@ -160,11 +206,17 @@ export interface QQGroupCard {
 	albumId?: string
 	albumOwnerId?: string
 	photoUrl?: string
+	/** 单张照片卡片分享时所在相册，跨相册移动后据此展示来源与当前位置 */
+	originAlbumId?: string
+	originAlbumName?: string
 	/** 整本相册卡片展示的相册描述，随相册信息编辑同步 */
 	desc?: string
 	/** 说说卡片记录说说 id，点卡片回到说说详情 */
 	momentId?: string
 	momentOwnerId?: string
+	/** 合并转发卡里的消息快照与来源会话名 */
+	mergeItems?: QQMergeItem[]
+	mergeSource?: string
 	/** 说说来源相册，用于聊天卡片内的来源胶囊 */
 	albumName?: string
 	albumDeleted?: boolean
@@ -206,6 +258,12 @@ export interface QQMessage {
 	file?: QQFileInfo
 	/** 群聊中这条消息是否 @ 了我 */
 	mentionsMe?: boolean
+	/** 群聊中这条消息是否 @ 了全体成员 */
+	mentionsAll?: boolean
+	/** 这条消息 @ 的成员昵称，用于正文里逐段着色 */
+	mentionNames?: string[]
+	/** 催办消息指向的群活动，点气泡可回到对应名单面板 */
+	remind?: { kind: 'notice' | 'todo' | 'vote' | 'album' | 'checkin'; itemId?: string }
 	time: string
 	/** 消息所属日期分组，缺省为今天（历史记录用“昨天 / 周一”等） */
 	day?: string
@@ -344,11 +402,23 @@ export interface QQFriendRequest {
 }
 
 /** 群管理状态（本地演示） */
+/** 成员被移出时暂存的参与记录，重新邀请进群后按原样恢复 */
+export interface QQGroupRemovedDetail {
+	/** 已完成过的群待办 id */
+	todoIds: string[]
+	/** 投过的群投票：投票 id + 选项 id */
+	votes: { voteId: string; optionId: string }[]
+}
+
 export interface QQGroupMeta {
+	/** 群主用户 id；老快照里没有这个字段时按林嘉禾算 */
+	ownerId?: string
 	/** 管理员用户 id（不含群主） */
 	admins: string[]
 	/** 已移出群聊的用户 id */
 	removed: string[]
+	/** 移出时的参与记录，键为用户 id；重新邀请后清掉 */
+	removedDetail?: Record<string, QQGroupRemovedDetail>
 	/** 全员禁言 */
 	allMuted: boolean
 	/** 入群审批 */
@@ -367,7 +437,19 @@ export interface QQGroupTodo {
 	joined: boolean
 	/** 群内完成人数 */
 	doneCount: number
+	/** 已完成成员 id（演示名单，只覆盖页面上出现过的成员），移出成员时用于精确扣减 */
+	doneIds?: string[]
+	/** 创建时的群人数，作为历史进度分母；缺省时回退到当前成员 + 已移出成员 */
+	memberBase?: number
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
+	/** 被指派的人；为空表示还没指派 */
+	assigneeId?: string
+	/** 指派变更记录：userId 为空表示取消指派 */
+	assigneeLog?: { userId: string; at: string }[]
 	createdAt: string
+	/** 最近一次发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
 }
 
 /** 群投票选项 */
@@ -375,6 +457,8 @@ export interface QQGroupVoteOption {
 	id: string
 	text: string
 	votes: number
+	/** 投过该选项的成员 id（演示名单），移出成员时用于精确扣减 */
+	voters?: string[]
 }
 
 /** 群投票 */
@@ -390,6 +474,14 @@ export interface QQGroupVote {
 	closed: boolean
 	/** 我投的选项 id */
 	myVote?: string
+	/** 最近一次发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
+	/** 被指派跟进的人；为空表示还没指派 */
+	assigneeId?: string
+	/** 指派变更记录：userId 为空表示取消指派 */
+	assigneeLog?: { userId: string; at: string }[]
 }
 
 /** 群相册 */
@@ -400,6 +492,18 @@ export interface QQGroupAlbum {
 	photos: string[]
 	creatorId: string
 	createdAt: string
+	/** 至少传过一张照片的成员；旧快照没有这个字段时按空数组处理 */
+	uploaders?: string[]
+	/** 最近一次把相册卡片发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
+	/** 这本相册收照片的截止文案，和待办/投票共用「今天 18:00 / 周五 17:00」这套写法 */
+	due?: string
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
+	/** 被指派盯这本相册的人；为空表示还没指派 */
+	assigneeId?: string
+	/** 指派变更记录：userId 为空表示取消指派 */
+	assigneeLog?: { userId: string; at: string }[]
 }
 
 /** 群签到榜条目 */
@@ -418,6 +522,16 @@ export interface QQGroupCheckin {
 	total: number
 	todayCount: number
 	board: QQGroupCheckinEntry[]
+	/** 本周实际签到日期（YYYY-MM-DD），本周签到周历据此渲染 */
+	week: string[]
+	/** 最近一次把签到卡片发到群聊的时间；为空表示还没发过 */
+	sharedAt?: string
+	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
+	remindMap?: Record<string, string>
+	/** 今日签到的负责人 */
+	assigneeId?: string
+	/** 负责人变更流水 */
+	assigneeLog?: { userId: string; at: string }[]
 }
 
 /** 钱包账单类型 */

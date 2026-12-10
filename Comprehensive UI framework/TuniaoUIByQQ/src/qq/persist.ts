@@ -20,12 +20,25 @@ import type {
 	QQZoneAlbum,
 	QQZoneVisitor,
 } from './types'
-import { qqStore } from './store'
+import { qqStore, pruneZoneMoveUndo, repairMergeConversationPreviews } from './store'
+import type { ZoneMoveUndoRecord } from './store'
 import { initialZoneAlbums } from './zone-album-seeds'
 
 const STORAGE_KEY = 'qq-demo-state'
-const VERSION = 1
+const VERSION = 2
 const SAVE_DELAY = 160
+
+function isMoveUndoRecord(undo: ZoneMoveUndoRecord | null | undefined): undo is ZoneMoveUndoRecord {
+	return (
+		!!undo &&
+		typeof undo.userId === 'string' &&
+		typeof undo.fromAlbumId === 'string' &&
+		typeof undo.toAlbumId === 'string' &&
+		Array.isArray(undo.photoIds) &&
+		Array.isArray(undo.fromPhotoIds) &&
+		Array.isArray(undo.toPhotoIds)
+	)
+}
 
 interface PersistedState {
 	version: number
@@ -44,6 +57,9 @@ interface PersistedState {
 	zoneVisitors?: QQZoneVisitor[]
 	zoneBoards?: Record<string, QQGuestbookEntry[]>
 	zoneAlbums?: Record<string, QQZoneAlbum[]>
+	zoneMoveHistory?: ZoneMoveUndoRecord[]
+	/** 旧快照兼容：只有最近一次记录，恢复时并入 history */
+	zoneMoveUndo?: ZoneMoveUndoRecord | null
 	friendRequests: typeof qqStore.friendRequests
 	groupMeta: Record<string, QQGroupMeta>
 	groupTodos: QQGroupTodo[]
@@ -51,6 +67,8 @@ interface PersistedState {
 	groupAlbums: QQGroupAlbum[]
 	groupCheckins: Record<string, QQGroupCheckin>
 	groupFiles: Record<string, QQGroupFile[]>
+	/** 逐人催办的 10 分钟冷却（键：会话:成员:事项 → 毫秒时间戳） */
+	remindStamps?: Record<string, number>
 	devices: QQDevice[]
 	setting: {
 		notify: boolean
@@ -88,6 +106,7 @@ function makeSnapshot(): PersistedState {
 		zoneVisitors: qqStore.zoneVisitors,
 		zoneBoards: qqStore.zoneBoards,
 		zoneAlbums: qqStore.zoneAlbums,
+		zoneMoveHistory: qqStore.zoneMoveHistory,
 		friendRequests: qqStore.friendRequests,
 		groupMeta: qqStore.groupMeta,
 		groupTodos: qqStore.groupTodos,
@@ -95,6 +114,7 @@ function makeSnapshot(): PersistedState {
 		groupAlbums: qqStore.groupAlbums,
 		groupCheckins: qqStore.groupCheckins,
 		groupFiles: qqStore.groupFiles,
+		remindStamps: { ...qqStore.remindStamps },
 		devices: qqStore.devices,
 		setting: {
 			notify: qqStore.setting.notify,
@@ -156,6 +176,12 @@ function restorePersistedState() {
 			if (user.gender === 'male' || user.gender === 'female') qqStore.user.gender = user.gender
 		}
 
+		if (saved.remindStamps && typeof saved.remindStamps === 'object') {
+			Object.keys(qqStore.remindStamps).forEach((key) => delete qqStore.remindStamps[key])
+			Object.entries(saved.remindStamps).forEach(([key, value]) => {
+				if (typeof value === 'number') qqStore.remindStamps[key] = value
+			})
+		}
 		replaceArray(qqStore.contacts, saved.contacts)
 		if (Array.isArray(saved.contactGroups)) replaceArray(qqStore.contactGroups, saved.contactGroups)
 		replaceArray(qqStore.conversations, saved.conversations)
@@ -188,6 +214,13 @@ function restorePersistedState() {
 				qqStore.zoneAlbums[userId] = JSON.parse(JSON.stringify(albums)) as QQZoneAlbum[]
 			}
 		})
+		// 移动历史随快照恢复；旧快照只有一条记录时并入数组，最多保留 8 步
+		const history = Array.isArray(saved.zoneMoveHistory)
+			? saved.zoneMoveHistory
+			: saved.zoneMoveUndo
+				? [saved.zoneMoveUndo]
+				: []
+		qqStore.zoneMoveHistory = history.filter(isMoveUndoRecord).slice(-8)
 		// T 版本快照里的照片没有点赞/评论字段，按 photo id 从种子里补默认值，保留已有互动
 		Object.entries(qqStore.zoneAlbums).forEach(([userId, albums]) => {
 			const seeds = initialZoneAlbums[userId] || []
@@ -263,6 +296,12 @@ export function initPersistence() {
 	started = true
 	restorePersistedState()
 	watch(qqStore, schedulePersist, { deep: true })
+	// 快照里的撤销记录可能因手工改库或旧版本写入而失效，启动后按相册数据校验一次；
+	// 放在 watch 之后，失效记录被清空时也能立刻触发快照回写。
+	pruneZoneMoveUndo()
+	// 旧版本只给合并卡写过 `[合并转发] 聊天记录`，这里按最后一条消息补成新的预览，
+	// 放在 watch 之后，修复结果会随即写回本地快照。
+	repairMergeConversationPreviews()
 }
 
 /** 清空本地演示快照，不处理登录态与主题（由调用方决定是否一并重置） */

@@ -2,14 +2,20 @@
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { findConversation, getMessages, groupCardLabel, setChatFocus } from '@/qq/store'
+	import { useConversationGuard } from '@/qq/conversation-guard'
 	import type { QQMessage } from '@/qq/types'
 
 	const convId = ref('c3')
 	const keyword = ref('')
 	const type = ref<'all' | 'text' | 'image' | 'file' | 'voice' | 'location' | 'contact' | 'system'>('all')
+	const ensureConversation = useConversationGuard(() => convId.value, {
+		loadTitle: '会话不存在',
+		showTitle: '会话已删除',
+	})
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
+		ensureConversation()
 	})
 
 	const conv = computed(() => findConversation(convId.value))
@@ -306,13 +312,21 @@
 	.history-types {
 		display: flex;
 		align-items: center;
+		flex-wrap: nowrap;
+		overflow-x: auto;
 		gap: 6px;
 		padding: 0 12px 10px;
+	}
+
+	.history-types::-webkit-scrollbar {
+		display: none;
 	}
 
 	.history-type {
 		display: flex;
 		align-items: center;
+		flex-shrink: 0;
+		white-space: nowrap;
 		gap: 3px;
 		padding: 4px 9px;
 		border-radius: 11px;

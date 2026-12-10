@@ -1,13 +1,16 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { computed, ref, watch } from 'vue'
+	import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 	import {
 		addZonePhotoComment,
 		addZonePhotos,
 		deleteZonePhoto,
 		deleteZonePhotoComment,
 		deleteZonePhotos,
+		canViewUserSpace,
+		commentsVisibleToViewer,
 		findUser,
+		findUserOrNull,
 		moveZonePhotos,
 		reorderZonePhotos,
 		setZoneAlbumCover,
@@ -16,10 +19,13 @@
 		sortedConversations,
 		qqStore,
 		toggleZonePhotoLike,
+		undoZonePhotoMove,
 		updateZonePhotoCaption,
 		zoneAlbumById,
 		zoneAlbumCover,
 		zoneAlbumsOf,
+		zonePhotoMoveOrigin,
+		zonePhotoMoveUndoSummary,
 	} from '@/qq/store'
 	import {
 		zonePhotoOptions,
@@ -29,8 +35,11 @@
 		zonePhotoDemoInfo,
 	} from '@/qq/zone'
 	import type { ZonePhotoTimeFilter } from '@/qq/zone'
-	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goPublishMoment } from '@/qq/router'
+	import { MOVE_ACTION_MS, MOVE_RESULT_MS, RESTORE_CONFIRM_MS, RESTORE_HIGHLIGHT_MS } from '@/qq/feedback'
+	import { goBack, goDynamicByAlbumReferences, goDynamicByPhoto, goMissingUser, goPublishMoment, goZoneAlbum } from '@/qq/router'
 	import type { QQComment, QQConversation, QQZonePhoto } from '@/qq/types'
+
+	type PhotoFilter = ZonePhotoTimeFilter | 'moved'
 
 	const ownerId = ref('me')
 	const albumId = ref('')
@@ -45,7 +54,7 @@
 	const sortDraftIds = ref<string[]>([])
 	const sortDragId = ref('')
 	const sortOverId = ref('')
-	const photoFilter = ref<ZonePhotoTimeFilter>('all')
+	const photoFilter = ref<PhotoFilter>('all')
 	const photoKeyword = ref('')
 	const searchOpen = ref(false)
 	const commentPhotoId = ref('')
@@ -62,11 +71,119 @@
 	const captionDraft = ref('')
 	const captionPhotoId = ref('')
 	const routePhotoId = ref('')
+	const routeMoved = ref(false)
+	/** 从聊天照片卡的来源行进入原相册时，提示照片已移到目标相册 */
+	const sourceMovedHint = ref<{
+		albumId: string
+		albumName: string
+		photoId: string
+	} | null>(null)
+	const moveUndoHint = ref<{
+		count: number
+		targetName: string
+		synced: number
+		kept: number
+		done?: boolean
+		filterCleared?: boolean
+	} | null>(null)
+	const lastMoveUndo = ref<{
+		count: number
+		role: 'from' | 'to'
+		albumName: string
+		albumId: string
+		photos: { id: string; url: string }[]
+		remaining: number
+	} | null>(null)
+	const recentRestoredIds = ref<string[]>([])
+	const restoredConfirm = ref<{
+		count: number
+		photoIds: string[]
+	} | null>(null)
+	/** 删除照片 / 评论共用的页面内确认状态 */
+	const confirmState = ref<{
+		kind: 'batch' | 'photo' | 'comment'
+		title: string
+		content: string
+		confirmText: string
+		ids?: string[]
+		photo?: QQZonePhoto
+		comment?: QQComment
+	} | null>(null)
+	const photoActionOpen = ref(false)
+	const photoActionTarget = ref<QQZonePhoto | null>(null)
+	/** 来源端「已恢复」条的照片缩略图，直接在当前相册解析 */
+	const restoredConfirmPhotos = computed(() => {
+		const target = restoredConfirm.value
+		const current = album.value
+		if (!target || !current) return []
+		return target.photoIds
+			.map((id) => current.photos.find((photo) => photo.id === id))
+			.filter((photo): photo is QQZonePhoto => Boolean(photo))
+			.slice(0, 3)
+			.map((photo) => ({ id: photo.id, url: photo.url }))
+	})
+	const recentReturnTo = ref<{
+		albumId: string
+		albumName: string
+		count: number
+		photoIds: string[]
+	} | null>(null)
+	/** 回跳卡左侧显示本次恢复照片，最多 3 张，来源相册里解析地址 */
+	const returnPhotos = computed(() => {
+		const target = recentReturnTo.value
+		if (!target) return []
+		const album = zoneAlbumById(ownerId.value, target.albumId)
+		if (!album) return []
+		return target.photoIds
+			.map((id) => album.photos.find((photo) => photo.id === id))
+			.filter((photo): photo is QQZonePhoto => Boolean(photo))
+			.slice(0, 3)
+			.map((photo) => ({ id: photo.id, url: photo.url }))
+	})
+	let moveUndoTimer: ReturnType<typeof setTimeout> | null = null
+	let restoredTimer: ReturnType<typeof setTimeout> | null = null
+	let restoredConfirmTimer: ReturnType<typeof setTimeout> | null = null
+	let returnTimer: ReturnType<typeof setTimeout> | null = null
 
 	onLoad((options: any) => {
 		ownerId.value = options?.owner || 'me'
+		if (!findUserOrNull(ownerId.value)) {
+			goMissingUser()
+			return
+		}
+		if (!canViewUserSpace(ownerId.value)) {
+			goMissingUser('该好友空间不可见')
+			return
+		}
 		albumId.value = options?.id || ''
 		routePhotoId.value = options?.photo ? String(options.photo) : ''
+		const routeRestoredIds = options?.restored
+			? String(options.restored)
+					.split(',')
+					.map((id) => id.trim())
+					.filter(Boolean)
+			: []
+		routeMoved.value = String(options?.moved || '') === '1'
+		if (String(options?.sourceMoved || '') === '1') {
+			sourceMovedHint.value = {
+				albumId: String(options?.sourceAlbum || ''),
+				albumName: String(options?.sourceName || '当前相册'),
+				photoId: String(options?.sourcePhoto || ''),
+			}
+		}
+		refreshLastMoveUndo()
+		if (routeMoved.value) {
+			setTimeout(() => {
+				if (recentMovedIds.value.length) photoFilter.value = 'moved'
+			}, 0)
+		}
+		if (routeRestoredIds.length) {
+			setTimeout(() => {
+				revealRestoredPhotos(routeRestoredIds)
+				highlightRestored(routeRestoredIds)
+				showRestoredConfirm(routeRestoredIds)
+			}, 0)
+		}
 		if (routePhotoId.value) {
 			setTimeout(openRoutePhoto, 0)
 		} else {
@@ -77,6 +194,17 @@
 				setTimeout(() => goBack(), 500)
 			}, 0)
 		}
+	})
+
+	onUnload(() => {
+		if (moveUndoTimer) clearTimeout(moveUndoTimer)
+		if (restoredTimer) clearTimeout(restoredTimer)
+		if (restoredConfirmTimer) clearTimeout(restoredConfirmTimer)
+		if (returnTimer) clearTimeout(returnTimer)
+	})
+
+	onShow(() => {
+		refreshLastMoveUndo()
 	})
 
 	const isOwner = computed(() => ownerId.value === 'me')
@@ -113,25 +241,51 @@
 		return `${relatedMomentCount.value} 条说说引用了本相册照片`
 	})
 	const photos = computed(() => album.value?.photos || [])
+	const recentMovedIds = computed(() => {
+		const current = album.value
+		if (!current) return []
+		return current.photos
+			.filter((photo) => !!zonePhotoMoveOrigin(ownerId.value, current.id, photo.id))
+			.map((photo) => photo.id)
+	})
 	const keywordPhotos = computed(() =>
 		photos.value.filter((photo) => zonePhotoMatchesKeyword(photo, photoKeyword.value))
 	)
-	const filteredPhotos = computed(() =>
-		keywordPhotos.value.filter((photo) => zonePhotoMatchesTimeFilter(photo, photoFilter.value))
-	)
+	const filteredPhotos = computed(() => {
+		const filter = photoFilter.value
+		if (filter === 'moved') {
+			return keywordPhotos.value.filter((photo) => recentMovedIds.value.includes(photo.id))
+		}
+		return keywordPhotos.value.filter((photo) => zonePhotoMatchesTimeFilter(photo, filter))
+	})
 	const visiblePhotos = computed(() => (manageMode.value ? photos.value : filteredPhotos.value))
 	const searchActive = computed(() => !!photoKeyword.value.trim())
-	const photoFilterOptions = computed(() => {
+	const photoFilterOptions = computed<{ key: PhotoFilter; label: string; count: number }[]>(() => {
 		const counts = { today: 0, yesterday: 0, earlier: 0 }
 		keywordPhotos.value.forEach((photo) => {
 			counts[zonePhotoTimeBucket(photo)] += 1
 		})
-		return [
-			{ key: 'all' as const, label: '全部', count: keywordPhotos.value.length },
-			{ key: 'today' as const, label: '今天', count: counts.today },
-			{ key: 'yesterday' as const, label: '昨天', count: counts.yesterday },
-			{ key: 'earlier' as const, label: '更早', count: counts.earlier },
+		const options: { key: PhotoFilter; label: string; count: number }[] = [
+			{ key: 'all', label: '全部', count: keywordPhotos.value.length },
+			{ key: 'today', label: '今天', count: counts.today },
+			{ key: 'yesterday', label: '昨天', count: counts.yesterday },
+			{ key: 'earlier', label: '更早', count: counts.earlier },
 		]
+		if (recentMovedIds.value.length) {
+			options.push({
+				key: 'moved',
+				label: '刚移入',
+				count: keywordPhotos.value.filter((photo) => recentMovedIds.value.includes(photo.id))
+					.length,
+			})
+		}
+		return options
+	})
+	watch(recentMovedIds, (ids) => {
+		if (!ids.length && photoFilter.value === 'moved') {
+			photoFilter.value = 'all'
+			viewerIndex.value = 0
+		}
 	})
 	const cover = computed(() => (album.value ? zoneAlbumCover(album.value) : ''))
 	const canShareAlbum = computed(() => !!album.value && photos.value.length > 0)
@@ -142,6 +296,11 @@
 			: { width: 0, height: 0, size: 0, location: '—', device: '—' }
 	)
 	const viewerPhotoSize = computed(() => formatFileSize(viewerPhotoInfo.value.size))
+	const viewerMoveOrigin = computed(() =>
+		viewerPhoto.value && album.value
+			? zonePhotoMoveOrigin(ownerId.value, album.value.id, viewerPhoto.value.id)
+			: null
+	)
 	const viewerIsCover = computed(
 		() => !!album.value && !!viewerPhoto.value && album.value.coverPhotoId === viewerPhoto.value.id
 	)
@@ -176,7 +335,12 @@
 		return captionDraft.value.trim() !== (photo.caption || '').trim()
 	})
 	const commentPhoto = computed(() => photos.value.find((photo) => photo.id === commentPhotoId.value))
-	const comments = computed(() => commentPhoto.value?.comments || [])
+	const comments = computed(() =>
+		commentPhoto.value ? commentsVisibleToViewer(commentPhoto.value.comments || []) : []
+	)
+	function photoCommentCount(photo?: QQZonePhoto) {
+		return photo ? commentsVisibleToViewer(photo.comments || []).length : 0
+	}
 	const commentListHeight = computed(() => `${Math.min(236, Math.max(112, comments.value.length * 78 + 8))}px`)
 	const selectedPhotos = computed(() =>
 		photos.value.filter((photo) => selectedIds.value.includes(photo.id))
@@ -188,6 +352,17 @@
 	const manageActionLabel = computed(() =>
 		selectMode.value ? '取消' : manageMode.value ? '完成' : '管理'
 	)
+	const moveUndoSub = computed(() => {
+		const hint = moveUndoHint.value
+		if (!hint) return ''
+		if (hint.done) {
+			return hint.filterCleared ? '已自动切回全部照片' : '恢复照片已标记 · 2.6 秒后收起'
+		}
+		const parts: string[] = []
+		if (hint.synced) parts.push(`${hint.synced} 条来源已同步`)
+		if (hint.kept) parts.push(`${hint.kept} 条来源保留在原相册`)
+		return parts.length ? parts.join(' · ') : '未影响说说来源'
+	})
 	const moveAlbums = computed(() => {
 		if (!isOwner.value || !album.value) return []
 		return zoneAlbumsOf(ownerId.value).filter((item) => item.id !== album.value?.id)
@@ -264,10 +439,15 @@
 		}
 		manageMode.value = !manageMode.value
 		if (manageMode.value) {
+			const hadNarrowed =
+				photoFilter.value !== 'all' || !!photoKeyword.value.trim() || searchOpen.value
 			photoFilter.value = 'all'
 			photoKeyword.value = ''
 			searchOpen.value = false
 			viewerIndex.value = 0
+			if (hadNarrowed) {
+				uni.showToast({ title: '已切回全部照片管理', icon: 'none' })
+			}
 		} else {
 			exitSelectMode()
 			closeSortPanel()
@@ -392,9 +572,13 @@
 		uni.showToast({ title: '照片顺序已更新', icon: 'none' })
 	}
 
-	function setPhotoFilter(filter: ZonePhotoTimeFilter) {
+	function setPhotoFilter(filter: PhotoFilter) {
 		const option = photoFilterOptions.value.find((item) => item.key === filter)
 		if (!option) return
+		if (filter !== 'all' && !option.count && filter !== photoFilter.value) {
+			uni.showToast({ title: '这个时间范围还没有照片', icon: 'none' })
+			return
+		}
 		photoFilter.value = filter
 		viewerIndex.value = 0
 	}
@@ -434,7 +618,8 @@
 		}
 		manageMode.value = false
 		photoKeyword.value = ''
-		photoFilter.value = 'all'
+		// 带 moved=1 直达照片时保留「刚移入」筛选，避免关掉查看器后跳出本次移动范围
+		photoFilter.value = routeMoved.value && recentMovedIds.value.length ? 'moved' : 'all'
 		searchOpen.value = false
 		const index = visiblePhotos.value.findIndex((photo) => photo.id === routePhotoId.value)
 		if (index < 0) {
@@ -468,6 +653,26 @@
 		captionEditOpen.value = false
 		captionDraft.value = ''
 		captionPhotoId.value = ''
+	}
+
+	/** 查看器里的移入来源胶囊：收起查看器并回到来源相册，便于核对原相册剩余照片 */
+	function openViewerOrigin() {
+		const origin = viewerMoveOrigin.value
+		if (!origin) return
+		closeViewer()
+		goZoneAlbum(origin.albumId, ownerId.value)
+	}
+
+	/** 照片信息里的移入来源行：同样回到来源相册，信息面板与查看器一起收起 */
+	function openInfoOrigin() {
+		openViewerOrigin()
+	}
+
+	/** 查看器菜单里的撤销移入：先收起查看器，再复用相册页的撤销完成态 */
+	function undoViewerMove() {
+		if (!viewerMoveOrigin.value) return
+		closeViewer()
+		applyMoveUndo()
 	}
 
 	function openViewerMenu() {
@@ -704,13 +909,17 @@
 			togglePhotoSelection(photo)
 			return
 		}
-		uni.showActionSheet({
-			itemList: ['设为封面', '删除照片'],
-			success: (res) => {
-				if (res.tapIndex === 0) setCover(photo.id)
-				if (res.tapIndex === 1) confirmDelete(photo)
-			},
-		})
+		photoActionTarget.value = photo
+		photoActionOpen.value = true
+	}
+
+	function onPhotoActionSelect(key: string) {
+		const photo = photoActionTarget.value
+		photoActionOpen.value = false
+		photoActionTarget.value = null
+		if (!photo) return
+		if (key === 'cover') setCover(photo.id)
+		if (key === 'delete') confirmDelete(photo)
 	}
 
 	function setCover(photoId: string) {
@@ -751,6 +960,204 @@
 		moveTargetId.value = ''
 	}
 
+	function refreshLastMoveUndo() {
+		if (!isOwner.value || !album.value) {
+			lastMoveUndo.value = null
+			return
+		}
+		const summary = zonePhotoMoveUndoSummary(ownerId.value, album.value.id)
+		lastMoveUndo.value = summary
+			? {
+					count: summary.count,
+					role: summary.role,
+					albumName: summary.role === 'from' ? summary.toName : summary.fromName,
+					albumId: summary.role === 'from' ? summary.toAlbumId : summary.fromAlbumId,
+					photos: summary.photos,
+					remaining: summary.remaining,
+				}
+			: null
+	}
+
+	function dismissMoveUndo() {
+		if (moveUndoTimer) clearTimeout(moveUndoTimer)
+		moveUndoTimer = null
+		moveUndoHint.value = null
+	}
+
+	function showMoveUndo(count: number, targetName: string, targetId: string, synced: number, kept: number) {
+		dismissMoveUndo()
+		moveUndoHint.value = { count, targetName, synced, kept }
+		lastMoveUndo.value = { count, role: 'from', albumName: targetName, albumId: targetId, photos: [], remaining: 1 }
+		refreshLastMoveUndo()
+		moveUndoTimer = setTimeout(() => {
+			moveUndoHint.value = null
+			moveUndoTimer = null
+		}, MOVE_ACTION_MS)
+	}
+
+	function showMoveUndoDone(count: number, filterCleared: boolean) {
+		dismissMoveUndo()
+		moveUndoHint.value = { count, targetName: '', synced: 0, kept: 0, done: true, filterCleared }
+		moveUndoTimer = setTimeout(() => {
+			moveUndoHint.value = null
+			moveUndoTimer = null
+		}, MOVE_RESULT_MS)
+	}
+
+	function clearRestoredHighlight() {
+		if (restoredTimer) clearTimeout(restoredTimer)
+		restoredTimer = null
+		recentRestoredIds.value = []
+	}
+
+	function highlightRestored(photoIds: string[]) {
+		clearRestoredHighlight()
+		if (!photoIds.length) return
+		recentRestoredIds.value = [...photoIds]
+		restoredTimer = setTimeout(() => {
+			recentRestoredIds.value = []
+			restoredTimer = null
+		}, RESTORE_HIGHLIGHT_MS)
+	}
+
+	function clearRestoredConfirm() {
+		if (restoredConfirmTimer) clearTimeout(restoredConfirmTimer)
+		restoredConfirmTimer = null
+		restoredConfirm.value = null
+	}
+
+	function showRestoredConfirm(photoIds: string[]) {
+		clearRestoredConfirm()
+		if (!photoIds.length) return
+		restoredConfirm.value = { count: photoIds.length, photoIds: [...photoIds] }
+		restoredConfirmTimer = setTimeout(() => {
+			restoredConfirm.value = null
+			restoredConfirmTimer = null
+		}, RESTORE_CONFIRM_MS)
+	}
+
+	/** 来源端确认条：点缩略图或整条都打开恢复后的照片，并继续高亮这批恢复范围 */
+	function openRestoredConfirmPhoto(photoId: string) {
+		const target = restoredConfirm.value
+		if (!target) return
+		clearRestoredConfirm()
+		photoFilter.value = 'all'
+		photoKeyword.value = ''
+		searchOpen.value = false
+		const index = visiblePhotos.value.findIndex((photo) => photo.id === photoId)
+		if (index >= 0) openViewer(index)
+	}
+
+	function clearRecentReturn() {
+		if (returnTimer) clearTimeout(returnTimer)
+		returnTimer = null
+		recentReturnTo.value = null
+	}
+
+	function showRecentReturn(
+		albumId: string,
+		albumName: string,
+		count: number,
+		photoIds: string[]
+	) {
+		clearRecentReturn()
+		recentReturnTo.value = { albumId, albumName, count, photoIds }
+		returnTimer = setTimeout(() => {
+			recentReturnTo.value = null
+			returnTimer = null
+		}, RESTORE_CONFIRM_MS)
+	}
+
+	function openSourceMovedTarget() {
+		const hint = sourceMovedHint.value
+		if (!hint) return
+		const target = zoneAlbumById(ownerId.value, hint.albumId)
+		if (!target) {
+			uni.showToast({ title: '目标相册已删除', icon: 'none' })
+			return
+		}
+		goZoneAlbum(hint.albumId, ownerId.value, hint.photoId)
+	}
+
+	function openReturnedAlbum() {
+		const target = recentReturnTo.value
+		if (!target) return
+		const restoredIds = [...target.photoIds]
+		clearRecentReturn()
+		goZoneAlbum(target.albumId, ownerId.value, '', restoredIds)
+	}
+
+	/** 回跳卡缩略图单独点击：直接打开来源相册里的这张照片，并继续高亮本批恢复范围 */
+	function openReturnedPhoto(photoId: string) {
+		const target = recentReturnTo.value
+		if (!target) return
+		const restoredIds = [...target.photoIds]
+		clearRecentReturn()
+		goZoneAlbum(target.albumId, ownerId.value, photoId, restoredIds)
+	}
+
+	/** 来源相册的移出去向条 / 目标相册的移入来源条：进入记录另一端的相册 */
+	function openMoveAlbum() {
+		const undo = lastMoveUndo.value
+		if (!undo) return
+		// 从来源相册回跳目标时直接聚焦刚移入，其他方向仍按普通相册打开
+		goZoneAlbum(undo.albumId, ownerId.value, '', [], undo.role === 'from')
+	}
+
+	/** 常驻条里的移入照片缩略图：来源端跳到目标照片，目标端就地打开查看器 */
+	function openMovePhoto(photoId: string) {
+		const undo = lastMoveUndo.value
+		if (!undo) return
+		if (undo.role === 'from') {
+			goZoneAlbum(undo.albumId, ownerId.value, photoId, [], true)
+			return
+		}
+		photoFilter.value = 'all'
+		photoKeyword.value = ''
+		searchOpen.value = false
+		const index = visiblePhotos.value.findIndex((photo) => photo.id === photoId)
+		if (index >= 0) openViewer(index)
+	}
+
+	function revealRestoredPhotos(photoIds: string[]) {
+		const visibleIds = new Set(visiblePhotos.value.map((photo) => photo.id))
+		if (!photoIds.some((id) => !visibleIds.has(id))) return false
+		photoKeyword.value = ''
+		searchOpen.value = false
+		photoFilter.value = 'all'
+		viewerIndex.value = 0
+		return true
+	}
+
+	function applyMoveUndo() {
+		const valid = !!album.value && !!zonePhotoMoveUndoSummary(ownerId.value, album.value.id)
+		const result = valid ? undoZonePhotoMove() : null
+		dismissMoveUndo()
+		lastMoveUndo.value = null
+		if (!result) {
+			refreshLastMoveUndo()
+			uni.showToast({ title: '移动记录已失效，无法撤销', icon: 'none' })
+			return
+		}
+		if (!album.value?.photos.length) manageMode.value = false
+		let filterCleared = false
+		if (albumId.value === result.fromAlbumId) {
+			filterCleared = revealRestoredPhotos(result.photoIds)
+			highlightRestored(result.photoIds)
+			showMoveUndoDone(result.restored, filterCleared)
+		}
+		if (albumId.value === result.toAlbumId) {
+			showRecentReturn(result.fromAlbumId, result.fromName, result.restored, result.photoIds)
+		}
+		uni.showToast({
+			title: filterCleared
+				? `已撤销 · 已切回全部照片`
+				: `已撤销，${result.restored} 张照片已回到「${result.fromName}」`,
+			icon: 'none',
+		})
+		refreshLastMoveUndo()
+	}
+
 	function pickMoveTarget(albumIdValue: string) {
 		moveTargetId.value = albumIdValue
 	}
@@ -771,10 +1178,7 @@
 		}
 		const result = moveZonePhotos(ownerId.value, album.value.id, target.id, selectedIds.value)
 		if (!result.moved) return
-		const title = result.syncedMoments
-			? `已移动 ${result.moved} 张，${result.syncedMoments} 条说说来源已同步`
-			: `已移动 ${result.moved} 张照片`
-		uni.showToast({ title, icon: 'none' })
+		showMoveUndo(result.moved, target.name, target.id, result.syncedMoments, result.keptMoments)
 		closeMovePicker()
 		exitSelectMode()
 		if (!album.value?.photos.length) manageMode.value = false
@@ -793,19 +1197,13 @@
 		const content = relatedPhotoCount
 			? `选中的 ${count} 张照片里有 ${relatedPhotoCount} 张被说说引用。删除后照片墙上的相关说说入口会消失，说说里的图片仍会保留。确定删除吗？`
 			: `确定删除选中的 ${count} 张照片吗？封面会自动落到剩余第一张。`
-		uni.showModal({
+		confirmState.value = {
+			kind: 'batch',
 			title: '删除照片',
 			content,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm || !album.value) return
-				const deleted = deleteZonePhotos(ownerId.value, album.value.id, selectedIds.value)
-				if (!deleted) return
-				uni.showToast({ title: `已删除 ${deleted} 张照片`, icon: 'none' })
-				exitSelectMode()
-				if (!album.value?.photos.length) manageMode.value = false
-			},
-		})
+			confirmText: '删除',
+			ids: [...selectedIds.value]
+		}
 	}
 
 	function confirmDelete(photo: QQZonePhoto) {
@@ -814,21 +1212,52 @@
 		const content = relatedCount
 			? `这张照片正被 ${relatedCount} 条说说引用。删除后照片墙上的相关说说入口会消失，说说里的图片仍会保留。确定删除吗？`
 			: '确定从相册里删除这张照片吗？'
-		uni.showModal({
+		confirmState.value = {
+			kind: 'photo',
 			title: '删除照片',
 			content,
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm || !album.value) return
-				if (deleteZonePhoto(ownerId.value, album.value.id, photo.id)) {
-					uni.showToast({ title: '照片已删除', icon: 'none' })
-					if (!album.value?.photos.length) {
-						manageMode.value = false
-						exitSelectMode()
-					}
+			confirmText: '删除',
+			photo
+		}
+	}
+
+	function closeDeleteConfirm() {
+		confirmState.value = null
+	}
+
+	function doConfirmDelete() {
+		const target = confirmState.value
+		const current = album.value
+		if (!target || !current) return
+		confirmState.value = null
+		if (target.kind === 'batch') {
+			const deleted = deleteZonePhotos(ownerId.value, current.id, target.ids || [])
+			if (!deleted) return
+			refreshLastMoveUndo()
+			uni.showToast({ title: `已删除 ${deleted} 张照片`, icon: 'none' })
+			exitSelectMode()
+			if (!album.value?.photos.length) manageMode.value = false
+			return
+		}
+		if (target.kind === 'photo') {
+			if (!target.photo) return
+			if (deleteZonePhoto(ownerId.value, current.id, target.photo.id)) {
+				refreshLastMoveUndo()
+				uni.showToast({ title: '照片已删除', icon: 'none' })
+				if (!album.value?.photos.length) {
+					manageMode.value = false
+					exitSelectMode()
 				}
-			},
-		})
+			}
+			return
+		}
+		if (target.kind === 'comment' && target.comment) {
+			const photo = commentPhoto.value
+			if (!photo) return
+			if (deleteZonePhotoComment(ownerId.value, current.id, photo.id, target.comment.id)) {
+				uni.showToast({ title: '评论已删除', icon: 'none' })
+			}
+		}
 	}
 
 	function openPicker() {
@@ -909,24 +1338,13 @@
 
 	function removeComment(comment: QQComment) {
 		if (!album.value || !commentPhoto.value) return
-		uni.showModal({
+		confirmState.value = {
+			kind: 'comment',
 			title: '删除评论',
 			content: '确定删除这条评论吗？',
-			confirmColor: '#FA5151',
-			success: (res) => {
-				if (!res.confirm || !album.value || !commentPhoto.value) return
-				if (
-					deleteZonePhotoComment(
-						ownerId.value,
-						album.value.id,
-						commentPhoto.value.id,
-						comment.id
-					)
-				) {
-					uni.showToast({ title: '评论已删除', icon: 'none' })
-				}
-			},
-		})
+			confirmText: '删除',
+			comment
+		}
 	}
 </script>
 
@@ -974,6 +1392,136 @@
 						<text>{{ relatedMomentLabel }}</text>
 						<tn-icon name="right" size="10px" color="rgba(255,255,255,0.72)" />
 					</view>
+				</view>
+			</view>
+
+			<view
+				v-if="sourceMovedHint"
+				class="album-return album-return--inline album-return--source-moved"
+				@tap="openSourceMovedTarget"
+			>
+				<view class="album-return__icon">
+					<text class="album-return__glyph">↗</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">这张照片已移到「{{ sourceMovedHint.albumName }}」</text>
+					<text class="album-return__sub">原相册里已不再显示 · 点这里去查看</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#12B7F5" />
+			</view>
+
+			<view
+				v-if="restoredConfirm && restoredConfirmPhotos.length"
+				class="album-return album-return--inline album-return--restored-confirm"
+				@tap="openRestoredConfirmPhoto(restoredConfirmPhotos[0].id)"
+			>
+				<view class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in restoredConfirmPhotos"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openRestoredConfirmPhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">{{ restoredConfirm.count }} 张照片已恢复</text>
+					<text class="album-return__sub">点这里查看 · 本次恢复照片已高亮</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#18B47B" />
+			</view>
+
+			<view
+				v-if="recentReturnTo && photos.length"
+				class="album-return album-return--inline"
+				@tap="openReturnedAlbum"
+			>
+				<view v-if="returnPhotos.length" class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in returnPhotos"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openReturnedPhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view v-else class="album-return__icon">
+					<text class="album-return__glyph">↩</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">照片已回到「{{ recentReturnTo.albumName }}」</text>
+					<text class="album-return__sub">{{ recentReturnTo.count }} 张 · 点这里查看</text>
+				</view>
+				<tn-icon name="right" size="12px" color="#9AA0A8" />
+			</view>
+
+			<view
+				v-if="lastMoveUndo?.role === 'from' && !moveUndoHint && photos.length"
+				class="album-return album-return--inline album-return--outbound"
+				@tap="openMoveAlbum"
+			>
+				<view v-if="lastMoveUndo.photos.length" class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in lastMoveUndo.photos.slice(0, 3)"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openMovePhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view v-else class="album-return__icon">
+					<text class="album-return__glyph">→</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">
+						{{ lastMoveUndo.count }} 张已移入「{{ lastMoveUndo.albumName }}」
+					</text>
+					<text class="album-return__sub">
+						{{ lastMoveUndo.remaining > 1 ? `点这里查看照片当前位置 · 还有 ${lastMoveUndo.remaining - 1} 步可撤销` : '点这里查看照片当前位置' }}
+					</text>
+				</view>
+				<view class="album-return__actions">
+					<text class="album-return__undo" @tap.stop="applyMoveUndo">撤销</text>
+					<tn-icon name="right" size="12px" color="#9AA0A8" />
+				</view>
+			</view>
+
+			<view
+				v-if="lastMoveUndo?.role === 'to' && !moveUndoHint"
+				class="album-return album-return--inline album-return--outbound"
+				@tap="openMoveAlbum"
+			>
+				<view v-if="lastMoveUndo.photos.length" class="album-return__thumbs">
+					<view
+						v-for="(photo, index) in lastMoveUndo.photos.slice(0, 3)"
+						:key="photo.id"
+						class="album-return__thumb"
+						:style="{ zIndex: 10 - index }"
+						@tap.stop="openMovePhoto(photo.id)"
+					>
+						<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+					</view>
+				</view>
+				<view v-else class="album-return__icon">
+					<text class="album-return__glyph">↩</text>
+				</view>
+				<view class="album-return__body">
+					<text class="album-return__title">
+						{{ lastMoveUndo.count }} 张刚从「{{ lastMoveUndo.albumName }}」移入
+					</text>
+					<text class="album-return__sub">
+						{{ lastMoveUndo.remaining > 1 ? `点这里查看来源相册 · 还有 ${lastMoveUndo.remaining - 1} 步可撤销` : '点这里查看来源相册' }}
+					</text>
+				</view>
+				<view class="album-return__actions">
+					<text class="album-return__undo" @tap.stop="applyMoveUndo">撤销</text>
+					<tn-icon name="right" size="12px" color="#9AA0A8" />
 				</view>
 			</view>
 
@@ -1033,6 +1581,7 @@
 						class="album-time-filter__chip"
 						:class="{
 							'album-time-filter__chip--active': photoFilter === option.key,
+							'album-time-filter__chip--moved': option.key === 'moved',
 							'album-time-filter__chip--disabled':
 								option.key !== 'all' && !option.count && photoFilter !== option.key,
 						}"
@@ -1051,11 +1600,25 @@
 						:class="{
 							'album-photo--manage': manageMode,
 							'album-photo--selected': isPhotoSelected(photo.id),
+							'album-photo--restored':
+								recentRestoredIds.includes(photo.id) && !isPhotoSelected(photo.id),
 						}"
 						@tap="onPhotoTap(photo, index)"
 					>
 						<image class="album-photo__image" :src="photo.url" mode="aspectFill" />
 						<view v-if="photo.id === album.coverPhotoId" class="album-photo__cover">封面</view>
+						<view
+							v-if="recentMovedIds.includes(photo.id) && !recentRestoredIds.includes(photo.id)"
+							class="album-photo__moved"
+						>
+							刚移入
+						</view>
+						<view
+							v-if="recentRestoredIds.includes(photo.id)"
+							class="album-photo__restored"
+						>
+							已恢复
+						</view>
 						<view
 							v-if="!manageMode && photoRelatedMomentCount(photo)"
 							class="album-photo__moments"
@@ -1078,7 +1641,7 @@
 							</view>
 							<view class="album-photo__pill" @tap.stop="openComments(photo)">
 								<tn-icon name="comment" size="11px" color="rgba(255,255,255,0.82)" />
-								<text>{{ photo.comments?.length || 0 }}</text>
+								<text>{{ photoCommentCount(photo) }}</text>
 							</view>
 						</view>
 						<view v-if="manageMode && !selectMode" class="album-photo__manage">
@@ -1126,6 +1689,37 @@
 						:action-text="isOwner ? '添加照片' : ''"
 						@action="openPicker"
 					/>
+					<view
+						v-if="isOwner && lastMoveUndo?.role === 'from' && !moveUndoHint"
+						class="album-empty-undo"
+						@tap="applyMoveUndo"
+					>
+						<tn-icon name="undo" size="14px" color="#7c5cff" />
+						<text>
+							撤销上次移动：{{ lastMoveUndo.count }} 张已移到「{{ lastMoveUndo.albumName }}」{{ lastMoveUndo.remaining > 1 ? ` · 还有 ${lastMoveUndo.remaining - 1} 步` : '' }}
+						</text>
+					</view>
+					<view v-if="recentReturnTo" class="album-return" @tap="openReturnedAlbum">
+						<view v-if="returnPhotos.length" class="album-return__thumbs">
+							<view
+								v-for="(photo, index) in returnPhotos"
+								:key="photo.id"
+								class="album-return__thumb"
+								:style="{ zIndex: 10 - index }"
+								@tap.stop="openReturnedPhoto(photo.id)"
+							>
+								<image class="album-return__thumb-img" :src="photo.url" mode="aspectFill" />
+							</view>
+						</view>
+						<view v-else class="album-return__icon">
+							<text class="album-return__glyph">↩</text>
+						</view>
+						<view class="album-return__body">
+							<text class="album-return__title">照片已回到「{{ recentReturnTo.albumName }}」</text>
+							<text class="album-return__sub">{{ recentReturnTo.count }} 张 · 点这里查看</text>
+						</view>
+						<tn-icon name="right" size="12px" color="#9AA0A8" />
+					</view>
 				</view>
 			</view>
 
@@ -1173,7 +1767,9 @@
 				<text>添加照片</text>
 			</view>
 			<view v-else-if="isOwner && manageMode && !selectMode" class="album-manage-tip">
-				管理模式：点照片可设封面或删除；「排序」调整顺序，「批量选择」批量设封面、移动或删除
+				<text class="album-manage-tip__text">
+					管理模式：点照片可设封面或删除；「排序」调整顺序，「批量选择」批量设封面、移动或删除
+				</text>
 			</view>
 
 			<view class="album-detail-footer">
@@ -1211,6 +1807,11 @@
 				<view class="album-viewer__bottom">
 					<text class="album-viewer__owner">{{ ownerLabel }} · {{ album.name }}</text>
 					<text class="album-viewer__caption">{{ viewerPhoto.caption || '这张照片' }}</text>
+					<view v-if="viewerMoveOrigin" class="album-viewer__origin" @tap.stop="openViewerOrigin">
+						<text class="album-viewer__origin-glyph">↩</text>
+						<text>本次移入自「{{ viewerMoveOrigin.name }}」</text>
+						<text class="album-viewer__origin-arrow">›</text>
+					</view>
 					<view
 						v-if="viewerRelatedMomentCount"
 						class="album-viewer__related"
@@ -1240,7 +1841,7 @@
 						</view>
 						<view class="album-viewer__action" @tap="openViewerComments">
 							<tn-icon name="comment" size="16px" color="rgba(255,255,255,0.9)" />
-							<text>评论 {{ viewerPhoto.comments?.length || 0 }}</text>
+							<text>评论 {{ photoCommentCount(viewerPhoto) }}</text>
 						</view>
 					</view>
 				</view>
@@ -1324,6 +1925,23 @@
 							</view>
 							<text>保存照片</text>
 						</view>
+					</view>
+
+					<view
+						v-if="isOwner && viewerMoveOrigin"
+						class="album-viewer-menu__undo"
+						@tap="undoViewerMove"
+					>
+						<view class="album-viewer-menu__icon album-viewer-menu__icon--purple">
+							<text class="album-viewer-menu__glyph">↺</text>
+						</view>
+						<view class="album-viewer-menu__undo-body">
+							<text class="album-viewer-menu__undo-title">撤销本次移入</text>
+							<text class="album-viewer-menu__undo-sub">
+								照片回到「{{ viewerMoveOrigin.name }}」
+							</text>
+						</view>
+						<tn-icon name="right" size="12px" color="#7C5CFF" />
 					</view>
 
 					<view class="album-viewer-menu__cancel" @tap="closeViewerMenu">取消</view>
@@ -1526,7 +2144,7 @@
 							<text class="album-photo-info__label">互动</text>
 							<text class="album-photo-info__value">
 								{{ viewerPhoto.likes || 0 }} 赞 ·
-								{{ viewerPhoto.comments?.length || 0 }} 评论
+								{{ photoCommentCount(viewerPhoto) }} 评论
 							</text>
 						</view>
 						<view class="album-photo-info__cell">
@@ -1547,10 +2165,29 @@
 							<text class="album-photo-info__label">拍摄设备</text>
 							<text class="album-photo-info__value">{{ viewerPhotoInfo.device }}</text>
 						</view>
+						<view
+							v-if="viewerMoveOrigin"
+							class="album-photo-info__cell album-photo-info__cell--full album-photo-info__cell--link"
+							@tap.stop="openInfoOrigin"
+						>
+							<text class="album-photo-info__label">移入来源</text>
+							<view class="album-photo-info__link">
+								<text class="album-photo-info__value">
+									来自「{{ viewerMoveOrigin.name }}」
+								</text>
+								<text class="album-photo-info__link-arrow">›</text>
+							</view>
+						</view>
 					</view>
 
 					<view class="album-photo-info__note">
 						地点、设备、尺寸和文件大小均为本地演示信息，未读取真实 EXIF。
+					</view>
+					<view
+						v-if="viewerMoveOrigin"
+						class="album-photo-info__note album-photo-info__note--origin"
+					>
+						「移入来源」可点，直接回到来源相册；撤销或再次移动后入口消失。
 					</view>
 				</view>
 			</view>
@@ -1845,6 +2482,57 @@
 				action-text="返回"
 				@action="goBack()"
 			/>
+		</view>
+
+		<!-- 删除照片 / 评论确认：页面内面板，避免系统弹窗遮住相册与评论 -->
+		<qq-action-menu
+			:visible="photoActionOpen"
+			title="管理照片"
+			description="封面和删除操作会即时保存到本地演示数据"
+			:items="[
+				{ key: 'cover', label: '设为封面', sub: '相册列表和分享卡片会同步更新' },
+				{ key: 'delete', label: '删除照片', sub: '相关说说引用和评论会同步处理', danger: true },
+			]"
+			@close="photoActionOpen = false"
+			@select="onPhotoActionSelect"
+		/>
+		<view v-if="confirmState" class="album-confirm-mask" @tap="closeDeleteConfirm">
+			<view class="album-confirm" @tap.stop>
+				<text class="album-confirm__title">{{ confirmState.title }}</text>
+				<text class="album-confirm__sub">{{ confirmState.content }}</text>
+				<view class="album-confirm__btns">
+					<view class="album-confirm__btn" @tap="closeDeleteConfirm">
+						<text class="album-confirm__btn-text">取消</text>
+					</view>
+					<view class="album-confirm__btn album-confirm__btn--danger" @tap="doConfirmDelete">
+						<text class="album-confirm__btn-text album-confirm__btn-text--danger">
+							{{ confirmState.confirmText }}
+						</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<view
+			v-if="moveUndoHint"
+			class="album-undo"
+			:class="{ 'album-undo--done': moveUndoHint.done }"
+			@tap.stop
+		>
+			<view class="album-undo__icon">
+				<tn-icon name="check" size="14px" color="#FFFFFF" />
+			</view>
+			<view class="album-undo__body">
+				<text v-if="moveUndoHint.done" class="album-undo__title">
+					已撤销 · {{ moveUndoHint.count }} 张已恢复
+				</text>
+				<text v-else class="album-undo__title">
+					已移动 {{ moveUndoHint.count }} 张到「{{ moveUndoHint.targetName }}」
+				</text>
+				<text class="album-undo__sub">{{ moveUndoSub }}</text>
+			</view>
+			<text v-if="!moveUndoHint.done" class="album-undo__action" @tap.stop="applyMoveUndo">撤销</text>
+			<text v-if="!moveUndoHint.done" class="album-undo__close" @tap.stop="dismissMoveUndo">×</text>
 		</view>
 	</view>
 </template>
@@ -2166,6 +2854,12 @@
 		color: var(--qq-blue);
 	}
 
+	.album-time-filter__chip--moved.album-time-filter__chip--active {
+		border-color: rgba(124, 92, 255, 0.34);
+		background-color: rgba(124, 92, 255, 0.12);
+		color: #7c5cff;
+	}
+
 	.album-time-filter__chip--disabled {
 		opacity: 0.42;
 	}
@@ -2208,6 +2902,48 @@
 		filter: brightness(0.92);
 	}
 
+	.album-photo--restored::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 2px solid rgba(0, 181, 120, 0.78);
+		border-radius: 6px;
+		pointer-events: none;
+		z-index: 3;
+	}
+
+	.album-photo--restored .album-photo__image {
+		filter: brightness(0.96) saturate(1.06);
+	}
+
+	.album-photo__restored {
+		position: absolute;
+		left: 50%;
+		bottom: 28px;
+		transform: translateX(-50%);
+		padding: 1px 5px;
+		border-radius: 5px;
+		background-color: rgba(0, 181, 120, 0.9);
+		font-size: 8.5px;
+		line-height: 1.5;
+		color: #ffffff;
+		white-space: nowrap;
+		pointer-events: none;
+		z-index: 4;
+		animation: album-restored-in 0.22s ease-out;
+	}
+
+	@keyframes album-restored-in {
+		from {
+			opacity: 0;
+			transform: translate(-50%, 3px);
+		}
+		to {
+			opacity: 1;
+			transform: translate(-50%, 0);
+		}
+	}
+
 	.album-photo__moments {
 		position: absolute;
 		top: 5px;
@@ -2233,6 +2969,22 @@
 		background-color: rgba(18, 183, 245, 0.82);
 		font-size: 8.5px;
 		color: #ffffff;
+	}
+
+	.album-photo__moved {
+		position: absolute;
+		right: 5px;
+		bottom: 27px;
+		padding: 1px 5px;
+		border-radius: 5px;
+		background-color: rgba(101, 72, 255, 0.9);
+		font-size: 8.5px;
+		line-height: 1.5;
+		color: #ffffff;
+		white-space: nowrap;
+		box-shadow: 0 2px 7px rgba(50, 28, 155, 0.3);
+		z-index: 3;
+		pointer-events: none;
 	}
 
 	.album-photo__social {
@@ -2325,6 +3077,157 @@
 		color: #7c5cff;
 	}
 
+	.album-manage-tip__text {
+		display: block;
+	}
+
+	.album-empty-undo {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		margin: 12px 16px 0;
+		padding: 9px 12px;
+		border-radius: 9px;
+		background-color: rgba(124, 92, 255, 0.09);
+		font-size: 10px;
+		line-height: 1.5;
+		color: #7c5cff;
+	}
+
+	.album-return {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin: 12px 16px 0;
+		padding: 10px 12px;
+		border: 1px solid rgba(0, 181, 120, 0.2);
+		border-radius: 11px;
+		background: linear-gradient(135deg, rgba(0, 181, 120, 0.1), rgba(18, 183, 245, 0.06));
+	}
+
+	.album-return--source-moved {
+		border-color: rgba(18, 183, 245, 0.24);
+		background: linear-gradient(135deg, rgba(18, 183, 245, 0.12), rgba(124, 92, 255, 0.06));
+	}
+
+	.album-return--source-moved .album-return__icon {
+		background-color: #12b7f5;
+	}
+
+	.album-return__icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 28px;
+		height: 28px;
+		border-radius: 50%;
+		background-color: rgba(0, 181, 120, 0.92);
+	}
+
+	.album-return__glyph {
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1;
+		color: #ffffff;
+	}
+
+	.album-return__thumbs {
+		display: flex;
+		flex-shrink: 0;
+		padding-left: 8px;
+	}
+
+	.album-return__thumb {
+		position: relative;
+		width: 30px;
+		height: 30px;
+		margin-left: -8px;
+		border: 2px solid var(--qq-card);
+		border-radius: 8px;
+		overflow: hidden;
+		background-color: var(--qq-bg);
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+	}
+
+	.album-return__thumb:first-child {
+		margin-left: 0;
+	}
+
+	.album-return__thumb-img {
+		width: 100%;
+		height: 100%;
+	}
+
+	.album-return__body {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.album-return__title {
+		font-size: 10px;
+		font-weight: 600;
+		line-height: 1.45;
+		color: var(--qq-text-1);
+		word-break: break-word;
+	}
+
+	.album-return__sub {
+		font-size: 9px;
+		line-height: 1.4;
+		color: var(--qq-text-3);
+	}
+
+	.album-return--inline {
+		margin: 10px 16px 0;
+		padding: 8px 10px;
+		gap: 8px;
+	}
+
+	.album-return--inline .album-return__icon {
+		width: 24px;
+		height: 24px;
+	}
+
+	.album-return--inline .album-return__glyph {
+		font-size: 12px;
+	}
+
+	.album-return--outbound {
+		border-color: rgba(124, 92, 255, 0.22);
+		background: linear-gradient(135deg, rgba(124, 92, 255, 0.1), rgba(18, 183, 245, 0.05));
+	}
+
+	.album-return--outbound .album-return__icon {
+		background-color: rgba(124, 92, 255, 0.92);
+	}
+
+	.album-return--restored-confirm {
+		border-color: rgba(0, 181, 120, 0.3);
+		background: linear-gradient(135deg, rgba(0, 181, 120, 0.14), rgba(18, 183, 245, 0.07));
+	}
+
+	.album-return__actions {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		gap: 3px;
+	}
+
+	.album-return__undo {
+		padding: 2px 6px;
+		border-radius: 6px;
+		background-color: rgba(124, 92, 255, 0.14);
+		font-size: 9px;
+		font-weight: 600;
+		line-height: 1.4;
+		color: #7c5cff;
+	}
+
 	.album-batch-bar {
 		position: fixed;
 		left: 0;
@@ -2396,6 +3299,92 @@
 
 	.album-batch-bar__btn--disabled {
 		opacity: 0.36;
+	}
+
+	.album-undo {
+		position: fixed;
+		left: 50%;
+		bottom: calc(20px + env(safe-area-inset-bottom));
+		z-index: 6100;
+		display: flex;
+		align-items: center;
+		width: min(398px, calc(100vw - 32px));
+		box-sizing: border-box;
+		padding: 11px 12px;
+		border: 1px solid rgba(255, 255, 255, 0.1);
+		border-radius: 15px;
+		background-color: rgba(31, 35, 44, 0.95);
+		box-shadow: 0 12px 30px rgba(15, 19, 26, 0.22);
+		transform: translateX(-50%);
+		backdrop-filter: blur(16px);
+	}
+
+	.album-undo__icon {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 25px;
+		height: 25px;
+		margin-right: 9px;
+		border-radius: 50%;
+		background-color: #12b7f5;
+	}
+
+	.album-undo--done {
+		border-color: rgba(47, 174, 106, 0.28);
+	}
+
+	.album-undo--done .album-undo__icon {
+		background-color: #2fae6a;
+	}
+
+	.album-undo--done .album-undo__sub {
+		color: rgba(255, 255, 255, 0.74);
+	}
+
+	.album-undo__body {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	.album-undo__title {
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.45;
+		color: #ffffff;
+		word-break: break-all;
+	}
+
+	.album-undo__sub {
+		font-size: 9.5px;
+		line-height: 1.45;
+		color: rgba(255, 255, 255, 0.62);
+	}
+
+	.album-undo__action {
+		flex: none;
+		margin-left: 10px;
+		padding: 4px 7px;
+		font-size: 10.5px;
+		font-weight: 600;
+		color: #8cddff;
+	}
+
+	.album-undo__close {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		margin-left: 2px;
+		font-size: 16px;
+		line-height: 1;
+		color: rgba(255, 255, 255, 0.55);
 	}
 
 	.album-detail-footer {
@@ -2517,6 +3506,39 @@
 		line-height: 1.45;
 		color: #ffffff;
 		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+	}
+
+	.album-viewer__origin {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		width: fit-content;
+		margin-top: 7px;
+		padding: 3px 9px 3px 7px;
+		border: 1px solid rgba(169, 155, 255, 0.34);
+		border-radius: 999px;
+		background-color: rgba(124, 92, 255, 0.18);
+		font-size: 10px;
+		line-height: 1.4;
+		color: rgba(255, 255, 255, 0.88);
+	}
+
+	.album-viewer__origin-glyph {
+		font-size: 11px;
+		line-height: 1;
+		color: #b8aaff;
+	}
+
+	.album-viewer__origin-arrow {
+		margin-left: 1px;
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1;
+		color: rgba(255, 255, 255, 0.7);
+	}
+
+	.album-viewer__origin:active {
+		background-color: rgba(124, 92, 255, 0.3);
 	}
 
 	.album-viewer__related {
@@ -2703,6 +3725,13 @@
 		background-color: rgba(124, 92, 255, 0.11);
 	}
 
+	.album-viewer-menu__glyph {
+		font-size: 17px;
+		font-weight: 600;
+		line-height: 1;
+		color: #7c5cff;
+	}
+
 	.album-viewer-menu__icon--pink {
 		background-color: rgba(255, 107, 129, 0.12);
 	}
@@ -2717,6 +3746,42 @@
 
 	.album-viewer-menu__icon--yellow {
 		background-color: rgba(242, 165, 26, 0.13);
+	}
+
+	.album-viewer-menu__undo {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin-top: 8px;
+		padding: 8px 10px;
+		border: 1px solid rgba(124, 92, 255, 0.16);
+		border-radius: 12px;
+		background-color: rgba(124, 92, 255, 0.06);
+	}
+
+	.album-viewer-menu__undo:active {
+		background-color: rgba(124, 92, 255, 0.11);
+	}
+
+	.album-viewer-menu__undo-body {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.album-viewer-menu__undo-title {
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.35;
+		color: var(--qq-text);
+	}
+
+	.album-viewer-menu__undo-sub {
+		font-size: 9.5px;
+		line-height: 1.35;
+		color: var(--qq-text-3);
 	}
 
 	.album-viewer-menu__cancel {
@@ -3258,6 +4323,33 @@
 		background-color: var(--qq-card);
 	}
 
+	.album-photo-info__cell--full {
+		grid-column: 1 / -1;
+	}
+
+	.album-photo-info__cell--link {
+		cursor: pointer;
+		transition: background-color 0.15s ease;
+	}
+
+	.album-photo-info__cell--link:active {
+		background-color: var(--qq-card-2);
+	}
+
+	.album-photo-info__link {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.album-photo-info__link-arrow {
+		flex: none;
+		font-size: 14px;
+		line-height: 1;
+		color: rgba(124, 92, 255, 0.8);
+	}
+
 	.album-photo-info__label {
 		font-size: 9px;
 		color: var(--qq-text-4);
@@ -3278,6 +4370,10 @@
 		color: var(--qq-text-4);
 	}
 
+	.album-photo-info__note--origin {
+		margin-top: 2px;
+	}
+
 	@keyframes album-sheet-mask-in {
 		from {
 			opacity: 0;
@@ -3296,6 +4392,78 @@
 			opacity: 1;
 			transform: translateY(0);
 		}
+	}
+
+	.album-confirm-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12600;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		max-width: 430px;
+		padding: 0 24px;
+		box-sizing: border-box;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.album-confirm {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.album-confirm__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.album-confirm__sub {
+		margin-top: 10px;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--qq-text-2);
+	}
+
+	.album-confirm__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.album-confirm__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.album-confirm__btn--danger {
+		background-color: #fa5151;
+	}
+
+	.album-confirm__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.album-confirm__btn-text--danger {
+		color: #ffffff;
 	}
 
 	.album-comment-mask {

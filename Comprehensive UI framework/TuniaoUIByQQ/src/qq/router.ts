@@ -1,5 +1,6 @@
 /* 页面跳转统一封装：Tab 页用 reLaunch，避免页面栈无限增长 */
-import { openConversationWith } from './store'
+import { ref } from 'vue'
+import { findConversation, openConversationWith } from './store'
 
 export const TAB_PATHS = {
 	message: '/pages/qq/message/index',
@@ -45,6 +46,10 @@ export function goScan() {
 	uni.navigateTo({ url: '/pages/qq/scan/index' })
 }
 
+export function goMyGroups() {
+	uni.navigateTo({ url: '/pages/qq/my-groups/index' })
+}
+
 export function goNewGroup() {
 	uni.navigateTo({ url: '/pages/qq/new-group/index' })
 }
@@ -83,8 +88,9 @@ export function goWallet() {
 	uni.navigateTo({ url: '/pages/qq/wallet/index' })
 }
 
-export function goMembers(convId: string, manage = false) {
-	uni.navigateTo({ url: `/pages/qq/members/index?id=${convId}${manage ? '&manage=1' : ''}` })
+export function goMembers(convId: string, manage = false, invite = false) {
+	const query = `${manage ? '&manage=1' : ''}${invite ? '&invite=1' : ''}`
+	uni.navigateTo({ url: `/pages/qq/members/index?id=${convId}${query}` })
 }
 
 export function goGroupManage(convId: string) {
@@ -95,20 +101,30 @@ export function goGroupFiles(convId: string) {
 	uni.navigateTo({ url: `/pages/qq/group-files/index?id=${convId}` })
 }
 
-export function goGroupTodo(convId: string) {
-	uni.navigateTo({ url: `/pages/qq/group-todo/index?id=${convId}` })
+/** filter：落地就停在某一档压力筛选上（群信息页提示条直达用） */
+export function goGroupTodo(convId: string, filter?: string) {
+	const tail = filter ? `&filter=${filter}` : ''
+	uni.navigateTo({ url: `/pages/qq/group-todo/index?id=${convId}${tail}` })
 }
 
-export function goGroupVote(convId: string) {
-	uni.navigateTo({ url: `/pages/qq/group-vote/index?id=${convId}` })
+export function goGroupVote(convId: string, tab?: string) {
+	const tail = tab ? `&tab=${tab}` : ''
+	uni.navigateTo({ url: `/pages/qq/group-vote/index?id=${convId}${tail}` })
 }
 
-export function goGroupAlbum(convId: string) {
-	uni.navigateTo({ url: `/pages/qq/group-album/index?id=${convId}` })
+export function goGroupAlbum(convId: string, filter?: string) {
+	const tail = filter ? `&filter=${filter}` : ''
+	uni.navigateTo({ url: `/pages/qq/group-album/index?id=${convId}${tail}` })
 }
 
 export function goGroupCheckin(convId: string) {
 	uni.navigateTo({ url: `/pages/qq/group-checkin/index?id=${convId}` })
+}
+
+/** 我负责的事：四条活动线的指派汇总页 */
+export function goMyGroupTasks(convId: string, filter?: 'nudge' | 'late' | 'today' | 'onlyme') {
+	const tail = filter ? `&filter=${filter}` : ''
+	uni.navigateTo({ url: `/pages/qq/my-tasks/index?id=${convId}${tail}` })
 }
 
 export function goCall(convId: string, mode: 'voice' | 'video') {
@@ -150,13 +166,21 @@ export function goZoneAlbums() {
 	uni.navigateTo({ url: '/pages/qq/zone-albums/index' })
 }
 
-/** 单个空间相册详情；ownerId 用于查看好友相册，photoId 可直接打开某张照片 */
-export function goZoneAlbum(albumId: string, ownerId = 'me', photoId = '') {
+/** 单个空间相册详情；ownerId 用于查看好友相册，photoId 可直接打开某张照片，restoredIds 用于回跳后高亮恢复照片，moved 用于直接进入「刚移入」筛选 */
+export function goZoneAlbum(
+	albumId: string,
+	ownerId = 'me',
+	photoId = '',
+	restoredIds: string[] = [],
+	moved = false
+) {
 	const query = [
 		`id=${encodeURIComponent(albumId)}`,
 		`owner=${encodeURIComponent(ownerId)}`,
 	]
 	if (photoId) query.push(`photo=${encodeURIComponent(photoId)}`)
+	if (restoredIds.length) query.push(`restored=${restoredIds.map(encodeURIComponent).join(',')}`)
+	if (moved) query.push('moved=1')
 	uni.navigateTo({
 		url: `/pages/qq/zone-album/index?${query.join('&')}`,
 	})
@@ -222,4 +246,38 @@ export function goBack(fallback: string = TAB_PATHS.message) {
 	} else {
 		uni.reLaunch({ url: fallback })
 	}
+}
+
+/** 群页面只接受群会话，单聊 id 不能渲染成群资料 */
+export function isGroupConversation(convId: string) {
+	return findConversation(convId)?.type === 'group'
+}
+
+/** 单聊信息页只接受单聊会话，群聊 id 不能渲染成好友聊天信息 */
+export function isSingleConversation(convId: string) {
+	return findConversation(convId)?.type === 'single'
+}
+
+let missingNotice = ''
+
+/** 取出一次性缺失提示，避免多次回跳重复弹 toast */
+export function takeMissingNotice() {
+	const notice = missingNotice
+	missingNotice = ''
+	return notice
+}
+
+/** 会话已删除或不存在时立即回消息列表，由消息页读取一次性提示 */
+export function goMissingConversation(message: string = '会话不存在') {
+	missingNotice = message
+	uni.reLaunch({ url: TAB_PATHS.message })
+}
+
+/** 用户回跳提示交给联系人页消费，避免 Tab 页复用时 onShow 不再触发 */
+export const missingUserTip = ref('')
+
+/** 用户已删除或不存在时立即回联系人页，联系人页监听提示引用后弹 toast */
+export function goMissingUser(message: string = '用户不存在') {
+	missingUserTip.value = message
+	uni.reLaunch({ url: TAB_PATHS.contact })
 }

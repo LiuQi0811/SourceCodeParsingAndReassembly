@@ -2,6 +2,7 @@
 	import { computed, ref } from 'vue'
 	import { onLoad, onUnload } from '@dcloudio/uni-app'
 	import { findConversation, findUser, qqStore } from '@/qq/store'
+	import { goMissingConversation } from '@/qq/router'
 
 	const convId = ref('')
 	const mode = ref<'voice' | 'video'>('voice')
@@ -16,6 +17,19 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c1'
+		const conversation = findConversation(convId.value)
+		if (!conversation) {
+			goMissingConversation()
+			return
+		}
+		if (conversation.type === 'group') {
+			goMissingConversation('群聊暂不支持语音 / 视频通话')
+			return
+		}
+		if (conversation.type === 'service') {
+			goMissingConversation('服务号不支持语音 / 视频通话')
+			return
+		}
 		mode.value = options?.mode === 'video' ? 'video' : 'voice'
 		answerTimer = setTimeout(() => {
 			phase.value = 'connected'

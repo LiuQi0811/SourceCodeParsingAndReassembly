@@ -1,28 +1,58 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
+	import { computed, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
 	import {
+		assignGroupVote,
+		clearGroupVoteAssignee,
 		closeGroupVote,
 		createGroupVote,
 		findConversation,
 		findUser,
+		groupMetaOf,
+		groupRosterOf,
 		groupVotesOf,
-		sendGroupCard,
+		coolingRemindIds,
+		remindVoteMembers,
+		remindVotePendingCount,
+		remindOneMember,
+		markReminded,
+		remindSummary,
+		shareGroupVote,
 		voteGroupPoll,
-	} from '@/qq/store'
+		voteWaitsOnlyMe,
+			findUserOrNull,
+} from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
+	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
+	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 	import type { QQGroupVote, QQGroupVoteOption } from '@/qq/types'
 
+	/** 投票截止也和待办共用四档：已超时红、今天橙、明天蓝 */
+	const deadlineTagOf = (vote: QQGroupVote) => {
+		if (vote.closed) return ''
+		if (isOverdue(vote.deadline)) return 'm-late'
+		if (dueToday(vote.deadline)) return 'm-today'
+		if (dueTomorrow(vote.deadline)) return 'm-tomorrow'
+		return ''
+	}
+	const deadlineTagText = (vote: QQGroupVote) => {
+		const kind = deadlineTagOf(vote)
+		return kind === 'm-late' ? '已超时' : kind === 'm-today' ? '今天截止' : kind === 'm-tomorrow' ? '明天截止' : ''
+	}
+
 	const convId = ref('c3')
+	const remindTick = useRemindTick()
 	const conv = computed(() => findConversation(convId.value))
 	const votes = computed(() => groupVotesOf(convId.value))
-	const tab = ref<'active' | 'closed'>('active')
-	const tabs = [
-		{ key: 'active', label: '进行中' },
-		{ key: 'closed', label: '已结束' },
-	] as const
+	const ensureGroup = useGroupPageGuard(() => convId.value)
+	const { readOnly, blocked } = useGroupReadOnly(() => convId.value)
+	const tab = ref<'active' | 'closed' | 'assigned' | 'late' | 'today' | 'onlyme'>('active')
 
 	const createShow = ref(false)
+	const endTarget = ref<QQGroupVote | null>(null)
+	const shareTipOpen = ref(false)
+	const shareTipContent = ref('现在去群聊看看这张投票卡片吗？')
 	const loading = ref(true)
 	const title = ref('')
 	const optionTexts = ref<string[]>(['', ''])
@@ -31,6 +61,20 @@
 
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
+		if (!ensureGroup()) return
+		// 群信息页提示条带 tab 进来，直接停在「已超时 / 今天截止」那一档
+		const want = options?.tab
+		if (want === 'late' || want === 'today' || want === 'closed' || want === 'assigned' || want === 'onlyme') {
+			tab.value = want
+		}
+		if (options?.open) {
+			const target = groupVotesOf(convId.value).find((v) => v.id === options.open)
+			if (target) {
+				openPart(target)
+				// 只有显式点名「未投票」才强制停在这一档，其余交给 openPart 判断
+				if (options.open === 'pending') partTab.value = 'pending'
+			}
+		}
 		setTimeout(() => {
 			loading.value = false
 		}, 420)
@@ -38,7 +82,58 @@
 
 	const activeVotes = computed(() => votes.value.filter((v) => !v.closed))
 	const closedVotes = computed(() => votes.value.filter((v) => v.closed))
-	const shown = computed(() => (tab.value === 'active' ? activeVotes.value : closedVotes.value))
+	const assignedVotes = computed(() => votes.value.filter((v) => v.assigneeId === 'me'))
+	/** 进行中的投票里已经过点的、今天截止的，各成一档压力胶囊 */
+	const lateVotes = computed(() => activeVotes.value.filter((v) => isOverdue(v.deadline)))
+	const todayVotes = computed(() =>
+		activeVotes.value.filter((v) => !isOverdue(v.deadline) && dueToday(v.deadline))
+	)
+	/** 我负责、别人都投了、只剩我这一票：和群信息那枚橙标同一套判定 */
+	const onlyMeVotes = computed(() =>
+		activeVotes.value.filter((v) => v.assigneeId === 'me' && voteWaitsOnlyMe(v))
+	)
+	// 「我负责的」只有接手过投票才出现，避免空标签；超时 / 今天截止只在有货时出现
+	// 和群待办同一套收放：「进行中」有货才站，全结束了就让位给「已结束」；其余 0 件不占位
+	const tabs = computed(() => {
+		const active = activeVotes.value.length
+		const closed = closedVotes.value.length
+		return [
+			...(active || !closed ? [{ key: 'active', label: '进行中' }] : []),
+			...(lateVotes.value.length ? [{ key: 'late', label: '已超时' }] : []),
+			...(todayVotes.value.length ? [{ key: 'today', label: '今天截止' }] : []),
+			...(onlyMeVotes.value.length ? [{ key: 'onlyme', label: '只差你' }] : []),
+			...(closed ? [{ key: 'closed', label: '已结束' }] : []),
+			...(assignedVotes.value.length ? [{ key: 'assigned', label: '我负责的' }] : []),
+		]
+	})
+
+	// 当前档位被清空（比如最后一个进行中投票结束）就自动挪回一个还在的档
+	// immediate：进来时就可能没有「进行中」（全结束了 / 从群信息带 tab 进来落到空档）
+	// 同时盯 tab：onLoad 是晚于 setup 的现实，URL 带一个已经被清空的档（比如只差你投完了）
+	// 时只 watch(tabs) 不会重算，会停在一条空列表上
+	watch(
+		[tabs, tab],
+		() => {
+			const list = tabs.value
+			if (list.some((t) => t.key === tab.value)) return
+			tab.value = (list[0]?.key || 'active') as typeof tab.value
+		},
+		{ immediate: true }
+	)
+	const countOf = (key: string) => {
+		if (key === 'late') return lateVotes.value.length
+		if (key === 'today') return todayVotes.value.length
+		if (key === 'onlyme') return onlyMeVotes.value.length
+		if (key === 'assigned') return assignedVotes.value.length
+		return key === 'active' ? activeVotes.value.length : closedVotes.value.length
+	}
+	const shown = computed(() => {
+		if (tab.value === 'late') return lateVotes.value
+		if (tab.value === 'today') return todayVotes.value
+		if (tab.value === 'onlyme') return onlyMeVotes.value
+		if (tab.value === 'assigned') return assignedVotes.value
+		return tab.value === 'active' ? activeVotes.value : closedVotes.value
+	})
 
 	function selectTab(key: string) {
 		tab.value = key as typeof tab.value
@@ -62,7 +157,361 @@
 
 	const creatorName = (id: string) => (id === 'me' ? '我' : findUser(id).name)
 
+	/** 分母与待办同口径：当前人数 + 已移出成员 */
+	const baseOf = (vote: QQGroupVote) =>
+		(vote.convId === convId.value ? conv.value?.members || 128 : 128) + groupMetaOf(vote.convId).removed.length
+
+	/** 单选投票，票数即已投票人数（上限为群人数） */
+	const votedCountOf = (vote: QQGroupVote) => Math.min(baseOf(vote), totalOf(vote))
+	const pendingCountOf = (vote: QQGroupVote) => Math.max(0, baseOf(vote) - votedCountOf(vote))
+	/** 全员投过了：票数已经追平群人数 */
+	const votedAllOf = (vote: QQGroupVote) => pendingCountOf(vote) === 0
+	/** 卡片行尾的参与入口：只差我时直接点我；全员投完改口；否则报还差几人 */
+	const partLabelOf = (vote: QQGroupVote) =>
+		// 只差我这一票时票数已经被群人数封顶，「128 / 128 · 只差你」自相矛盾，直接报人数
+		voteWaitsOnlyMe(vote)
+			? `${Math.max(0, baseOf(vote) - 1)} 人已投 · 只差你`
+			: votedAllOf(vote)
+				? `全员已投 ${votedCountOf(vote)} 人`
+				: `已投 ${votedCountOf(vote)} / ${baseOf(vote)} · 还差 ${pendingCountOf(vote)} 人`
+
+	/** 档案里的按钮：直接催这一次，催完收起档案 */
+	function remindFromCard() {
+		if (blocked()) return
+		const card = memberCard.value
+		if (!card) return
+		memberCard.value = null
+		remindMember({ id: card.id, name: card.name })
+	}
+
+	/** 参与情况面板 */
+	const partOpen = ref(false)
+	const partVote = ref<QQGroupVote | null>(null)
+	/** 点名单里的某个人，看他投给了哪个选项 */
+	const memberCard = ref<{
+		id: string
+		actionText: string
+		name: string
+		avatarFrom: string
+		avatarTo: string
+		subtitle: string
+		headline: string
+		tone: 'ok' | 'off'
+		lines: { label: string; value: string }[]
+		note: string
+	} | null>(null)
+
+	function openMemberCard(member: { id: string; name: string; avatarFrom: string; avatarTo: string }) {
+		const vote = partVote.value
+		if (!vote) return
+		const picked = vote.options.find((option) => (option.voters || []).includes(member.id))
+		const reminded = vote.remindMap?.[member.id]
+		const total = vote.options.reduce((sum, option) => sum + option.votes, 0)
+		memberCard.value = {
+			id: member.id,
+			actionText: picked || member.id === 'me' || reminded ? '' : '在群里提醒他',
+			name: member.name,
+			avatarFrom: member.id === 'me' ? '#12B7F5' : member.avatarFrom,
+			avatarTo: member.id === 'me' ? '#4776E6' : member.avatarTo,
+			subtitle: vote.title,
+			headline: picked ? `投给「${picked.text}」` : '未投票',
+			tone: picked ? 'ok' : 'off',
+			lines: [
+				{ label: '所选项票数', value: picked ? `${picked.votes} 票` : '—' },
+				{ label: '总票数', value: `${total} 票` },
+				{ label: '催办记录', value: reminded ? `已提醒 ${reminded}` : '还没催过' },
+			],
+			note: '投票名单为演示数据，只覆盖名单里出现过的成员',
+		}
+	}
+	const partTab = ref<'voted' | 'pending'>('voted')
+	const roster = computed(() => groupRosterOf(convId.value))
+
+	const voterIds = computed(() => {
+		const set = new Set<string>()
+		partVote.value?.options.forEach((option) => (option.voters || []).forEach((id) => set.add(id)))
+		return set
+	})
+	const partVotedMembers = computed(() => roster.value.filter((user) => voterIds.value.has(user.id)))
+	const partPendingMembers = computed(() => {
+		const pending = roster.value.filter((user) => !voterIds.value.has(user.id))
+		// roster 里没有「我」；我还没投时把自己摆在未投票名单最前面
+		const mePending = voterIds.value.has('me')
+			? []
+			: [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
+		const assigneeId = partVote.value?.assigneeId
+		if (!assigneeId) return [...mePending, ...pending]
+		// 负责人置顶，未投票名单里先看到他
+		return [
+			...mePending.filter((user) => user.id === assigneeId),
+			...pending.filter((user) => user.id === assigneeId),
+			...mePending.filter((user) => user.id !== assigneeId),
+			...pending.filter((user) => user.id !== assigneeId),
+		]
+	})
+
+	/** 投票指派：候选人是「我」+ 当前名册 */
+	const assignOpen = ref(false)
+	const assignMembers = computed(() => [
+		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
+		...roster.value.map((user) => ({
+			id: user.id,
+			name: user.name,
+			avatarFrom: user.avatarFrom,
+			avatarTo: user.avatarTo,
+		})),
+	])
+	const partAssignee = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return ''
+		return vote.assigneeId === 'me' ? '我' : findUser(vote.assigneeId).name
+	})
+	const partAssigneeChip = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return ''
+		return vote.assigneeId === 'me' ? '我负责' : `指派给 ${partAssignee.value}`
+	})
+	/** 这位负责人上次被催的时刻，与群信息卡同一个 remindMap */
+	const partNudgedAt = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return ''
+		return (vote.remindMap || {})[vote.assigneeId] || ''
+	})
+	const assignHistoryOf = (vote: QQGroupVote | null) => {
+		const log = vote?.assigneeLog || []
+		if (!log.length) return ''
+		const last = log[log.length - 1]
+		const who = last.userId ? (last.userId === 'me' ? '我' : findUser(last.userId).name) : ''
+		return `已变更 ${log.length} 次 · 最近 ${last.at} ${last.userId ? `转给 ${who}` : '取消'}`
+	}
+	const assignLogRows = (vote: QQGroupVote | null) =>
+		(vote?.assigneeLog || []).map((entry) => ({
+			at: entry.at,
+			text: entry.userId
+				? `转给 ${entry.userId === 'me' ? '我' : findUser(entry.userId).name}`
+				: '取消指派',
+		}))
+	const logOpen = ref(false)
+	const partAssigneeVoted = computed(() => {
+		const vote = partVote.value
+		if (!vote || !vote.assigneeId) return false
+		return voterIds.value.has(vote.assigneeId)
+	})
+	const openAssign = () => {
+		if (blocked() || !partVote.value) return
+		assignOpen.value = true
+	}
+	const pickAssignee = (member: { id: string; name: string }) => {
+		if (blocked() || !partVote.value) return
+		const vote = partVote.value
+		if (vote.assigneeId === member.id) {
+			clearAssignee()
+			return
+		}
+		const ok = assignGroupVote(convId.value, vote.id, member.id)
+		assignOpen.value = false
+		uni.showToast({
+			title: ok ? `已指派给 ${member.name}` : '已经指派给这位成员了',
+			icon: 'none',
+		})
+	}
+	const clearAssignee = () => {
+		if (blocked() || !partVote.value) return
+		const ok = clearGroupVoteAssignee(convId.value, partVote.value.id)
+		assignOpen.value = false
+		uni.showToast({ title: ok ? '已取消指派' : '还没有指派', icon: 'none' })
+	}
+	const assignState = (member: { id: string; name: string }) => {
+		const vote = partVote.value
+		if (!vote) return '选择'
+		if (vote.assigneeId === member.id) return '已指派'
+		return voterIds.value.has(member.id) ? '已投票' : '选择'
+	}
+	const assignDone = (member: { id: string; name: string }) => {
+		const vote = partVote.value
+		if (!vote) return false
+		return vote.assigneeId === member.id || voterIds.value.has(member.id)
+	}
+
+	/** 未投票名单里给负责人打标 */
+	function memberSub(user: { id: string }) {
+		if (partTab.value === 'pending' && partVote.value?.assigneeId === user.id) return '负责人'
+		// 名字已经是「我」了，副标题再写一遍是重复
+		return ''
+	}
+
+	/** 票数追平后「未投票」档就没了，停在那一档会空白，回落到已投票 */
+	watch(
+		() => (partVote.value ? votedAllOf(partVote.value) : false),
+		(all) => {
+			if (all) partTab.value = 'voted'
+		},
+	)
+
+	function openPart(vote: QQGroupVote) {
+		partVote.value = vote
+		logOpen.value = false
+		// 只差我这一票时直接落「未投票」，让用户看见那个还空着的人是自己
+		partTab.value = voteWaitsOnlyMe(vote) ? 'pending' : 'voted'
+		partOpen.value = true
+	}
+
+	function closePart() {
+		partOpen.value = false
+		logOpen.value = false
+	}
+
+	/** 只有「未完成/未投票/未上传/未签到」页的行才有催办按钮 */
+	function memberAction(user: { id: string }) {
+		if (partTab.value !== 'pending' || user.id === 'me') return ''
+		const at = partVote.value?.remindMap?.[user.id]
+		return at ? `已提醒 ${at}` : '提醒'
+	}
+
+	/** 已经被催过的行，标签置灰 */
+	function memberDone(user: { id: string }) {
+		return !(partTab.value !== 'pending') && !!partVote.value?.remindMap?.[user.id]
+	}
+
+
+	/** 底部按钮直接说清这次能 @ 几个人：10 分钟冷却里的人不再重复 @ */
+	function footerLabel() {
+		if (partVote.value && votedAllOf(partVote.value)) return '全员都投过了，不用再催'
+		// 只差我这一票：底下谁都不用催，该我自己去投
+		if (partVote.value && voteWaitsOnlyMe(partVote.value)) return '就等你投了，别催别人'
+		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
+		void remindTick.value
+		const cooling = coolingRemindIds(convId.value, 'vote', partVote.value?.id || '')
+		// 名单里含我自己，但「提醒 N 人」只算别人
+		const rest = partPendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
+		if (!rest) return '这些人 10 分钟内都催过了'
+		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
+		return `在群里提醒 ${rest} 人`
+	}
+
+	/** 这张投票还能催几个人：未投票、不在 10 分钟冷却里，和 remindVoteMembers 同一套过滤 */
+	const votePendingOf = (vote: QQGroupVote) => {
+		void remindTick.value
+		return remindVotePendingCount(convId.value, vote.id)
+	}
+
+	/** 卡片行尾「催一下」：过点或今天截止、还有人能催就出，一轮催满 5 人后变「再催 5 人」 */
+	const canNudgeVote = (vote: QQGroupVote) =>
+		!vote.closed &&
+		!votedAllOf(vote) &&
+		(isOverdue(vote.deadline) || dueToday(vote.deadline)) &&
+		votePendingOf(vote) > 0
+
+	/** 过点红、今天橙，跟卡片右上那枚截止标同一档 */
+	const nudgeToneOf = (vote: QQGroupVote) => (isOverdue(vote.deadline) ? 'late' : 'today')
+
+	/** 没催过就是「催一下」；催过还没催完，报还能催几个，别让人以为催不动了 */
+	const nudgeLabelOf = (vote: QQGroupVote) => {
+		const pending = votePendingOf(vote)
+		const track = voteNudgeTrail(vote)
+		if (pending >= 5) return track ? '再催 5 人' : '催一下'
+		return pending ? `催剩下 ${pending} 人` : '催一下'
+	}
+
+	function nudgeVote(vote: QQGroupVote) {
+		if (blocked()) return
+		const n = remindVoteMembers(convId.value, vote.id)
+		if (!n) {
+			uni.showToast({ title: '未投票的成员 10 分钟内都催过了', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `已在群里 @${n} 位未投票成员`, icon: 'none' })
+	}
+
+	/** 催过之后行尾留一条小字痕迹：催了几个人、最近一次几点 */
+	const voteNudgeTrail = (vote: QQGroupVote) => {
+		const map = vote.remindMap || {}
+		const times = Object.keys(map).map((id) => map[id])
+		if (!times.length) return null
+		return { count: times.length, at: times.sort()[times.length - 1] }
+	}
+
+	/** 点痕迹铺开这张投票的催办台账，只读，不给「再催一轮」 */
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(null)
+
+	function openVoteTrail(vote: QQGroupVote) {
+		const map = vote.remindMap || {}
+		const entries = Object.entries(map)
+			.map(([id, at]) => ({ id, name: id === 'me' ? '我' : findUserOrNull(id)?.name || '群成员', at }))
+			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+		if (!entries.length) return
+		nudgeSheet.value = { sub: `群投票 · ${vote.title}`, entries }
+	}
+
+	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap))
+
+
+	/** 直接催当前负责人投票 */
+	function nudgeAssignee() {
+		if (blocked()) return
+		const vote = partVote.value
+		const id = vote?.assigneeId
+		if (!vote || !id) return
+		if (id === 'me') {
+			uni.showToast({ title: '这个投票在你自己手上', icon: 'none' })
+			return
+		}
+		const user = findUserOrNull(id)
+		if (!user) return
+		const out = remindOneMember(convId.value, id, `记得来投一票：${vote.title}`, `vote:${vote.id}`, '群投票', { kind: 'vote', itemId: vote.id })
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('vote', vote.id, id)
+		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
+
+	function remindMember(user: { id: string; name: string }) {
+		if (blocked()) return
+		const vote = partVote.value
+		if (!vote) return
+		const out = remindOneMember(convId.value, user.id, `记得来投一票：${vote.title}`, `vote:${vote.id}`, '群投票', { kind: 'vote', itemId: vote.id })
+		if (out === 'repeat') {
+			uni.showToast({ title: '刚提醒过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		if (out !== 'sent') {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		markReminded('vote', vote.id, user.id)
+		uni.showToast({ title: `已在群里 @${user.name}`, icon: 'none' })
+	}
+
+	function remindPendingVoters() {
+		if (blocked()) return
+		const vote = partVote.value
+		if (!vote) return
+		if (votedAllOf(vote)) {
+			uni.showToast({ title: '全员都投过了', icon: 'none' })
+			return
+		}
+		// 只差我这张票：别去催别人，直接提示我自己去投
+		if (voteWaitsOnlyMe(vote)) {
+			uni.showToast({ title: '就差你这一票，点选项投一下', icon: 'none' })
+			return
+		}
+		const count = remindVoteMembers(convId.value, vote.id)
+		if (!count) {
+			uni.showToast({ title: partPendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的未投票成员', icon: 'none' })
+			return
+		}
+		partOpen.value = false
+		uni.showToast({ title: `已在群里 @${count} 位未投票成员`, icon: 'none' })
+	}
+
 	function onVote(vote: QQGroupVote, option: QQGroupVoteOption) {
+		if (blocked()) return
 		if (vote.closed) {
 			uni.showToast({ title: '投票已结束', icon: 'none' })
 			return
@@ -77,6 +526,7 @@
 	}
 
 	function openCreate() {
+		if (blocked()) return
 		title.value = ''
 		optionTexts.value = ['', '']
 		deadline.value = deadlineOptions[0]
@@ -101,6 +551,7 @@
 	}
 
 	function saveVote() {
+		if (blocked()) return
 		if (!title.value.trim()) {
 			uni.showToast({ title: '请填写投票主题', icon: 'none' })
 			return
@@ -112,40 +563,33 @@
 		createGroupVote(convId.value, title.value, optionTexts.value, deadline.value)
 		createShow.value = false
 		tab.value = 'active'
-		uni.showToast({ title: '投票已发起', icon: 'none' })
+		uni.showToast({ title: '投票已发起到群聊', icon: 'none' })
 	}
 
 	function endVote(vote: QQGroupVote) {
-		uni.showModal({
-			title: '结束投票',
-			content: `确定结束「${vote.title}」吗？结束后不能再投票。`,
-			confirmText: '结束',
-			success: (res) => {
-				if (!res.confirm) return
-				closeGroupVote(vote.id)
-				tab.value = 'closed'
-				uni.showToast({ title: '投票已结束', icon: 'none' })
-			},
-		})
+		endTarget.value = vote
+	}
+
+	function confirmEndVote() {
+		const vote = endTarget.value
+		if (!vote) return
+		endTarget.value = null
+		closeGroupVote(vote.id)
+		tab.value = 'closed'
+		uni.showToast({ title: '投票已结束', icon: 'none' })
 	}
 
 	function shareToChat(vote: QQGroupVote) {
-		sendGroupCard(convId.value, {
-			kind: 'vote',
-			refId: vote.id,
-			title: vote.title,
-			sub: `${vote.closed ? '已结束' : '截止 ' + vote.deadline} · ${totalOf(vote)} 人参与`,
-			badge: '群投票',
-		})
-		uni.showModal({
-			title: '已发送到群聊',
-			content: '现在去群聊看看这张投票卡片吗？',
-			confirmText: '去看看',
-			cancelText: '留在本页',
-			success: (res) => {
-				if (res.confirm) setTimeout(() => goChatByConversation(convId.value), 220)
-			},
-		})
+		if (blocked()) return
+		const again = !!vote.sharedAt
+		shareGroupVote(convId.value, vote.id)
+		shareTipOpen.value = true
+		shareTipContent.value = again ? '已经再发一次，去群聊看看卡片吧' : '投票卡片已发到群聊，去看看吗？'
+	}
+
+	function goShareChat() {
+		shareTipOpen.value = false
+		setTimeout(() => goChatByConversation(convId.value), 180)
 	}
 </script>
 
@@ -153,11 +597,13 @@
 	<view class="qq-page vote-page">
 		<qq-navbar title="群投票" bg="#F7F8FA">
 			<template #right>
-				<view class="vote-hd" @tap="openCreate">
+				<view class="vote-hd" @tap="openCreate" :class="{ 'is-ro': readOnly }">
 					<tn-icon name="add" size="22px" color="tn-grey-dark" />
 				</view>
 			</template>
 		</qq-navbar>
+
+		<view v-if="readOnly" class="qq-ro-bar">你已退出该群聊，当前页面仅可查看</view>
 
 		<view class="vote-hero">
 			<view class="vote-hero__deco vote-hero__deco--a" />
@@ -182,11 +628,16 @@
 				v-for="item in tabs"
 				:key="item.key"
 				class="vote-tab"
-				:class="{ 'vote-tab--active': tab === item.key }"
+				:class="{
+					'vote-tab--active': tab === item.key,
+					'vote-tab--late': item.key === 'late',
+					'vote-tab--today': item.key === 'today',
+					'vote-tab--onlyme': item.key === 'onlyme',
+				}"
 				@tap="selectTab(item.key)"
 			>
 				<text class="vote-tab__text">{{ item.label }}</text>
-				<text class="vote-tab__count">{{ item.key === 'active' ? activeVotes.length : closedVotes.length }}</text>
+				<text class="vote-tab__count">{{ countOf(item.key) }}</text>
 			</view>
 		</view>
 
@@ -199,6 +650,12 @@
 						<text>{{ vote.closed ? '已结束' : '进行中' }}</text>
 					</view>
 					<text class="vote-card__deadline">{{ vote.closed ? '已截止' : '截止 ' + vote.deadline }}</text>
+					<text
+						v-if="deadlineTagOf(vote)"
+						class="vote-card__deadline-tag"
+						:class="`vote-card__deadline-tag--${deadlineTagOf(vote)}`"
+						>{{ deadlineTagText(vote) }}</text
+					>
 				</view>
 
 				<text class="vote-card__title">{{ vote.title }}</text>
@@ -213,8 +670,18 @@
 					/>
 					<text class="vote-card__meta-text">{{ creatorName(vote.creatorId) }} 发起</text>
 					<text class="vote-card__sep">·</text>
-					<text class="vote-card__meta-text">{{ totalOf(vote) }} 人参与</text>
+					<text class="vote-card__meta-text">累计 {{ totalOf(vote) }} 票</text>
 					<text v-if="vote.myVote" class="vote-card__voted">已投票</text>
+					<text
+						class="vote-card__part"
+						:class="{
+							'vote-card__part--act': voteWaitsOnlyMe(vote),
+							'vote-card__part--done': !voteWaitsOnlyMe(vote) && votedAllOf(vote),
+						}"
+						@tap.stop="openPart(vote)"
+					>
+						{{ partLabelOf(vote) }} ›
+					</text>
 				</view>
 
 				<view class="vote-options">
@@ -250,9 +717,24 @@
 						{{ vote.closed ? '投票已结束，结果仅供查看' : '点击选项投票，每人仅限一票' }}
 					</text>
 					<view class="vote-card__actions">
+						<view
+							v-if="!vote.closed && !votedAllOf(vote) && voteNudgeTrail(vote)"
+							class="vote-card__trail"
+							@tap.stop="openVoteTrail(vote)"
+						>
+							<text>已催 {{ voteNudgeTrail(vote)!.count }} 人 · {{ voteNudgeTrail(vote)!.at }}</text>
+						</view>
+						<view
+							v-if="canNudgeVote(vote)"
+							class="vote-card__nudge"
+							:class="`vote-card__nudge--${nudgeToneOf(vote)}`"
+							@tap.stop="nudgeVote(vote)"
+						>
+							<text>{{ nudgeLabelOf(vote) }}</text>
+						</view>
 						<view class="vote-card__share" @tap.stop="shareToChat(vote)">
 							<tn-icon name="share-triangle" size="11px" color="#12B7F5" />
-							<text>发到群聊</text>
+							<text>{{ vote.sharedAt ? `再发一次 · ${vote.sharedAt}` : '发到群聊' }}</text>
 						</view>
 						<view
 							v-if="!vote.closed && vote.creatorId === 'me'"
@@ -269,13 +751,152 @@
 		<qq-empty
 			v-else
 			icon="comment"
-			:title="tab === 'active' ? '还没有进行中的投票' : '还没有已结束的投票'"
-			sub="发起一个投票，听听大家的想法"
+			:title="
+				tab === 'active'
+					? '还没有进行中的投票'
+					: tab === 'closed'
+						? '还没有已结束的投票'
+						: tab === 'onlyme'
+							? '没有只差你一票的投票'
+							: '还没有你负责的投票'
+			"
+			sub="发起一个投票，听听大家的想法，也能在参与情况里指派负责人"
 			action-text="发起投票"
 			@action="openCreate"
 		/>
 
 		<text class="vote-footer">群投票为本地演示数据</text>
+
+		<!-- 这张投票催过谁：行尾「已催 N 人」点开的只读台账 -->
+		<qq-nudge-sheet
+			v-if="nudgeSheet"
+			:sub="nudgeSheet.sub"
+			:entries="nudgeSheet.entries"
+			@close="nudgeSheet = null"
+		/>
+
+		<!-- 参与情况 -->
+		<qq-roster-sheet
+			:visible="partOpen"
+			:title="'投票参与情况'"
+			:subtitle="
+				partVote
+					? votedAllOf(partVote)
+						? `${votedCountOf(partVote)} 人全部投过了，结果可以定了`
+						: voteWaitsOnlyMe(partVote)
+							? '别人都投过了，就等你这一票'
+							: `已投票 ${votedCountOf(partVote)} 人 · 还差 ${pendingCountOf(partVote)} 人`
+					: ''
+			"
+			:tabs="
+				partVote && votedAllOf(partVote)
+					? [{ key: 'voted', label: `已投票 ${votedCountOf(partVote)}` }]
+					: [
+							{ key: 'voted', label: `已投票 ${partVote ? votedCountOf(partVote) : 0}` },
+							{ key: 'pending', label: `未投票 ${partVote ? pendingCountOf(partVote) : 0}` },
+						]
+			"
+			:active-tab="partTab"
+			:members="partTab === 'voted' ? partVotedMembers : partPendingMembers"
+			:state-text="partTab === 'voted' ? '已投票' : '未投票'"
+			:note="
+				partVote && partTab === 'voted' && votedCountOf(partVote) > partVotedMembers.length
+					? `列表仅展示有资料的成员，其余 ${votedCountOf(partVote) - partVotedMembers.length} 人按票数模拟`
+					: partVote && partTab === 'pending' && partPendingMembers.length && pendingCountOf(partVote) > partPendingMembers.length
+						? `列表仅展示有资料的成员，其余 ${pendingCountOf(partVote) - partPendingMembers.length} 人按模拟计数`
+						: ''
+			"
+			:empty-text="partTab === 'voted' ? '还没有成员投票' : '所有成员都已投票'"
+			:footer-text="footerLabel()"
+			:action-of="memberAction"
+			:action-done-of="memberDone"
+			:sub-of="memberSub"
+			:meta-text="remindMeta"
+			accent="#12B7F5"
+			@tab-change="partTab = $event === 'pending' ? 'pending' : 'voted'"
+			@footer="remindPendingVoters"
+			@member-action="remindMember"
+			@row-tap="openMemberCard"
+			@close="closePart"
+		>
+			<template #header>
+				<text v-if="partVote" class="vote-part__name">{{ partVote.title }}</text>
+				<view v-if="partVote" class="vote-part__assign-row">
+					<view class="vote-part__assign" @tap="openAssign">
+						<tn-icon name="user" size="12px" color="#12B7F5" />
+						<text class="vote-part__assign-text">
+							{{
+								partAssignee
+									? `${partAssigneeChip}${partAssigneeVoted ? ' · 已投票' : ''}`
+									: '指派给成员'
+							}}
+						</text>
+						<tn-icon name="right" size="10px" color="#12B7F5" />
+					</view>
+					<text v-if="partNudgedAt" class="vote-part__nudged">上次 {{ partNudgedAt }}</text>
+					<view
+						v-if="partAssignee && partVote.assigneeId !== 'me' && !partAssigneeVoted"
+						class="vote-part__nudge"
+						@tap.stop="nudgeAssignee"
+					>
+						<text class="vote-part__nudge-text">催他</text>
+					</view>
+				</view>
+				<view
+					v-if="partVote && (partVote.assigneeLog || []).length > 1"
+					class="vote-part__log"
+					@tap="logOpen = !logOpen"
+				>
+					<text class="vote-part__log-text">负责人{{ assignHistoryOf(partVote) }}</text>
+					<tn-icon :name="logOpen ? 'up' : 'down'" size="10px" color="#9AA0A8" />
+				</view>
+				<view v-if="logOpen && partVote && (partVote.assigneeLog || []).length > 1" class="vote-log">
+					<view v-for="(row, i) in assignLogRows(partVote)" :key="i" class="vote-log__row">
+						<text class="vote-log__at">{{ row.at }}</text>
+						<text class="vote-log__text">{{ row.text }}</text>
+					</view>
+				</view>
+			</template>
+		</qq-roster-sheet>
+
+		<qq-roster-sheet
+			:visible="assignOpen"
+			title="指派给谁"
+			subtitle="指派后会在群里留一条系统消息，催办时也会先 @ 他"
+			:tabs="[]"
+			active-tab=""
+			:members="assignMembers"
+			state-text="选择"
+			:action-of="assignState"
+			:action-done-of="assignDone"
+			:sub-of="() => ''"
+			:note="
+				partAssignee
+					? `当前指派给 ${partAssignee} · 再点一次可取消｜${assignHistoryOf(partVote)}`
+					: `还没指派，点一位成员即可指派${assignHistoryOf(partVote) ? '｜' + assignHistoryOf(partVote) : ''}`
+			"
+			accent="#12B7F5"
+			@row-tap="pickAssignee"
+			@member-action="pickAssignee"
+			@close="assignOpen = false"
+		/>
+
+		<qq-member-sheet
+			v-if="memberCard"
+			:visible="!!memberCard"
+			:name="memberCard.name"
+			:avatar-from="memberCard.avatarFrom"
+			:avatar-to="memberCard.avatarTo"
+			:subtitle="memberCard.subtitle"
+			:headline="memberCard.headline"
+			:tone="memberCard.tone"
+			:lines="memberCard.lines"
+			:note="memberCard.note"
+			:action-text="memberCard.actionText"
+			accent="#12B7F5"
+			@action="remindFromCard"
+			@close="memberCard = null"
+		/>
 
 		<!-- 发起投票 -->
 		<view v-if="createShow" class="vote-mask" @tap="closeCreate">
@@ -331,9 +952,25 @@
 				<view class="vote-sheet__submit" @tap="saveVote">
 					<text>发布投票</text>
 				</view>
-				<text class="vote-sheet__tip">演示为单选投票，发布后可实时看到票数变化</text>
+				<text class="vote-sheet__tip">发布后会立刻在群里发出投票卡片，票数实时同步</text>
 			</view>
 		</view>
+		<!-- 结束投票确认：页面内面板，避免系统弹窗在切换页签后残留 -->
+		<view v-if="endTarget" class="vote-end-mask" @tap="endTarget = null">
+			<view class="vote-end" @tap.stop>
+				<text class="vote-end__title">结束投票</text>
+				<text class="vote-end__sub">确定结束「{{ endTarget.title }}」吗？结束后不能再投票。</text>
+				<view class="vote-end__btns">
+					<view class="vote-end__btn" @tap="endTarget = null">
+						<text class="vote-end__btn-text">取消</text>
+					</view>
+					<view class="vote-end__btn vote-end__btn--primary" @tap="confirmEndVote">
+						<text class="vote-end__btn-text vote-end__btn-text--primary">结束投票</text>
+					</view>
+				</view>
+			</view>
+		</view>
+		<qq-share-tip :visible="shareTipOpen" :content="shareTipContent" @close="shareTipOpen = false" @go="goShareChat" />
 	</view>
 </template>
 
@@ -437,14 +1074,24 @@
 		align-items: center;
 		gap: 8px;
 		margin: 12px 12px 0;
+		overflow-x: auto;
+		white-space: nowrap;
+		scrollbar-width: none;
+	}
+
+	.vote-tabs::-webkit-scrollbar {
+		display: none;
 	}
 
 	.vote-tab {
 		display: flex;
+		/* 五枚胶囊挤到 375 时会被 flex 压缩把「进行中」折成两行，这里钉住内容宽 */
+		flex: none;
 		align-items: center;
 		height: 29px;
 		padding: 0 12px;
 		border-radius: 14.5px;
+		white-space: nowrap;
 		background-color: var(--qq-card);
 	}
 
@@ -479,6 +1126,45 @@
 	.vote-tab--active .vote-tab__count {
 		background-color: rgba(18, 183, 245, 0.14);
 		color: #12b7f5;
+	}
+
+	.vote-tab--late .vote-tab__text,
+	.vote-tab--late .vote-tab__count {
+		color: #fa5151;
+	}
+
+	.vote-tab--late .vote-tab__count {
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.vote-tab--late.vote-tab--active {
+		background-color: rgba(250, 81, 81, 0.1);
+	}
+
+	.vote-tab--today .vote-tab__text,
+	.vote-tab--today .vote-tab__count {
+		color: #ff8d1a;
+	}
+
+	.vote-tab--today .vote-tab__count {
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.vote-tab--today.vote-tab--active {
+		background-color: rgba(255, 141, 26, 0.12);
+	}
+
+	.vote-tab--onlyme .vote-tab__text,
+	.vote-tab--onlyme .vote-tab__count {
+		color: #ff8f1a;
+	}
+
+	.vote-tab--onlyme .vote-tab__count {
+		background-color: rgba(255, 143, 26, 0.14);
+	}
+
+	.vote-tab--onlyme.vote-tab--active {
+		background-color: rgba(255, 143, 26, 0.12);
 	}
 
 	.vote-list {
@@ -525,6 +1211,30 @@
 	.vote-card__deadline {
 		font-size: 10px;
 		color: var(--qq-text-3);
+	}
+
+	.vote-card__deadline-tag {
+		margin-left: 6px;
+		padding: 0 5px;
+		height: 15px;
+		line-height: 15px;
+		border-radius: 4px;
+		font-size: 9px;
+	}
+
+	.vote-card__deadline-tag--m-late {
+		color: rgb(250, 81, 81);
+		background-color: rgba(250, 81, 81, 0.12);
+	}
+
+	.vote-card__deadline-tag--m-today {
+		color: rgb(255, 141, 26);
+		background-color: rgba(255, 141, 26, 0.14);
+	}
+
+	.vote-card__deadline-tag--m-tomorrow {
+		color: rgb(64, 128, 200);
+		background-color: rgba(64, 128, 200, 0.12);
 	}
 
 	.vote-card__title {
@@ -658,6 +1368,10 @@
 	.vote-card__foot-text {
 		flex: 1;
 		min-width: 0;
+		/* 催过之后右侧会同时出现「已催 N 人」和「再催 N 人」，左侧提示宁可省略也不折行 */
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		font-size: 10px;
 		color: var(--qq-text-3);
 	}
@@ -681,6 +1395,37 @@
 		font-size: 10px;
 		font-weight: 500;
 		color: #12b7f5;
+	}
+
+	.vote-card__nudge {
+		display: flex;
+		align-items: center;
+		height: 24px;
+		padding: 0 9px;
+		border-radius: 12px;
+		font-size: 10px;
+		font-weight: 600;
+	}
+
+	.vote-card__nudge--late {
+		background-color: rgba(250, 81, 81, 0.12);
+		color: #fa5151;
+	}
+
+	.vote-card__nudge--today {
+		background-color: rgba(255, 141, 26, 0.12);
+		color: #ff8d1a;
+	}
+
+	.vote-card__trail {
+		display: flex;
+		align-items: center;
+		height: 24px;
+		padding: 0 9px;
+		border-radius: 12px;
+		background-color: var(--qq-card-2);
+		font-size: 10px;
+		color: var(--qq-text-3);
 	}
 
 	.vote-card__end {
@@ -904,6 +1649,184 @@
 		text-align: center;
 		font-size: 10px;
 		color: var(--qq-text-4);
+	}
+
+	.vote-end-mask {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		z-index: 70;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0 24px;
+		background-color: rgba(0, 0, 0, 0.42);
+	}
+
+	.vote-end {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 304px;
+		box-sizing: border-box;
+		padding: 24px 20px 18px;
+		border-radius: 18px;
+		background-color: var(--qq-card);
+		text-align: center;
+	}
+
+	.vote-end__title {
+		font-size: 17px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.vote-end__sub {
+		margin-top: 10px;
+		font-size: 13px;
+		line-height: 1.6;
+		color: var(--qq-text-3);
+	}
+
+	.vote-end__btns {
+		display: flex;
+		gap: 10px;
+		margin-top: 22px;
+	}
+
+	.vote-end__btn {
+		flex: 1;
+		height: 40px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+	}
+
+	.vote-end__btn--primary {
+		background-color: #7b5cf0;
+	}
+
+	.vote-end__btn-text {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--qq-text-2);
+	}
+
+	.vote-end__btn-text--primary {
+		color: #ffffff;
+	}
+
+
+	.vote-card__part {
+		margin-left: auto;
+		font-size: 10px;
+		color: #12b7f5;
+	}
+
+	.vote-card__part--done {
+		color: #32c48d;
+	}
+
+	/* 只差我这一票：蓝的「还差 N 人」换成橙的行动提示 */
+	.vote-card__part--act {
+		color: #ff8f1a;
+	}
+
+	.vote-part__name {
+		margin-top: 10px;
+		font-size: 14px;
+		font-weight: 500;
+		line-height: 1.45;
+		color: var(--qq-text);
+	}
+
+	.vote-part__log {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		width: fit-content;
+		margin-top: 6px;
+	}
+
+	.vote-part__log-text {
+		font-size: 10px;
+		line-height: 1.4;
+		color: var(--qq-text-3);
+	}
+
+	.vote-log {
+		margin-top: 6px;
+		padding: 6px 8px;
+		border-radius: 8px;
+		background: var(--qq-card-2);
+	}
+
+	.vote-log__row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+
+		& + & {
+			margin-top: 4px;
+		}
+	}
+
+	.vote-log__at {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.vote-log__text {
+		font-size: 10px;
+		color: var(--qq-text-2);
+	}
+
+	.vote-part__assign-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.vote-part__nudged {
+		font-size: 10px;
+		line-height: 15px;
+		color: var(--qq-text-3);
+	}
+
+	.vote-part__nudge {
+		display: flex;
+		align-items: center;
+		height: 15px;
+		padding: 0 7px;
+		border-radius: 8px;
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.vote-part__nudge-text {
+		font-size: 10px;
+		line-height: 15px;
+		color: #12b7f5;
+	}
+
+	.vote-part__assign {
+		display: flex;
+		width: fit-content;
+		align-items: center;
+		gap: 4px;
+		height: 24px;
+		margin-top: 8px;
+		padding: 0 8px;
+		border-radius: 12px;
+		background: rgba(18, 183, 245, 0.1);
+
+		text {
+			font-size: 10.5px;
+			color: #12b7f5;
+		}
 	}
 
 	@media (max-width: 380px) {
