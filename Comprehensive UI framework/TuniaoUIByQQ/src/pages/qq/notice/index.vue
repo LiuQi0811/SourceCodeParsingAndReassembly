@@ -92,6 +92,7 @@
 		readCount.value === 0 ? '暂无成员已读' : `等 ${readCount.value} 人已读`
 	)
 	const remindMap = computed(() => conv.value?.noticeRemindMap || {})
+	const remindTimes = computed(() => conv.value?.noticeRemindTimes || {})
 	const remindedCount = computed(
 		() => unreadMembers.value.filter((user) => remindMap.value[user.id]).length
 	)
@@ -99,7 +100,7 @@
 	function remindedAt(userId: string) {
 		return remindMap.value[userId] || ''
 	}
-	const remindMeta = computed(() => remindSummary(remindMap.value))
+	const remindMeta = computed(() => remindSummary(remindMap.value, remindTimes.value))
 
 	function openReader(tab: 'read' | 'unread' = 'read') {
 		readTab.value = tab
@@ -121,7 +122,9 @@
 	function readerAction(user: { id: string }) {
 		if (readTab.value === 'read') return user.id === 'me' ? '撤回' : ''
 		const at = remindedAt(user.id)
-		return at ? `已提醒 ${at}` : '提醒'
+		if (!at) return '提醒'
+		const n = remindTimes.value[user.id] || 1
+		return n > 1 ? `已催 ${n} 次` : `已提醒 ${at}`
 	}
 
 	function readerActionDone(user: { id: string }) {
@@ -188,7 +191,14 @@
 				...(mine
 					? [{ label: '我的操作', value: acknowledged.value ? '已点「我已知晓」' : '还没点「我已知晓」' }]
 					: []),
-				{ label: '催办记录', value: at ? `已提醒 ${at}` : '还没催过' },
+				{
+					label: '催办记录',
+					value: !at
+						? '还没催过'
+						: (remindTimes.value[user.id] || 1) > 1
+							? `已催 ${remindTimes.value[user.id]} 次 · 最近 ${at}`
+							: `已提醒 ${at}`
+				},
 			],
 			note: mine
 				? '本人的已读状态来自公告页底部「我已知晓」，切页后不再可撤回'

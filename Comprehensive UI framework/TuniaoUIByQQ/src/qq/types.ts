@@ -114,6 +114,8 @@ export interface QQConversation {
 	noticeRemindVersion?: number
 	/** 这版公告下已单独催过的成员：成员 id → 提醒时间，用于列表上显示「已提醒」 */
 	noticeRemindMap?: Record<string, string>
+	/** 每人累计被催了几次，口径同 remindTimes */
+	noticeRemindTimes?: Record<string, number>
 	/** 群号 */
 	groupNo?: string
 }
@@ -443,6 +445,8 @@ export interface QQGroupTodo {
 	memberBase?: number
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 每人累计被催了几次（remindMap 只存最近一次时间，同一人被催两次看不出来） */
+	remindTimes?: Record<string, number>
 	/** 被指派的人；为空表示还没指派 */
 	assigneeId?: string
 	/** 指派变更记录：userId 为空表示取消指派 */
@@ -478,6 +482,8 @@ export interface QQGroupVote {
 	sharedAt?: string
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 每人累计被催了几次（remindMap 只存最近一次时间，同一人被催两次看不出来） */
+	remindTimes?: Record<string, number>
 	/** 被指派跟进的人；为空表示还没指派 */
 	assigneeId?: string
 	/** 指派变更记录：userId 为空表示取消指派 */
@@ -500,6 +506,8 @@ export interface QQGroupAlbum {
 	due?: string
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 每人累计被催了几次（remindMap 只存最近一次时间，同一人被催两次看不出来） */
+	remindTimes?: Record<string, number>
 	/** 被指派盯这本相册的人；为空表示还没指派 */
 	assigneeId?: string
 	/** 指派变更记录：userId 为空表示取消指派 */
@@ -528,6 +536,8 @@ export interface QQGroupCheckin {
 	sharedAt?: string
 	/** 逐人催办记录：成员 id → 最近一次被提醒的时间 */
 	remindMap?: Record<string, string>
+	/** 每人累计被催了几次（remindMap 只存最近一次时间，同一人被催两次看不出来） */
+	remindTimes?: Record<string, number>
 	/** 今日签到的负责人 */
 	assigneeId?: string
 	/** 负责人变更流水 */

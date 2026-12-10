@@ -359,7 +359,9 @@
 	function memberAction(user: { id: string }) {
 		if (boardTab.value !== 'pending' || user.id === 'me') return ''
 		const at = state.value.remindMap?.[user.id]
-		return at ? `已提醒 ${at}` : '提醒'
+		if (!at) return '提醒'
+		const n = state.value.remindTimes?.[user.id] || 1
+		return n > 1 ? `已催 ${n} 次` : `已提醒 ${at}`
 	}
 
 	/** 已经被催过的行，标签置灰 */
@@ -381,7 +383,7 @@
 		return `在群里提醒 ${rest} 人`
 	}
 
-	const remindMeta = computed(() => remindSummary(state.value.remindMap))
+	const remindMeta = computed(() => remindSummary(state.value.remindMap, state.value.remindTimes))
 
 	/** 页脚没可做的事（就差我签 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
 	const footerIdle = computed(() => {

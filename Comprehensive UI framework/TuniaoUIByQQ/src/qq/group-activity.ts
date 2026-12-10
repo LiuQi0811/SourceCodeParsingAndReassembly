@@ -134,6 +134,12 @@ export const groupVotes: QQGroupVote[] = [
 			[virtualIds('c3', 128)[97]]: '21:52',
 			[virtualIds('c3', 128)[98]]: '21:52',
 		},
+		// 第一个人下午已经单独催过一次，晚上这轮是第二次：面板上「共 4 次」才对得上
+		remindTimes: {
+			[virtualIds('c3', 128)[96]]: 2,
+			[virtualIds('c3', 128)[97]]: 1,
+			[virtualIds('c3', 128)[98]]: 1,
+		},
 	},
 	{
 		id: 'gv3',

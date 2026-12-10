@@ -366,7 +366,9 @@
 	function memberAction(user: { id: string }) {
 		if (partTab.value !== 'pending' || user.id === 'me') return ''
 		const at = partVote.value?.remindMap?.[user.id]
-		return at ? `已提醒 ${at}` : '提醒'
+		if (!at) return '提醒'
+		const n = partVote.value?.remindTimes?.[user.id] || 1
+		return n > 1 ? `已催 ${n} 次` : `已提醒 ${at}`
 	}
 
 	/** 已经被催过的行，标签置灰 */
@@ -463,7 +465,7 @@
 		nudgeSheet.value = { sub: `群投票 · ${vote.title}`, entries }
 	}
 
-	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap))
+	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap, partVote.value?.remindTimes))
 
 
 	/** 直接催当前负责人投票 */

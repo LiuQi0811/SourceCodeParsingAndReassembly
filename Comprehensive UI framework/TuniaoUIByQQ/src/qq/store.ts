@@ -607,11 +607,17 @@ export function remindOneMember(
 }
 
 /** 催办概况：`已催 2 人 · 最近 10:57 @林嘉禾`，没有人被催过时返回空串 */
-export function remindSummary(map?: Record<string, string>): string {
+export function remindSummary(map?: Record<string, string>, times?: Record<string, number>): string {
 	const entries = Object.entries(map || {})
 	if (!entries.length) return ''
-	const [lastId, lastTime] = entries.reduce((a, b) => (a[1] >= b[1] ? a : b))
+	// 取最后写进来的那一项：map 的值只有 HH:mm，按字符串比大小会把昨晚 21:52 排在凌晨 03:xx 之后
+	const [lastId, lastTime] = entries[entries.length - 1]
 	const user = findUserOrNull(lastId)
+	// 同一被催两次以上才提次数，免得每行都多一段噪音
+	const total = entries.reduce((sum, [id]) => sum + (times?.[id] || 1), 0)
+	if (total > entries.length) {
+		return `已催 ${entries.length} 人 · 共 ${total} 次 · 最近 ${lastTime} @${user ? user.name : '成员'}`
+	}
 	return `已催 ${entries.length} 人 · 最近 ${lastTime} @${user ? user.name : '成员'}`
 }
 
@@ -622,13 +628,18 @@ export function markReminded(
 	userId: string
 ) {
 	if (userId === 'me') return false
-	let target: { remindMap?: Record<string, string> } | undefined
+	let target: { remindMap?: Record<string, string>; remindTimes?: Record<string, number> } | undefined
 	if (kind === 'todo') target = qqStore.groupTodos.find((t) => t.id === itemId)
 	else if (kind === 'vote') target = qqStore.groupVotes.find((v) => v.id === itemId)
 	else if (kind === 'album') target = qqStore.groupAlbums.find((a) => a.id === itemId)
 	else target = ensureGroupCheckin(itemId)
 	if (!target) return false
-	target.remindMap = { ...(target.remindMap || {}), [userId]: nowTime() }
+	// 先删再写，让这个人排到 map 末尾——「最近 @谁」取的是最后一项
+	const map = { ...(target.remindMap || {}) }
+	delete map[userId]
+	map[userId] = nowTime()
+	target.remindMap = map
+	target.remindTimes = { ...(target.remindTimes || {}), [userId]: (target.remindTimes?.[userId] || 0) + 1 }
 	return true
 }
 
@@ -638,7 +649,14 @@ export function markNoticeReminded(convId: string, userId: string) {
 	if (!conv || conv.type !== 'group' || userId === 'me') return false
 	const user = findUserOrNull(userId)
 	if (!user) return false
-	conv.noticeRemindMap = { ...(conv.noticeRemindMap || {}), [userId]: nowTime() }
+	const noticeMap = { ...(conv.noticeRemindMap || {}) }
+	delete noticeMap[userId]
+	noticeMap[userId] = nowTime()
+	conv.noticeRemindMap = noticeMap
+	conv.noticeRemindTimes = {
+		...(conv.noticeRemindTimes || {}),
+		[userId]: (conv.noticeRemindTimes?.[userId] || 0) + 1
+	}
 	return true
 }
 
@@ -655,10 +673,14 @@ export function remindNoticeMembers(convId: string, userIds: string[]) {
 	})
 	if (!atMembersInGroup(convId, names, '请查看群公告并确认已读。', '群公告', { kind: 'notice' })) return 0
 	const remindMap = { ...(conv.noticeRemindMap || {}) }
+	const times = { ...(conv.noticeRemindTimes || {}) }
 	eligible.forEach((id) => {
+		delete remindMap[id]
 		remindMap[id] = nowTime()
+		times[id] = (times[id] || 0) + 1
 	})
 	conv.noticeRemindMap = remindMap
+	conv.noticeRemindTimes = times
 	return eligible.length
 }
 

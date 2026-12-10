@@ -475,7 +475,9 @@
 	function memberAction(user: { id: string }) {
 		if (peopleTab.value !== 'pending' || user.id === 'me') return ''
 		const at = active.value?.remindMap?.[user.id]
-		return at ? `已提醒 ${at}` : '提醒'
+		if (!at) return '提醒'
+		const n = active.value?.remindTimes?.[user.id] || 1
+		return n > 1 ? `已催 ${n} 次` : `已提醒 ${at}`
 	}
 
 	/** 已经被催过的行，标签置灰 */
@@ -502,7 +504,7 @@
 		return `在群里提醒 ${rest} 人`
 	}
 
-	const remindMeta = computed(() => remindSummary(active.value?.remindMap))
+	const remindMeta = computed(() => remindSummary(active.value?.remindMap, active.value?.remindTimes))
 
 	/** 卡片上那枚「催未传」：和面板页脚同一套冷却过滤，一眼看出这次能 @ 几个 */
 	const nudgeUploadRest = computed(() => {
