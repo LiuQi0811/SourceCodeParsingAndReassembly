@@ -35,6 +35,7 @@ function usage(): void {
   --converter path  指定旧转换器（默认 ../hghubx-all/tools/convert.mjs）
   --verifier path   指定官方 verify-source.mjs（默认 $HGHUBX_REPO 或 /tmp/HGhubX）
   --timeout N       live 命令的单源超时毫秒数（默认 150000）
+  --retries N       live 命令失败重试次数（默认 0，建议 1 用于剔除偶发）
   --out path        输出根目录（默认本目录）
   --dry-run         只扫描不落盘
   --quiet           安静模式
@@ -70,6 +71,7 @@ try {
     strict: flags.strict,
     verifier: flags.verifier ?? undefined,
     timeoutMs: flags.timeoutMs,
+    retries: flags.retries,
   });
 } catch (error) {
   console.error(`\n✗ ${error instanceof Error ? error.message : String(error)}`);

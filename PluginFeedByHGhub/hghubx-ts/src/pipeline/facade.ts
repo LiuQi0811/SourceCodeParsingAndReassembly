@@ -37,6 +37,8 @@ export interface FacadeOptions {
   readonly verifier?: string;
   /** 单源验证超时（毫秒） */
   readonly timeoutMs?: number;
+  /** live 命令的失败重试次数 */
+  readonly retries?: number;
 }
 
 export class PipelineFacade {

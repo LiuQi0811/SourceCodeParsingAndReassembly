@@ -39,12 +39,17 @@ node --experimental-strip-types src/main.ts collect --dry-run
 ```bash
 # 需要一份 HGhubX 仓库（脚本来源），默认找 $HGHUBX_REPO 或 /tmp/HGhubX
 export HGHUBX_REPO=/path/to/HGhubX
-node --experimental-strip-types src/main.ts live --jobs 6 --timeout 150000
+node --experimental-strip-types src/main.ts live --jobs 6 --timeout 150000 --retries 1
 ```
 
-产出在 `reports/`：`live-verify.md`（人读清单：✅/❌/⛔ + 首页条数 + 搜索命中 + 播放状态 + 原因）、`live-verify.json`（机器可读）、`live/<id>.log`（单源原始日志）。
+产出在 `reports/`：`live-verify.md`（人读清单：✅/❌/⛔ + 站点直连状态 + 首页条数 + 搜索命中 + 播放状态 + 原因）、`live-verify.json`（机器可读）、`live/<id>.log`（单源原始日志）。
 
-失败按桶归因（死站/超时/TLS/403/404/需登录/解析失败/空数据），所以统计能收敛成几类而不是 60 句各不相同的报错。注意这是**分类**不是**诊断**：同一个桶里可能混着不同根因。离线环境或站点被墙时失败率会显著偏高，跑之前先确认网络。
+失败按桶归因（死站/超时/TLS/403/404/需登录/解析失败/空数据），并对每个失败源直连探测 origin：
+- `连不上`：DNS 或连接失败，站点侧问题；
+- `防爬`：返回 "Loading..." 跳转页或 Cloudflare 挑战页，QuickJS 源过不去，表现却是"首页 0 条"，最容易被误判成解析 bug；
+- `403/404/5xx`：站点活着但拒绝或改版。
+
+`--retries 1` 会把失败源再跑一次，用来区分"偶发"和"真坏"：重试才通过的会在清单里标注，说明这个源不稳定而不是写错了。注意这是**分类**不是**诊断**：同一个桶里可能混着不同根因。离线环境或站点被墙时失败率会显著偏高，跑之前先确认网络。
 
 ## 分层
 

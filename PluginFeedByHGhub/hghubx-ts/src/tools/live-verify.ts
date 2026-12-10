@@ -36,8 +36,12 @@ export interface LiveResult {
   /** 官方脚本给出的原始说明（可能为空） */
   readonly message: string;
   readonly detail: LiveCheckDetail;
-  /** 站点首个 origin 的直连状态码；000 表示本机连不上，null 表示没探测 */
+  /** 站点首个可用 origin 的状态码；000 表示全连不上，null 表示没探测 */
   readonly originStatus: number | null;
+  /** 站点返回的是反爬挑战页而不是内容 */
+  readonly challenge: boolean;
+  /** 实际跑了几次（重试命中时 >1，说明这个源不稳定） */
+  readonly attempts: number;
   /** 单源完整日志的相对路径 */
   readonly log: string;
 }
@@ -129,29 +133,68 @@ export function parseChecks(stdout: string): { home: number | null; search: numb
 }
 
 /**
- * 直连探测站点首个 origin。
+ * 直连探测站点 origin。
  *
- * 这一步是为了把「源写错了」和「这台机器连不上那个网站」分开——
- * 后者占失败总数的一半以上，不区分出来的话清单会误导人。
+ * 两个目的：
+ *   1. 把「源写错了」和「这台机器连不上那个网站」分开——后者占失败总数的一大半；
+ *   2. 认出反爬挑战页（"Loading..." + window.location.replace、Cloudflare 5 秒盾）。
+ *      这类站点对 QuickJS 源来说等于不可用，但表现是"首页 0 条"，很容易被误判成解析 bug。
+ *
+ * 只探前 4 个非通配 origin：有的源把 github.com 之类顺手写进 origins，
+ * 只看第一个会得出错误结论。
  */
-async function probeOrigin(sourcesDir: string, id: string): Promise<number | null> {
+interface OriginProbe {
+  readonly status: number | null;
+  readonly challenge: boolean;
+}
+
+const CHALLENGE_MARKS = [
+  /window\.location\.replace/i,
+  /Just a moment/i,
+  /cf-browser-verification|challenge-platform/i,
+  /请稍候|正在验证您的浏览器/i,
+];
+
+async function probeOrigins(sourcesDir: string, id: string): Promise<OriginProbe> {
+  let origins: string[] = [];
   try {
-    const manifestPath = path.join(sourcesDir, id, "manifest.json");
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
-      network?: { origins?: string[] };
-    };
-    const origin = (manifest.network?.origins ?? []).find((o) => o.startsWith("http"));
-    if (!origin) return null;
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(sourcesDir, id, "manifest.json"), "utf8"),
+    ) as { network?: { origins?: string[] } };
+    origins = [...new Set((manifest.network?.origins ?? []).filter((o) => o.startsWith("http") && !o.includes("*")))];
+  } catch {
+    return { status: null, challenge: false };
+  }
+  if (!origins.length) return { status: null, challenge: false };
+
+  let best: number | null = null;
+  for (const origin of origins.slice(0, 4)) {
     const r = await runProcess(
       "curl",
-      ["-sS", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "12", origin],
-      20_000,
+      [
+        "-sS",
+        "-L",
+        "--max-time",
+        "12",
+        "-A",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "-w",
+        "\n__STATUS__%{http_code}",
+        origin,
+      ],
+      25_000,
     );
-    const code = Number.parseInt(r.stdout.trim(), 10);
-    return Number.isFinite(code) ? code : 0;
-  } catch {
-    return null;
+    const idx = r.stdout.lastIndexOf("__STATUS__");
+    const code = idx >= 0 ? Number.parseInt(r.stdout.slice(idx + 10).trim(), 10) : 0;
+    const body = idx >= 0 ? r.stdout.slice(0, idx) : r.stdout;
+    if (Number.isFinite(code) && code > 0) {
+      best = best ?? code;
+      if (CHALLENGE_MARKS.some((re) => re.test(body))) {
+        return { status: best, challenge: true };
+      }
+    }
   }
+  return { status: best ?? 0, challenge: false };
 }
 
 export interface LiveVerifyOptions {
@@ -160,6 +203,8 @@ export interface LiveVerifyOptions {
   readonly reportsDir: string;
   readonly jobs: number;
   readonly timeoutMs: number;
+  /** 失败后重试次数（默认 0）；用来把"偶发失败"和"真坏"分开 */
+  readonly retries?: number;
   /** 只验部分源（调试用） */
   readonly only?: ReadonlyArray<string>;
 }
@@ -187,49 +232,67 @@ export class LiveVerifier {
     if (this.options.only?.length) ids = ids.filter((id) => this.options.only!.includes(id));
 
     const results = await mapLimit(ids, jobs, async (id) => {
-      const started = Date.now();
-      const { code, stdout, stderr } = await runProcess(
-        process.execPath,
-        [verifier, path.join(sourcesDir, id), "--json", "--skip-extended"],
-        timeoutMs,
-      );
-      const ms = Date.now() - started;
-      const combined = `${stdout}\n${stderr}`;
-      const checks = parseChecks(stdout);
-      const logRel = path.join("live", `${id}.log`);
-      fs.writeFileSync(
-        path.join(reportsDir, logRel),
-        `# ${id} · exit=${String(code)} · ${String(ms)}ms\n\n${combined}`,
-        "utf8",
-      );
+      const attemptsAllowed = Math.max(1, (this.options.retries ?? 0) + 1);
+      let attempt = 0;
+      let out: LiveResult | null = null;
 
-      const timedOut = ms >= timeoutMs - 2000;
-      const hasSignal = /\[FAIL\]|验收失败|原因[：:]|checks/i.test(combined);
-      const cause = timedOut ? { reason: "单源超时", message: `超过 ${String(timeoutMs)}ms` } : classify(combined);
-      const verdict: LiveVerdict =
-        code === 0 ? "pass" : timedOut || !hasSignal ? "error" : "fail";
+      while (attempt < attemptsAllowed) {
+        attempt += 1;
+        const started = Date.now();
+        const { code, stdout, stderr } = await runProcess(
+          process.execPath,
+          [verifier, path.join(sourcesDir, id), "--json", "--skip-extended"],
+          timeoutMs,
+        );
+        const ms = Date.now() - started;
+        const combined = `${stdout}\n${stderr}`;
+        const checks = parseChecks(stdout);
+        const logRel = path.join("live", `${id}.log`);
+        fs.writeFileSync(
+          path.join(reportsDir, logRel),
+          `# ${id} · 第 ${String(attempt)} 次 · exit=${String(code)} · ${String(ms)}ms\n\n${combined}`,
+          "utf8",
+        );
 
-      // 失败才去探站点；通过的不浪费这一跳
-      const originStatus = verdict === "pass" ? null : await probeOrigin(sourcesDir, id);
-      const unreachable = originStatus === 0;
-      const reason =
-        code === 0
-          ? "通过"
-          : unreachable && /fetch failed|超时|ECONN|ETIMEDOUT|操作已取消|aborted/i.test(combined)
-            ? "站点不可达（本机网络/DNS）"
-            : cause.reason;
+        const timedOut = ms >= timeoutMs - 2000;
+        const hasSignal = /\[FAIL\]|验收失败|原因[：:]|checks/i.test(combined);
+        const cause = timedOut ? { reason: "单源超时", message: `超过 ${String(timeoutMs)}ms` } : classify(combined);
+        const verdict: LiveVerdict = code === 0 ? "pass" : timedOut || !hasSignal ? "error" : "fail";
 
-      return {
-        id,
-        version: checks.version,
-        verdict,
-        ms,
-        reason,
-        message: code === 0 ? "" : cause.message,
-        detail: { home: checks.home, search: checks.search, playback: checks.playback },
-        originStatus,
-        log: logRel,
-      } satisfies LiveResult;
+        // 失败才去探站点；通过的不浪费这一跳
+        const probe =
+          verdict === "pass" ? { status: null, challenge: false } : await probeOrigins(sourcesDir, id);
+        const unreachable = probe.status === 0;
+        // 挑战页只在"原因很泛"时才盖戳：官方已经说清是登录墙/解析失败时，
+        // 那句更具体，不能被"防爬"吞掉。
+        const genericCause = /fetch failed|aborted|操作已取消|未知原因|首页没有取到内容|至少 1 条条目|空数据/i.test(
+          `${cause.reason} ${cause.message}`,
+        );
+        const reason =
+          code === 0
+            ? "通过"
+            : probe.challenge && genericCause
+              ? "站点防爬（挑战页/需 JS 验证）"
+              : unreachable && /fetch failed|超时|ECONN|ETIMEDOUT|操作已取消|aborted/i.test(combined)
+                ? "站点不可达（本机网络/DNS）"
+                : cause.reason;
+
+        out = {
+          id,
+          version: checks.version,
+          verdict,
+          ms,
+          reason,
+          message: code === 0 ? "" : cause.message,
+          detail: { home: checks.home, search: checks.search, playback: checks.playback },
+          originStatus: probe.status,
+          challenge: probe.challenge,
+          attempts: attempt,
+          log: logRel,
+        } satisfies LiveResult;
+        if (verdict === "pass") break;
+      }
+      return out!;
     });
 
     const report: LiveReport = {
@@ -264,8 +327,11 @@ function renderMarkdown(report: LiveReport): string {
     "",
   );
   const unreachable = report.results.filter((r) => r.originStatus === 0).length;
+  const challenged = report.results.filter((r) => r.challenge).length;
+  const flaky = report.results.filter((r) => r.verdict === "pass" && r.attempts > 1).length;
   lines.push(
-    `- 其中 **${String(unreachable)}** 个源的站点在本机直连不通（DNS/连接失败），属于网络环境问题而非插件问题`,
+    `- 其中 **${String(unreachable)}** 个源的站点在本机直连不通（DNS/连接失败），**${String(challenged)}** 个返回反爬挑战页——这两类都是站点侧问题，不是插件写错了`,
+    flaky > 0 ? `- 另 **${String(flaky)}** 个源是重试后才通过的（不稳定，建议多跑几次再定论）` : "",
     "",
   );
 
@@ -287,9 +353,15 @@ function renderMarkdown(report: LiveReport): string {
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const r of [...report.results].sort((a, b) => Number(b.verdict === "pass") - Number(a.verdict === "pass"))) {
     const mark = r.verdict === "pass" ? "✅ 通过" : r.verdict === "error" ? "⛔ 异常" : "❌ 失败";
-    const site = r.originStatus === null ? "-" : r.originStatus === 0 ? "连不上" : String(r.originStatus);
+    const site = r.challenge
+      ? "防爬"
+      : r.originStatus === null
+        ? "-"
+        : r.originStatus === 0
+          ? "连不上"
+          : String(r.originStatus);
     lines.push(
-      `| \`${r.id}\` | ${r.version ?? "-"} | ${mark} | ${site} | ${r.detail.home ?? "-"} | ${r.detail.search ?? "-"} | ${r.detail.playback ?? "-"} | ${(r.ms / 1000).toFixed(1)}s | ${r.verdict === "pass" ? "" : (r.message || r.reason).replace(/\|/g, "/")} |`,
+      `| \`${r.id}\` | ${r.version ?? "-"} | ${mark} | ${site} | ${r.detail.home ?? "-"} | ${r.detail.search ?? "-"} | ${r.detail.playback ?? "-"} | ${(r.ms / 1000).toFixed(1)}s | ${r.verdict === "pass" ? (r.attempts > 1 ? `重试 ${String(r.attempts)} 次才通过` : "") : (r.message || r.reason).replace(/\|/g, "/")} |`,
     );
   }
   lines.push("");
