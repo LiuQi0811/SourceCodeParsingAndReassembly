@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref, watch } from 'vue'
 	import { findUserOrNull, qqStore, sendFavoriteMessage } from '@/qq/store'
-	import { openRealFile } from '@/qq/file-open'
+	import { canRenderFile, fileActionLabel, fileActionSub, openRealFile } from '@/qq/file-open'
 
 	type FavType = 'image' | 'file' | 'link' | 'text' | 'voice'
 
@@ -94,6 +94,16 @@
 			url: '/static/qq/files/api-notes.md',
 		},
 		{
+			id: 'f9',
+			type: 'file',
+			title: '原型截图合集.zip',
+			desc: '530 KB · 群文件',
+			meta: '周一 09:40',
+			icon: 'folder',
+			color: '#32C48D',
+			url: '/static/qq/files/prototype-shots.zip',
+		},
+		{
 			id: 'f8',
 			type: 'link',
 			title: 'uni-app x 与 Vue3 的组合式 API 实践',
@@ -164,8 +174,7 @@
 				uni.showToast({ title: `「${fav.title}」只有收藏记录，没有真实附件`, icon: 'none' })
 				return
 			}
-			const ext = String(fav.title || '').split('.').pop() || ''
-			openRealFile({ url: fav.url, name: fav.title, kind: ext })
+			openRealFile({ url: fav.url, name: fav.title, kind: kindOf(fav) })
 			return
 		}
 		if (key === 'forward') {
@@ -175,16 +184,21 @@
 		if (key === 'remove') askRemove(fav)
 	}
 
-	/** 面板文案按条目有没有真实文件分开说，不糊成「演示环境」 */
-	const actionItems = ref<Array<{ key: string; label: string; sub: string; danger?: boolean }>>([])
+	/** 面板文案按条目有没有真实文件、能不能渲染分开说，不糊成「演示环境」 */
+	const actionItems = ref<Array<{ key: string; label: string; sub: string; danger?: boolean; disabled?: boolean }>>([])
+
+	const kindOf = (fav: Favorite) => String(fav.title || '').split('.').pop() || ''
 
 	function openFavSheet(fav: Favorite) {
 		actionFav.value = fav
+		const kind = kindOf(fav)
 		actionItems.value = [
 			{
 				key: 'preview',
-				label: '预览文件',
-				sub: fav.url ? '在新标签打开真实文件，浏览器直接渲染' : '这条只有收藏记录，没有真实附件',
+				label: fileActionLabel(kind, !!fav.url),
+				sub: fileActionSub(kind, !!fav.url),
+				// 没有原件的收藏，预览点了也没反应，直接灰掉
+				disabled: !fav.url,
 			},
 			{ key: 'forward', label: '转发到聊天', sub: '选一个会话，真的发一条消息过去' },
 			{ key: 'remove', label: '取消收藏', sub: '仅移除收藏记录，不影响原聊天文件', danger: true },
@@ -373,7 +387,13 @@
 							<text v-if="fav.desc" class="fav-card__desc">{{ fav.desc }}</text>
 							<view class="fav-card__meta">
 								<text class="fav-card__type">{{ typeLabel(fav.type) }}</text>
-								<text v-if="fav.type === 'file' && fav.url" class="fav-card__real">可预览</text>
+								<text
+									v-if="fav.type === 'file' && fav.url"
+									class="fav-card__real"
+									:class="{ 'fav-card__real--download': !canRenderFile(kindOf(fav)) }"
+								>
+									{{ canRenderFile(kindOf(fav)) ? '可预览' : '可下载' }}
+								</text>
 								<text class="fav-card__time">{{ fav.meta }}</text>
 							</view>
 						</view>
@@ -683,6 +703,12 @@
 		background-color: rgba(50, 196, 141, 0.14);
 		font-size: 9px;
 		color: #22a677;
+	}
+
+	/* 浏览器打不开的（zip/docx/xlsx）：蓝色「可下载」 */
+	.fav-card__real--download {
+		background-color: rgba(71, 118, 230, 0.12);
+		color: #5e97d8;
 	}
 
 	.fav-card__time {

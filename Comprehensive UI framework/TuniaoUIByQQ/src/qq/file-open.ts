@@ -25,7 +25,8 @@ export function fileActionLabel(kind: string, hasUrl: boolean) {
 export function fileActionSub(kind: string, hasUrl: boolean) {
 	if (!hasUrl) return '这条只有聊天记录，没有真实附件'
 	if (canRenderFile(kind)) return '在新标签打开真实文件，浏览器直接渲染'
-	return '浏览器不渲染表格/文档，点开会直接下载原件'
+	// 说清是哪种类型打不开，别让 zip 也跟着叫「表格/文档」
+	return `浏览器不渲染 ${String(kind || '该类型').toUpperCase()}，点开会直接下载原件`
 }
 
 /** 走 blob 下载：文件名按原样落盘，不受静态资源 URL 命名影响 */
