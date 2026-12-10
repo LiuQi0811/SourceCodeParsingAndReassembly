@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 // HGhubX v1 源包打包器：开发目录 -> 单包 JSON（code 内联）。
 // 用法：
 //   node scripts/pack.mjs --check          只校验
-//   node scripts/pack.mjs                  校验并输出 dist/<id>-v<version>.json
+//   node scripts/pack.mjs                  校验并输出 release/<id>-v<version>.json 和 release/<id>.json
+//
+// 注意：不要输出到 dist/，仓库 .gitignore 里有全局 `dist` 规则，会导致成品推不上去。
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MAX_CODE = 2 * 1024 * 1024;
@@ -90,8 +92,15 @@ const packaged = {
   code: code
 };
 
-const outDir = resolve(root, 'dist');
+const outDir = resolve(root, 'release');
 await mkdir(outDir, { recursive: true });
-const outFile = resolve(outDir, manifest.id + '-v' + manifest.version + '.json');
-await writeFile(outFile, JSON.stringify(packaged) + '\n');
-console.log('已输出：' + outFile);
+const payload = JSON.stringify(packaged) + '\n';
+
+const versionedFile = resolve(outDir, manifest.id + '-v' + manifest.version + '.json');
+await writeFile(versionedFile, payload);
+console.log('已输出：' + versionedFile);
+
+// 固定地址的「最新包」：manifest.updateUrls 指向它，升级时 URL 不用改。
+const latestFile = resolve(outDir, manifest.id + '.json');
+await writeFile(latestFile, payload);
+console.log('已输出：' + latestFile);

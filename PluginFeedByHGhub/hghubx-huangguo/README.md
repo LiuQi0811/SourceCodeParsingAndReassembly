@@ -5,24 +5,32 @@
 - 站点：`huangguoai.com`
 - 源 ID：`huangguoai.drama`
 - 版本：`1.0.0`
-- 产物：`dist/huangguoai.drama-v1.0.0.json`（单包 JSON，`code` 内联）
+- 产物：`release/huangguoai.drama.json`（固定地址的最新包）+ `release/huangguoai.drama-v1.0.0.json`（版本归档）
+
+> **不要用 `manifest.json` 导入。** 它只是开发清单，缺 `code` 字段，客户端会报「缺少 manifest 字段」。能导入的是 `release/` 下的整包 JSON。
 
 ## 目录
 
 ```
 hghubx-huangguo/
-  manifest.json           # 开发目录清单（HGhubX v1）
+  manifest.json           # 开发目录清单（HGhubX v1），不能直接导入
   source.js               # 插件主体：module.exports = { init, home, category, search, detail, playback }
-  scripts/pack.mjs        # 校验 + 打包成 dist/*.json
+  scripts/pack.mjs        # 校验 + 打包成 release/*.json
   tests/                  # 假宿主单测（同步 host.fetch）
-  dist/                   # 打包产物
+  release/                # 打包产物（可直接导入）
 ```
 
 ## 导入
 
-1. `npm run pack` 生成 `dist/huangguoai.drama-v1.0.0.json`。
-2. HGhubX →「导入视频源」→ 选择该 JSON（或把内容粘成分享口令）。
-3. 源管理里确认状态后，首页/频道/搜索即可进入。
+方式一，URL（仓库已推送后）：
+
+```
+https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghubx-huangguo/release/huangguoai.drama.json
+```
+
+方式二，本地文件：HGhubX →「导入视频源」→「文件」→ 选 `release/huangguoai.drama.json`。
+
+方式三，手机上没有文件时，用「粘贴」把整个包的 JSON 文本贴进去（约 15 KB）。
 
 未加 Ed25519 签名。HGhubX 的签名为可选项、客户端也没有内置受信公钥，未签名包可以直接导入；需要自签时用官方 `pack-source.mjs --key-file` 重新打包即可。
 
@@ -55,8 +63,10 @@ hghubx-huangguo/
 ```powershell
 npm test        # 7 个单测，假宿主，不联网
 npm run check   # 只做包校验
-npm run pack    # 校验并输出 dist
+npm run pack    # 校验并输出 release/（固定名 + 版本名两份）
 ```
+
+打包目录用 `release/` 而不是 `dist/`：仓库根 `.gitignore` 有一条全局 `dist` 规则，放在 `dist/` 会推不上去，导入 URL 就 404。
 
 单测覆盖：数字 ID 转换、分页字段、封面域名过滤、频道与榜单路由、空搜索、详情分集排序、播放请求体与请求头白名单、HTTP 500 与业务错误上报。
 

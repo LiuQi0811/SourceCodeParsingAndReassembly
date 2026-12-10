@@ -70,5 +70,8 @@
   },
   "links": {
     "videoIdPathPattern": "/video/(\\d+)"
-  }
+  },
+  "updateUrls": [
+    "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghubx-huangguo/release/huangguoai.drama.json"
+  ]
 }
