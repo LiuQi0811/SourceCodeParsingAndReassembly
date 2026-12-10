@@ -199,9 +199,11 @@
 	const onlyMe = computed(() => checkinWaitsOnlyMe(convId.value))
 	/** 展示用的今日人数：只差你一个时其余全员必然已签，别让统计卡报一个比群人数还少了十几人的数 */
 	const membersBase = computed(() => conv.value?.members ?? 128)
-	const todayShown = computed(() =>
-		onlyMe.value ? Math.max(todayCount.value, Math.max(0, membersBase.value - 1)) : todayCount.value
-	)
+	const todayShown = computed(() => {
+		// 全群签完时名单本身就是全群，统计卡别报一个比名单小的数
+		if (allDone.value) return Math.max(todayCount.value, membersBase.value)
+		return onlyMe.value ? Math.max(todayCount.value, Math.max(0, membersBase.value - 1)) : todayCount.value
+	})
 
 	function doCheckin() {
 		if (blocked()) return
@@ -247,6 +249,13 @@
 			...mePending.filter((user) => user.id !== assigneeId),
 			...pending.filter((user) => user.id !== assigneeId),
 		]
+	})
+
+	/** 全群今天都签完了：我签了、名册里每个人也都在今日榜上 —— 此时没人可催，页脚该说「签完了」而不是「都催过了」 */
+	const allDone = computed(() => {
+		if (!state.value.checked) return false
+		if (!roster.value.length) return false
+		return roster.value.every((user) => checkedIds.value.has(user.id))
 	})
 
 	/** 今日签到的负责人 */
@@ -375,6 +384,7 @@
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
 		if (onlyMe.value) return '就等你签了，别催别人'
+		if (allDone.value) return `今天全群 ${checkedMembers.value.length} 人都签完了`
 		const cooling = coolingRemindIds(convId.value, 'checkin', '')
 		// 名单里含我自己，但「提醒 N 人」只算别人
 		const rest = pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
@@ -385,8 +395,9 @@
 
 	const remindMeta = computed(() => remindSummary(state.value.remindMap, state.value.remindTimes))
 
-	/** 页脚没可做的事（就差我签 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
+	/** 页脚没可做的事（全群签完 / 就差我签 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
 	const footerIdle = computed(() => {
+		if (allDone.value) return true
 		if (onlyMe.value) return true
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'checkin', '')
@@ -422,6 +433,10 @@
 		if (onlyMe.value) {
 			boardOpen.value = false
 			doCheckin()
+			return
+		}
+		if (!pendingMembers.value.length) {
+			uni.showToast({ title: allDone.value ? '今天全群都签完了，没人要催' : '今天没有未签到的成员', icon: 'none' })
 			return
 		}
 		const count = remindCheckinMembers(convId.value)
@@ -510,13 +525,15 @@
 			:visible="boardOpen"
 			:title="'今日签到'"
 			:subtitle="
-				onlyMe
-					? '别人都签了，就等你'
-					: `已签到 ${todayShown} 人 · 未签到 ${Math.max(0, membersBase - todayShown)} 人`
+				allDone
+					? `全群 ${checkedMembers.length} 人今天都签了`
+					: onlyMe
+						? '别人都签了，就等你'
+						: `已签到 ${todayShown} 人 · 未签到 ${Math.max(0, membersBase - todayShown)} 人`
 			"
 			:tabs="[
-				{ key: 'checked', label: `已签到 ${todayShown}` },
-				{ key: 'pending', label: onlyMe ? '未签到 1' : '未签到' },
+				{ key: 'checked', label: `已签到 ${allDone ? checkedMembers.length : todayShown}` },
+				{ key: 'pending', label: allDone ? '未签到 0' : onlyMe ? '未签到 1' : '未签到' },
 			]"
 			:active-tab="boardTab"
 			:members="boardTab === 'checked' ? checkedMembers : pendingMembers"
