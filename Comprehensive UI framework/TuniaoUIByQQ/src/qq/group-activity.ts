@@ -158,10 +158,16 @@ export const groupVotes: QQGroupVote[] = [
 		id: 'gv4',
 		convId: 'c5',
 		title: '新来的小猫叫什么名字？',
+		// 8 票要落在 8 个真实成员名下：之前只有 2 个 voters，卡片写「已投 8 / 9」而名单只列 2 人
 		options: [
-			{ id: 'gv4o1', text: '团子', votes: 4, voters: ['u_xujiashu'] },
-			{ id: 'gv4o2', text: '芝麻', votes: 2, voters: ['u_suwan'] },
-			{ id: 'gv4o3', text: '布丁', votes: 2 },
+			{
+				id: 'gv4o1',
+				text: '团子',
+				votes: 4,
+				voters: ['u_xujiashu', 'u_suwan', 'u_chenyu', 'u_linjiahe'],
+			},
+			{ id: 'gv4o2', text: '芝麻', votes: 2, voters: ['u_gunanzhou', 'u_zhengyinuo'] },
+			{ id: 'gv4o3', text: '布丁', votes: 2, voters: ['u_yansiyuan', 'u_lizhixia'] },
 		],
 		creatorId: 'u_xujiashu',
 		createdAt: '今天 09:15',

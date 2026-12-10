@@ -1144,7 +1144,8 @@ export function voteWaitsOnlyMe(vote: QQGroupVote): boolean {
 	if (vote.closed) return false
 	const voted = new Set(vote.options.flatMap((option) => option.voters || []))
 	if (voted.has('me')) return false
-	const roster = groupRosterOf(vote.convId)
+	// 名册里带着我，判断「只差我」要把自己排除，否则这个分支永远成立不了
+	const roster = groupRosterOf(vote.convId).filter((user) => user.id !== 'me')
 	return roster.length > 0 && roster.every((user) => voted.has(user.id))
 }
 

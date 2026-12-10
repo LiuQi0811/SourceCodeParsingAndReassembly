@@ -240,7 +240,7 @@
 	const assignOpen = ref(false)
 	const assignMembers = computed(() => [
 		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
-		...roster.value.map((user) => ({
+		...roster.value.filter((user) => user.id !== 'me').map((user) => ({
 			id: user.id,
 			name: user.name,
 			avatarFrom: user.avatarFrom,
@@ -371,8 +371,9 @@
 	})
 	const detailPendingMembers = computed(() => {
 		const ids = detail.value?.doneIds || []
-		const pending = roster.value.filter((user) => !ids.includes(user.id))
-		// roster 里没有「我」；我还没勾时把自己摆在未完成名单最前面，
+		// 名册里可能带着我（小群名册含 me），先剔掉再由 mePending 补一条「我」
+		const pending = roster.value.filter((user) => user.id !== 'me' && !ids.includes(user.id))
+		// 我还没勾时把自己摆在未完成名单最前面，
 		// 否则「只差你」的文案下会跟着一句「所有成员都已完成」
 		const mePending = !ids.includes('me')
 			? [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]

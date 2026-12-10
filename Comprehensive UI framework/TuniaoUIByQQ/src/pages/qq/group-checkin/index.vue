@@ -232,8 +232,9 @@
 	const checkedIds = computed(() => new Set(state.value.board.map((entry) => entry.userId)))
 	const checkedMembers = computed(() => roster.value.filter((user) => checkedIds.value.has(user.id)))
 	const pendingMembers = computed(() => {
-		const pending = roster.value.filter((user) => !checkedIds.value.has(user.id))
-		// roster 里没有「我」；我还没签时把自己摆在未签到名单最前面
+		// 名册里可能带着我（小群名册含 me），先剔掉再由 mePending 补一条「我」
+		const pending = roster.value.filter((user) => user.id !== 'me' && !checkedIds.value.has(user.id))
+		// 我还没签时把自己摆在未签到名单最前面
 		const mePending = state.value.checked
 			? []
 			: [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
@@ -252,7 +253,7 @@
 	const assignOpen = ref(false)
 	const assignMembers = computed(() => [
 		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
-		...roster.value.map((user) => ({
+		...roster.value.filter((user) => user.id !== 'me').map((user) => ({
 			id: user.id,
 			name: user.name,
 			avatarFrom: user.avatarFrom,

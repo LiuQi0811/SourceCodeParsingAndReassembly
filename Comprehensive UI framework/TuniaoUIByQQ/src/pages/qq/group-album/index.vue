@@ -279,8 +279,10 @@
 	const uploadedIds = computed(() => new Set(active.value?.uploaders || []))
 	const uploadedMembers = computed(() => roster.value.filter((user) => uploadedIds.value.has(user.id)))
 	const pendingMembers = computed(() => {
-		const pending = roster.value.filter((user) => !uploadedIds.value.has(user.id))
-		// roster 里没有「我」；我还没传时把自己摆在未上传名单最前面，
+		// 名册里可能已经带着我（小群名册含 me），这里统一先剔掉，再由 mePending 补一条「我」，
+		// 免得名单里冒出两行（一行「我」、一行「江屿」）
+		const pending = roster.value.filter((user) => user.id !== 'me' && !uploadedIds.value.has(user.id))
+		// 我还没传时把自己摆在未上传名单最前面，
 		// 否则「只差你这一张」的面板里一列人、却没有我
 		const mePending = uploadedIds.value.has('me')
 			? []
@@ -306,7 +308,7 @@
 	const assignOpen = ref(false)
 	const assignMembers = computed(() => [
 		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
-		...roster.value.map((user) => ({
+		...roster.value.filter((user) => user.id !== 'me').map((user) => ({
 			id: user.id,
 			name: user.name,
 			avatarFrom: user.avatarFrom,

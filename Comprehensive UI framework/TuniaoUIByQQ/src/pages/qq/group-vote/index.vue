@@ -233,8 +233,10 @@
 	})
 	const partVotedMembers = computed(() => roster.value.filter((user) => voterIds.value.has(user.id)))
 	const partPendingMembers = computed(() => {
-		const pending = roster.value.filter((user) => !voterIds.value.has(user.id))
-		// roster 里没有「我」；我还没投时把自己摆在未投票名单最前面
+		// 名册里可能带着我（小群名册含 me），先剔掉再由 mePending 补一条「我」，
+		// 否则同一份名单里会出现「我」和「江屿」两行
+		const pending = roster.value.filter((user) => user.id !== 'me' && !voterIds.value.has(user.id))
+		// 我还没投时把自己摆在未投票名单最前面
 		const mePending = voterIds.value.has('me')
 			? []
 			: [{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' }]
@@ -253,7 +255,7 @@
 	const assignOpen = ref(false)
 	const assignMembers = computed(() => [
 		{ id: 'me', name: '我', avatarFrom: '#12B7F5', avatarTo: '#4776E6' },
-		...roster.value.map((user) => ({
+		...roster.value.filter((user) => user.id !== 'me').map((user) => ({
 			id: user.id,
 			name: user.name,
 			avatarFrom: user.avatarFrom,
