@@ -991,9 +991,11 @@ export function groupRosterOf(convId: string): QQUser[] {
 	const known = knownUsersOf()
 		.filter((user) => !meta.removed.includes(user.id))
 		.flatMap((user) => (findUserOrNull(user.id) ? [user] : []))
-	// 大群里没有资料的成员按固定规则补位，名单长度对齐群人数
-	const total = findConversation(convId)?.members || known.length
-	const fillers = virtualGroupMembers(convId, Math.max(0, total - known.length)).filter(
+	// 大群里没有资料的成员按固定规则补位。名册里不含「我」（known 只来自联系人和好友申请），
+	// 群人数（members）却把我算在内，所以先留一个位置给我，否则「名册 + 我」比群人数多 1，
+	// 面板上就会出现「未投票 17」却列出 18 行这种差一
+	const total = findConversation(convId)?.members || known.length + 1
+	const fillers = virtualGroupMembers(convId, Math.max(0, total - 1 - known.length)).filter(
 		(user) => !meta.removed.includes(user.id)
 	)
 	return [...known, ...fillers]

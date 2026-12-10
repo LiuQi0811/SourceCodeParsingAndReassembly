@@ -211,12 +211,14 @@
 		conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
 	)
 	const remindLabel = computed(() => (reminded.value ? '再次提醒' : '提醒全体'))
-	/** 底部主按钮：按未读人数与 10 分钟冷却，说清这次能 @ 几个人 */
+	/** 底部主按钮：按未读人数与 10 分钟冷却，说清这次能 @ 几个人（我自己不能 @ 自己，要从人里剔掉） */
 	function remindPanelLabel() {
 		// 冷却到点后按钮人数要自己变
 		void remindTick.value
 		const cooling = coolingRemindIds(convId.value, 'notice')
-		const rest = unreadMembers.value.filter((user) => !cooling.includes(user.id)).length
+		const rest = unreadMembers.value.filter(
+			(user) => user.id !== 'me' && !cooling.includes(user.id)
+		).length
 		if (!rest) return '这些人 10 分钟内都催过了'
 		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
 		return `在群里提醒 ${rest} 人`
