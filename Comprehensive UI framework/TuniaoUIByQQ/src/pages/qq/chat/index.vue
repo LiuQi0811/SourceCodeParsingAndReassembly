@@ -214,6 +214,12 @@
 	// 视频消息
 	const videoMsg = ref<QQMessage | null>(null)
 	const videoPlaying = ref(true)
+	/** 真实视频的播放进度（秒），只有带 videoSrc 的消息才会更新 */
+	const videoCurrent = ref(0)
+	const videoTotal = ref(0)
+	const videoPercent = computed(() =>
+		videoTotal.value ? Math.min(100, (videoCurrent.value / videoTotal.value) * 100) : 0
+	)
 
 	// 位置消息
 	const locationOpen = ref(false)
@@ -537,9 +543,9 @@
 	]
 
 	const DEMO_VIDEOS = [
-		{ cover: '/static/qq/m4.jpg', duration: 15, label: '露营随手拍' },
-		{ cover: '/static/qq/m3.jpg', duration: 23, label: '江边夜景' },
-		{ cover: '/static/qq/m6.jpg', duration: 9, label: '海边落日' },
+		{ cover: '/static/qq/m4.jpg', src: '/static/qq/clip-1.mp4', duration: 6, label: '露营随手拍' },
+		{ cover: '/static/qq/m3.jpg', src: '/static/qq/clip-2.mp4', duration: 4, label: '江边夜景' },
+		{ cover: '/static/qq/m6.jpg', src: '/static/qq/clip-3.mp4', duration: 6, label: '海边落日' },
 	]
 	const videoPick = ref(0)
 
@@ -617,7 +623,7 @@
 		if (!conv.value) return
 		const item = DEMO_VIDEOS[videoPick.value % DEMO_VIDEOS.length]
 		videoPick.value += 1
-		sendVideoMessage(conv.value.id, item.cover, item.duration, item.label)
+		sendVideoMessage(conv.value.id, item.cover, item.duration, item.label, item.src)
 		messages.value = getMessages(conv.value.id)
 		moreOpen.value = false
 		emojiOpen.value = false
@@ -740,19 +746,57 @@
 		})
 	}
 
+	function videoContext() {
+		return uni.createVideoContext('chat-video-player')
+	}
+
 	function openVideo(msg: QQMessage) {
 		if (multiMode.value) return
 		videoMsg.value = msg
 		videoPlaying.value = true
+		videoCurrent.value = 0
+		videoTotal.value = msg.videoSrc ? 0 : msg.duration || 0
+		// H5 上 uni-video 的 autoplay 不一定会自己响，静音后主动 play 一次，点开就能播
+		if (msg.videoSrc) {
+			nextTick(() => {
+				try {
+					videoContext().play()
+				} catch {
+					/* 组件还没挂上就交给 autoplay 兜底 */
+				}
+			})
+		}
 	}
 
 	function closeVideo() {
+		if (videoMsg.value?.videoSrc) {
+			try {
+				videoContext().pause()
+			} catch {
+				/* 视频组件可能已经卸载，忽略 */
+			}
+		}
 		videoMsg.value = null
 		videoPlaying.value = false
+		videoCurrent.value = 0
+		videoTotal.value = 0
 	}
 
 	function toggleVideo() {
 		videoPlaying.value = !videoPlaying.value
+		if (!videoMsg.value?.videoSrc) return
+		const ctx = videoContext()
+		if (videoPlaying.value) ctx.play()
+		else ctx.pause()
+	}
+
+	function onVideoTime(event: { detail?: { currentTime?: number; duration?: number } }) {
+		videoCurrent.value = event.detail?.currentTime || 0
+		videoTotal.value = event.detail?.duration || 0
+	}
+
+	function onVideoEnded() {
+		videoPlaying.value = false
 	}
 
 	function videoClock(seconds = 0) {
@@ -2045,7 +2089,25 @@
 		<!-- 视频消息播放器 -->
 		<view v-if="videoMsg" class="video-mask" @tap="closeVideo">
 			<view class="video-player" @tap.stop>
-				<image class="video-poster" :src="videoMsg.video || videoMsg.image" mode="aspectFill" />
+				<video
+					v-if="videoMsg.videoSrc"
+					id="chat-video-player"
+					class="video-real"
+					:src="videoMsg.videoSrc"
+					:autoplay="true"
+					:muted="true"
+					:controls="false"
+					:show-center-play-btn="false"
+					:show-play-btn="false"
+					:show-fullscreen-btn="false"
+					:enable-progress-gesture="false"
+					object-fit="cover"
+					@timeupdate="onVideoTime"
+					@ended="onVideoEnded"
+				/>
+				<template v-else>
+					<image class="video-poster" :src="videoMsg.video || videoMsg.image" mode="aspectFill" />
+				</template>
 				<view class="video-shade" />
 				<view class="video-top">
 					<text class="video-top__label">{{ videoMsg.text || '视频消息' }}</text>
@@ -2062,15 +2124,23 @@
 					<view class="video-progress">
 						<view
 							class="video-progress__fill"
-							:style="{
-								animationDuration: `${Math.max(3, videoMsg.duration || 10)}s`,
-								animationPlayState: videoPlaying ? 'running' : 'paused',
-							}"
+							:class="{ 'video-progress__fill--real': videoMsg.videoSrc }"
+							:style="
+								videoMsg.videoSrc
+									? { width: `${videoPercent}%` }
+									: {
+											animationDuration: `${Math.max(3, videoMsg.duration || 10)}s`,
+											animationPlayState: videoPlaying ? 'running' : 'paused',
+										}
+							"
 						/>
 					</view>
 					<view class="video-meta">
-						<text>0:00 / {{ videoClock(videoMsg.duration) }}</text>
-						<text>演示播放器 · 无真实视频源</text>
+						<text>
+							{{ videoClock(videoMsg.videoSrc ? videoCurrent : 0) }} /
+							{{ videoClock(videoMsg.videoSrc ? videoTotal || videoMsg.duration || 0 : videoMsg.duration) }}
+						</text>
+						<text>{{ videoMsg.videoSrc ? '本地 mp4 · 真实播放' : '演示播放器 · 无真实视频源' }}</text>
 					</view>
 				</view>
 			</view>
@@ -4753,6 +4823,18 @@
 		inset: 0;
 		width: 100%;
 		height: 100%;
+	}
+
+	/* 真播放的 mp4：铺满弹层，交互都走外面那层自定义 UI */
+	.video-real {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+	}
+
+	.video-progress__fill--real {
+		animation: none;
 	}
 
 	.video-shade {

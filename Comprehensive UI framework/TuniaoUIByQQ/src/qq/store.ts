@@ -2217,7 +2217,7 @@ export function sendTransfer(convId: string, amount: number, note: string) {
 }
 
 /** 我发一条视频消息（本地演示，仅封面 + 模拟播放） */
-export function sendVideoMessage(convId: string, cover: string, duration: number, label = '') {
+export function sendVideoMessage(convId: string, cover: string, duration: number, label = '', src = '') {
 	const msg: QQMessage = {
 		id: uid('msg'),
 		convId,
@@ -2226,6 +2226,7 @@ export function sendVideoMessage(convId: string, cover: string, duration: number
 		video: cover,
 		image: cover,
 		duration,
+		videoSrc: src || undefined,
 		text: label,
 		time: nowTime(),
 	}

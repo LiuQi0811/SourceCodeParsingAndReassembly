@@ -252,6 +252,8 @@ export interface QQMessage {
 	payment?: QQPaymentInfo
 	/** 视频消息封面 */
 	video?: string
+	/** 真实视频文件（有值就能点开真播放，没有就退回封面演示） */
+	videoSrc?: string
 	/** 位置消息 */
 	location?: QQLocationInfo
 	/** 名片消息（保存发送当时的好友资料快照） */
