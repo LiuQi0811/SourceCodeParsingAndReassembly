@@ -1,0 +1,246 @@
+{
+  "name": "HGhub 真果鑑插件集",
+  "description": "40 個 HGhub HPP 站源插件（含社群移植源）",
+  "plugins": [
+    {
+      "id": "zhenguojian.hongguo",
+      "name": "紅果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/hongguo.js"
+    },
+    {
+      "id": "zhenguojian.qingkong",
+      "name": "青空",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/qingkong.js"
+    },
+    {
+      "id": "zhenguojian.agedm",
+      "name": "AGE動漫",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/agedm.js"
+    },
+    {
+      "id": "zhenguojian.cg51",
+      "name": "51吃瓜",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/cg51.js"
+    },
+    {
+      "id": "zhenguojian.4kav",
+      "name": "4k-av",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/4kav.js"
+    },
+    {
+      "id": "zhenguojian.apple",
+      "name": "小苹果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/apple.js"
+    },
+    {
+      "id": "zhenguojian.avtoday",
+      "name": "avtoday",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/avtoday.js"
+    },
+    {
+      "id": "zhenguojian.hanime",
+      "name": "Hanime1",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/hanime.js"
+    },
+    {
+      "id": "zhenguojian.hdmoli",
+      "name": "hdmoli",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/hdmoli.js"
+    },
+    {
+      "id": "zhenguojian.hkdoll",
+      "name": "玩偶姐姐",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/hkdoll.js"
+    },
+    {
+      "id": "zhenguojian.huangguo",
+      "name": "黄果短剧",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/huangguo.js"
+    },
+    {
+      "id": "zhenguojian.jpyy",
+      "name": "金牌影视",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/jpyy.js"
+    },
+    {
+      "id": "zhenguojian.madou",
+      "name": "麻豆社",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/madou.js"
+    },
+    {
+      "id": "zhenguojian.pornhub",
+      "name": "Pornhub",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/pornhub.js"
+    },
+    {
+      "id": "zhenguojian.wwgz",
+      "name": "农民影视",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/wwgz.js"
+    },
+    {
+      "id": "zhenguojian.xhamster",
+      "name": "xHamster",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/xhamster.js"
+    },
+    {
+      "id": "zhenguojian.xingya",
+      "name": "星芽短剧",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/xingya.js"
+    },
+    {
+      "id": "zhenguojian.beabox",
+      "name": "笔盒",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/beabox.js"
+    },
+    {
+      "id": "zhenguojian.chaoliu",
+      "name": "潮流AV",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/chaoliu.js"
+    },
+    {
+      "id": "zhenguojian.heitao",
+      "name": "黑桃影视",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/heitao.js"
+    },
+    {
+      "id": "zhenguojian.ikanbot",
+      "name": "ikanbot",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/ikanbot.js"
+    },
+    {
+      "id": "zhenguojian.jinguoduanju",
+      "name": "禁果短剧",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/jinguoduanju.js"
+    },
+    {
+      "id": "zhenguojian.missav",
+      "name": "MissAV",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/missav.js"
+    },
+    {
+      "id": "zhenguojian.huangdou",
+      "name": "黃豆",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/huangdou.js"
+    },
+    {
+      "id": "zhenguojian.huangju",
+      "name": "劇果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/huangju.js"
+    },
+    {
+      "id": "zhenguojian.yeguo",
+      "name": "野果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/yeguo.js"
+    },
+    {
+      "id": "zhenguojian.dsd",
+      "name": "帝果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/dsd.js"
+    },
+    {
+      "id": "zhenguojian.guipian",
+      "name": "鬼片網",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/guipian.js"
+    },
+    {
+      "id": "zhenguojian.hanxiaoquan",
+      "name": "韓小圈",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/hanxiaoquan.js"
+    },
+    {
+      "id": "zhenguojian.maoguo",
+      "name": "貓果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/maoguo.js"
+    },
+    {
+      "id": "zhenguojian.fanguo",
+      "name": "飯果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/fanguo.js"
+    },
+    {
+      "id": "zhenguojian.guanguo",
+      "name": "觀果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/guanguo.js"
+    },
+    {
+      "id": "zhenguojian.heguo",
+      "name": "河果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/heguo.js"
+    },
+    {
+      "id": "zhenguojian.xingguo",
+      "name": "星果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/xingguo.js"
+    },
+    {
+      "id": "zhenguojian.huaguo",
+      "name": "花果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/huaguo.js"
+    },
+    {
+      "id": "zhenguojian.niuguo",
+      "name": "牛果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/niuguo.js"
+    },
+    {
+      "id": "zhenguojian.wangguo",
+      "name": "网果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/wangguo.js"
+    },
+    {
+      "id": "zhenguojian.faguo",
+      "name": "发果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/faguo.js"
+    },
+    {
+      "id": "zhenguojian.piguo",
+      "name": "皮果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/piguo.js"
+    },
+    {
+      "id": "zhenguojian.wuguo",
+      "name": "伍果",
+      "version": "0.6.15",
+      "url": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/plugins/wuguo.js"
+    }
+  ]
+}

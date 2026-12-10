@@ -1,0 +1,757 @@
+{
+  "version": "0.6.15",
+  "upstream": "hghub-hongguo-plugins",
+  "count": 40,
+  "sources": [
+    {
+      "id": "zhenguojian.hongguo",
+      "name": "紅果",
+      "version": "0.6.15",
+      "description": "紅果真人劇、漫劇與 AI 劇來源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/czgyz/hongguo",
+      "domains": [
+        "github.com",
+        "hongguoduanju.com",
+        "log.snssdk.com",
+        "reading.snssdk.com",
+        "api5-normal-sinfonlineb.fqnovel.com",
+        "novelquickapp.com"
+      ],
+      "file": "src/hongguo.js",
+      "dist": "hongguo.js",
+      "special": "hongguo",
+      "hghubxBlockers": [
+        "CENC 加密，需要宿主解密能力"
+      ]
+    },
+    {
+      "id": "zhenguojian.qingkong",
+      "name": "青空",
+      "version": "0.6.15",
+      "description": "青空次元：番剧、剧场动画、特摄",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/HankLiy/guoapp",
+      "domains": [
+        "github.com",
+        "www.sorani.net",
+        "api.sorani.cc"
+      ],
+      "file": "src/qingkong.js",
+      "dist": "qingkong.js",
+      "special": null,
+      "hghubxBlockers": [
+        "依赖 WebView 登录态",
+        "依赖 WebView"
+      ]
+    },
+    {
+      "id": "zhenguojian.agedm",
+      "name": "AGE動漫",
+      "version": "0.6.15",
+      "description": "AGE 動漫番劇來源（測試站源）",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://m.agedm.io/",
+      "domains": [
+        "m.agedm.io",
+        "api.agedm.io",
+        "m3u8.wuzhoupai.com"
+      ],
+      "file": "src/agedm.js",
+      "dist": "agedm.js",
+      "special": null,
+      "hghubxBlockers": [
+        "依赖 WebView"
+      ]
+    },
+    {
+      "id": "zhenguojian.cg51",
+      "name": "51吃瓜",
+      "version": "0.6.15",
+      "description": "51吃瓜圖文短片來源（測試站源）",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://51cg1.com/",
+      "domains": [
+        "51cg1.com"
+      ],
+      "file": "src/cg51.js",
+      "dist": "cg51.js",
+      "special": null,
+      "hghubxBlockers": [
+        "依赖插件侧封面解密"
+      ]
+    },
+    {
+      "id": "zhenguojian.4kav",
+      "name": "4k-av",
+      "version": "0.6.15",
+      "description": "4k-av 影视源：首页、分类、搜索、详情与直链播放。",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "4kmp.com",
+        "www.4kmp.com",
+        "4k-av.com",
+        "www.4k-av.com"
+      ],
+      "file": "src/coder98/4kav.js",
+      "dist": "4kav.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.apple",
+      "name": "小苹果",
+      "version": "0.6.15",
+      "description": "小苹果影视 App 接口：分类、搜索、详情与 HLS 播放。上游为 HTTP。",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "c.xpgtv.net",
+        "item.xpgcom.com"
+      ],
+      "file": "src/coder98/apple.js",
+      "dist": "apple.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.avtoday",
+      "name": "avtoday",
+      "version": "0.6.15",
+      "description": "avtoday：分类、搜索、详情与 HLS 播放。",
+      "mature": true,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "avtoday.io"
+      ],
+      "file": "src/coder98/avtoday.js",
+      "dist": "avtoday.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.hanime",
+      "name": "Hanime1",
+      "version": "0.6.15",
+      "description": "Hanime1：分类、搜索、详情与直链播放。",
+      "mature": true,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "hanime1.me",
+        "hanime1.com",
+        "www.hanime1.com",
+        "hanimeone.me"
+      ],
+      "file": "src/coder98/hanime.js",
+      "dist": "hanime.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.hdmoli",
+      "name": "hdmoli",
+      "version": "0.6.15",
+      "description": "hdmoli：电影、剧集、动画分类、搜索、详情与播放解析。",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "hdmoli.pro",
+        "v.damoli.pro"
+      ],
+      "file": "src/coder98/hdmoli.js",
+      "dist": "hdmoli.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.hkdoll",
+      "name": "玩偶姐姐",
+      "version": "0.6.15",
+      "description": "玩偶姐姐：分类、搜索、详情与 XOR 解密播放。",
+      "mature": true,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "hongkongdollvideo.com"
+      ],
+      "file": "src/coder98/hkdoll.js",
+      "dist": "hkdoll.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.huangguo",
+      "name": "黄果短剧",
+      "version": "0.6.15",
+      "description": "黄果短剧站点源：首页、分类、搜索、详情、HLS 播放与图文。封面走站点公开的 AES-CBC 图片协议。",
+      "mature": true,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "huangguoai.com",
+        "www.huangguoai.com",
+        "huangguoai.ai"
+      ],
+      "file": "src/coder98/huangguo.js",
+      "dist": "huangguo.js",
+      "special": null,
+      "hghubxBlockers": [
+        "依赖插件侧封面解密"
+      ]
+    },
+    {
+      "id": "zhenguojian.jpyy",
+      "name": "金牌影视",
+      "version": "0.6.15",
+      "description": "金牌影视匿名接口：分类、搜索、详情与播放。签名用 MD5+SHA1。",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "jiabaide.cn",
+        "www.jiabaide.cn",
+        "m.jiabaide.cn"
+      ],
+      "file": "src/coder98/jpyy.js",
+      "dist": "jpyy.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.madou",
+      "name": "麻豆社",
+      "version": "0.6.15",
+      "description": "麻豆社：分类、搜索、详情与 HLS 播放。",
+      "mature": true,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "madou.club"
+      ],
+      "file": "src/coder98/madou.js",
+      "dist": "madou.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.pornhub",
+      "name": "Pornhub",
+      "version": "0.6.15",
+      "description": "Pornhub：分类、搜索、详情与 HLS 播放。",
+      "mature": true,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "pornhub.com",
+        "cn.pornhub.com",
+        "www.pornhub.com"
+      ],
+      "file": "src/coder98/pornhub.js",
+      "dist": "pornhub.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.wwgz",
+      "name": "农民影视",
+      "version": "0.6.15",
+      "description": "农民影视：分类、搜索、多线路详情与 nmvod 播放解析。",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "vip.wwgz.cn",
+        "api.nmvod.me"
+      ],
+      "file": "src/coder98/wwgz.js",
+      "dist": "wwgz.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.xhamster",
+      "name": "xHamster",
+      "version": "0.6.15",
+      "description": "xHamster：分类、搜索、详情与多清晰度播放。",
+      "mature": true,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "xhamster.com",
+        "zh.xhamster.com"
+      ],
+      "file": "src/coder98/xhamster.js",
+      "dist": "xhamster.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.xingya",
+      "name": "星芽短剧",
+      "version": "0.6.15",
+      "description": "星芽短剧 App 接口：分类、搜索、详情与直链播放。登录令牌保存在插件存储中。",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://github.com/CoderL98/hghub-plugins",
+      "domains": [
+        "app.whjzjx.cn",
+        "whjzjx.cn",
+        "u.shytkjgs.com"
+      ],
+      "file": "src/coder98/xingya.js",
+      "dist": "xingya.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.beabox",
+      "name": "笔盒",
+      "version": "0.6.15",
+      "description": "笔盒影视（beabox）站源移植",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://bh4066.top/",
+      "domains": [
+        "bh4066.top",
+        "beabox.cc",
+        "beabox.live"
+      ],
+      "file": "src/guoapp/beabox.js",
+      "dist": "beabox.js",
+      "special": null,
+      "hghubxBlockers": [
+        "依赖插件侧封面解密"
+      ]
+    },
+    {
+      "id": "zhenguojian.chaoliu",
+      "name": "潮流AV",
+      "version": "0.6.15",
+      "description": "潮流AV（mjv 系列站台）站源移植",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://mjv011.com/",
+      "domains": [
+        "mjv011.com",
+        "mjv001.com",
+        "mjv012.com",
+        "mjv009.com",
+        "mjv002.com",
+        "mjv013.com",
+        "mjv010.com",
+        "mjv003.com"
+      ],
+      "file": "src/guoapp/chaoliu.js",
+      "dist": "chaoliu.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.heitao",
+      "name": "黑桃影视",
+      "version": "0.6.15",
+      "description": "黑桃影视（heitaodj）站源移植",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://heitaodj.com/",
+      "domains": [
+        "heitaodj.com"
+      ],
+      "file": "src/guoapp/heitao.js",
+      "dist": "heitao.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.ikanbot",
+      "name": "ikanbot",
+      "version": "0.6.15",
+      "description": "ikanbot 站源移植",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.ikanbot.com/",
+      "domains": [
+        "www.ikanbot.com",
+        "www.google.com"
+      ],
+      "file": "src/guoapp/ikanbot.js",
+      "dist": "ikanbot.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.jinguoduanju",
+      "name": "禁果短剧",
+      "version": "0.6.15",
+      "description": "禁果短剧站源移植",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://jinguoduanju.app/",
+      "domains": [
+        "jinguoduanju.app",
+        "jgdj.app",
+        "play.jinguoduanju.app"
+      ],
+      "file": "src/guoapp/jinguoduanju.js",
+      "dist": "jinguoduanju.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.missav",
+      "name": "MissAV",
+      "version": "0.6.15",
+      "description": "MissAV 站源移植",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://missav.live/",
+      "domains": [
+        "missav.live",
+        "missav.fans",
+        "missav.media",
+        "missav.ai",
+        "missav.ws"
+      ],
+      "file": "src/guoapp/missav.js",
+      "dist": "missav.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.huangdou",
+      "name": "黃豆",
+      "version": "0.6.15",
+      "description": "黃豆短劇（hdaisp.com 官方選線），需解開上游 App 公開的 AES-CBC / HMAC-SHA256 請求協定",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://hdaisp.com",
+      "domains": [
+        "hdaisp.com",
+        "jfcwtmyp.cc",
+        "qwyyalez.cc"
+      ],
+      "file": "src/zhenguojian/huangdou.js",
+      "dist": "huangdou.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.huangju",
+      "name": "劇果",
+      "version": "0.6.15",
+      "description": "劇果短劇（huangju.net），使用上游匿名訪客授權與 CloudFront 簽章媒体憑證",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://huangju.net",
+      "domains": [
+        "huangju.net",
+        "api.huangju.net"
+      ],
+      "file": "src/zhenguojian/huangju.js",
+      "dist": "huangju.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.yeguo",
+      "name": "野果",
+      "version": "0.6.15",
+      "description": "野果短劇：分類、劇集與播放來源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://ygdj7.com",
+      "domains": [
+        "ygdj7.com",
+        "www.yeguodj.com",
+        "yeguodj.com",
+        "analyze.buxefaex.cc",
+        "analyze.ukbitjmg.cc"
+      ],
+      "file": "src/zhenguojian/yeguo.js",
+      "dist": "yeguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.dsd",
+      "name": "帝果",
+      "version": "0.6.15",
+      "description": "帝果：線上影片目錄、搜尋與播放來源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.dsd.com.se",
+      "domains": [
+        "www.dsd.com.se"
+      ],
+      "file": "src/zhenguojian/dsd.js",
+      "dist": "dsd.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.guipian",
+      "name": "鬼片網",
+      "version": "0.6.15",
+      "description": "鬼片網：恐怖片、国产剧、动漫，多线路分集与播放解析",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://guipianwu.com/",
+      "domains": [
+        "guipianwu.com"
+      ],
+      "file": "src/zhenguojian/guipian.js",
+      "dist": "guipian.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.hanxiaoquan",
+      "name": "韓小圈",
+      "version": "0.6.15",
+      "description": "韩小圈：最新韩剧、韩国电影、韩国综艺、韩国动漫，多线路分集与播放解析",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.jennyhow.com/",
+      "domains": [
+        "www.jennyhow.com"
+      ],
+      "file": "src/zhenguojian/hanxiaoquan.js",
+      "dist": "hanxiaoquan.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.maoguo",
+      "name": "貓果",
+      "version": "0.6.15",
+      "description": "貓果短劇（七猫）：目錄、搜尋、分集與播放",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://api-store.qmplaylet.com/",
+      "domains": [
+        "api-store.qmplaylet.com",
+        "api-read.qmplaylet.com",
+        "api.suyanw.cn",
+        "itapi.top",
+        "xiaoqi.icofun.cn"
+      ],
+      "file": "src/zhenguojian/maoguo.js",
+      "dist": "maoguo.js",
+      "special": null,
+      "hghubxBlockers": [
+        "依赖 WebView"
+      ]
+    },
+    {
+      "id": "zhenguojian.fanguo",
+      "name": "飯果",
+      "version": "0.6.15",
+      "description": "飯果（西飯）短劇：標籤目錄、搜尋、分集與播放",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://xifan-api-cn.youlishipin.com/",
+      "domains": [
+        "xifan-api-cn.youlishipin.com"
+      ],
+      "file": "src/zhenguojian/fanguo.js",
+      "dist": "fanguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.guanguo",
+      "name": "觀果",
+      "version": "0.6.15",
+      "description": "觀果（围观）短劇：POST 目錄搜尋、詳情分集與播放",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://api.drama.9ddm.com/",
+      "domains": [
+        "api.drama.9ddm.com"
+      ],
+      "file": "src/zhenguojian/guanguo.js",
+      "dist": "guanguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.heguo",
+      "name": "河果",
+      "version": "0.6.15",
+      "description": "河果短劇：Next.js 頁面資料目錄、詳情與分集",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.kuaikaw.cn/",
+      "domains": [
+        "www.kuaikaw.cn"
+      ],
+      "file": "src/zhenguojian/heguo.js",
+      "dist": "heguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.xingguo",
+      "name": "星果",
+      "version": "0.6.15",
+      "description": "星果短劇：標誌資源目錄、搜尋、章節列表與播放",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://read.api.duodutek.com/",
+      "domains": [
+        "read.api.duodutek.com"
+      ],
+      "file": "src/zhenguojian/xingguo.js",
+      "dist": "xingguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.huaguo",
+      "name": "花果",
+      "version": "0.6.15",
+      "description": "花果：短劇 maccms 網頁站源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.zywest263.com/",
+      "domains": [
+        "www.zywest263.com"
+      ],
+      "file": "src/zhenguojian/huaguo.js",
+      "dist": "huaguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.niuguo",
+      "name": "牛果",
+      "version": "0.6.15",
+      "description": "牛果短劇：/list、/detail 加密回傳與 jx 解析播放",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://ccc.chaojichaojichanga.com:35620/",
+      "domains": [
+        "ccc.chaojichaojichanga.com",
+        "ccs.jshh.gzbaoxian.com"
+      ],
+      "file": "src/zhenguojian/niuguo.js",
+      "dist": "niuguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.wangguo",
+      "name": "网果",
+      "version": "0.6.15",
+      "description": "网果：短劇 maccms 網頁站源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.duanju2.com/",
+      "domains": [
+        "www.duanju2.com"
+      ],
+      "file": "src/zhenguojian/wangguo.js",
+      "dist": "wangguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.faguo",
+      "name": "发果",
+      "version": "0.6.15",
+      "description": "发果：短劇 maccms 網頁站源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.xzyx168.com/",
+      "domains": [
+        "www.xzyx168.com"
+      ],
+      "file": "src/zhenguojian/faguo.js",
+      "dist": "faguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.piguo",
+      "name": "皮果",
+      "version": "0.6.15",
+      "description": "皮果：短劇 maccms 網頁站源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://ptt.red/",
+      "domains": [
+        "ptt.red"
+      ],
+      "file": "src/zhenguojian/piguo.js",
+      "dist": "piguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    },
+    {
+      "id": "zhenguojian.wuguo",
+      "name": "伍果",
+      "version": "0.6.15",
+      "description": "伍果：短劇 maccms 網頁站源",
+      "mature": false,
+      "protocol": 1,
+      "kind": "source",
+      "homepage": "https://www.duanju55.com/",
+      "domains": [
+        "www.duanju55.com"
+      ],
+      "file": "src/zhenguojian/wuguo.js",
+      "dist": "wuguo.js",
+      "special": null,
+      "hghubxBlockers": []
+    }
+  ]
+}
