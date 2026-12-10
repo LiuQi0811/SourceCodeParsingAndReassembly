@@ -497,8 +497,17 @@
 	)
 	const nudgeUploadLabel = computed(() => {
 		if (!nudgeUploadRest.value) return active.value?.remindMap ? '刚催过' : '催一下'
-		return `催未传 ${Math.min(5, nudgeUploadRest.value)} 人`
+		// 已经催过一轮时换个说法，和左边那枚「已催 N 人」对得上；第一次催才写「催未传」
+		const prefix = nudgeTrailCount.value ? '再催' : '催未传'
+		return `${prefix} ${Math.min(5, nudgeUploadRest.value)} 人`
 	})
+	/** 已经催过多少人：这枚痕迹会一直留在卡头，点开是参与面板的催办台账 */
+	const nudgeTrailCount = computed(() => Object.keys(active.value?.remindMap || {}).length)
+	function openNudgeTrail() {
+		if (!active.value) return
+		peopleTab.value = 'uploaded'
+		peopleOpen.value = true
+	}
 	/** 过点红、今天橙；还没到今天的就用蓝色，别提前报压力 */
 	const nudgeUploadTone = computed(() => {
 		const tone = dueToneOf(active.value?.due)
@@ -713,6 +722,13 @@
 										: `已传 ${uploadedCount} / ${albumBase}`
 							}} ›</text
 						>
+					</view>
+					<view
+						v-if="nudgeTrailCount"
+						class="album-gallery__trail"
+						@tap.stop="openNudgeTrail"
+					>
+						<text>已催 {{ nudgeTrailCount }} 人</text>
 					</view>
 					<view
 						v-if="canNudgeUploaders"
@@ -1438,14 +1454,17 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		flex-wrap: wrap;
 		gap: 6px;
+		row-gap: 6px;
 		margin-top: 3px;
 	}
 
-	/* 三枚都别被 flex 压窄，否则「截止 周五 18:00」会被折成两行 */
+	/* 几枚都别被 flex 压窄，否则「截止 周五 18:00」会被折成两行 */
 	.album-gallery__meta,
 	.album-gallery__due,
 	.album-gallery__people,
+	.album-gallery__trail,
 	.album-gallery__nudge {
 		flex-shrink: 0;
 		white-space: nowrap;
@@ -1511,6 +1530,19 @@
 			font-size: 13px;
 			color: var(--qq-text-3);
 		}
+	}
+
+	/* 已经催过多少人的痕迹：和投票卡那枚一样只报人数，具体时间点开台账看 */
+	.album-gallery__trail {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		padding: 2px 7px;
+		border-radius: 10px;
+		background-color: var(--qq-card-2);
+		font-size: 9.5px;
+		color: var(--qq-text-3);
+		white-space: nowrap;
 	}
 
 	.album-gallery__people {
