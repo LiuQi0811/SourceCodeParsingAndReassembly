@@ -62,6 +62,7 @@
 	} from '@/qq/router'
 	import { useConversationGuard } from '@/qq/conversation-guard'
 	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
+	import { openRealFile } from '@/qq/file-open'
 	import type { QQConversation, QQGroupCard, QQMergeItem, QQMessage, QQLocationInfo, QQUser } from '@/qq/types'
 
 	const convId = ref('')
@@ -970,15 +971,15 @@
 		goUserDetail(senderId)
 	}
 
-	/** 文件气泡：有真实文件地址就直接在新标签打开，没有就老实说这是演示条目 */
+	/** 文件气泡：能渲染的（PDF/图片/文本）新标签预览，表格文档压缩包直接落盘下载 */
 	function openFileMsg(msg: QQMessage) {
 		if (multiMode.value) return
-		const url = msg.file?.url
-		if (!url) {
+		const file = msg.file
+		if (!file || !file.url) {
 			uni.showToast({ title: `「${msg.text}」是演示条目，没有真实文件`, icon: 'none' })
 			return
 		}
-		window.open(url, '_blank')
+		openRealFile({ url: file.url, name: file.name, kind: file.kind })
 	}
 
 	function openGroupCard(card: QQGroupCard) {

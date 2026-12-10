@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref, watch } from 'vue'
 	import { findUserOrNull, qqStore, sendFavoriteMessage } from '@/qq/store'
+	import { openRealFile } from '@/qq/file-open'
 
 	type FavType = 'image' | 'file' | 'link' | 'text' | 'voice'
 
@@ -159,11 +160,12 @@
 		actionFav.value = null
 		if (!fav) return
 		if (key === 'preview') {
-			if (fav.url) {
-				window.open(fav.url, '_blank')
+			if (!fav.url) {
+				uni.showToast({ title: `「${fav.title}」只有收藏记录，没有真实附件`, icon: 'none' })
 				return
 			}
-			uni.showToast({ title: `「${fav.title}」只有收藏记录，没有真实附件`, icon: 'none' })
+			const ext = String(fav.title || '').split('.').pop() || ''
+			openRealFile({ url: fav.url, name: fav.title, kind: ext })
 			return
 		}
 		if (key === 'forward') {

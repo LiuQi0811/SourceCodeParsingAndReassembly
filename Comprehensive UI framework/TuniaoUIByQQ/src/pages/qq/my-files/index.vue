@@ -5,6 +5,7 @@ import { collectChatFiles, fileVisualOf, formatBytes } from '@/qq/chat-files'
 import type { QQChatFileEntry } from '@/qq/chat-files'
 import { setChatFocus } from '@/qq/store'
 import { goChatByConversation, goGroupFiles } from '@/qq/router'
+import { fileActionLabel, fileActionSub, openRealFile } from '@/qq/file-open'
 
 type FileFilter = 'all' | 'sent' | 'received' | 'openable'
 
@@ -101,18 +102,13 @@ function openFile(entry: QQChatFileEntry) {
 
 function showMore(entry: QQChatFileEntry) {
 	fileAction.value = entry
-	const real = !!entry.file.url
-	// 浏览器能直接渲染的只有 PDF / 图片，表格和文档点开等于下载
-	const renderable = real && ['PDF', 'JPG', 'PNG'].includes(entry.file.kind)
-	const previewLabel = renderable ? '预览文件' : real ? '下载文件' : '预览文件'
-	const previewSub = renderable
-		? '在新标签打开真实文件，浏览器直接渲染'
-		: real
-			? '浏览器不渲染表格/文档，点开会直接下载原件'
-			: '这条只有聊天记录，没有真实附件'
 	fileActions.value = [
 		{ key: 'chat', label: '打开原聊天', sub: '回到发送这条文件的会话并定位消息' },
-		{ key: 'preview', label: previewLabel, sub: previewSub },
+		{
+			key: 'preview',
+			label: fileActionLabel(entry.file.kind, !!entry.file.url),
+			sub: fileActionSub(entry.file.kind, !!entry.file.url),
+		},
 		{ key: 'copy', label: '复制文件名', sub: '复制到剪贴板，便于粘贴搜索' },
 	]
 }
@@ -126,11 +122,11 @@ function onFileAction(key: string) {
 		return
 	}
 	if (key === 'preview') {
-		if (entry.file.url) {
-			window.open(entry.file.url, '_blank')
+		if (!entry.file.url) {
+			uni.showToast({ title: `「${entry.file.name}」只有聊天记录，没有真实附件`, icon: 'none' })
 			return
 		}
-		uni.showToast({ title: `「${entry.file.name}」只有聊天记录，没有真实附件`, icon: 'none' })
+		openRealFile({ url: entry.file.url, name: entry.file.name, kind: entry.file.kind })
 		return
 	}
 	uni.setClipboardData({
