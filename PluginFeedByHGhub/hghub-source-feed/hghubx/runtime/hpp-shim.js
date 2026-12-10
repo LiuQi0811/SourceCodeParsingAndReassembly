@@ -284,8 +284,8 @@
         },
         randomBytes: function (n) { return __HPP_LIB__.randomBytes(n); },
         randomUUID: function () { return __HPP_LIB__.randomUUID(); },
-        aesDecrypt: function () { throw PluginError('UNSUPPORTED', '该源依赖 AES 解密，垫片暂未实现'); },
-        aesEncrypt: function () { throw PluginError('UNSUPPORTED', '该源依赖 AES 加密，垫片暂未实现'); }
+        aesDecrypt: function (options, input) { return __HPP_LIB__.aesDecrypt(options, toBytes(input)); },
+        aesEncrypt: function (options, input) { return __HPP_LIB__.aesEncrypt(options, toBytes(input)); }
       }
     };
   }

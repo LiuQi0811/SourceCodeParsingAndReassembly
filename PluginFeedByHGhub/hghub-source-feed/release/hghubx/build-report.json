@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T09:27:42.716Z",
+  "generatedAt": "2026-12-10T09:40:08.606Z",
   "offline": false,
   "results": [
     {
@@ -150,7 +150,7 @@
     {
       "id": "zhenguo.hkdoll",
       "ok": false,
-      "reason": "fetch failed"
+      "reason": "首页没有可用条目"
     },
     {
       "id": "zhenguo.jpyy",
@@ -184,6 +184,26 @@
     },
     {
       "id": "zhenguo.xhamster",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.chaoliu",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.huangdou",
+      "ok": false,
+      "reason": "fetch failed"
+    },
+    {
+      "id": "zhenguo.niuguo",
+      "ok": false,
+      "reason": "牛果回傳資料格式無效"
+    },
+    {
+      "id": "zhenguo.yeguo",
       "ok": false,
       "reason": "fetch failed"
     }

@@ -520,6 +520,191 @@ var __HPP_LIB__ = (function () {
     return m[1] + path + m[3];
   }
 
+  // ---------------- AES ----------------
+  // 部分源的接口返回 AES 密文（ECB/CBC + PKCS7），QuickJS 没有 crypto 模块，
+  // 这里自己实现 AES-128/192/256，S 盒用 GF(2^8) 现算，避免手抄表抄错。
+
+  function gfMul(a, b) {
+    var p = 0;
+    for (var i = 0; i < 8; i++) {
+      if (b & 1) p ^= a;
+      var hi = a & 0x80;
+      a = (a << 1) & 0xff;
+      if (hi) a ^= 0x1b;
+      b >>= 1;
+    }
+    return p;
+  }
+
+  function gfPow(a, n) {
+    var result = 1;
+    var base = a;
+    while (n > 0) {
+      if (n & 1) result = gfMul(result, base);
+      base = gfMul(base, base);
+      n >>= 1;
+    }
+    return result;
+  }
+
+  function rotl8(x, n) { return ((x << n) | (x >> (8 - n))) & 0xff; }
+
+  var SBOX = new Uint8Array(256);
+  var INV_SBOX = new Uint8Array(256);
+  (function buildSBox() {
+    for (var i = 0; i < 256; i++) {
+      var inv = i === 0 ? 0 : gfPow(i, 254);
+      var s = inv ^ rotl8(inv, 1) ^ rotl8(inv, 2) ^ rotl8(inv, 3) ^ rotl8(inv, 4) ^ 0x63;
+      SBOX[i] = s;
+      INV_SBOX[s] = i;
+    }
+  })();
+
+  var RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+
+  function expandKey(key) {
+    var nk = key.length / 4;
+    if (nk !== 4 && nk !== 6 && nk !== 8) throw new Error('AES 密钥长度只能是 16/24/32 字节');
+    var nr = nk + 6;
+    var w = [];
+    for (var i = 0; i < nk; i++) w[i] = [key[i * 4], key[i * 4 + 1], key[i * 4 + 2], key[i * 4 + 3]];
+    for (i = nk; i < 4 * (nr + 1); i++) {
+      var temp = w[i - 1].slice();
+      if (i % nk === 0) {
+        temp = [SBOX[temp[1]] ^ RCON[i / nk - 1], SBOX[temp[2]], SBOX[temp[3]], SBOX[temp[0]]];
+      } else if (nk > 6 && i % nk === 4) {
+        temp = [SBOX[temp[0]], SBOX[temp[1]], SBOX[temp[2]], SBOX[temp[3]]];
+      }
+      w[i] = [w[i - nk][0] ^ temp[0], w[i - nk][1] ^ temp[1], w[i - nk][2] ^ temp[2], w[i - nk][3] ^ temp[3]];
+    }
+    return { w: w, nr: nr };
+  }
+
+  function addRoundKey(state, w, round) {
+    for (var c = 0; c < 4; c++) {
+      for (var r = 0; r < 4; r++) state[r][c] ^= w[round * 4 + c][r];
+    }
+  }
+
+  function subBytes(state, box) {
+    for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) state[r][c] = box[state[r][c]];
+  }
+
+  function shiftRows(state, inverse) {
+    for (var r = 1; r < 4; r++) {
+      var row = [state[r][0], state[r][1], state[r][2], state[r][3]];
+      for (var c = 0; c < 4; c++) {
+        state[r][c] = inverse ? row[(c - r + 4) % 4] : row[(c + r) % 4];
+      }
+    }
+  }
+
+  function mixColumns(state, inverse) {
+    var m = inverse ? [14, 11, 13, 9] : [2, 3, 1, 1];
+    for (var c = 0; c < 4; c++) {
+      var col = [state[0][c], state[1][c], state[2][c], state[3][c]];
+      for (var r = 0; r < 4; r++) {
+        state[r][c] = gfMul(col[0], m[(0 - r + 4) % 4]) ^ gfMul(col[1], m[(1 - r + 4) % 4])
+          ^ gfMul(col[2], m[(2 - r + 4) % 4]) ^ gfMul(col[3], m[(3 - r + 4) % 4]);
+      }
+    }
+  }
+
+  function toState(block) {
+    var state = [[], [], [], []];
+    for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) state[r][c] = block[c * 4 + r];
+    return state;
+  }
+
+  function fromState(state) {
+    var out = new Uint8Array(16);
+    for (var c = 0; c < 4; c++) for (var r = 0; r < 4; r++) out[c * 4 + r] = state[r][c];
+    return out;
+  }
+
+  function encryptBlock(block, keys) {
+    var state = toState(block);
+    addRoundKey(state, keys.w, 0);
+    for (var round = 1; round <= keys.nr; round++) {
+      subBytes(state, SBOX);
+      shiftRows(state, false);
+      if (round !== keys.nr) mixColumns(state, false);
+      addRoundKey(state, keys.w, round);
+    }
+    return fromState(state);
+  }
+
+  function decryptBlock(block, keys) {
+    var state = toState(block);
+    addRoundKey(state, keys.w, keys.nr);
+    for (var round = keys.nr - 1; round >= 0; round--) {
+      shiftRows(state, true);
+      subBytes(state, INV_SBOX);
+      addRoundKey(state, keys.w, round);
+      if (round !== 0) mixColumns(state, true);
+    }
+    return fromState(state);
+  }
+
+  function normalizeKey(value) {
+    if (typeof value === 'string') return utf8Bytes(value);
+    if (value instanceof Uint8Array) return value;
+    if (Array.isArray(value) || typeof value.length === 'number') return new Uint8Array(value);
+    throw new Error('AES 密钥类型不支持');
+  }
+
+  function aesRun(options, input, decrypt) {
+    var opts = options || {};
+    var mode = String(opts.mode || 'cbc').toLowerCase();
+    var padding = String(opts.padding || 'pkcs7').toLowerCase();
+    var key = normalizeKey(opts.key);
+    var keys = expandKey(key);
+    var iv = opts.iv ? normalizeKey(opts.iv) : null;
+    var data = normalizeKey(input);
+    if (mode === 'cbc' && (!iv || iv.length !== 16)) throw new Error('CBC 需要 16 字节 IV');
+    if (mode !== 'cbc' && mode !== 'ecb') throw new Error('只支持 cbc / ecb');
+
+    var out = [];
+    if (decrypt) {
+      if (!data.length || data.length % 16 !== 0) throw new Error('密文长度必须是 16 的倍数');
+      var prev = iv ? Array.prototype.slice.call(iv) : null;
+      for (var i = 0; i < data.length; i += 16) {
+        var chunk = data.subarray(i, i + 16);
+        var plain = decryptBlock(chunk, keys);
+        if (mode === 'cbc') {
+          for (var j = 0; j < 16; j++) { out.push(plain[j] ^ prev[j]); prev[j] = chunk[j]; }
+        } else {
+          for (var k = 0; k < 16; k++) out.push(plain[k]);
+        }
+      }
+      if (padding === 'pkcs7' && out.length) {
+        var pad = out[out.length - 1];
+        if (pad > 0 && pad <= 16 && pad <= out.length) out.length = out.length - pad;
+      }
+      return new Uint8Array(out);
+    }
+
+    var bytes = Array.prototype.slice.call(data);
+    if (padding === 'pkcs7') {
+      var add = 16 - (bytes.length % 16);
+      for (var p = 0; p < add; p++) bytes.push(add);
+    } else if (bytes.length % 16 !== 0) {
+      throw new Error('无填充模式下明文长度必须是 16 的倍数');
+    }
+    var chain = iv ? Array.prototype.slice.call(iv) : null;
+    for (var off = 0; off < bytes.length; off += 16) {
+      var block = bytes.slice(off, off + 16);
+      if (mode === 'cbc') for (var q = 0; q < 16; q++) block[q] ^= chain[q];
+      var cipher = encryptBlock(new Uint8Array(block), keys);
+      for (var s = 0; s < 16; s++) out.push(cipher[s]);
+      if (mode === 'cbc') chain = Array.prototype.slice.call(cipher);
+    }
+    return new Uint8Array(out);
+  }
+
+  function aesDecrypt(options, input) { return aesRun(options, input, true); }
+  function aesEncrypt(options, input) { return aesRun(options, input, false); }
+
   function installGlobals(target) {
     if (!target) return;
     if (typeof target.URL === 'undefined') target.URL = PolyURL;
@@ -562,6 +747,8 @@ var __HPP_LIB__ = (function () {
     utf8String: utf8String,
     PolyURL: PolyURL,
     installGlobals: installGlobals,
-    pathHash: pathHash
+    pathHash: pathHash,
+    aesDecrypt: aesDecrypt,
+    aesEncrypt: aesEncrypt
   };
 })();
