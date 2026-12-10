@@ -2867,6 +2867,12 @@
 		background-color: rgba(50, 196, 141, 0.12);
 	}
 
+	/* 自己发的文件气泡是蓝底，绿标签压在上面看不清 */
+	.chat-bubble--self .chat-file__real {
+		color: #fff;
+		background-color: rgba(255, 255, 255, 0.24);
+	}
+
 	/* 群互动卡片消息 */
 	.chat-group-card {
 		width: 232px;

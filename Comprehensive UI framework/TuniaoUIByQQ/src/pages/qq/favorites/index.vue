@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 	import { computed, ref, watch } from 'vue'
+	import { findUserOrNull, qqStore, sendFavoriteMessage } from '@/qq/store'
 
 	type FavType = 'image' | 'file' | 'link' | 'text' | 'voice'
 
@@ -166,7 +167,7 @@
 			return
 		}
 		if (key === 'forward') {
-			uni.showToast({ title: '演示：转发到聊天', icon: 'none' })
+			openForward(fav)
 			return
 		}
 		if (key === 'remove') askRemove(fav)
@@ -183,9 +184,58 @@
 				label: '预览文件',
 				sub: fav.url ? '在新标签打开真实文件，浏览器直接渲染' : '这条只有收藏记录，没有真实附件',
 			},
-			{ key: 'forward', label: '转发到聊天', sub: '选择会话后以文件卡片发送' },
+			{ key: 'forward', label: '转发到聊天', sub: '选一个会话，真的发一条消息过去' },
 			{ key: 'remove', label: '取消收藏', sub: '仅移除收藏记录，不影响原聊天文件', danger: true },
 		]
+	}
+
+	/** 转发：先选会话，再真的发一条消息出去 */
+	const forwardTarget = ref<Favorite | null>(null)
+
+	const forwardConvs = computed(() =>
+		qqStore.conversations.slice(0, 6).map((conv) => {
+			const peer = conv.type === 'single' ? findUserOrNull(conv.targetId) : null
+			return {
+				id: conv.id,
+				name: conv.type === 'single' && peer ? peer.name : conv.name,
+				sub:
+					conv.type === 'group'
+						? `群聊 · ${conv.members || 0} 人`
+						: conv.type === 'service'
+							? '公众号'
+							: '单聊',
+			}
+		})
+	)
+
+	function openForward(fav: Favorite) {
+		actionFav.value = null
+		removeTarget.value = null
+		// 只有收藏记录、没有真实附件的那几条，转发也没东西可发
+		if (fav.type === 'file' && !fav.url) {
+			uni.showToast({ title: '这条只有收藏记录，没有真实附件', icon: 'none' })
+			return
+		}
+		forwardTarget.value = fav
+	}
+
+	function doForward(convId: string, convName: string) {
+		const fav = forwardTarget.value
+		if (!fav) return
+		const sent = sendFavoriteMessage(convId, {
+			type: fav.type,
+			title: fav.title,
+			desc: fav.desc,
+			image: fav.image,
+			url: fav.url,
+			duration: fav.duration,
+		})
+		forwardTarget.value = null
+		if (!sent) {
+			uni.showToast({ title: '没找到这个会话', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `已发送给${convName}`, icon: 'none' })
 	}
 
 	function askRemove(fav: Favorite) {
@@ -332,6 +382,34 @@
 			<tn-icon name="star" size="30px" color="#C2C6CC" />
 			<text class="fav-empty__text">还没有这类收藏</text>
 			<text class="fav-empty__desc">聊天里的图片、文件、链接都可以长按收藏</text>
+		</view>
+
+		<!-- 转发选会话：底部面板列出最近的几个会话，点了就真的发一条 -->
+		<view v-if="forwardTarget" class="fav-fwd-mask" @tap="forwardTarget = null">
+			<view class="fav-fwd" @tap.stop>
+				<view class="fav-fwd__hd">
+					<text class="fav-fwd__title">转发到</text>
+					<text class="fav-fwd__close" @tap="forwardTarget = null">取消</text>
+				</view>
+				<text class="fav-fwd__desc">{{ forwardTarget.title }}</text>
+				<view class="fav-fwd__list">
+					<view
+						v-for="conv in forwardConvs"
+						:key="conv.id"
+						class="fav-fwd__item"
+						@tap="doForward(conv.id, conv.name)"
+					>
+						<view class="fav-fwd__avatar" :class="{ 'fav-fwd__avatar--group': conv.sub !== '单聊' && conv.sub !== '公众号' }">
+							<text class="fav-fwd__avatar-text">{{ conv.name.slice(0, 1) }}</text>
+						</view>
+						<view class="fav-fwd__main">
+							<text class="fav-fwd__name">{{ conv.name }}</text>
+							<text class="fav-fwd__sub">{{ conv.sub }}</text>
+						</view>
+						<tn-icon name="right" size="12px" color="#C2C6CC" />
+					</view>
+				</view>
+			</view>
 		</view>
 
 		<qq-action-menu
@@ -743,6 +821,114 @@
 	html.qq-dark .fav-batch__btn--idle {
 		background-color: rgba(255, 255, 255, 0.08);
 		border-color: rgba(255, 255, 255, 0.14);
+	}
+
+	/* 转发选会话面板 */
+	.fav-fwd-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 480px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.45);
+	}
+
+	.fav-fwd {
+		width: 100%;
+		padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 14px 14px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.fav-fwd__hd {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.fav-fwd__title {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.fav-fwd__close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.fav-fwd__desc {
+		display: block;
+		margin-top: 4px;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.fav-fwd__list {
+		margin-top: 10px;
+		border-radius: 10px;
+		overflow: hidden;
+		background-color: var(--qq-card-2);
+	}
+
+	.fav-fwd__item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 10px 12px;
+
+		& + & {
+			border-top: 1px solid var(--qq-line);
+		}
+	}
+
+	.fav-fwd__avatar {
+		width: 32px;
+		height: 32px;
+		border-radius: 8px;
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background-color: rgba(18, 183, 245, 0.14);
+	}
+
+	/* 群聊换个底色，和单聊一眼分得开 */
+	.fav-fwd__avatar--group {
+		background-color: rgba(142, 84, 233, 0.14);
+	}
+
+	.fav-fwd__avatar-text {
+		font-size: 13px;
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.fav-fwd__avatar--group .fav-fwd__avatar-text {
+		color: #8e54e9;
+	}
+
+	.fav-fwd__main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.fav-fwd__name {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.fav-fwd__sub {
+		font-size: 10px;
+		color: var(--qq-text-3);
 	}
 
 	.fav-confirm-mask {

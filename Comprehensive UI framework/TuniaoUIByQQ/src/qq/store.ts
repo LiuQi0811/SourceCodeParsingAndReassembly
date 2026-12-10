@@ -771,6 +771,55 @@ export function sendGroupFileMessage(convId: string, file: QQGroupFile) {
 	})
 }
 
+/** 收藏转发的载荷：图片走图片气泡，文件走可点开的文件气泡，链接/文字/语音落成文本 */
+export interface FavForwardPayload {
+	type: 'image' | 'file' | 'link' | 'text' | 'voice'
+	title: string
+	desc?: string
+	image?: string
+	url?: string
+	duration?: number
+}
+
+/** 把一条收藏发到指定会话（单聊和群聊都行），返回发出去的消息；没找到会话返回 null */
+export function sendFavoriteMessage(convId: string, payload: FavForwardPayload) {
+	const conv = findConversation(convId)
+	if (!conv) return null
+	const base = {
+		id: uid('msg-fav'),
+		convId,
+		senderId: 'me',
+		time: nowTime(),
+	}
+	if (payload.type === 'image' && payload.image) {
+		return appendMessage(convId, { ...base, type: 'image', text: payload.title, image: payload.image })
+	}
+	if (payload.type === 'file' && payload.url) {
+		// 「51 KB · 群文件」这种描述里，前半段就是文件大小
+		const size = (payload.desc || '').split('·')[0].trim()
+		const kind = (payload.title.split('.').pop() || 'file').toLowerCase()
+		return appendMessage(convId, {
+			...base,
+			type: 'file',
+			text: payload.title,
+			file: { name: payload.title, size, kind, url: payload.url },
+		})
+	}
+	if (payload.type === 'voice') {
+		const seconds = payload.duration || 10
+		return appendMessage(convId, {
+			...base,
+			type: 'text',
+			text: `[语音 ${seconds}″] ${payload.desc || payload.title}`,
+		})
+	}
+	const line =
+		payload.type === 'link'
+			? `${payload.title}${payload.desc ? `\n${payload.desc}` : ''}`
+			: payload.title
+	return appendMessage(convId, { ...base, type: 'text', text: line })
+}
+
 /* ---------------- 群互动 ---------------- */
 
 /** 成员离开群后，把它从群待办完成名单、群投票选项名单里摘掉，并同步累计人数与票数；摘之前先记下参与记录，便于重新邀请时复原 */
