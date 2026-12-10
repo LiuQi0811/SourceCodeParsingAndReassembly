@@ -6,7 +6,7 @@ import type { QQChatFileEntry } from '@/qq/chat-files'
 import { setChatFocus } from '@/qq/store'
 import { goChatByConversation, goGroupFiles } from '@/qq/router'
 
-type FileFilter = 'all' | 'sent' | 'received'
+type FileFilter = 'all' | 'sent' | 'received' | 'openable'
 
 const keyword = ref('')
 const filter = ref<FileFilter>('all')
@@ -19,7 +19,23 @@ const counts = computed(() => ({
 	all: allFiles.value.length,
 	sent: allFiles.value.filter((file) => file.sentByMe).length,
 	received: allFiles.value.filter((file) => !file.sentByMe).length,
+	openable: allFiles.value.filter((file) => !!file.file.url).length,
 }))
+
+/** 页脚口径跟随当前筛选结果：筛完只剩真文件时不再提「只有聊天记录」 */
+const filteredOpenable = computed(() => filtered.value.filter((file) => !!file.file.url).length)
+const filteredOnlyRecord = computed(() => filtered.value.length - filteredOpenable.value)
+const footerLabel = computed(() =>
+	filteredOnlyRecord.value
+		? `${filteredOpenable.value} 个能打开真实文件，${filteredOnlyRecord.value} 个只有聊天记录`
+		: '这些文件都能打开真实原件',
+)
+
+const heroSub = computed(() => {
+	const base = `共 ${totalSize.value} · 来自 ${conversationCount.value} 个会话`
+	if (!counts.value.all) return base
+	return `${base} · ${counts.value.openable} 个可打开`
+})
 
 const totalSize = computed(() => formatBytes(allFiles.value.reduce((sum, file) => sum + file.sizeBytes, 0)))
 const conversationCount = computed(() => new Set(allFiles.value.map((file) => file.convId)).size)
@@ -28,6 +44,7 @@ const filtered = computed(() => {
 	let list = allFiles.value
 	if (filter.value === 'sent') list = list.filter((file) => file.sentByMe)
 	if (filter.value === 'received') list = list.filter((file) => !file.sentByMe)
+	if (filter.value === 'openable') list = list.filter((file) => !!file.file.url)
 	const kw = keyword.value.trim().toLowerCase()
 	if (!kw) return list
 	return list.filter(
@@ -43,6 +60,7 @@ const filters = [
 	{ key: 'all', label: '全部' },
 	{ key: 'sent', label: '我发送' },
 	{ key: 'received', label: '收到的' },
+	{ key: 'openable', label: '可打开' },
 ] as const
 
 const emptyTitle = computed(() => {
@@ -53,6 +71,7 @@ const emptyTitle = computed(() => {
 
 const emptySub = computed(() => {
 	if (keyword.value.trim()) return '换个关键词试试'
+	if (filter.value === 'openable') return '这批文件都只有聊天记录，没有原件可打开'
 	if (filter.value !== 'all') return '切回「全部」看看其他文件'
 	return '在单聊或群聊里发一个文件，就会出现在这里'
 })
@@ -83,13 +102,17 @@ function openFile(entry: QQChatFileEntry) {
 function showMore(entry: QQChatFileEntry) {
 	fileAction.value = entry
 	const real = !!entry.file.url
+	// 浏览器能直接渲染的只有 PDF / 图片，表格和文档点开等于下载
+	const renderable = real && ['PDF', 'JPG', 'PNG'].includes(entry.file.kind)
+	const previewLabel = renderable ? '预览文件' : real ? '下载文件' : '预览文件'
+	const previewSub = renderable
+		? '在新标签打开真实文件，浏览器直接渲染'
+		: real
+			? '浏览器不渲染表格/文档，点开会直接下载原件'
+			: '这条只有聊天记录，没有真实附件'
 	fileActions.value = [
 		{ key: 'chat', label: '打开原聊天', sub: '回到发送这条文件的会话并定位消息' },
-		{
-			key: 'preview',
-			label: '预览文件',
-			sub: real ? '在新标签打开真实文件，浏览器直接渲染' : '这条只有聊天记录，没有真实附件',
-		},
+		{ key: 'preview', label: previewLabel, sub: previewSub },
 		{ key: 'copy', label: '复制文件名', sub: '复制到剪贴板，便于粘贴搜索' },
 	]
 }
@@ -126,7 +149,7 @@ function onFileAction(key: string) {
 			<view class="my-files-hero__main">
 				<text class="my-files-hero__count">{{ counts.all }}</text>
 				<text class="my-files-hero__label">个聊天文件</text>
-				<text class="my-files-hero__size">共 {{ totalSize }} · 来自 {{ conversationCount }} 个会话</text>
+				<text class="my-files-hero__size">{{ heroSub }}</text>
 			</view>
 			<view class="my-files-hero__icon">
 				<tn-icon name="folder" size="28px" color="tn-white" />
@@ -172,7 +195,8 @@ function onFileAction(key: string) {
 							{{ entry.sentByMe ? '我发送' : '收到' }}
 						</text>
 						<text class="my-file-row__meta">{{ metaOf(entry) }}</text>
-						<text v-if="entry.file.url" class="my-file-row__real">可预览</text>
+						<text v-if="entry.file.url" class="my-file-row__real">可打开</text>
+							<text v-else class="my-file-row__fake">仅记录</text>
 					</view>
 				</view>
 				<view class="my-file-row__side">
@@ -202,7 +226,9 @@ function onFileAction(key: string) {
 			@select="onFileAction"
 		/>
 
-		<view v-if="filtered.length" class="my-files-footer">汇总聊天里的文件记录；标「可预览」的条目能打开真实文件</view>
+		<view v-if="filtered.length" class="my-files-footer">
+			{{ footerLabel }}
+		</view>
 	</view>
 </template>
 
@@ -422,6 +448,27 @@ function onFileAction(key: string) {
 		background-color: rgba(50, 196, 141, 0.14);
 		font-size: 9px;
 		color: #22a677;
+	}
+
+	html.qq-dark .my-file-row__real {
+		color: #32c48d;
+		background-color: rgba(50, 196, 141, 0.2);
+	}
+
+	/* 只有聊天记录、没有原件：灰标，和绿色「可打开」形成对照 */
+	.my-file-row__fake {
+		flex-shrink: 0;
+		padding: 1px 5px;
+		border-radius: 4px;
+		background-color: rgba(124, 130, 140, 0.16);
+		font-size: 9px;
+		font-weight: 500;
+		color: #6b727c;
+	}
+
+	html.qq-dark .my-file-row__fake {
+		color: #cdd2d9;
+		background-color: rgba(255, 255, 255, 0.12);
 	}
 
 	.my-file-row__side {
