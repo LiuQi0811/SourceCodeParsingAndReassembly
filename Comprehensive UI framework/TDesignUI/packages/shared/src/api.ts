@@ -10,6 +10,11 @@ export interface ApiConfig {
   headers?: Record<string, string>;
   /** 收到 401 时的回调：跳登录页由应用决定，这里不碰路由 */
   onUnauthorized?: (error: HttpError) => void;
+  /**
+   * 401 自救：拿到新凭证后返回 true，请求层把原请求重放一次。
+   * 返回 false（没 refresh token、续期也失败）就照常走 onUnauthorized。
+   */
+  recoverUnauthorized?: () => Promise<boolean>;
   /** 测试注入假 fetch */
   fetchImpl?: typeof fetch;
 }
@@ -48,28 +53,45 @@ export function setApiToken(token: string | null): void {
   configureApi({ headers });
 }
 
-/** 统一出口：401 先清 token 再交回应用处理，其他错误原样抛（调用方按 HttpError 判） */
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  try {
-    return await client.request<T>(path, options);
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 401) {
-      setApiToken(null);
-      current.onUnauthorized?.(error);
+/** 统一出口：401 先试着换凭证并重放一次，仍失败才清 token 交回应用处理 */
+export async function apiRequest<T>(
+  path: string,
+  options: RequestOptions & { skipRecover?: boolean } = {},
+): Promise<T> {
+  const { skipRecover = false, ...rest } = options;
+  // 每个请求最多自救一次：续期成功重放，重放再 401 就认命，不能无限换
+  let recovered = false;
+  for (;;) {
+    try {
+      return await client.request<T>(path, rest);
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 401) {
+        if (!skipRecover && !recovered && current.recoverUnauthorized) {
+          recovered = true;
+          const renewed = await current.recoverUnauthorized().catch(() => false);
+          // 续期内部会 setApiToken，client 已被重建，所以这里必须重新取 client
+          if (renewed) continue;
+        }
+        setApiToken(null);
+        current.onUnauthorized?.(error);
+      }
+      throw error;
     }
-    throw error;
   }
 }
 
+// skipRecover 只给「换凭证」这类请求自己用：续期本身再 401 就该直接失败，别再自我重放
+type ApiOptions = Omit<RequestOptions, 'method' | 'body'> & { skipRecover?: boolean };
+
 export const api = {
-  get: <T>(path: string, options?: Omit<RequestOptions, 'method' | 'body'>) =>
+  get: <T>(path: string, options?: ApiOptions) =>
     apiRequest<T>(path, { ...options, method: 'GET' }),
-  post: <T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>) =>
+  post: <T>(path: string, body?: unknown, options?: ApiOptions) =>
     apiRequest<T>(path, { ...options, method: 'POST', body }),
-  put: <T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>) =>
+  put: <T>(path: string, body?: unknown, options?: ApiOptions) =>
     apiRequest<T>(path, { ...options, method: 'PUT', body }),
-  patch: <T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>) =>
+  patch: <T>(path: string, body?: unknown, options?: ApiOptions) =>
     apiRequest<T>(path, { ...options, method: 'PATCH', body }),
-  del: <T>(path: string, body?: unknown, options?: Omit<RequestOptions, 'method' | 'body'>) =>
+  del: <T>(path: string, body?: unknown, options?: ApiOptions) =>
     apiRequest<T>(path, { ...options, method: 'DELETE', body }),
 };

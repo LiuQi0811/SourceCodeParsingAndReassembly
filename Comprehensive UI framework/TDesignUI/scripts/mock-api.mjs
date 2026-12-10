@@ -64,12 +64,32 @@ const publicUser = (user) => ({
   permissions: [...user.permissions],
 });
 
-/** 认 `Authorization: Bearer mock-<id>`，认不出来就是没登录 */
-const currentUser = (req) => {
+/**
+ * 凭证：access token 形如 `mock-<userId>`，续期换出来的带序号 `mock-<userId>~<n>`。
+ * 序号没实际校验作用，只为了肉眼能看出「换过新的」。
+ * revokedAccess 收被 /auth/expire 主动作废的 token，refreshTokens 是 refresh token → userId。
+ */
+const revokedAccess = new Set();
+const refreshTokens = new Map();
+let tokenSeq = 0;
+const issueAccess = (user) => `mock-${user.id}~${++tokenSeq}`;
+const issueRefresh = (user) => {
+  const token = `rt-${user.id}-${++tokenSeq}`;
+  refreshTokens.set(token, user.id);
+  return token;
+};
+const userById = (id) => Object.values(accounts).find((user) => user.id === id) ?? null;
+const bearer = (req) => {
   const header = String(req.headers.authorization ?? '');
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!token.startsWith('mock-')) return null;
-  return Object.values(accounts).find((user) => `mock-${user.id}` === token) ?? null;
+  return header.startsWith('Bearer ') ? header.slice(7) : '';
+};
+
+/** 认 `Authorization: Bearer mock-<id>[~n]`，认不出来或已被作废就是没登录 */
+const currentUser = (req) => {
+  const token = bearer(req);
+  if (!token.startsWith('mock-') || revokedAccess.has(token)) return null;
+  const [id] = token.slice(5).split('~');
+  return userById(id);
 };
 
 /* ------------------------------- 种子数据 ------------------------------- */
@@ -405,7 +425,35 @@ const server = createServer(async (req, res) => {
       if (!user || user.password !== String(body.password ?? '')) {
         return json(res, 401, { message: '账号或密码不对（admin/admin、viewer/viewer）' });
       }
-      return json(res, 200, { token: `mock-${user.id}`, user: publicUser(user) });
+      return json(res, 200, {
+        token: `mock-${user.id}`,
+        user: publicUser(user),
+        refreshToken: issueRefresh(user),
+      });
+    }
+    // 续期：不要求 access token 有效（过期了才来换），只认 refresh token。
+    // 轮换：旧 refresh 用掉即删，第二次拿同一个来换必然 401。
+    if (req.method === 'POST' && id === 'refresh') {
+      const body = await readBody(req);
+      const given = String(body.refreshToken ?? '');
+      const userId = refreshTokens.get(given);
+      if (!userId) return json(res, 401, { message: '续期凭证无效或已用过' });
+      refreshTokens.delete(given);
+      const user = userById(userId);
+      if (!user) return json(res, 401, { message: '续期凭证对应的账号不存在' });
+      return json(res, 200, {
+        token: issueAccess(user),
+        user: publicUser(user),
+        refreshToken: issueRefresh(user),
+      });
+    }
+    // 演示/实测用：把手上这个 access token 作废，模拟「到期」。
+    // 前端下一次请求就会 401 → 静默续期 → 重放成功，页面不该被踢出去。
+    if (req.method === 'POST' && id === 'expire') {
+      const token = bearer(req);
+      if (!currentUser(req)) return json(res, 401, { message: '登录态无效' });
+      revokedAccess.add(token);
+      return json(res, 200, { revoked: true });
     }
     if (req.method === 'GET' && id === 'me') {
       const user = currentUser(req);

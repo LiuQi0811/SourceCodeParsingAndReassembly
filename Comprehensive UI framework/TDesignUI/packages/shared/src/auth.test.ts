@@ -6,6 +6,7 @@ import {
   connectAuthToApi,
   createAuthStore,
   hasPermission,
+  refreshAccessToken,
   refreshSession,
   requestSignIn,
   signIn,
@@ -41,7 +42,12 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function resetApi(): void {
-  configureApi({ baseUrl: '', headers: {}, onUnauthorized: undefined });
+  configureApi({
+    baseUrl: '',
+    headers: {},
+    onUnauthorized: undefined,
+    recoverUnauthorized: undefined,
+  });
 }
 
 afterEach(resetApi);
@@ -118,6 +124,30 @@ describe('authStore', () => {
     expect(createAuthStore({ storage }).get().status).toBe('anonymous');
   });
 
+  it('续期凭证随会话落盘，重开页签还拿得到', () => {
+    const storage = memoryStorage();
+    const store = createAuthStore({ storage });
+    store.setSession('token-1', admin, 'rt-1');
+    expect(store.getRefreshToken()).toBe('rt-1');
+    expect(createAuthStore({ storage }).getRefreshToken()).toBe('rt-1');
+
+    // 只回新 access token 时旧 refresh 不能丢
+    store.setSession('token-2', admin);
+    expect(store.getRefreshToken()).toBe('rt-1');
+
+    store.logout();
+    expect(store.getRefreshToken()).toBe('');
+  });
+
+  it('老会话没有续期凭证也照样能用，只是不能静默续期', () => {
+    const storage = memoryStorage({
+      [AUTH_STORAGE_KEY]: JSON.stringify({ version: 1, value: { token: 't-old', user: admin } }),
+    });
+    const store = createAuthStore({ storage });
+    expect(store.get().status).toBe('authenticated');
+    expect(store.getRefreshToken()).toBe('');
+  });
+
   it('落盘结构被手改坏时当作没登录', () => {
     const storage = memoryStorage({
       [AUTH_STORAGE_KEY]: JSON.stringify({ version: 1, value: { token: 'x', user: { id: 1 } } }),
@@ -174,6 +204,17 @@ describe('登录请求', () => {
     expect(user.name).toBe('管理员');
     expect(store.get().token).toBe('t-9');
     expect(fetchImpl.mock.calls[0]?.[0]).toBe('https://api.test/auth/login');
+  });
+
+  it('登录回包带 refreshToken 时一起存下', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async () => jsonResponse({ token: 't-9', user: admin, refreshToken: 'rt-9' }),
+    });
+
+    await signIn(store, { username: 'admin', password: 'admin' });
+    expect(store.getRefreshToken()).toBe('rt-9');
   });
 
   it('signOut 后端失败也照样清本地', async () => {
@@ -234,7 +275,161 @@ describe('刷新会话', () => {
   });
 });
 
+describe('静默续期', () => {
+  it('拿 refresh token 换新的一对，并把轮换后的凭证存回去', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    store.setSession('t-old', admin, 'rt-old');
+    const bodies: string[] = [];
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async (_input, init) => {
+        bodies.push(String(init?.body ?? ''));
+        return jsonResponse({
+          token: 't-new',
+          user: { ...admin, permissions: ['tickets:read'] },
+          refreshToken: 'rt-new',
+        });
+      },
+    });
+
+    await expect(refreshAccessToken(store)).resolves.toBe(true);
+    expect(bodies[0]).toBe('{"refreshToken":"rt-old"}');
+    expect(store.get().token).toBe('t-new');
+    expect(store.getRefreshToken()).toBe('rt-new');
+    expect(store.get().user?.permissions).toEqual(['tickets:read']);
+  });
+
+  it('后端只回 token 时沿用原来的 user 与 refresh token', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    store.setSession('t-old', admin, 'rt-old');
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async () => jsonResponse({ token: 't-new' }),
+    });
+
+    await expect(refreshAccessToken(store)).resolves.toBe(true);
+    expect(store.get().user?.id).toBe('u-1');
+    expect(store.getRefreshToken()).toBe('rt-old');
+  });
+
+  it('没有续期凭证、回包不对、接口报错，都返回 false 且不动会话', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    store.setSession('t-1', admin);
+    const fetchImpl = vi.fn(async () => jsonResponse({ token: 't-2' }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+    await expect(refreshAccessToken(store)).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    store.setSession('t-1', admin, 'rt-1');
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async () => jsonResponse({ ok: true }),
+    });
+    await expect(refreshAccessToken(store)).resolves.toBe(false);
+
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async () => new Response('', { status: 401 }),
+    });
+    await expect(refreshAccessToken(store)).resolves.toBe(false);
+    expect(store.get().token).toBe('t-1');
+  });
+
+  it('续期请求本身不带 skipRecover 之外的重放：401 不再递归续期', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    store.setSession('t-old', admin, 'rt-old');
+    let refreshCalls = 0;
+    connectAuthToApi(store, {
+      refreshPath: '/auth/refresh',
+      expiredReason: '登录已过期',
+    });
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async (input) => {
+        expect(String(input)).toBe('https://api.test/auth/refresh');
+        refreshCalls += 1;
+        return new Response('', { status: 401 });
+      },
+    });
+
+    await expect(refreshAccessToken(store)).resolves.toBe(false);
+    expect(refreshCalls).toBe(1);
+  });
+});
+
 describe('connectAuthToApi', () => {
+  it('401 先静默续期再重放，成功后不登出', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    store.setSession('t-old', admin, 'rt-old');
+    const seen: Array<{ url: string; auth: string | null; body: string }> = [];
+    connectAuthToApi(store);
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const auth = new Headers(init?.headers).get('Authorization');
+        seen.push({ url, auth, body: String(init?.body ?? '') });
+        if (url.endsWith('/auth/refresh')) {
+          return jsonResponse({ token: 't-new', user: admin, refreshToken: 'rt-new' });
+        }
+        // 旧 token 一律 401，新 token 才给数据
+        if (auth !== 'Bearer t-new') return new Response('', { status: 401 });
+        return jsonResponse({ rows: [{ id: 'T-1' }] });
+      },
+    });
+
+    await expect(api.get('/tickets')).resolves.toEqual({ rows: [{ id: 'T-1' }] });
+    expect(store.get().status).toBe('authenticated');
+    expect(store.get().token).toBe('t-new');
+    expect(seen.map((entry) => entry.url)).toEqual([
+      'https://api.test/tickets',
+      'https://api.test/auth/refresh',
+      'https://api.test/tickets',
+    ]);
+    // 续期请求仍会带上那个刚过期的 Authorization；服务端在 /auth/refresh 上只认 body 里的 refreshToken
+    expect(seen[1]?.auth).toBe('Bearer t-old');
+    expect(seen[1]?.body).toBe('{"refreshToken":"rt-old"}');
+    expect(seen[2]?.auth).toBe('Bearer t-new');
+  });
+
+  it('并发多个 401 只换一次凭证', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    store.setSession('t-old', admin, 'rt-old');
+    connectAuthToApi(store);
+    let refreshCalls = 0;
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        if (url.endsWith('/auth/refresh')) {
+          refreshCalls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return jsonResponse({ token: 't-new', user: admin, refreshToken: 'rt-new' });
+        }
+        const auth = new Headers(init?.headers).get('Authorization');
+        return auth === 'Bearer t-new'
+          ? jsonResponse({ ok: true })
+          : new Response('', { status: 401 });
+      },
+    });
+
+    await Promise.all([api.get('/a'), api.get('/b'), api.get('/c')]);
+    expect(refreshCalls).toBe(1);
+    expect(store.get().status).toBe('authenticated');
+  });
+
+  it('没有续期凭证时仍按老规矩被动登出', async () => {
+    const store = createAuthStore({ storage: memoryStorage() });
+    store.setSession('t-old', admin);
+    connectAuthToApi(store);
+    const fetchImpl = vi.fn(async () => new Response('', { status: 401 }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+
+    await expect(api.get('/tickets')).rejects.toBeTruthy();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(store.get().status).toBe('anonymous');
+    expect(store.get().reason).toContain('登录已过期');
+  });
   it('把 token 同步到 Authorization，401 时被动登出', async () => {
     const store = createAuthStore({ storage: memoryStorage() });
     store.setSession('t-1', admin);

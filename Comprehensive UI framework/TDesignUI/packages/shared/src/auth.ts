@@ -30,7 +30,9 @@ export interface AuthStore {
   get: () => AuthSnapshot;
   subscribe: (listener: (snapshot: AuthSnapshot) => void) => () => void;
   /** 登录成功后调一次：写内存 + 落盘 + 通知订阅者 */
-  setSession: (token: string, user: AuthUser) => void;
+  setSession: (token: string, user: AuthUser, refreshToken?: string) => void;
+  /** 续期凭证：只给 refreshToken() 用，不进快照（页面拿到也没用，还容易误存） */
+  getRefreshToken: () => string;
   /** 退出登录；reason 是给页面看的提示文案 */
   logout: (reason?: string) => void;
   /** 有没有这个权限；支持 `tickets:*` 这种前缀通配与全局 `*` */
@@ -60,12 +62,17 @@ function isAuthUser(value: unknown): value is AuthUser {
 interface PersistedSession {
   token: string;
   user: AuthUser;
+  /** 老版本会话里没有这个字段：照样认，只是不能静默续期，401 时会退回登录页 */
+  refreshToken?: string;
 }
 
 function isPersistedSession(value: unknown): value is PersistedSession {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
-  return typeof record.token === 'string' && record.token !== '' && isAuthUser(record.user);
+  const refreshOk = record.refreshToken === undefined || typeof record.refreshToken === 'string';
+  return (
+    typeof record.token === 'string' && record.token !== '' && isAuthUser(record.user) && refreshOk
+  );
 }
 
 /** 权限匹配：`*` 全通、`tickets:*` 通配同前缀，其余要求完全相等 */
@@ -92,6 +99,7 @@ export function createAuthStore(options: AuthStoreOptions = {}): AuthStore {
   const storage = options.storage === undefined ? defaultStorage() : options.storage;
 
   const persisted = readPersisted(storage, storageKey, version, isPersistedSession);
+  let refreshToken = persisted?.refreshToken ?? '';
   let snapshot: AuthSnapshot = persisted
     ? { status: 'authenticated', user: persisted.user, token: persisted.token, reason: '' }
     : { status: 'anonymous', user: null, token: '', reason: '' };
@@ -107,15 +115,19 @@ export function createAuthStore(options: AuthStoreOptions = {}): AuthStore {
         listeners.delete(listener);
       };
     },
-    setSession: (token, user) => {
+    setSession: (token, user, nextRefreshToken) => {
       if (!token) return;
+      // 不传 refreshToken 时保留原来的：续期接口可能只回新 access token
+      if (nextRefreshToken !== undefined) refreshToken = nextRefreshToken;
       snapshot = { status: 'authenticated', user, token, reason: '' };
-      writePersisted<PersistedSession>(storage, storageKey, version, { token, user });
+      writePersisted<PersistedSession>(storage, storageKey, version, { token, user, refreshToken });
       emit();
     },
+    getRefreshToken: () => refreshToken,
     logout: (reason = '') => {
       const changed = snapshot.status !== 'anonymous' || reason !== '';
       snapshot = { status: 'anonymous', user: null, token: '', reason };
+      refreshToken = '';
       clearPersisted(storage, storageKey);
       if (changed) emit();
     },
@@ -139,6 +151,8 @@ export interface SignInInput {
 export interface SignInResult {
   token: string;
   user: AuthUser;
+  /** 续期凭证：有了它 access token 过期才能静默换新的，没有就还是过期即登出 */
+  refreshToken?: string;
 }
 
 /**
@@ -159,7 +173,8 @@ export async function requestSignIn(
   if (!isAuthUser(user)) {
     throw new Error('登录失败：响应里的 user 结构不对');
   }
-  return { token, user };
+  const refreshToken = typeof record.refreshToken === 'string' ? record.refreshToken : undefined;
+  return { token, user, refreshToken };
 }
 
 /** 登录 = 请求 + 存会话，页面只关心成功与否 */
@@ -169,7 +184,7 @@ export async function signIn(
   path = '/auth/login',
 ): Promise<AuthUser> {
   const result = await requestSignIn(input, path);
-  store.setSession(result.token, result.user);
+  store.setSession(result.token, result.user, result.refreshToken);
   return result.user;
 }
 
@@ -205,13 +220,62 @@ export async function signOut(store: AuthStore, path = '/auth/logout'): Promise<
 }
 
 /**
- * 把登录态接到请求层：token 同步到 Authorization 头，收到 401 直接被动登出。
+ * 静默续期：拿 refresh token 换一对新凭证（access + 新的 refresh）。
+ * 成功返回 true 并就地更新会话，请求层负责把原先 401 的那个请求重放一次；
+ * 失败返回 false —— 调用方按「没救回来」处理，走正常登出。
+ * 自身用 skipRecover：续期接口再 401 说明 refresh token 也废了，不能递归重放。
+ */
+export async function refreshAccessToken(
+  store: AuthStore,
+  path = '/auth/refresh',
+): Promise<boolean> {
+  const snapshot = store.get();
+  const refreshToken = store.getRefreshToken();
+  if (snapshot.status !== 'authenticated' || !refreshToken) return false;
+  try {
+    const payload = await api.post<unknown>(path, { refreshToken }, { skipRecover: true });
+    const record = (payload ?? {}) as Record<string, unknown>;
+    const token = typeof record.token === 'string' ? record.token : '';
+    if (!token) return false;
+    // 后端可以只回 token（user 没变），也可以顺手把改了权限的 user 一起回
+    const user = isAuthUser(record.user) ? record.user : snapshot.user;
+    if (!user) return false;
+    const nextRefreshToken =
+      typeof record.refreshToken === 'string' ? record.refreshToken : undefined;
+    store.setSession(token, user, nextRefreshToken);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 把登录态接到请求层：token 同步到 Authorization 头；
+ * 收到 401 先试一次静默续期并重放，续不回来才被动登出。
  * 应用要在 configureApi 之后调一次（生成的 store 也依赖这个顺序）。
  */
-export function connectAuthToApi(store: AuthStore): void {
+export interface ConnectAuthOptions {
+  /** 续期接口，默认 /auth/refresh */
+  refreshPath?: string;
+  /** 续不回来时的提示文案 */
+  expiredReason?: string;
+}
+
+export function connectAuthToApi(store: AuthStore, options: ConnectAuthOptions = {}): void {
+  const { refreshPath = '/auth/refresh', expiredReason = '登录已过期，请重新登录' } = options;
   setApiToken(store.get().token || null);
   store.subscribe((next) => setApiToken(next.token || null));
+  // 单飞：一页上并发好几个 401 时只换一次凭证。refresh token 是轮换的，
+  // 真发两次第二次必然失效，还会把刚换到的新会话一起带走。
+  let inflight: Promise<boolean> | null = null;
   configureApi({
-    onUnauthorized: () => store.logout('登录已过期，请重新登录'),
+    recoverUnauthorized: () => {
+      if (!hasApiBackend() || !store.getRefreshToken()) return Promise.resolve(false);
+      inflight ??= refreshAccessToken(store, refreshPath).finally(() => {
+        inflight = null;
+      });
+      return inflight;
+    },
+    onUnauthorized: () => store.logout(expiredReason),
   });
 }
