@@ -1,6 +1,6 @@
 {
   "version": "0.6.15",
-  "generatedAt": "2026-12-10T08:09:22.408Z",
+  "generatedAt": "2026-12-10T08:19:49.760Z",
   "hghub": {
     "manifestUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/manifest.json",
     "count": 40,
@@ -383,7 +383,7 @@
     ]
   },
   "hghubx": {
-    "count": 1,
+    "count": 5,
     "sources": [
       {
         "id": "huangguoai.drama",
@@ -392,6 +392,38 @@
         "mature": true,
         "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/huangguoai.drama-v1.0.0.json",
         "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fhuangguoai.drama-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.hanxiaoquan",
+        "name": "韓小圈",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.hanxiaoquan-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.hanxiaoquan-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.heguo",
+        "name": "河果短剧",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.heguo-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.heguo-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.wangguo",
+        "name": "网果短剧",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.wangguo-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.wangguo-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.wuguo",
+        "name": "伍果短剧",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.wuguo-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.wuguo-v1.0.0.json"
       }
     ]
   },

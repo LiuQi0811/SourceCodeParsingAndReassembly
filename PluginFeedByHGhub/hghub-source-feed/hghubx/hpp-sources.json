@@ -1,0 +1,41 @@
+{
+  "note": "HPP 源 → HGhubX v1 包的迁移清单。每条 = 一个上游 HPP 插件 + 编码配置。只有通过联网探针的源才会产出包。",
+  "sources": [
+    {
+      "source": "src/zhenguojian/heguo.js",
+      "id": "zhenguo.heguo",
+      "name": "河果短剧",
+      "idPrefix": "heguo:",
+      "mature": false,
+      "site": "https://www.kuaikaw.cn"
+    },
+    {
+      "source": "src/zhenguojian/hanxiaoquan.js",
+      "id": "zhenguo.hanxiaoquan",
+      "name": "韓小圈",
+      "idPrefix": "hanxiaoquan:",
+      "mature": false
+    },
+    {
+      "source": "src/zhenguojian/wangguo.js",
+      "id": "zhenguo.wangguo",
+      "name": "网果短剧",
+      "idPrefix": "wangguo:",
+      "mature": false
+    },
+    {
+      "source": "src/zhenguojian/wuguo.js",
+      "id": "zhenguo.wuguo",
+      "name": "伍果短剧",
+      "idPrefix": "wuguo:",
+      "mature": false
+    }
+  ],
+  "excluded": [
+    {
+      "source": "src/zhenguojian/xingguo.js",
+      "reason": "作品 ID 是「数字@超长中文简介」，HGhubX 要求正整数 ID 且无映射存储，暂不迁移"
+    }
+  ]
+}
+

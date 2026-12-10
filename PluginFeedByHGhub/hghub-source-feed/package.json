@@ -6,7 +6,10 @@
   "description": "统一的 HGhub / HGhubX 源分发工程：一份清单，两种产物",
   "scripts": {
     "scan": "node scripts/scan.mjs",
-    "build": "node scripts/scan.mjs && node scripts/build.mjs",
+    "build:hghubx": "node scripts/build-hghubx.mjs",
+    "build:hghubx:offline": "node scripts/build-hghubx.mjs --offline",
+    "build": "node scripts/scan.mjs && node scripts/build-hghubx.mjs && node scripts/build.mjs",
+    "build:offline": "node scripts/scan.mjs && node scripts/build-hghubx.mjs --offline && node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs"
   },
   "engines": {

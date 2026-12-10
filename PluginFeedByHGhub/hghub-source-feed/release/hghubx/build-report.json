@@ -1,0 +1,46 @@
+{
+  "generatedAt": "2026-12-10T08:19:45.299Z",
+  "offline": false,
+  "results": [
+    {
+      "id": "zhenguo.heguo",
+      "ok": true,
+      "fileName": "zhenguo.heguo-v1.0.0.json",
+      "sections": 60,
+      "channels": 10,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "金马玉堂"
+    },
+    {
+      "id": "zhenguo.hanxiaoquan",
+      "ok": true,
+      "fileName": "zhenguo.hanxiaoquan-v1.0.0.json",
+      "sections": 60,
+      "channels": 4,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "妈妈发疯了"
+    },
+    {
+      "id": "zhenguo.wangguo",
+      "ok": true,
+      "fileName": "zhenguo.wangguo-v1.0.0.json",
+      "sections": 24,
+      "channels": 1,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "与血族契约后,我强得可怕?"
+    },
+    {
+      "id": "zhenguo.wuguo",
+      "ok": true,
+      "fileName": "zhenguo.wuguo-v1.0.0.json",
+      "sections": 30,
+      "channels": 1,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "女主不追主角，却倒追我反派"
+    }
+  ]
+}

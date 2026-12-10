@@ -24,7 +24,9 @@ const cacheHelper = (await readFile(resolve(upstream, 'src/_shared/cache.js'), '
 const signer = (await readFile(resolve(upstream, 'vendor/thl-sign.js'), 'utf8'))
   .replace('module.exports = { sign };', 'return { sign, app: portableSign.app };');
 
-await rm(out, { recursive: true, force: true });
+await rm(resolve(out, 'hghub'), { recursive: true, force: true });
+await rm(resolve(out, 'index.json'), { force: true });
+await rm(resolve(out, 'index.html'), { force: true });
 await mkdir(resolve(out, 'hghub/plugins'), { recursive: true });
 await mkdir(resolve(out, 'hghubx'), { recursive: true });
 
@@ -61,6 +63,7 @@ await writeFile(resolve(out, 'hghub/manifest.json'), JSON.stringify(manifest, nu
 
 // ---------- HGhubX v1 ----------
 const hghubx = [];
+const seen = new Set();
 for (const item of hghubxConfig.packages) {
   const src = resolve(root, item.package);
   const pkg = JSON.parse(await readFile(src, 'utf8'));
@@ -68,11 +71,30 @@ for (const item of hghubxConfig.packages) {
   const fileName = item.id + '-v' + pkg.manifest.version + '.json';
   await copyFile(src, resolve(out, 'hghubx', fileName));
   const url = BASE + '/hghubx/' + fileName;
+  seen.add(item.id);
   hghubx.push({
     id: item.id,
     name: item.name,
     version: pkg.manifest.version,
     mature: item.mature === true,
+    packageUrl: url,
+    deepLink: 'hghubx://import?url=' + encodeURIComponent(url)
+  });
+}
+
+// build-hghubx.mjs 生成的迁移包：直接索引目录里已有的产物。
+for (const file of await readdir(resolve(out, 'hghubx'))) {
+  if (!file.endsWith('.json') || file === 'build-report.json') continue;
+  const pkg = JSON.parse(await readFile(resolve(out, 'hghubx', file), 'utf8'));
+  const id = pkg.manifest && pkg.manifest.id;
+  if (!id || seen.has(id)) continue;
+  seen.add(id);
+  const url = BASE + '/hghubx/' + file;
+  hghubx.push({
+    id,
+    name: pkg.manifest.name,
+    version: pkg.manifest.version,
+    mature: pkg.manifest.mature === true,
     packageUrl: url,
     deepLink: 'hghubx://import?url=' + encodeURIComponent(url)
   });
