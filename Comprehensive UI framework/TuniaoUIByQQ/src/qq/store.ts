@@ -117,6 +117,15 @@ export const qqStore = reactive({
 	zoneAlbums: JSON.parse(JSON.stringify(initialZoneAlbums)) as Record<string, QQZoneAlbum[]>,
 	// 跨相册移动历史，按时间顺序保存，支持从最近一次开始连续撤销
 	zoneMoveHistory: [] as ZoneMoveUndoRecord[],
+	// 快照写满时被丢掉的内联照片：只活在本次会话里，相册页据此提示「刚才 N 张没存住」，
+	// 不进快照（刷新后照片本来就没有了，再提示也没意义）
+	lastPhotoDrop: null as null | {
+		convId: string
+		albumId: string
+		albumName: string
+		count: number
+		at: number
+	},
 })
 
 let seq = 0

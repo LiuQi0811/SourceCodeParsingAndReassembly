@@ -15,6 +15,7 @@
 	remindOneMember,
 	markReminded,
 	remindSummary,
+	qqStore,
 	setGroupAlbumDue,
 	shareGroupAlbum,
 	albumAllUploaded,
@@ -188,6 +189,23 @@
 			},
 		})
 	}	
+
+	/** 快照写满时被丢掉的这轮照片：在本群相册上留一条可以重传的提示 */
+	const photoDropNotice = computed(() => {
+		const drop = qqStore.lastPhotoDrop
+		if (!drop || !active.value) return null
+		if (drop.convId !== convId.value) return null
+		return drop
+	})
+
+	function reuploadDropped() {
+		qqStore.lastPhotoDrop = null
+		addPhoto()
+	}
+
+	function dismissPhotoDrop() {
+		qqStore.lastPhotoDrop = null
+	}
 
 	function openCreate() {
 		if (blocked()) return
@@ -708,6 +726,14 @@
 						<text>{{ nudgeUploadLabel }}</text>
 					</view>
 				</view>
+			</view>
+
+			<view v-if="photoDropNotice" class="album-gallery__drop">
+				<text class="album-gallery__drop__text"
+					>本机存储不够，刚才 {{ photoDropNotice.count }} 张照片没存住</text
+				>
+				<text class="album-gallery__drop__act" @tap.stop="reuploadDropped">重新选图</text>
+				<text class="album-gallery__drop__close" @tap.stop="dismissPhotoDrop">×</text>
 			</view>
 
 			<view class="album-grid">
@@ -1446,6 +1472,43 @@
 
 		&--idle {
 			background-color: var(--qq-card-2);
+			color: var(--qq-text-3);
+		}
+	}
+
+	/* 快照写满被迫丢掉那几张内联图后，在相册里留一条能就地重传的提示 */
+	.album-gallery__drop {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 8px;
+		padding: 8px 10px;
+		border-radius: 10px;
+		background-color: rgba(255, 141, 26, 0.1);
+
+		&__text {
+			flex: 1;
+			min-width: 0;
+			font-size: 11px;
+			line-height: 1.4;
+			color: #ff8d1a;
+		}
+
+		&__act {
+			flex-shrink: 0;
+			padding: 4px 10px;
+			border-radius: 10px;
+			background-color: #ff8d1a;
+			font-size: 11px;
+			font-weight: 600;
+			color: #fff;
+			white-space: nowrap;
+		}
+
+		&__close {
+			flex-shrink: 0;
+			padding: 0 2px;
+			font-size: 13px;
 			color: var(--qq-text-3);
 		}
 	}

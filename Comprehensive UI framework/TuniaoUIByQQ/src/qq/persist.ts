@@ -139,6 +139,7 @@ function makeSnapshot(): PersistedState {
  */
 function dropInlinePhotos(): number {
 	let dropped = 0
+	let first: { convId: string; albumId: string; albumName: string } | null = null
 	for (const album of qqStore.groupAlbums) {
 		const photos = album.photos || []
 		const inline = photos.filter((photo) => String(photo).startsWith('data:'))
@@ -150,6 +151,11 @@ function dropInlinePhotos(): number {
 		if (album.uploaders) album.uploaders = album.uploaders.filter((id) => id !== 'me')
 		syncGroupAlbumChatCards(album)
 		dropped += inline.length
+		if (!first) first = { convId: album.convId, albumId: album.id, albumName: album.name }
+	}
+	if (first) {
+		// 留下来给相册页提示「刚才这几张没存住 · 重新选图」，只存内存、不写快照
+		qqStore.lastPhotoDrop = { ...first, count: dropped, at: Date.now() }
 	}
 	return dropped
 }
