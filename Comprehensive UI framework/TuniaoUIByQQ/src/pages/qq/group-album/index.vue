@@ -296,6 +296,12 @@
 		]
 	})
 
+	/** 除我以外的待传成员是不是都已经被催过一轮：九人小群一把催完时用来改口 */
+	const allOthersNudged = computed(() => {
+		const others = pendingMembers.value.filter((user) => user.id !== 'me')
+		return others.length > 0 && others.every((user) => !!active.value?.remindMap?.[user.id])
+	})
+
 	/** 相册指派：候选人是「我」+ 当前名册 */
 	const assignOpen = ref(false)
 	const assignMembers = computed(() => [
@@ -475,7 +481,11 @@
 		const cooling = coolingRemindIds(convId.value, 'album', active.value?.id || '')
 		// 名单里含我自己，但「提醒 N 人」只算别人
 		const rest = pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
-		if (!rest) return '这些人 10 分钟内都催过了'
+		if (!rest) {
+			// 「催不动了」有两种原因：全都在冷却，或者已经挨个催过一轮。
+			// 九人小群一把催完时第二种最常见，别再说「10 分钟内都催过了」误导人
+			return allOthersNudged.value ? '除你以外的成员都催过了' : '这些人 10 分钟内都催过了'
+		}
 		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
 		return `在群里提醒 ${rest} 人`
 	}
@@ -555,7 +565,14 @@
 		}
 		const count = remindAlbumUploaders(convId.value, active.value.id)
 		if (!count) {
-			uni.showToast({ title: pendingMembers.value.length ? '这些成员 10 分钟内都催过了' : '没有可提醒的成员', icon: 'none' })
+			uni.showToast({
+				title: allOthersNudged.value
+					? '除你以外的成员都催过了'
+					: pendingMembers.value.length
+						? '这些成员 10 分钟内都催过了'
+						: '没有可提醒的成员',
+				icon: 'none',
+			})
 			return
 		}
 		peopleOpen.value = false
