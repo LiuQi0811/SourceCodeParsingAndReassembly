@@ -11,7 +11,6 @@
 		groupMetaOf,
 		groupRosterOf,
 		groupVotesOf,
-		coolingRemindIds,
 		remindVoteMembers,
 		remindVotePendingCount,
 		remindOneMember,
@@ -379,15 +378,34 @@
 		if (partVote.value && votedAllOf(partVote.value)) return '全员都投过了，不用再催'
 		// 只差我这一票：底下谁都不用催，该我自己去投
 		if (partVote.value && voteWaitsOnlyMe(partVote.value)) return '就等你投了，别催别人'
+		if (!partVote.value) return ''
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
-		const cooling = coolingRemindIds(convId.value, 'vote', partVote.value?.id || '')
-		// 名单里含我自己，但「提醒 N 人」只算别人
-		const rest = partPendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length
+		// 与 remindVoteMembers 同源，避免页脚说能催、点下去却说都催过了
+		const rest = remindVotePendingCount(convId.value, partVote.value.id)
 		if (!rest) return '这些人 10 分钟内都催过了'
 		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
 		return `在群里提醒 ${rest} 人`
 	}
+
+	/** 页脚没可做的事（全员投过 / 就差我 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
+	const footerIdle = computed(() => {
+		const vote = partVote.value
+		if (!vote) return false
+		if (votedAllOf(vote) || voteWaitsOnlyMe(vote)) return true
+		void remindTick.value
+		// 和 remindVoteMembers 同一套名单口径，避免页脚说能催、点下去却说都催过了
+		return remindVotePendingCount(convId.value, vote.id) === 0
+	})
+
+	/** 名册之外还有多少人：只能说清总数，别再写「按模拟计数」 */
+	const rosterNote = computed(() => {
+		const vote = partVote.value
+		if (!vote) return ''
+		const rosterLen = partVotedMembers.value.length + partPendingMembers.value.length
+		const off = Math.max(0, votedCountOf(vote) + pendingCountOf(vote) - rosterLen)
+		return off > 0 ? `名册 ${rosterLen} 人，另有 ${off} 人只在群人数里、没有资料` : '列表按群名册展示'
+	})
 
 	/** 这张投票还能催几个人：未投票、不在 10 分钟冷却里，和 remindVoteMembers 同一套过滤 */
 	const votePendingOf = (vote: QQGroupVote) => {
@@ -800,15 +818,10 @@
 			:active-tab="partTab"
 			:members="partTab === 'voted' ? partVotedMembers : partPendingMembers"
 			:state-text="partTab === 'voted' ? '已投票' : '未投票'"
-			:note="
-				partVote && partTab === 'voted' && votedCountOf(partVote) > partVotedMembers.length
-					? `列表仅展示有资料的成员，其余 ${votedCountOf(partVote) - partVotedMembers.length} 人按票数模拟`
-					: partVote && partTab === 'pending' && partPendingMembers.length && pendingCountOf(partVote) > partPendingMembers.length
-						? `列表仅展示有资料的成员，其余 ${pendingCountOf(partVote) - partPendingMembers.length} 人按模拟计数`
-						: ''
-			"
+			:note="rosterNote"
 			:empty-text="partTab === 'voted' ? '还没有成员投票' : '所有成员都已投票'"
 			:footer-text="footerLabel()"
+			:footer-idle="footerIdle"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
 			:sub-of="memberSub"

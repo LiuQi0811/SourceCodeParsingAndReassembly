@@ -10,8 +10,8 @@
 		groupMetaOf,
 		groupRosterOf,
 		groupTodosOf,
-		coolingRemindIds,
 		remindTodoMembers,
+		remindTodoPendingCount,
 		remindOneMember,
 		markReminded,
 		remindSummary,
@@ -424,16 +424,34 @@
 	function footerLabel() {
 		// 只差我这一勾：底下没人可催，该我自己点
 		if (detail.value && todoWaitsOnlyMe(detail.value)) return '就等你勾了，别催别人'
+		if (!detail.value) return ''
 		// 冷却到点后按钮人数要自己变，这里读一下 tick 让模板跟着重算
 		void remindTick.value
-		const cooling = coolingRemindIds(convId.value, 'todo', detail.value?.id || '')
-		const rest = detailPendingMembers.value.filter((user) => !cooling.includes(user.id)).length
+		// 与 remindTodoMembers 同源，别再出现「说能催 2 人、点下去说都催过了」
+		const rest = remindTodoPendingCount(convId.value, detail.value.id)
 		if (!rest) return '这些人 10 分钟内都催过了'
 		if (rest > 5) return `在群里提醒 5 人（还剩 ${rest} 人）`
 		return `在群里提醒 ${rest} 人`
 	}
 
 	const remindMeta = computed(() => remindSummary(detail.value?.remindMap))
+
+	/** 页脚没可做的事（就差我勾 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
+	const footerIdle = computed(() => {
+		const todo = detail.value
+		if (!todo) return false
+		if (todoWaitsOnlyMe(todo)) return true
+		void remindTick.value
+		// 和 remindTodoMembers 同一套名单口径，避免页脚说能催、点下去却说都催过了
+		return remindTodoPendingCount(convId.value, todo.id) === 0
+	})
+
+	/** 名册之外还有多少人：只能说清总数，别再写「按模拟计数」 */
+	const rosterNote = computed(() => {
+		const rosterLen = detailDoneMembers.value.length + detailPendingMembers.value.length
+		const off = Math.max(0, detailDoneCount.value + detailPendingCount.value - rosterLen)
+		return off > 0 ? `名册 ${rosterLen} 人，另有 ${off} 人只在群人数里、没有资料` : '列表按群名册展示'
+	})
 
 
 	function remindMember(user: { id: string; name: string }) {
@@ -750,19 +768,10 @@
 			:active-tab="detailTab"
 			:members="detailTab === 'done' ? detailDoneMembers : detailPendingMembers"
 			:state-text="detailTab === 'done' ? '已完成' : '未完成'"
-			:note="
-				detail
-					? detailTab === 'done'
-						? detailDoneCount > detailDoneMembers.length
-							? `列表仅展示有资料的成员，其余 ${detailDoneCount - detailDoneMembers.length} 人按模拟计数`
-							: ''
-						: detailPendingCount > detailPendingMembers.length
-							? `列表仅展示有资料的成员，其余 ${detailPendingCount - detailPendingMembers.length} 人按模拟计数`
-							: ''
-					: ''
-			"
+			:note="detail ? rosterNote : ''"
 			:empty-text="detailTab === 'done' ? '还没有成员完成' : '所有成员都已完成'"
 			:footer-text="footerLabel()"
+			:footer-idle="footerIdle"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
 			:sub-of="memberSub"

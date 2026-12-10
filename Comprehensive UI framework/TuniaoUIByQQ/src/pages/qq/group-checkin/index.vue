@@ -382,6 +382,21 @@
 
 	const remindMeta = computed(() => remindSummary(state.value.remindMap))
 
+	/** 页脚没可做的事（就差我签 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
+	const footerIdle = computed(() => {
+		if (onlyMe.value) return true
+		void remindTick.value
+		const cooling = coolingRemindIds(convId.value, 'checkin', '')
+		return pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length === 0
+	})
+
+	/** 名册之外还有多少人：只能说清总数，别再写「按模拟计数」 */
+	const rosterNote = computed(() => {
+		const rosterLen = checkedMembers.value.length + pendingMembers.value.length
+		const off = Math.max(0, membersBase.value - rosterLen)
+		return off > 0 ? `名册 ${rosterLen} 人，另有 ${off} 人只在群人数里、没有资料` : '列表按群名册展示'
+	})
+
 
 	function remindMember(user: { id: string; name: string }) {
 		if (blocked()) return
@@ -503,13 +518,10 @@
 			:active-tab="boardTab"
 			:members="boardTab === 'checked' ? checkedMembers : pendingMembers"
 			:state-text="boardTab === 'checked' ? '已签到' : '未签到'"
-			:note="
-				boardTab === 'checked' && todayShown > checkedMembers.length
-					? `列表仅展示有资料的成员，其余 ${todayShown - checkedMembers.length} 人按模拟计数`
-					: ''
-			"
+			:note="rosterNote"
 			:empty-text="boardTab === 'checked' ? '今天还没有人签到' : '所有成员都已签到'"
 			:footer-text="footerLabel()"
+			:footer-idle="footerIdle"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
 			:sub-of="memberSub"
