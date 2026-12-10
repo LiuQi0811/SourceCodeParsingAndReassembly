@@ -10,6 +10,7 @@
     "build:hghubx:offline": "node scripts/build-hghubx.mjs --offline",
     "build": "node scripts/scan.mjs && node scripts/build-hghubx.mjs && node scripts/build.mjs",
     "build:offline": "node scripts/scan.mjs && node scripts/build-hghubx.mjs --offline && node scripts/build.mjs",
+    "check:sandbox": "node scripts/sandbox-check.mjs",
     "test": "node --test tests/*.test.mjs"
   },
   "engines": {

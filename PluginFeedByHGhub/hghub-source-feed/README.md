@@ -82,9 +82,12 @@ HGhubX 的 MacCMS 订阅只认 `api.php/provide/vod` 这类标准接口，v1 插
 ```powershell
 npm run build:hghubx            # 联网探针（默认）
 npm run build:hghubx:offline    # 不联网，只做结构转换
+npm run check:sandbox           # 真沙箱复核：没有 URL/TextEncoder/fetch 的 vm 里跑一遍
 ```
 
 探针会在 Node 里用一份等价 host 跑完整链路：首页有卡片 → 详情有剧集 → 第一集拿到 `video_url` → 搜索可用，四项全过才写出包，避免「结构合法但打不开」。
+
+`check:sandbox` 是第二道闸：Node 直跑会带上 `URL`、`TextEncoder`、`fetch` 这些全局对象，而 HGhubX 的 QuickJS 里没有。这里把包丢进干净的 `vm` 上下文，`host.fetch` 用 `curl` 同步实现（v1 的 `host.fetch` 本来就是同步的），能真实验证垫片自己的 `PolyURL`、手写编码器是否够用——原生 v1 源如果拿到异步响应会立刻暴露。
 
 ### 还没迁的源
 
