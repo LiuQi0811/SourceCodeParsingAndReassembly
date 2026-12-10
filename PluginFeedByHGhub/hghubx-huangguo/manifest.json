@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "id": "huangguoai.drama",
+  "name": "黄果短剧",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "黄果短剧（huangguoai.com）HGhubX 专用源：首页、频道、搜索、详情与播放。封面走站点公开的 AES-CBC 图床协议。",
+  "author": "local",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://huangguoai.com",
+      "https://www.huangguoai.com",
+      "https://huangguoai.ai"
+    ],
+    "mediaOrigins": [
+      "https://pic.qnlycc.cn",
+      "https://pic.drleao.cn",
+      "https://pic.eanfog.cn",
+      "https://pic.zdmhyg.cn",
+      "https://pic.tuafjz.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true
+    },
+    "detail": {
+      "episodes": true
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "imageDecrypt": {
+      "algorithm": "aes-128-cbc",
+      "key": "f5d965df75336270",
+      "iv": "97b60394abc2fbe1"
+    },
+    "coverAspect": "portrait"
+  },
+  "catalog": {
+    "channels": [
+      { "id": "all", "label": "全部", "icon": "film", "preview": { "limit": 6 } },
+      { "id": "24", "label": "AI短剧", "icon": "spark" },
+      { "id": "25", "label": "AI漫剧", "icon": "layers" },
+      { "id": "26", "label": "AI换脸", "icon": "star" },
+      { "id": "27", "label": "AI魔改", "icon": "flame" },
+      { "id": "rank:hot", "label": "热播榜", "icon": "flame" },
+      { "id": "rank:recommend", "label": "推荐榜", "icon": "award" },
+      { "id": "rank:potential", "label": "潜力榜", "icon": "trophy" }
+    ],
+    "sorts": [
+      { "key": "latest", "name": "最新更新", "default": true },
+      { "key": "hot", "name": "当前热播" },
+      { "key": "original", "name": "独家原创" },
+      { "key": "random", "name": "随机推荐" }
+    ]
+  },
+  "links": {
+    "videoIdPathPattern": "/video/(\\d+)"
+  }
+}
