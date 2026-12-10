@@ -18,6 +18,7 @@ import {
   CUSTOMER_PERMISSION_WRITE,
   CUSTOMER_VIEW_PREF_KEY,
   CUSTOMER_VIEW_PREF_VERSION,
+  invisibleCustomerFields,
   describeCustomerFilter,
   parseCustomerViews,
   readCustomerUrlState,
@@ -148,9 +149,23 @@ const levelText = (value: string) =>
 const statusText = (value: string) =>
   value === CUSTOMER_ALL ? '全部合作状态' : customerStatusLabel(value as CustomerStatus);
 
+// 读不到的字段：区间筛选也不该出现（列、排序早就这样了，同一条口径）
+const hiddenFieldKeys = computed(() =>
+  invisibleCustomerFields((permission) => allows(auth.value, permission)),
+);
+const withoutHiddenRanges = (items: QueryField[]): QueryField[] =>
+  hiddenFieldKeys.value.length === 0
+    ? items
+    : items.filter(
+        (item) =>
+          !hiddenFieldKeys.value.some(
+            (key) => item.key === `${key}From` || item.key === `${key}To`,
+          ),
+      );
+
 const filters = computed<QueryField[]>(() => {
   const { keyword } = snapshot.value.filter;
-  return [
+  return withoutHiddenRanges([
     { key: 'keyword', type: 'input', value: keyword, placeholder: '搜索客户名称 / 负责人 / 备注' },
     {
       key: 'level',
@@ -170,7 +185,29 @@ const filters = computed<QueryField[]>(() => {
       multiple: true,
       allValue: CUSTOMER_ALL,
     },
-  ];
+    {
+      key: 'creditLimitFrom',
+      type: 'range',
+      label: '授信额度（元）',
+      fromKey: 'creditLimitFrom',
+      toKey: 'creditLimitTo',
+      from: snapshot.value.filter.creditLimitFrom,
+      to: snapshot.value.filter.creditLimitTo,
+      inputType: 'number',
+      placeholder: { from: '起', to: '止' },
+    },
+    {
+      key: 'signedAtFrom',
+      type: 'range',
+      label: '签约日期',
+      fromKey: 'signedAtFrom',
+      toKey: 'signedAtTo',
+      from: snapshot.value.filter.signedAtFrom,
+      to: snapshot.value.filter.signedAtTo,
+      inputType: 'date',
+      placeholder: { from: '起', to: '止' },
+    },
+  ]);
 });
 
 const columns: ListColumn<CustomerItem>[] = [
@@ -286,6 +323,18 @@ watch(
     if (kept.length !== current.sort.length) {
       store.restore({ ...urlStateOf(current), sorts: kept });
     }
+  },
+  { immediate: true },
+);
+// 同理：读不到的字段带着的区间参数也从状态里摘掉——筛选区都没这一块了，
+// 链接里留着 creditLimitFrom / creditLimitTo 只会让结果莫名少几条（服务端也不认，双保险）
+watch(
+  () => hiddenFieldKeys.value.join('|'),
+  (keys) => {
+    if (!keys.includes('creditLimit')) return;
+    const current = snapshot.value.filter;
+    if (current.creditLimitFrom === '' && current.creditLimitTo === '') return;
+    store.setCreditLimitRange('', '');
   },
   { immediate: true },
 );
@@ -599,6 +648,14 @@ function onFilter(key: string, value: string) {
   if (key === 'keyword') store.setKeyword(value);
   else if (key === 'level') store.setLevel(value as CustomerLevelFilter);
   else if (key === 'status') store.setStatus(value);
+  // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉
+  else if (key === 'creditLimitFrom')
+    store.setCreditLimitRange(value, store.get().filter.creditLimitTo);
+  else if (key === 'creditLimitTo')
+    store.setCreditLimitRange(store.get().filter.creditLimitFrom, value);
+  // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉
+  else if (key === 'signedAtFrom') store.setSignedAtRange(value, store.get().filter.signedAtTo);
+  else if (key === 'signedAtTo') store.setSignedAtRange(store.get().filter.signedAtFrom, value);
 }
 
 function onFilterReset() {

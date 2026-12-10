@@ -94,6 +94,8 @@ function groupFields(fields) {
     dateFields: fields.filter((field) => field.type === 'date'),
     // 关联字段：值存的是另一张表的编号，页面上是下拉框
     relationFields: fields.filter((field) => field.type === 'relation'),
+    // 区间筛选：spec 里写了 filterRange 的数字 / 日期字段，界面上是一对起止框
+    rangeFields: fields.filter((field) => field.filterRange),
     // 最终在领域里都是 string 的字段（枚举与数字之外的全部）
     stringFields: fields.filter((field) =>
       ['text', 'textarea', 'date', 'relation'].includes(field.type),
@@ -363,6 +365,13 @@ function normalize(spec) {
         throw new Error(`字段 ${field.key} 不是枚举，不能声明 filterMultiple`);
       if (typeof field.filterMultiple !== 'boolean')
         throw new Error(`枚举字段 ${field.key} 的 filterMultiple 只能是 true / false`);
+    }
+    // 区间筛选：只有数字 / 日期能给「起止」，枚举已经有多选那一档
+    if (field.filterRange !== undefined) {
+      if (field.type !== 'number' && field.type !== 'date')
+        throw new Error(`字段 ${field.key} 不是数字或日期，不能声明 filterRange`);
+      if (typeof field.filterRange !== 'boolean')
+        throw new Error(`字段 ${field.key} 的 filterRange 只能是 true / false`);
     }
     if (field.type === 'relation') {
       if (!field.related) throw new Error(`关联字段 ${field.key} 没有解析到目标业务`);
@@ -891,7 +900,7 @@ function domainSource(n) {
   const { entity, fields, statusField, nameField, pageSize } = n;
   const EXPORT_LIMIT = 2000;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
-  const { enumFields, textLikeFields } = n.groups;
+  const { enumFields, textLikeFields, rangeFields } = n.groups;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
   const idPrefixPattern = n.idPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   /** 字段在 TS 里的类型：数字字段是真 number，其余都是字符串 */
@@ -999,6 +1008,13 @@ function domainSource(n) {
   for (const field of enumFields) {
     lines.push(`  ${field.key}: ${enumFilterTypeName(n, field)};`);
   }
+  // 区间：两端都是原样的字符串（空串 = 不限），转数字与日期格式校验在 match 里做
+  for (const field of rangeFields) {
+    lines.push(`  /** ${field.label}的下限，空串不限 */`);
+    lines.push(`  ${field.key}From: string;`);
+    lines.push(`  /** ${field.label}的上限，空串不限 */`);
+    lines.push(`  ${field.key}To: string;`);
+  }
   lines.push('}');
 
   lines.push('');
@@ -1006,6 +1022,10 @@ function domainSource(n) {
   lines.push(`  keyword: '',`);
   for (const field of enumFields) {
     lines.push(`  ${field.key}: ${field.filterMultiple ? '[]' : `${n.entity.toUpperCase()}_ALL`},`);
+  }
+  for (const field of rangeFields) {
+    lines.push(`  ${field.key}From: '',`);
+    lines.push(`  ${field.key}To: '',`);
   }
   lines.push('};');
 
@@ -1130,6 +1150,22 @@ function domainSource(n) {
     lines.push(`  return [...new Set(kept)] as readonly ${enumTypeName(n, field)}[];`);
     lines.push('}');
   }
+  // 没有区间字段的实体不生成这个规范化函数：生成了没人调，lint 会报未使用
+  if (rangeFields.length > 0) {
+    lines.push('');
+    lines.push('/**');
+    lines.push(' * 区间的一端读回：数字只留有限数（`1e3` 这类也认），日期只留 `YYYY-MM-DD`，');
+    lines.push(' * 其余一律当没填——手改链接塞进来的脏值不该让整张表空掉。');
+    lines.push(' */');
+    lines.push(`function read${entity}Range(raw: string, kind: 'number' | 'date'): string {`);
+    lines.push('  const text = raw.trim();');
+    lines.push("  if (text === '') return '';");
+    lines.push(
+      "  if (kind === 'number') return Number.isFinite(Number(text)) ? String(Number(text)) : '';",
+    );
+    lines.push("  return /^\\d{4}-\\d{2}-\\d{2}$/.test(text) ? text : '';");
+    lines.push('}');
+  }
   lines.push('');
   lines.push('/** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */');
   lines.push(
@@ -1151,6 +1187,13 @@ function domainSource(n) {
       lines.push(`      ? (urlText(query.${field.key}) as ${enumFilterTypeName(n, field)})`);
       lines.push(`      : ${n.entity.toUpperCase()}_ALL,`);
     }
+  }
+  for (const field of rangeFields) {
+    const kind = q(field.type === 'number' ? 'number' : 'date');
+    lines.push(
+      `    ${field.key}From: read${entity}Range(urlText(query.${field.key}From), ${kind}),`,
+    );
+    lines.push(`    ${field.key}To: read${entity}Range(urlText(query.${field.key}To), ${kind}),`);
   }
   lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
   lines.push(`    pageSize: normalize${entity}PageSize(Number(urlText(query.pageSize))),`);
@@ -1174,6 +1217,10 @@ function domainSource(n) {
         `  if (state.${field.key} !== ${n.entity.toUpperCase()}_ALL) query.${field.key} = state.${field.key};`,
       );
     }
+  }
+  for (const field of rangeFields) {
+    lines.push(`  if (state.${field.key}From) query.${field.key}From = state.${field.key}From;`);
+    lines.push(`  if (state.${field.key}To) query.${field.key}To = state.${field.key}To;`);
   }
   lines.push(`  if (state.sorts.length > 0) query.sort = to${entity}SortsParam(state.sorts);`);
   lines.push('  if (state.page > 1) query.page = String(state.page);');
@@ -1291,6 +1338,18 @@ function domainSource(n) {
       );
     }
   }
+  for (const field of rangeFields) {
+    // 视图名里怎么念：两头都有就是「起–止」，只有一头就是「≥ / ≤」
+    lines.push(
+      `  if (filter.${field.key}From && filter.${field.key}To) parts.push(\`${field.label} \${filter.${field.key}From}–\${filter.${field.key}To}\`);`,
+    );
+    lines.push(
+      `  else if (filter.${field.key}From) parts.push(\`${field.label} ≥ \${filter.${field.key}From}\`);`,
+    );
+    lines.push(
+      `  else if (filter.${field.key}To) parts.push(\`${field.label} ≤ \${filter.${field.key}To}\`);`,
+    );
+  }
   lines.push(`  return parts.length > 0 ? parts.join(' · ') : ${q(`全部${n.entityLabel}`)};`);
   lines.push('}');
 
@@ -1343,8 +1402,26 @@ function domainSource(n) {
       );
     }
   }
+  // 区间：闭区间；只给一头就单边比，两头都给反了就换过来（不让人因为写反而查不到东西）
+  for (const field of rangeFields) {
+    const numeric = field.type === 'number';
+    lines.push(
+      `  let ${field.key}From = filter.${field.key}From === ${q('')} ? null : ${numeric ? `Number(filter.${field.key}From)` : `filter.${field.key}From`};`,
+    );
+    lines.push(
+      `  let ${field.key}To = filter.${field.key}To === ${q('')} ? null : ${numeric ? `Number(filter.${field.key}To)` : `filter.${field.key}To`};`,
+    );
+    lines.push(
+      `  if (${field.key}From !== null && ${field.key}To !== null && ${field.key}From > ${field.key}To) {`,
+    );
+    lines.push(`    [${field.key}From, ${field.key}To] = [${field.key}To, ${field.key}From];`);
+    lines.push('  }');
+    lines.push(
+      `  const hit${cap(field.key)} = (${field.key}From === null || item.${field.key} >= ${field.key}From) && (${field.key}To === null || item.${field.key} <= ${field.key}To);`,
+    );
+  }
   lines.push(
-    `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
+    `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')}${rangeFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
   );
   lines.push('}');
 
@@ -1483,6 +1560,12 @@ function domainSource(n) {
     // 多选的入参仍是界面上的逗号串（`active,paused`），由领域层拆成数组，页面不用关心
     const setterType = field.filterMultiple ? 'string' : enumFilterTypeName(n, field);
     lines.push(`  set${cap(field.key)}: (value: ${setterType}) => void;`);
+  }
+  for (const field of rangeFields) {
+    lines.push(
+      `  /** ${field.label}区间：两端一起给，空串等于不限；只改一端时调用方把另一端原样带上 */`,
+    );
+    lines.push(`  set${cap(field.key)}Range: (from: string, to: string) => void;`);
   }
   lines.push('  setPage: (page: number) => void;');
   lines.push('  /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */');
@@ -1925,6 +2008,16 @@ function domainSource(n) {
     lines.push('      reloadNow();');
     lines.push('    },');
   }
+  for (const field of rangeFields) {
+    lines.push(`    set${cap(field.key)}Range: (from, to) => {`);
+    lines.push(
+      `      filter = { ...filter, ${field.key}From: from.trim(), ${field.key}To: to.trim() };`,
+    );
+    lines.push('      resetPage();');
+    lines.push('      emit();');
+    lines.push('      reloadSoon();');
+    lines.push('    },');
+  }
   lines.push('    setPage: (next) => {');
   lines.push('      page = next;');
   lines.push('      emit();');
@@ -1972,6 +2065,10 @@ function domainSource(n) {
   lines.push('        keyword: state.keyword,');
   for (const field of enumFields) {
     lines.push(`        ${field.key}: state.${field.key},`);
+  }
+  for (const field of rangeFields) {
+    lines.push(`        ${field.key}From: state.${field.key}From,`);
+    lines.push(`        ${field.key}To: state.${field.key}To,`);
   }
   lines.push('      };');
   lines.push('      page = Math.max(1, state.page);');
@@ -2503,7 +2600,8 @@ export type ${entity}RelatedFacts = Partial<
 function apiSource(n) {
   const { entity, fields } = n;
   const ENTITY = n.entity.toUpperCase();
-  const { enumFields, textLikeFields, numberFields, dateFields, relationFields } = n.groups;
+  const { enumFields, textLikeFields, numberFields, dateFields, relationFields, rangeFields } =
+    n.groups;
   const textAndDateFields = [...textLikeFields, ...dateFields, ...relationFields];
   const statusValues = fields
     .find((field) => field.key === n.statusField)
@@ -2572,6 +2670,12 @@ ${enumFields
     field.filterMultiple
       ? `  if (query.${field.key}.length > 0) params.${field.key} = query.${field.key}.join(',');`
       : `  if (query.${field.key} !== ${ENTITY}_ALL) params.${field.key} = query.${field.key};`,
+  )
+  .join('\n')}
+${rangeFields
+  .map(
+    (field) =>
+      `  // 区间：空串等于不限，只把有值的那一头发出去（后端按 <key>From / <key>To 认）\n  if (query.${field.key}From) params.${field.key}From = query.${field.key}From;\n  if (query.${field.key}To) params.${field.key}To = query.${field.key}To;`,
   )
   .join('\n')}
   // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
@@ -2833,6 +2937,7 @@ function domainTestSource(n) {
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const { enumFields, textLikeFields, numberFields, dateFields, relationFields, inputFields } =
     n.groups;
+  const rangeFields = n.groups.rangeFields;
   // 字符串兜底断言覆盖文本、多行文本、日期与关联字段（缺失时都是 ''）
   const stringFields = [...textLikeFields, ...dateFields, ...relationFields];
   const firstStatus = statusFieldMeta.options[0].value;
@@ -2875,6 +2980,61 @@ function domainTestSource(n) {
   });
 `
     : '';
+
+  // 区间：生成物里最容易写错的三处都钉一遍——闭区间比较、写反了自动对调、视图名怎么念
+  const rangeMatchField = rangeFields[0];
+  const rangeTestBlock =
+    rangeFields.length === 0
+      ? ''
+      : `
+  it('区间筛选：闭区间两端都算，写反了自动对调（不让人因为写反而查不到东西）', () => {
+    const base = DEFAULT_${n.entity.toUpperCase()}_FILTER;
+    const value = first.${rangeMatchField.key};
+${
+  rangeMatchField.type === 'number'
+    ? `    expect(match${entity}(first, { ...base, ${rangeMatchField.key}From: String(value), ${rangeMatchField.key}To: String(value) })).toBe(true);
+    expect(match${entity}(first, { ...base, ${rangeMatchField.key}From: String(value + 1), ${rangeMatchField.key}To: String(value - 1) })).toBe(true);
+    expect(match${entity}(first, { ...base, ${rangeMatchField.key}From: String(value + 1) })).toBe(false);
+    expect(match${entity}(first, { ...base, ${rangeMatchField.key}To: String(value - 1) })).toBe(false);`
+    : `    expect(match${entity}(first, { ...base, ${rangeMatchField.key}From: value, ${rangeMatchField.key}To: value })).toBe(true);
+    expect(match${entity}(first, { ...base, ${rangeMatchField.key}From: '9999-12-31', ${rangeMatchField.key}To: value })).toBe(true);
+    expect(match${entity}(first, { ...base, ${rangeMatchField.key}From: '9999-12-31' })).toBe(false);
+    expect(match${entity}(first, { ...base, ${rangeMatchField.key}To: '0000-01-01' })).toBe(false);`
+}
+  });
+
+  it('区间链接：数字只认有限数，日期只认 YYYY-MM-DD，其余当没填', () => {
+    const state = read${entity}UrlState({
+${rangeFields
+  .map((field) =>
+    field.type === 'number'
+      ? `      ${field.key}From: ' 1e3 ',\n      ${field.key}To: 'abc',`
+      : `      ${field.key}From: '2026-1-1',\n      ${field.key}To: '2026-12-31',`,
+  )
+  .join('\n')}
+    });
+${rangeFields
+  .map((field) =>
+    field.type === 'number'
+      ? `    expect(state.${field.key}From).toBe('1000');\n    expect(state.${field.key}To).toBe('');`
+      : `    expect(state.${field.key}From).toBe('');\n    expect(state.${field.key}To).toBe('2026-12-31');`,
+  )
+  .join('\n')}
+  });
+
+  it('区间视图名：两头都有写起–止，只有一头写 ≥ / ≤', () => {
+    const base = DEFAULT_${n.entity.toUpperCase()}_FILTER;
+    expect(
+      describe${entity}Filter({ ...base, ${rangeMatchField.key}From: 'a', ${rangeMatchField.key}To: 'b' }),
+    ).toBe('${rangeMatchField.label} a–b');
+    expect(describe${entity}Filter({ ...base, ${rangeMatchField.key}From: 'a' })).toBe(
+      '${rangeMatchField.label} ≥ a',
+    );
+    expect(describe${entity}Filter({ ...base, ${rangeMatchField.key}To: 'b' })).toBe(
+      '${rangeMatchField.label} ≤ b',
+    );
+  });
+`;
 
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
@@ -3991,7 +4151,7 @@ describe('${n.title}领域：URL 状态', () => {
       }),
     ).toBe('搜索“${n.entityLabel}” · ${viewPlainLabel}');
   });
-${viewMultiBlock}});
+${viewMultiBlock}${rangeTestBlock}});
 `;
 }
 
@@ -4001,6 +4161,9 @@ function vuePageSource(n) {
   const { entity, fields, statusField, entityLabel, title, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  const rangeFields = n.groups.rangeFields;
+  // 带读权限门的区间字段：筛选区要按权限整块消失（见「看不见的字段」那一轮的口径）
+  const gatedRangeFields = rangeFields.filter((field) => field.access?.read);
   const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
@@ -4073,7 +4236,7 @@ import {
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
   ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
-${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
+${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
   parse${entity}Views,
   read${entity}UrlState,
   remove${entity}View,
@@ -4196,9 +4359,27 @@ ${enumFields
   )
   .join('\n\n')}
 
-const filters = computed<QueryField[]>(() => {
+${
+  gatedRangeFields.length > 0
+    ? `// 读不到的字段：区间筛选也不该出现（列、排序早就这样了，同一条口径）
+const hiddenFieldKeys = computed(() =>
+  invisible${entity}Fields((permission) => allows(auth.value, permission)),
+);
+const withoutHiddenRanges = (items: QueryField[]): QueryField[] =>
+  hiddenFieldKeys.value.length === 0
+    ? items
+    : items.filter(
+        (item) =>
+          !hiddenFieldKeys.value.some(
+            (key) => item.key === \`\${key}From\` || item.key === \`\${key}To\`,
+          ),
+      );
+
+`
+    : ''
+}const filters = computed<QueryField[]>(() => {
   const { keyword } = snapshot.value.filter;
-  return [
+  return ${gatedRangeFields.length > 0 ? 'withoutHiddenRanges(' : ''}[
     { key: 'keyword', type: 'input', value: keyword, placeholder: ${q(n.keywordHint)} },
 ${enumFields
   .map(
@@ -4216,7 +4397,22 @@ ${enumFields
     },`,
   )
   .join('\n')}
-  ];
+${rangeFields
+  .map(
+    (field) => `    {
+      key: ${q(`${field.key}From`)},
+      type: 'range',
+      label: ${q(field.label)},
+      fromKey: ${q(`${field.key}From`)},
+      toKey: ${q(`${field.key}To`)},
+      from: snapshot.value.filter.${field.key}From,
+      to: snapshot.value.filter.${field.key}To,
+      inputType: ${q(field.type === 'number' ? 'number' : 'date')},
+      placeholder: { from: '起', to: '止' },
+    },`,
+  )
+  .join('\n')}
+  ]${gatedRangeFields.length > 0 ? ')' : ''};
 });
 
 const columns: ListColumn<${entity}Item>[] = [
@@ -4318,6 +4514,27 @@ watch(
   },
   { immediate: true },
 );
+${
+  gatedRangeFields.length > 0
+    ? `${gatedRangeFields
+        .map(
+          (field) => `// 同理：读不到的字段带着的区间参数也从状态里摘掉——筛选区都没这一块了，
+// 链接里留着 ${field.key}From / ${field.key}To 只会让结果莫名少几条（服务端也不认，双保险）
+watch(
+  () => hiddenFieldKeys.value.join('|'),
+  (keys) => {
+    if (!keys.includes(${q(field.key)})) return;
+    const current = snapshot.value.filter;
+    if (current.${field.key}From === '' && current.${field.key}To === '') return;
+    store.set${cap(field.key)}Range('', '');
+  },
+  { immediate: true },
+);
+`,
+        )
+        .join('')}`
+    : ''
+}
 `
     : ''
 }
@@ -4635,6 +4852,12 @@ ${enumFields
       : `  else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
   )
   .join('\n')}
+${rangeFields
+  .map(
+    (field) =>
+      `  // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉\n  else if (key === ${q(`${field.key}From`)})\n    store.set${cap(field.key)}Range(value, store.get().filter.${field.key}To);\n  else if (key === ${q(`${field.key}To`)})\n    store.set${cap(field.key)}Range(store.get().filter.${field.key}From, value);`,
+  )
+  .join('\n')}
 }
 
 function onFilterReset() {
@@ -4835,6 +5058,9 @@ function reactPageSource(n) {
   const { entity, fields, statusField, entityLabel, title, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  const rangeFields = n.groups.rangeFields;
+  // 带读权限门的区间字段：筛选区要按权限整块消失（见「看不见的字段」那一轮的口径）
+  const gatedRangeFields = rangeFields.filter((field) => field.access?.read);
   const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
@@ -4918,7 +5144,7 @@ import {
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
   ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
-${relationImports}${relations.length > 0 ? '\n' : ''}  describe${entity}Filter,
+${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
   parse${entity}Views,
   read${entity}UrlState,
   remove${entity}View,
@@ -5063,7 +5289,13 @@ ${enumFields
   )
   .join('\n\n')}
 
-  const filters: QueryField[] = [
+${
+  gatedRangeFields.length > 0
+    ? `  // 读不到的字段：区间筛选也不该出现（列、排序早就这样了，同一条口径）
+  const hiddenFieldKeys = invisible${entity}Fields((permission) => allows(auth, permission));
+`
+    : ''
+}  const ${gatedRangeFields.length > 0 ? 'filterFields' : 'filters'}: QueryField[] = [
     { key: 'keyword', type: 'input', value: snapshot.filter.keyword, placeholder: ${q(n.keywordHint)} },
 ${enumFields
   .map(
@@ -5081,7 +5313,29 @@ ${enumFields
     },`,
   )
   .join('\n')}
-  ];
+${rangeFields
+  .map(
+    (field) => `    {
+      key: ${q(`${field.key}From`)},
+      type: 'range',
+      label: ${q(field.label)},
+      fromKey: ${q(`${field.key}From`)},
+      toKey: ${q(`${field.key}To`)},
+      from: snapshot.filter.${field.key}From,
+      to: snapshot.filter.${field.key}To,
+      inputType: ${q(field.type === 'number' ? 'number' : 'date')},
+      placeholder: { from: '起', to: '止' },
+    },`,
+  )
+  .join('\n')}
+${
+  gatedRangeFields.length > 0
+    ? `  ];
+  const filters = filterFields.filter(
+    (field) => !hiddenFieldKeys.some((key) => field.key === \`\${key}From\` || field.key === \`\${key}To\`),
+  );`
+    : '  ];'
+}
 
   const columns: ListColumn<${entity}Item>[] = [
     { key: 'id', label: '编号', width: '96px' },
@@ -5174,6 +5428,24 @@ ${
     if (kept.length === current.sort.length) return;
     store.restore({ ...urlStateOf(current), sorts: kept });
   }, [columnSignature, store]);
+${
+  gatedRangeFields.length > 0
+    ? `${gatedRangeFields
+        .map(
+          (field) => `  // 同理：读不到的字段带着的区间参数也从状态里摘掉（筛选区都没这一块了，
+  // 链接里留着 ${field.key}From / ${field.key}To 只会让结果莫名少几条；服务端也不认，双保险）
+  const ${field.key}RangeSignature = hiddenFieldKeys.includes(${q(field.key)}) ? 'hidden' : '';
+  useEffect(() => {
+    if (${field.key}RangeSignature === '') return;
+    const current = store.get().filter;
+    if (current.${field.key}From === '' && current.${field.key}To === '') return;
+    store.set${cap(field.key)}Range('', '');
+  }, [${field.key}RangeSignature, store]);
+`,
+        )
+        .join('')}`
+    : ''
+}
 `
     : ''
 }
@@ -5531,6 +5803,12 @@ ${enumFields
     field.filterMultiple
       ? `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value);`
       : `    else if (key === ${q(field.key)}) store.set${cap(field.key)}(value as ${enumFilterTypeName(n, field)});`,
+  )
+  .join('\n')}
+${rangeFields
+  .map(
+    (field) =>
+      `    // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉\n    else if (key === ${q(`${field.key}From`)})\n      store.set${cap(field.key)}Range(value, store.get().filter.${field.key}To);\n    else if (key === ${q(`${field.key}To`)})\n      store.set${cap(field.key)}Range(store.get().filter.${field.key}From, value);`,
   )
   .join('\n')}
   };

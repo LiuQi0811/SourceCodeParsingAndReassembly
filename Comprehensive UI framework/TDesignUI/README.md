@@ -670,7 +670,25 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 实测（假后端）：`clerk` 登录 Vue，客户列表 `8/8` 列、没有「授信额度（元）」→ 点 `C-1001` 的「修改」，弹层里只有名称 / 负责人 / 等级 / 状态 / 签约日期 / 备注六项，**没有额度输入框**，也没再出现「得填数字」→ 改备注保存，行内更新为 `2026-12-10 17:20:58`；React 同样一遍（`17:21:41`）。换 `admin` 复核同一条：`creditLimit` 仍是 `2000000`，备注是 clerk 改的那句。API 直连：`clerk` 的 `GET /customers/C-1001` 回包没有 `creditLimit`；带 `creditLimit=1` 的 `PUT` → `403`；不带该键的 `PUT`（改负责人）→ `200` 且回包仍无该键。单测 563 用例（28 个 test 文件），`typecheck` / `test` / `lint` / `format:check` / `build:all` 全绿。
 
-边界：这一轮只收了「列 / 排序 / 导出 / 表单 / 保存」五处，**筛选还没接**——若把门槛字段也写进 spec 的 `filters`，那条链路没有同样的门（留在待办）；`CustomerInput` 现在长成 `Pick<可见字段> & Partial<Pick<门槛字段>>`，手写调用方少传门槛字段不报错，但服务端按「不改」处理，真要把额度清零得有权限的账号显式传数字；隐藏字段不参与唯一键判重（假后端的 `uniqueFields` 都在可见文本上）。
+边界：这一轮只收了「列 / 排序 / 导出 / 表单 / 保存」五处，筛选在下一节补上；`CustomerInput` 现在长成 `Pick<可见字段> & Partial<Pick<门槛字段>>`，手写调用方少传门槛字段不报错，但服务端按「不改」处理，真要把额度清零得有权限的账号显式传数字；隐藏字段不参与唯一键判重（假后端的 `uniqueFields` 都在可见文本上）。
+
+### 区间筛选：一个字段两个框，读权限连框一起管
+
+「授信额度 ≥ 100 万」「今年签的客户」这类问题，靠「等于某一档」的枚举和关键字都答不了，得能填**起止**。而「能写不能读」的账号一旦有这么一对框，又成了新的漏点：框在屏幕上，等于告诉人家这个字段存在、甚至能靠筛选条数反推数值。两件事一起做：
+
+- spec 上一句 `filterRange: true`（只许 `number` / `date`，枚举已经有多选那条路，写成别的当场报错）。`creditLimit`、`signedAt` 各加一句，其它业务不动。
+- 状态不做成对象，还是两个字符串键 `${key}From` / `${key}To`（空串＝不限），URL 同名。读回来的 `read<Entity>Range(raw, 'number' | 'date')` 只放行「有限数字」和 `YYYY-MM-DD`：`1e3` 归一成 `1000`，`abc`、`2026-1-1` 一律当没填——手改链接不该让整张表空掉。
+- `match<Entity>` 是**闭区间**（填 `2000000 / 2000000` 能命中 `2000000`），只给一头就单边比；两头写反了自动对调，不让人因为顺序填反而查不到东西。
+- 视图名跟着念得出来：两头都有是「授信额度（元） 1000000–2500000」，只有一头是「≥ / ≤」。
+- store 只加一个 `set<Field>Range(from, to)`：清区间时一次改两端、只发一次请求，走的还是 `reloadSoon`——区间本身就是边打字边筛，不必每敲一位都往返。
+- 页面 `onFilter` 收到 `xxxFrom` / `xxxTo` 时用当前快照补上另一端，不会把已经填好的那半冲掉。
+- 读权限这一侧：筛选区按 `invisible<Entity>Fields` 整块**不渲染**（Vue `computed` + `withoutHiddenRanges`，React 普通常量 + `.filter`），不是把框置灰；权限一变（挂载、点「刷新权限」）就把该字段的起止清空并 `restore`，链接里的 `creditLimitFrom` 随之消失。假后端同步补一层：`filterByRanges(config, rows, params, hidden)` 对读不到的字段整条跳过，手拼链接也筛不出条数差。
+- ui-kit 契约多一个 `QueryRangeField`（`fromKey` / `toKey` / `inputType` / `placeholder`），两端 `QueryBar` 各一段渲染：数字是 `Input`，**日期是 `DatePicker`**——`tdesign-*` 的 `Input` 不收 `type="date"`，硬塞进去 React 那端 `typecheck` 就报 `"date" | "number"` 不在枚举里。回传仍走原来的 `change(key, value)`，键是 `fromKey` / `toKey`。
+- 单测 +5：ui-kit 两端各 2 条（区间渲染起止两个框、改动按 fromKey / toKey 回传；日期区间换成两个日期选择器），生成物 +3 条（闭区间两端都算且写反自动对调、链接里脏值当没填、视图名三种念法）。
+
+实测（假后端，两端 dev 都在跑）：`admin` 打开 `/customers?creditLimitFrom=1000000&creditLimitTo=2500000` → 匹配结果 1（`C-1001`，2000000）；只给起 `1000000` → 2（`C-1001` 与 `C-1004` 5000000）；写反 `from=2500000&to=1000000` → 同样是 1；脏值 `creditLimitFrom=abc` → 6 条（当没填）；日期区间 `signedAtFrom=2025-01-01&signedAtTo=2025-12-31` → 3 条；日期下界 + 额度上界混着 → 0 条。在 Vue 页面里直接往起框敲 `1000000`（不按回车、不刷新）地址栏即变 `?creditLimitFrom=1000000`、结果变 2 条，再填止 `2500000` 变 1 条；React 5190 同样一遍。换 `clerk`（无 `customers:credit`）打开带三个参数的链接：地址栏只剩 `?signedAtFrom=2024-01-01`，筛选区没有「授信额度（元）」这一块，结果 5 条（`C-1004` 2023-07-18 被日期下界排掉）；React 一致。API 直连对照：`admin` 的 `GET /api/customers?creditLimitFrom=1000000&creditLimitTo=2500000` → `total 1`、写反 → `1`、`abc` → `6`；`clerk` 三个请求都是 `6`（服务端整条忽略）。`typecheck` / `lint` / `format:check` / `build:all` 全绿，`npm test` 570 用例（28 个 test 文件）。
+
+边界：一个字段只有一对端点，不做「区间 + 枚举」共存（同一个字段只能挑一种筛选形状）；日期按 ISO 字符串字典序比，跨时区的「今天」不在这一层；区间不进「按列设置」的显隐——它是筛选条件，不是列；视图能存区间（链接即视图），但视图名里只写数字，不带单位；假后端的区间过滤是「先按区间、再按枚举」串起来的一次 `filter`，条数统计与列表同一口径，不影响导出的列协议。
 
 ### 保存先上屏，撞上别人的改动再回滚
 
@@ -1216,19 +1234,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1323 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3621 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3701 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3087 | props 契约单一来源，渲染各写一份 |
-| 单测（28 个 test 文件，563 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7178 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 901  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3249 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3280 | 同上                             |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3201 | props 契约单一来源，渲染各写一份 |
+| 单测（28 个 test 文件，570 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7311 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                    | 914  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3305 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3326 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6934 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9167 行 + 7178 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7036 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9374 行 + 7311 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 132 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 131 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 136 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 134 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。）
 
@@ -1256,9 +1274,9 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n、e2e，以及读权限还没参与「筛选」校验（表单与保存已补，见「看不见的字段」）；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序只能上移/下移（不能拖拽或置顶），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
+- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n、e2e；字段级读权限已经从「列 / 排序 / 导出 / 表单 / 保存 / 筛选」一路贯通（见「看不见的字段」与「区间筛选」两节）；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序只能上移/下移（不能拖拽或置顶），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
-- **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。还差的：页面追加的派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地；表头协议拿逗号分列，列名里不能有逗号；几十万行仍是同步请求，要异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧还没接（若把门槛字段写进 `filters`，那条链路没有同样的门）。
+- **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。还差的：页面追加的派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地；表头协议拿逗号分列，列名里不能有逗号；几十万行仍是同步请求，要异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧也接上了——门槛字段的区间块整块不渲染、链接参数会被清掉、假后端也整条忽略（见「区间筛选」一节）。
 - 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期；跨标签页已有锁（见「多标签页续期锁」），但锁是 localStorage 的 best-effort、`sync()` 也只在续期那一刻触发；refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
 - 日期面板的视觉复核还差一次真实浏览器：验收用的内置浏览器把动画时间线冻在 0，TDesign 弹层的进场动画停在第一帧（`opacity: 0`），面板看得见节点但点不动；本轮是 `getAnimations().forEach((a) => a.finish())` 之后才点中日期格，真实浏览器不会有这一步。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。

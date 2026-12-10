@@ -260,6 +260,12 @@ const collections = {
     filters: ['level', 'status'],
     // 多选筛选：这个字段的查询串是逗号串（status=active,pending），命中其中任一即算
     multiFilters: ['status'],
+    // 区间筛选：查询串里出现 <key>From / <key>To 就按闭区间筛，坏参数当没填。
+    // 带 permission 的那条同时受读权限约束——看不见的字段，自己拼链接也筛不了
+    ranges: [
+      { key: 'creditLimit', type: 'number', permission: 'customers:credit' },
+      { key: 'signedAt', type: 'date' },
+    ],
     searchKeys: ['name', 'owner', 'note'],
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
     fieldReadPermissions: { creditLimit: 'customers:credit' },
@@ -394,6 +400,39 @@ const filterRows = (config, rows, params) => {
       Array.isArray(value) ? value.includes(row[key]) : row[key] === value,
     );
   });
+};
+
+/**
+ * 区间筛选：`<key>From` / `<key>To` 两头都空就是不筛，只给一头就是单边比较，闭区间。
+ * 数字转成 Number、日期按 `YYYY-MM-DD` 字符串比大小（ISO 串的字典序就是时间序）；
+ * 解析不出来的那一头当没填，两头反了就换过来——与前端 match<Entity> 同一套口径。
+ * `hidden` 是当前账号读不到的字段：那几行字段前端连列都没有，区间参数也不该生效。
+ */
+const filterByRanges = (config, rows, params, hidden = []) => {
+  const ranges = (config.ranges ?? []).filter((range) => !hidden.includes(range.key));
+  if (ranges.length === 0) return rows;
+  const readEnd = (raw, type) => {
+    const text = String(raw ?? '').trim();
+    if (text === '') return null;
+    if (type === 'number') {
+      const num = Number(text);
+      return Number.isFinite(num) ? num : null;
+    }
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+  };
+  return rows.filter((row) =>
+    ranges.every((range) => {
+      let from = readEnd(params.get(`${range.key}From`), range.type);
+      let to = readEnd(params.get(`${range.key}To`), range.type);
+      if (from === null && to === null) return true;
+      if (from !== null && to !== null && from > to) [from, to] = [to, from];
+      const value =
+        range.type === 'number' ? Number(row[range.key] ?? 0) : String(row[range.key] ?? '');
+      if (from !== null && value < from) return false;
+      if (to !== null && value > to) return false;
+      return true;
+    }),
+  );
 };
 
 /**
@@ -586,12 +625,14 @@ const server = createServer(async (req, res) => {
   }
 
   // 字段级读权限：没权限的字段不出现在回包里——前端就算想做也拿不到值
+  // 这一份名单三处共用：出参剥字段、排序不认、区间筛选不认
+  const hiddenReadFields = Object.keys(config.fieldReadPermissions ?? {}).filter(
+    (key) => !user.permissions.includes(config.fieldReadPermissions[key]),
+  );
   const hideUnreadable = (row) => {
-    const gates = config.fieldReadPermissions ?? {};
-    const hidden = Object.keys(gates).filter((key) => !user.permissions.includes(gates[key]));
-    if (hidden.length === 0) return row;
+    if (hiddenReadFields.length === 0) return row;
     const copy = { ...row };
-    for (const key of hidden) delete copy[key];
+    for (const key of hiddenReadFields) delete copy[key];
     return copy;
   };
 
@@ -617,9 +658,7 @@ const server = createServer(async (req, res) => {
   // 读权限字段不参与排序：前端会先把这种排序从状态里摘掉，这里再兜一层——
   // 就算有人自己拼链接，排序的次序本身也不该由看不见的字段决定
   const sortableParams = () => {
-    const hidden = Object.keys(config.fieldReadPermissions ?? {}).filter(
-      (key) => !user.permissions.includes(config.fieldReadPermissions[key]),
-    );
+    const hidden = hiddenReadFields;
     if (hidden.length === 0) return url.searchParams;
     const copy = new URLSearchParams(url.searchParams);
     const kept = (copy.get('sorts') ?? '')
@@ -635,7 +674,12 @@ const server = createServer(async (req, res) => {
   // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
   // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
   if (req.method === 'GET' && id === 'export') {
-    const filtered = filterRows(config, store.rows, url.searchParams);
+    const filtered = filterByRanges(
+      config,
+      filterRows(config, store.rows, url.searchParams),
+      url.searchParams,
+      hiddenReadFields,
+    );
     const sorted = sortRows(filtered, sortableParams());
     const columns = parseCsvColumns(url.searchParams.get('columns'));
     if (columns.length === 0) {
@@ -683,7 +727,12 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'GET' && !id) {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
-    const filtered = filterRows(config, store.rows, url.searchParams);
+    const filtered = filterByRanges(
+      config,
+      filterRows(config, store.rows, url.searchParams),
+      url.searchParams,
+      hiddenReadFields,
+    );
     // 排序在分页之前：客户端翻到第 2 页看到的仍是全局升序，而不是「每页内部排一下」
     const sorted = sortRows(filtered, sortableParams());
     const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || sorted.length || 10);

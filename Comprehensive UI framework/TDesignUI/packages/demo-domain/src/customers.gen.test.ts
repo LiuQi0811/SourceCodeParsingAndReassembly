@@ -1181,4 +1181,47 @@ describe('客户中心领域：URL 状态', () => {
       }),
     ).toBe('合作中、待签约');
   });
+
+  it('区间筛选：闭区间两端都算，写反了自动对调（不让人因为写反而查不到东西）', () => {
+    const base = DEFAULT_CUSTOMER_FILTER;
+    const value = first.creditLimit;
+    expect(
+      matchCustomer(first, {
+        ...base,
+        creditLimitFrom: String(value),
+        creditLimitTo: String(value),
+      }),
+    ).toBe(true);
+    expect(
+      matchCustomer(first, {
+        ...base,
+        creditLimitFrom: String(value + 1),
+        creditLimitTo: String(value - 1),
+      }),
+    ).toBe(true);
+    expect(matchCustomer(first, { ...base, creditLimitFrom: String(value + 1) })).toBe(false);
+    expect(matchCustomer(first, { ...base, creditLimitTo: String(value - 1) })).toBe(false);
+  });
+
+  it('区间链接：数字只认有限数，日期只认 YYYY-MM-DD，其余当没填', () => {
+    const state = readCustomerUrlState({
+      creditLimitFrom: ' 1e3 ',
+      creditLimitTo: 'abc',
+      signedAtFrom: '2026-1-1',
+      signedAtTo: '2026-12-31',
+    });
+    expect(state.creditLimitFrom).toBe('1000');
+    expect(state.creditLimitTo).toBe('');
+    expect(state.signedAtFrom).toBe('');
+    expect(state.signedAtTo).toBe('2026-12-31');
+  });
+
+  it('区间视图名：两头都有写起–止，只有一头写 ≥ / ≤', () => {
+    const base = DEFAULT_CUSTOMER_FILTER;
+    expect(describeCustomerFilter({ ...base, creditLimitFrom: 'a', creditLimitTo: 'b' })).toBe(
+      '授信额度（元） a–b',
+    );
+    expect(describeCustomerFilter({ ...base, creditLimitFrom: 'a' })).toBe('授信额度（元） ≥ a');
+    expect(describeCustomerFilter({ ...base, creditLimitTo: 'b' })).toBe('授信额度（元） ≤ b');
+  });
 });

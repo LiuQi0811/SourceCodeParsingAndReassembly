@@ -138,12 +138,24 @@ export interface CustomerFilter {
   keyword: string;
   level: CustomerLevelFilter;
   status: CustomerStatusFilter;
+  /** 授信额度（元）的下限，空串不限 */
+  creditLimitFrom: string;
+  /** 授信额度（元）的上限，空串不限 */
+  creditLimitTo: string;
+  /** 签约日期的下限，空串不限 */
+  signedAtFrom: string;
+  /** 签约日期的上限，空串不限 */
+  signedAtTo: string;
 }
 
 export const DEFAULT_CUSTOMER_FILTER: CustomerFilter = {
   keyword: '',
   level: CUSTOMER_ALL,
   status: [],
+  creditLimitFrom: '',
+  creditLimitTo: '',
+  signedAtFrom: '',
+  signedAtTo: '',
 };
 
 /** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
@@ -259,6 +271,17 @@ function parseCustomerStatusFilter(raw: string): CustomerStatusFilter {
   return [...new Set(kept)] as readonly CustomerStatus[];
 }
 
+/**
+ * 区间的一端读回：数字只留有限数（`1e3` 这类也认），日期只留 `YYYY-MM-DD`，
+ * 其余一律当没填——手改链接塞进来的脏值不该让整张表空掉。
+ */
+function readCustomerRange(raw: string, kind: 'number' | 'date'): string {
+  const text = raw.trim();
+  if (text === '') return '';
+  if (kind === 'number') return Number.isFinite(Number(text)) ? String(Number(text)) : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+}
+
 /** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */
 export function readCustomerUrlState(query: Record<string, unknown>): CustomerUrlState {
   const page = Number(urlText(query.page));
@@ -268,6 +291,10 @@ export function readCustomerUrlState(query: Record<string, unknown>): CustomerUr
       ? (urlText(query.level) as CustomerLevelFilter)
       : CUSTOMER_ALL,
     status: parseCustomerStatusFilter(urlText(query.status)),
+    creditLimitFrom: readCustomerRange(urlText(query.creditLimitFrom), 'number'),
+    creditLimitTo: readCustomerRange(urlText(query.creditLimitTo), 'number'),
+    signedAtFrom: readCustomerRange(urlText(query.signedAtFrom), 'date'),
+    signedAtTo: readCustomerRange(urlText(query.signedAtTo), 'date'),
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: normalizeCustomerPageSize(Number(urlText(query.pageSize))),
     sorts: parseCustomerSorts(urlText(query.sort), urlText(query.order)),
@@ -280,6 +307,10 @@ export function toCustomerUrlQuery(state: CustomerUrlState): Record<string, stri
   if (state.keyword) query.keyword = state.keyword;
   if (state.level !== CUSTOMER_ALL) query.level = state.level;
   if (state.status.length > 0) query.status = state.status.join(',');
+  if (state.creditLimitFrom) query.creditLimitFrom = state.creditLimitFrom;
+  if (state.creditLimitTo) query.creditLimitTo = state.creditLimitTo;
+  if (state.signedAtFrom) query.signedAtFrom = state.signedAtFrom;
+  if (state.signedAtTo) query.signedAtTo = state.signedAtTo;
   if (state.sorts.length > 0) query.sort = toCustomerSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
   if (state.pageSize && state.pageSize !== CUSTOMER_PAGE_SIZE) {
@@ -379,6 +410,14 @@ export function describeCustomerFilter(filter: CustomerFilter): string {
   if (filter.status.length > 0) {
     parts.push(filter.status.map((value) => customerStatusLabel(value)).join('、'));
   }
+  if (filter.creditLimitFrom && filter.creditLimitTo)
+    parts.push(`授信额度（元） ${filter.creditLimitFrom}–${filter.creditLimitTo}`);
+  else if (filter.creditLimitFrom) parts.push(`授信额度（元） ≥ ${filter.creditLimitFrom}`);
+  else if (filter.creditLimitTo) parts.push(`授信额度（元） ≤ ${filter.creditLimitTo}`);
+  if (filter.signedAtFrom && filter.signedAtTo)
+    parts.push(`签约日期 ${filter.signedAtFrom}–${filter.signedAtTo}`);
+  else if (filter.signedAtFrom) parts.push(`签约日期 ≥ ${filter.signedAtFrom}`);
+  else if (filter.signedAtTo) parts.push(`签约日期 ≤ ${filter.signedAtTo}`);
   return parts.length > 0 ? parts.join(' · ') : '全部客户';
 }
 
@@ -414,7 +453,23 @@ export function matchCustomer(item: CustomerItem, filter: CustomerFilter): boole
   const hitLevel = filter.level === CUSTOMER_ALL || item.level === filter.level;
   const hitStatus =
     filter.status.length === 0 || (filter.status as readonly string[]).includes(item.status);
-  return hitKeyword && hitLevel && hitStatus;
+  let creditLimitFrom = filter.creditLimitFrom === '' ? null : Number(filter.creditLimitFrom);
+  let creditLimitTo = filter.creditLimitTo === '' ? null : Number(filter.creditLimitTo);
+  if (creditLimitFrom !== null && creditLimitTo !== null && creditLimitFrom > creditLimitTo) {
+    [creditLimitFrom, creditLimitTo] = [creditLimitTo, creditLimitFrom];
+  }
+  const hitCreditLimit =
+    (creditLimitFrom === null || item.creditLimit >= creditLimitFrom) &&
+    (creditLimitTo === null || item.creditLimit <= creditLimitTo);
+  let signedAtFrom = filter.signedAtFrom === '' ? null : filter.signedAtFrom;
+  let signedAtTo = filter.signedAtTo === '' ? null : filter.signedAtTo;
+  if (signedAtFrom !== null && signedAtTo !== null && signedAtFrom > signedAtTo) {
+    [signedAtFrom, signedAtTo] = [signedAtTo, signedAtFrom];
+  }
+  const hitSignedAt =
+    (signedAtFrom === null || item.signedAt >= signedAtFrom) &&
+    (signedAtTo === null || item.signedAt <= signedAtTo);
+  return hitKeyword && hitLevel && hitStatus && hitCreditLimit && hitSignedAt;
 }
 
 export function filterCustomers(
@@ -529,6 +584,10 @@ export interface CustomerListStore {
   setKeyword: (keyword: string) => void;
   setLevel: (value: CustomerLevelFilter) => void;
   setStatus: (value: string) => void;
+  /** 授信额度（元）区间：两端一起给，空串等于不限；只改一端时调用方把另一端原样带上 */
+  setCreditLimitRange: (from: string, to: string) => void;
+  /** 签约日期区间：两端一起给，空串等于不限；只改一端时调用方把另一端原样带上 */
+  setSignedAtRange: (from: string, to: string) => void;
   setPage: (page: number) => void;
   /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */
   setPageSize: (pageSize: number) => void;
@@ -906,6 +965,18 @@ export function createCustomerListStore(
       emit();
       reloadNow();
     },
+    setCreditLimitRange: (from, to) => {
+      filter = { ...filter, creditLimitFrom: from.trim(), creditLimitTo: to.trim() };
+      resetPage();
+      emit();
+      reloadSoon();
+    },
+    setSignedAtRange: (from, to) => {
+      filter = { ...filter, signedAtFrom: from.trim(), signedAtTo: to.trim() };
+      resetPage();
+      emit();
+      reloadSoon();
+    },
     setPage: (next) => {
       page = next;
       emit();
@@ -952,6 +1023,10 @@ export function createCustomerListStore(
         keyword: state.keyword,
         level: state.level,
         status: state.status,
+        creditLimitFrom: state.creditLimitFrom,
+        creditLimitTo: state.creditLimitTo,
+        signedAtFrom: state.signedAtFrom,
+        signedAtTo: state.signedAtTo,
       };
       page = Math.max(1, state.page);
       if (state.pageSize) size = normalizeCustomerPageSize(state.pageSize);

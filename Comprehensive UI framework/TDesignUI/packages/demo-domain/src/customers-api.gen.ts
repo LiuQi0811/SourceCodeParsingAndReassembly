@@ -68,6 +68,12 @@ function toCustomerQuery(query: CustomerQuery): QueryParams {
   };
   if (query.level !== CUSTOMER_ALL) params.level = query.level;
   if (query.status.length > 0) params.status = query.status.join(',');
+  // 区间：空串等于不限，只把有值的那一头发出去（后端按 <key>From / <key>To 认）
+  if (query.creditLimitFrom) params.creditLimitFrom = query.creditLimitFrom;
+  if (query.creditLimitTo) params.creditLimitTo = query.creditLimitTo;
+  // 区间：空串等于不限，只把有值的那一头发出去（后端按 <key>From / <key>To 认）
+  if (query.signedAtFrom) params.signedAtFrom = query.signedAtFrom;
+  if (query.signedAtTo) params.signedAtTo = query.signedAtTo;
   // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
   // 多列排序用一个参数：sorts=hours:desc,title:asc（与 URL 同一套写法）
   if (query.sorts) params.sorts = query.sorts;

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, Input } from 'tdesign-react';
+import { Button, DatePicker, Input } from 'tdesign-react';
 import type { QueryBarHandlers, QueryBarProps } from '../contract';
 import { TagPicker } from './TagPicker';
 
@@ -23,6 +23,50 @@ export function QueryBar({
             clearable
             onChange={(value) => onChange(field.key, String(value))}
           />
+        ) : field.type === 'range' ? (
+          <div key={field.key} className="tds-query-range">
+            <span className="tds-filter-label">{field.label}</span>
+            {/* 日期也走 Input 的话两端都不认（TDesign 的 Input 不收 date），跟表单一个处理：起止各一个 DatePicker */}
+            {field.inputType === 'date' ? (
+              <>
+                <DatePicker
+                  value={field.from}
+                  placeholder={field.placeholder?.from ?? '起'}
+                  clearable
+                  onChange={(value) =>
+                    onChange(field.fromKey, value && !Array.isArray(value) ? String(value) : '')
+                  }
+                />
+                <span className="tds-query-range-sep">–</span>
+                <DatePicker
+                  value={field.to}
+                  placeholder={field.placeholder?.to ?? '止'}
+                  clearable
+                  onChange={(value) =>
+                    onChange(field.toKey, value && !Array.isArray(value) ? String(value) : '')
+                  }
+                />
+              </>
+            ) : (
+              <>
+                <Input
+                  value={field.from}
+                  type="number"
+                  placeholder={field.placeholder?.from}
+                  clearable
+                  onChange={(value) => onChange(field.fromKey, String(value))}
+                />
+                <span className="tds-query-range-sep">–</span>
+                <Input
+                  value={field.to}
+                  type="number"
+                  placeholder={field.placeholder?.to}
+                  clearable
+                  onChange={(value) => onChange(field.toKey, String(value))}
+                />
+              </>
+            )}
+          </div>
         ) : (
           <TagPicker
             key={field.key}

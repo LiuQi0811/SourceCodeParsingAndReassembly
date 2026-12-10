@@ -308,6 +308,55 @@ describe('QueryBar', () => {
     await wrapper.find('.tds-query-actions button').trigger('click');
     expect(wrapper.emitted('reset')).toHaveLength(1);
   });
+
+  it('区间字段渲染起止两个输入，改动按 fromKey / toKey 回传', async () => {
+    const rangeFields: QueryField[] = [
+      ...fields,
+      {
+        key: 'amountFrom',
+        type: 'range',
+        label: '金额',
+        fromKey: 'amountFrom',
+        toKey: 'amountTo',
+        from: '100',
+        to: '',
+        inputType: 'number',
+        placeholder: { from: '起', to: '止' },
+      },
+    ];
+    const wrapper = mount(QueryBar, { props: { fields: rangeFields } });
+    const range = wrapper.find('.tds-query-range');
+    expect(range.exists()).toBe(true);
+    expect(range.find('.tds-filter-label').text()).toBe('金额');
+    const inputs = range.findAll('input');
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]!.element.value).toBe('100');
+    expect(inputs[0]!.attributes('placeholder')).toBe('起');
+
+    await inputs[1]!.setValue('500');
+    await inputs[1]!.trigger('change');
+    expect(wrapper.emitted('change')?.at(-1)).toEqual(['amountTo', '500']);
+  });
+
+  it('日期区间换成两个日期选择器（TDesign 的 Input 不收 date）', () => {
+    const fieldsWithDate: QueryField[] = [
+      {
+        key: 'dayFrom',
+        type: 'range',
+        label: '日期',
+        fromKey: 'dayFrom',
+        toKey: 'dayTo',
+        from: '2026-01-01',
+        to: '',
+        inputType: 'date',
+        placeholder: { from: '起', to: '止' },
+      },
+    ];
+    const wrapper = mount(QueryBar, { props: { fields: fieldsWithDate } });
+    const range = wrapper.find('.tds-query-range');
+    expect(range.findAll('.t-date-picker')).toHaveLength(2);
+    expect(range.findAll('input[type="number"]')).toHaveLength(0);
+  });
 });
 
 describe('ListPage', () => {

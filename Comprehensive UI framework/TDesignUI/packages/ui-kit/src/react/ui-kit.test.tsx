@@ -324,6 +324,56 @@ describe('QueryBar', () => {
     fireEvent.click(screen.getByText('重置条件'));
     expect(resets).toBe(1);
   });
+
+  it('区间字段渲染起止两个输入，改动按 fromKey / toKey 回传', () => {
+    const rangeFields: QueryField[] = [
+      ...fields,
+      {
+        key: 'amountFrom',
+        type: 'range',
+        label: '金额',
+        fromKey: 'amountFrom',
+        toKey: 'amountTo',
+        from: '100',
+        to: '',
+        inputType: 'number',
+        placeholder: { from: '起', to: '止' },
+      },
+    ];
+    const calls: string[][] = [];
+    const { container } = render(
+      <QueryBar fields={rangeFields} onChange={(key, value) => calls.push([key, value])} />,
+    );
+    const range = container.querySelector('.tds-query-range') as HTMLElement;
+    expect(range.querySelector('.tds-filter-label')?.textContent).toBe('金额');
+    const inputs = Array.from(range.querySelectorAll('input')) as HTMLInputElement[];
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]!.value).toBe('100');
+    expect(inputs[0]!.placeholder).toBe('起');
+
+    fireEvent.change(inputs[1]!, { target: { value: '500' } });
+    expect(calls).toEqual([['amountTo', '500']]);
+  });
+
+  it('日期区间换成两个日期选择器（TDesign 的 Input 不收 date）', () => {
+    const fieldsWithDate: QueryField[] = [
+      {
+        key: 'dayFrom',
+        type: 'range',
+        label: '日期',
+        fromKey: 'dayFrom',
+        toKey: 'dayTo',
+        from: '2026-01-01',
+        to: '',
+        inputType: 'date',
+        placeholder: { from: '起', to: '止' },
+      },
+    ];
+    const { container } = render(<QueryBar fields={fieldsWithDate} onChange={() => {}} />);
+    const range = container.querySelector('.tds-query-range') as HTMLElement;
+    expect(range.querySelectorAll('.t-date-picker')).toHaveLength(2);
+    expect(range.querySelectorAll('input[type="number"]')).toHaveLength(0);
+  });
 });
 
 describe('ListPage', () => {
