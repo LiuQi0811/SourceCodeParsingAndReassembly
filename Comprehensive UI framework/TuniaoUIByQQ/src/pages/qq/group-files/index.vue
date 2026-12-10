@@ -13,6 +13,7 @@
 	} from '@/qq/store'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import type { QQGroupFile } from '@/qq/types'
+	import { canRenderFile } from '@/qq/file-open'
 
 	const convId = ref('')
 	const keyword = ref('')
@@ -199,17 +200,23 @@
 		const f = fileAction.value
 		if (!f) return []
 		const real = !!f.url
+		// 浏览器只渲染 PDF / 图片 / 文本；表格、文档、压缩包点开只会跳一个空标签
+		const renderable = real && canRenderFile(f.kind)
 		return [
 			{
 				key: 'preview',
-				label: '预览',
-				sub: real
-					? f.kind === 'PDF'
-						? '在新标签打开真实 PDF'
-						: f.kind === 'JPG'
-							? '在新标签打开真实图片'
-							: '在新标签打开真实文件'
-					: '演示条目，没有真实文件',
+				label: real && !renderable ? '预览（不支持）' : '预览',
+				sub: !real
+					? '演示条目，没有真实文件'
+					: renderable
+						? f.kind === 'PDF'
+							? '在新标签打开真实 PDF'
+							: f.kind === 'JPG'
+								? '在新标签打开真实图片'
+								: '在新标签打开真实文件'
+						: `浏览器不渲染 ${f.kind}，请用下面的「下载到本地」`,
+				// 没有原件、或浏览器打不开的，都别让人点了没反应
+				disabled: !real || !renderable,
 			},
 			{
 				key: 'send',
@@ -366,7 +373,9 @@
 						>
 						<text v-if="ownerLeft(file)" class="file-row__left">已退群</text>
 						<text v-if="file.sharedAt" class="file-row__shared">已发群聊</text>
-						<text v-if="file.url" class="file-row__real">可预览</text>
+						<text v-if="file.url" class="file-row__real" :class="{ 'file-row__real--download': !canRenderFile(file.kind) }">
+							{{ canRenderFile(file.kind) ? '可预览' : '可下载' }}
+						</text>
 					</text>
 				</view>
 				<tn-icon name="more-horizontal" size="16px" color="#C9CDD4" />
@@ -483,7 +492,7 @@
 			@close="memberCard = null"
 		/>
 
-		<text class="files-footer">标注「可预览」的文件带真实文件，预览与下载都是真的 · 其余条目为本地演示数据</text>
+		<text class="files-footer">「可预览」能直接打开，「可下载」需下载后打开 · 无标为演示数据</text>
 	</view>
 </template>
 
@@ -665,6 +674,12 @@
 		line-height: 14px;
 		color: #32c48d;
 		background-color: rgba(50, 196, 141, 0.12);
+	}
+
+	/* 只能下载、浏览器打不开的（zip / docx / xlsx）：换成蓝色，和「可预览」区分 */
+	.file-row__real--download {
+		color: #5e97d8;
+		background-color: rgba(71, 118, 230, 0.12);
 	}
 
 	.files-empty {
