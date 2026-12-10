@@ -452,6 +452,102 @@ var __HPP_LIB__ = (function () {
     return out;
   }
 
+  // ---------------- 极简 URL ----------------
+  // QuickJS 里没有 URL 全局对象，而网页类源大量用 new URL(href) 取 pathname。
+  // 只实现插件真正会碰到的字段，不追求 WHATWG 全量规范。
+
+  function PolyURL(input, base) {
+    var raw = String(input == null ? '' : input).trim();
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) {
+      if (!base) throw new Error('Invalid URL');
+      raw = resolveUrl(String(base), raw);
+    }
+    var m = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/);
+    if (!m) throw new Error('Invalid URL');
+    this.protocol = m[1].toLowerCase();
+    var authority = m[2] || '';
+    var authMatch = authority.match(/^(?:[^@]*@)?([^:]*)(?::(\d+))?$/);
+    this.hostname = authMatch ? authMatch[1].toLowerCase() : '';
+    this.port = authMatch && authMatch[2] ? authMatch[2] : '';
+    this.host = this.port ? this.hostname + ':' + this.port : this.hostname;
+    this.pathname = m[3] || '/';
+    this.search = m[4] || '';
+    this.hash = m[5] || '';
+    this.origin = this.host ? this.protocol + '//' + this.host : 'null';
+    this.href = this.protocol + (this.host ? '//' + this.host : '') + this.pathname + this.search + this.hash;
+    var search = this.search;
+    this.searchParams = {
+      get: function (name) {
+        var hit = search.replace(/^\?/, '').split('&').filter(function (pair) { return pair.split('=')[0] === name; })[0];
+        return hit ? decodeURIComponent(hit.split('=').slice(1).join('=') || '') : null;
+      },
+      has: function (name) { return this.get(name) !== null; },
+      toString: function () { return search; }
+    };
+  }
+  PolyURL.prototype.toString = function () { return this.href; };
+
+  function resolveUrl(base, rel) {
+    var result;
+    if (rel.charAt(0) === '/' && rel.charAt(1) === '/') {
+      result = base.replace(/^([a-zA-Z][\w+.-]*:).*$/, '$1') + rel;
+    } else if (rel.charAt(0) === '/') {
+      var origin = base.match(/^([a-zA-Z][\w+.-]*:\/\/[^/?#]+)/);
+      result = (origin ? origin[1] : '') + rel;
+    } else if (rel.slice(0, 2) === './' || rel.slice(0, 3) === '../') {
+      var dir = base.replace(/[?#].*$/, '').replace(/\/[^/]*$/, '/');
+      result = dir + rel;
+    } else {
+      var dir2 = base.replace(/[?#].*$/, '').replace(/\/[^/]*$/, '/');
+      result = dir2 + rel;
+    }
+    // 折叠 . 与 .. 段
+    var m = result.match(/^([a-zA-Z][\w+.-]*:\/\/[^/?#]*)([^?#]*)(.*)$/);
+    if (!m) return result;
+    var segments = m[2].split('/');
+    var stack = [];
+    for (var i = 0; i < segments.length; i++) {
+      var seg = segments[i];
+      if (seg === '.') continue;
+      if (seg === '..') {
+        if (stack.length > 1) stack.pop();
+        continue;
+      }
+      stack.push(seg);
+    }
+    var path = stack.join('/');
+    if (path.charAt(0) !== '/') path = '/' + path;
+    return m[1] + path + m[3];
+  }
+
+  function installGlobals(target) {
+    if (!target) return;
+    if (typeof target.URL === 'undefined') target.URL = PolyURL;
+    if (typeof target.URLSearchParams === 'undefined') {
+      target.URLSearchParams = function (search) {
+        var proxy = new PolyURL('http://x/' + String(search || ''));
+        return proxy.searchParams;
+      };
+    }
+  }
+
+  // ---------------- 路径 ↔ 数字 ID 映射 ----------------
+
+  // v1 只认正整数 ID，而网页类源的媒体 ID 是 /v/12345、整条 URL 之类。
+  // 这里用「确定性哈希 + 小表」：同一路径永远得到同一个数字，跨会话也稳定；
+  // 表存在 host.storage 里，超限丢掉最旧的，最坏情况是详情点开时提示重新刷新。
+  function pathHash(path) {
+    var h = 0x811c9dc5;
+    var text = String(path);
+    for (var i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    // 控制在 2^50 以内，避免超出 v1 的安全整数区间
+    var value = h % 1125899906842624;
+    return value === 0 ? 1 : value;
+  }
+
   return {
     parseHtml: parseHtml,
     digest: digest,
@@ -463,6 +559,9 @@ var __HPP_LIB__ = (function () {
     randomUUID: randomUUID,
     toHex: toHex,
     utf8Bytes: utf8Bytes,
-    utf8String: utf8String
+    utf8String: utf8String,
+    PolyURL: PolyURL,
+    installGlobals: installGlobals,
+    pathHash: pathHash
   };
 })();

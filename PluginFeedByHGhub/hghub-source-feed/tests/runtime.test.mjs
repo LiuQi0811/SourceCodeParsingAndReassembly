@@ -78,3 +78,33 @@ test('html.parse 处理自闭合标签与缺失闭合', () => {
   assert.equal(doc.first('p').text(), '段落');
   assert.equal(doc.first('span').text(), '尾巴');
 });
+
+test('PolyURL 覆盖插件用到的字段', () => {
+  const abs = new lib.PolyURL('https://4kmp.com/v/12345.html?x=1#top');
+  assert.equal(abs.pathname, '/v/12345.html');
+  assert.equal(abs.hostname, '4kmp.com');
+  assert.equal(abs.host, '4kmp.com');
+  assert.equal(abs.origin, 'https://4kmp.com');
+  assert.equal(abs.search, '?x=1');
+  assert.equal(abs.hash, '#top');
+  assert.equal(abs.searchParams.get('x'), '1');
+  assert.equal(abs.toString(), 'https://4kmp.com/v/12345.html?x=1#top');
+
+  const rel = new lib.PolyURL('/voddetail/9', 'https://hdmoli.pro/list/2');
+  assert.equal(rel.pathname, '/voddetail/9');
+  assert.equal(rel.hostname, 'hdmoli.pro');
+
+  const rel2 = new lib.PolyURL('../a/b', 'https://x.com/one/two/three');
+  assert.equal(rel2.pathname, '/one/a/b');
+
+  assert.throws(() => new lib.PolyURL('/no-base'));
+});
+
+test('pathHash 稳定且落在安全整数区间', () => {
+  const a = lib.pathHash('/v/12345.html');
+  assert.equal(a, lib.pathHash('/v/12345.html'));
+  assert.notEqual(a, lib.pathHash('/v/12346.html'));
+  assert.equal(Number.isSafeInteger(a), true);
+  assert.equal(a > 0, true);
+  assert.equal(a < 2 ** 50, true);
+});

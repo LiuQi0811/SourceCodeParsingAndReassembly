@@ -56,6 +56,7 @@
   <section>
     <h2>HGhubX<span class="tag">单源导入</span></h2>
     <p class="hint">HGhubX 的 v1 插件是“一源一包”，没有聚合订阅；下面是已迁移的源，点「导入」会唤起客户端。</p>
+    <p><button id="hx-copy-all" class="btn">复制全部包地址</button></p>
     <ul id="hx-list"></ul>
     <p class="empty" id="hx-empty" hidden>还没有迁移完成的 HGhubX 源。</p>
   </section>
@@ -136,6 +137,25 @@
   if (!DATA.hghubx.sources.length) {
     document.getElementById('hx-list').hidden = true;
     document.getElementById('hx-empty').hidden = false;
+  }
+
+  // 手机上一张张点太累，给一个一次复制全部包地址的入口。
+  const copyAll = document.getElementById('hx-copy-all');
+  const copyAllLabel = `复制全部包地址（${DATA.hghubx.sources.length} 条）`;
+  if (!DATA.hghubx.sources.length) {
+    copyAll.hidden = true;
+  } else {
+    copyAll.textContent = copyAllLabel;
+    copyAll.addEventListener('click', async () => {
+      const text = DATA.hghubx.sources.map(s => s.packageUrl).join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        copyAll.textContent = `已复制 ${DATA.hghubx.sources.length} 条`;
+      } catch {
+        copyAll.textContent = '复制失败，请长按列表';
+      }
+      setTimeout(() => { copyAll.textContent = copyAllLabel; }, 1800);
+    });
   }
 
   if (DATA.unsupported.length) {

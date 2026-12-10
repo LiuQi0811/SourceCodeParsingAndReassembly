@@ -1,6 +1,6 @@
 {
   "version": "0.6.15",
-  "generatedAt": "2026-12-10T08:46:52.469Z",
+  "generatedAt": "2026-12-10T09:27:43.549Z",
   "hghub": {
     "manifestUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghub/manifest.json",
     "count": 40,
@@ -383,7 +383,7 @@
     ]
   },
   "hghubx": {
-    "count": 10,
+    "count": 12,
     "sources": [
       {
         "id": "huangguoai.drama",
@@ -392,6 +392,14 @@
         "mature": true,
         "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/huangguoai.drama-v1.0.0.json",
         "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fhuangguoai.drama-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.4kav",
+        "name": "4k-av",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.4kav-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.4kav-v1.0.0.json"
       },
       {
         "id": "zhenguo.guipian",
@@ -464,6 +472,14 @@
         "mature": false,
         "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.wuguo-v1.0.0.json",
         "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.wuguo-v1.0.0.json"
+      },
+      {
+        "id": "zhenguo.wwgz",
+        "name": "农民影视",
+        "version": "1.0.0",
+        "mature": false,
+        "packageUrl": "https://raw.githubusercontent.com/LiuQi0811/SourceCodeParsingAndReassembly/main/PluginFeedByHGhub/hghub-source-feed/release/hghubx/zhenguo.wwgz-v1.0.0.json",
+        "deepLink": "hghubx://import?url=https%3A%2F%2Fraw.githubusercontent.com%2FLiuQi0811%2FSourceCodeParsingAndReassembly%2Fmain%2FPluginFeedByHGhub%2Fhghub-source-feed%2Frelease%2Fhghubx%2Fzhenguo.wwgz-v1.0.0.json"
       }
     ]
   },

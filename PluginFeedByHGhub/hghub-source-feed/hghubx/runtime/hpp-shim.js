@@ -6,8 +6,11 @@
 (function () {
   'use strict';
 
+  __HPP_LIB__.installGlobals(typeof globalThis !== 'undefined' ? globalThis : null);
+
   var PREFIX = 'hpp:';
   var CURSOR_KEY = PREFIX + 'cursor';
+  var IDMAP_KEY = PREFIX + 'idmap';
 
   function noop() {}
 
@@ -295,10 +298,51 @@
     var ctx = { signal: { aborted: false } };
     var prefix = config.idPrefix || '';
     var inferred = null;
+    var idMapMode = config.idMode === 'map';
+    var idMap = null;
+    var idMapDirty = false;
+
+    function ensureIdMap() {
+      if (!idMapMode) return Promise.resolve(null);
+      if (idMap) return Promise.resolve(idMap);
+      return Promise.resolve(host.storage.get(IDMAP_KEY)).then(function (value) {
+        if (!idMap) {
+          try { idMap = value ? JSON.parse(value) : {}; } catch (error) { idMap = {}; }
+        }
+        return idMap;
+      }, function () {
+        if (!idMap) idMap = {};
+        return idMap;
+      });
+    }
+
+    function flushIdMap() {
+      if (!idMapMode || !idMapDirty || !idMap) return Promise.resolve();
+      idMapDirty = false;
+      var keys = Object.keys(idMap);
+      var limit = 120;
+      if (keys.length > limit) {
+        keys.sort(function (a, b) { return Number(a) - Number(b); });
+        for (var i = 0; i < keys.length - limit; i++) delete idMap[keys[i]];
+      }
+      try {
+        return Promise.resolve(host.storage.set(IDMAP_KEY, JSON.stringify(idMap))).then(noop, noop);
+      } catch (error) {
+        return Promise.resolve();
+      }
+    }
 
     // 有的源 ID 是「站名:123」，有的是「123」，还有的是纯数字内部 ID。
     // 配置里没写前缀时，从「前缀+数字」里把前缀推断出来并记住。
     function encodeId(raw) {
+      if (idMapMode) {
+        var path = str(raw);
+        var hashed = __HPP_LIB__.pathHash(path);
+        if (!idMap) idMap = {};
+        idMap[hashed] = path;
+        idMapDirty = true;
+        return hashed;
+      }
       var value = str(raw);
       if (prefix) {
         if (value.indexOf(prefix) !== 0) return 0;
@@ -321,6 +365,12 @@
     }
 
     async function decodeId(id) {
+      if (idMapMode) {
+        await ensureIdMap();
+        var path = idMap ? idMap[String(toInt(id))] : null;
+        if (!path) throw new Error('这条记录已过期，请回到列表重新进入');
+        return path;
+      }
       var p = prefix || inferred;
       if (!p) {
         try {
@@ -437,6 +487,7 @@
 
       home: async function (input) {
         var args = pageArgs(input, 20);
+        await ensureIdMap();
         var sections;
         try {
           sections = plugin.home && plugin.home.getSections
@@ -456,12 +507,14 @@
             items.push(card);
           }
         }
+        await flushIdMap();
         return { items: items, pagination: { page: 1, pages: 1, size: items.length || args.size, total: items.length } };
       },
 
       category: async function (input) {
         var params = input || {};
         var args = pageArgs(params, 20);
+        await ensureIdMap();
         var channel = str(params.cate) || 'all';
         if (!plugin.catalog || !plugin.catalog.list) return { items: [], pagination: { page: args.page, pages: 0, size: args.size, total: 0 } };
         var cursor = channel === 'all' ? (await cursorOf('all', args.page)) : (await cursorOf(channel, args.page));
@@ -474,7 +527,9 @@
           }, ctx);
         } catch (error) { fail(error); }
         await rememberCursor(channel, args.page, result && result.next);
-        return toPage(result, args.page, args.size);
+        var page1 = toPage(result, args.page, args.size);
+        await flushIdMap();
+        return page1;
       },
 
       search: async function (input) {
@@ -484,6 +539,7 @@
         if (!keyword) {
           return { items: [], pagination: { page: args.page, pages: 0, size: args.size, total: 0 }, keyword: '' };
         }
+        await ensureIdMap();
         var cursor = await cursorOf('search:' + keyword, args.page);
         var result;
         try {
@@ -492,6 +548,7 @@
         await rememberCursor('search:' + keyword, args.page, result && result.next);
         var page = toPage(result, args.page, args.size);
         page.keyword = keyword;
+        await flushIdMap();
         return page;
       },
 
@@ -546,8 +603,22 @@
         var ep = toInt(input && input.ep) || 1;
         if (!id) throw new Error('影片 ID 无效');
         var mediaId = await decodeId(id);
-        var episodeId = mediaId + ':' + ep;
         var play;
+        if (idMapMode) {
+          // 路径类 ID 拼不出选集 ID，只能回查详情。
+          try {
+            var d0 = await plugin.media.getDetail({ id: mediaId }, ctx);
+            var list0 = (d0 && d0.playlists && d0.playlists[0] && d0.playlists[0].episodes) || [];
+            var hit0 = null;
+            for (var k = 0; k < list0.length; k++) {
+              if ((toInt(list0[k].index) || toInt(list0[k].episodeNumber)) === ep) { hit0 = list0[k]; break; }
+            }
+            if (!hit0 && list0.length) hit0 = list0[0];
+            if (!hit0) throw new Error('没有找到第 ' + ep + ' 集');
+            play = await plugin.media.resolvePlayback({ mediaId: mediaId, episodeId: hit0.id, codecs: [] }, ctx);
+          } catch (error) { fail(error); }
+        } else {
+        var episodeId = mediaId + ':' + ep;
         try {
           play = await plugin.media.resolvePlayback({ mediaId: mediaId, episodeId: episodeId, codecs: [] }, ctx);
         } catch (error) {
@@ -562,6 +633,7 @@
             if (!target) throw error;
             play = await plugin.media.resolvePlayback({ mediaId: mediaId, episodeId: target.id, codecs: [] }, ctx);
           } catch (inner) { fail(inner || error); }
+        }
         }
         var streams = (play && play.streams) || [];
         var pick = streams[0];

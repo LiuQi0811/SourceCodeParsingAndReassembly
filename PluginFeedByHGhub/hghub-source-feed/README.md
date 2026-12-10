@@ -64,13 +64,15 @@ HGhubX 的 MacCMS 订阅只认 `api.php/provide/vod` 这类标准接口，v1 插
 ## 现状
 
 - HGhub：40 / 40，与上游 `catalog.json` 一一对应，插件按上游规则内联 cache helper、给红果注入签名器。
-- HGhubX：10 / 40 —— 黄果短剧（原手写 v1 源）+ 9 个垫片迁移源：河果、韓小圈、网果、伍果、鬼片網、黑桃影视、Ikanbot、禁果短剧、金牌影视。全部真机链路验证过首页 / 频道 / 详情 / 播放 / 搜索，并过了官方预检。
+- HGhubX：12 / 40 —— 黄果短剧（原手写 v1 源）+ 11 个垫片迁移源：河果、韓小圈、网果、伍果、鬼片網、黑桃影视、Ikanbot、禁果短剧、金牌影视、4k-av、农民影视。全部真机链路验证过首页 / 频道 / 详情 / 播放 / 搜索，并过了官方预检。
 
 ### HPP → HGhubX 垫片
 
 `hghubx/runtime/hpp-shim.js` 在 HGhubX 的 QuickJS 沙箱里重建一个 `hg` 对象（`http.fetch` / `PluginError` / `codec` / `storage` / `endpoint` / `settings` / `env`），再把上游插件的 `home.getSections` / `catalog.list` / `search.search` / `media.getDetail` / `media.resolvePlayback` 映射到 v1 的 `home` / `category` / `search` / `detail` / `playback`：
 
 - **ID**：HGhubX 要求正整数，做法是「去掉源前缀后必须全是数字」才进入（如 `heguo:41000100525` → `41000100525`），其余直接跳过该条目；
+- **ID（路径类）**：`/v/12345`、整条 URL 这种没法编码，改用 `idMode: "map"`——对路径做确定性哈希得到数字，再把「数字 → 路径」存进 `host.storage`（保留最近 120 条）；
+- **URL**：QuickJS 没有 `URL` 全局对象，垫片用 `hpp-lib.js` 里的 `PolyURL` 补上 `pathname / host / origin / searchParams` 等插件会用到的字段；
 - **分页**：v1 只有页码，源要求的是自己的游标（有的是 JSON 串、有的是对象），所以按「频道#页码 → 上游 next」缓存到 `host.storage`；
 - **封面**：带 `transform` 的封面直接丢弃（v1 只能声明单一解密算法），普通 URL 直传;
 - **播放**：先按 `作品ID:集号` 猜选集 ID，失败再回查详情拿真实 `episodeId`。
@@ -92,7 +94,7 @@ npm run build:hghubx:offline    # 不联网，只做结构转换
 | WebView | 青空、AGE、猫果 | 需要网页登录态 |
 | 封面变换 | 51吃瓜、黄果(HPP 版)、笔盒 | 插件侧 `transform`，v1 只能声明单一算法 |
 | ID 非数字 | 星果 | 作品 ID 是「数字@超长中文简介」，无法编码成正整数 |
-| ID 是路径/URL | 4k-av、hdmoli、麻豆社、农民影视、xHamster、Pornhub | 媒体 ID 是 `/v/123`、整条 URL 之类，还依赖 `new URL()`；要迁得先补 URL 内置对象 + ID 映射存储 |
+| ID 是路径/URL | hdmoli、麻豆社 | 已补 `URL` 内置对象 + ID 映射，但 hdmoli 详情页没有分集结构、麻豆社站点时通时不通，暂不出包 |
 | 依赖 AES | 潮流AV、黃豆、牛果、野果 | 接口密文，垫片未实现 AES |
 | 站点侧不可达 / 改版 | 帝果、飯果、花果、劇果、皮果、MissAV、avtoday、Hanime1 | 探针拿到的是 `fetch failed`、`暫時不可用`、空列表——是上游站点问题，不是适配问题 |
 

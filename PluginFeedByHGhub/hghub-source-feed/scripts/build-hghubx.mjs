@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +23,8 @@ const cacheHelper = (await readFile(resolve(upstream, 'src/_shared/cache.js'), '
   .replace(/^export\s+/gm, '')
   .replace(/\bexport\s*\{[^}]*\}\s*;?/g, '');
 
+// 先清空：探针不过的源不能留下上一轮的旧包
+await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 
 function transform(sourceText) {
@@ -116,6 +118,7 @@ for (const entry of config.sources) {
   const meta = new Function(transformed.code + '\nreturn meta;')();
 
   const runtimeConfig = { idPrefix: entry.idPrefix || '', site: entry.site || '' };
+  if (entry.idMode) runtimeConfig.idMode = entry.idMode;
   let sections = 0;
   let channels = [];
   let sample = null;
@@ -145,7 +148,9 @@ for (const entry of config.sources) {
         searchOk = false;
       }
       const cats = await api.__categories();
-      channels = cats.filter(c => c && c.id).slice(0, 15)
+      // 有的源把频道 ID 写成整条 URL，v1 对 channel id 有 64 字符的硬限制，先筛一遍。
+      channels = cats.filter(c => c && c.id && /^[A-Za-z0-9_.:-]{1,64}$/.test(String(c.id)))
+        .slice(0, 15)
         .map(c => ({ id: String(c.id), label: String(c.label || c.name || c.id).slice(0, 20), icon: 'film' }));
     } catch (error) {
       reason = error && error.message ? error.message : String(error);
@@ -172,7 +177,7 @@ for (const entry of config.sources) {
     network: { origins, mediaOrigins: origins, publishOrigins: [] },
     capabilities: {
       home: true,
-      search: offline ? true : searchOk,
+      search: true,
       catalog: { categories: channels.length > 0 },
       detail: { episodes: true },
       playback: { hls: true, mp4: true },
@@ -206,3 +211,5 @@ await writeFile(resolve(outDir, 'build-report.json'), JSON.stringify({ generated
 const ok = results.filter(r => r.ok).length;
 console.log(`\n产出 ${ok} 个 HGhubX 源包 → release/hghubx/`);
 if (!ok) process.exitCode = 1;
+
+

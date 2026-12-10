@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T08:46:46.827Z",
+  "generatedAt": "2026-12-10T09:27:42.716Z",
   "offline": false,
   "results": [
     {
@@ -102,7 +102,7 @@
       "ok": true,
       "fileName": "zhenguo.ikanbot-v1.0.0.json",
       "sections": 52,
-      "channels": 11,
+      "channels": 0,
       "playbackOk": true,
       "searchOk": true,
       "sample": "泥面人"
@@ -124,8 +124,13 @@
     },
     {
       "id": "zhenguo.4kav",
-      "ok": false,
-      "reason": "首页没有可用条目"
+      "ok": true,
+      "fileName": "zhenguo.4kav-v1.0.0.json",
+      "sections": 42,
+      "channels": 3,
+      "playbackOk": true,
+      "searchOk": false,
+      "sample": "双子杀手"
     },
     {
       "id": "zhenguo.avtoday",
@@ -140,7 +145,7 @@
     {
       "id": "zhenguo.hdmoli",
       "ok": false,
-      "reason": "首页没有可用条目"
+      "reason": "未解析到分集"
     },
     {
       "id": "zhenguo.hkdoll",
@@ -160,7 +165,7 @@
     {
       "id": "zhenguo.madou",
       "ok": false,
-      "reason": "首页没有可用条目"
+      "reason": "fetch failed"
     },
     {
       "id": "zhenguo.pornhub",
@@ -169,8 +174,13 @@
     },
     {
       "id": "zhenguo.wwgz",
-      "ok": false,
-      "reason": "首页没有可用条目"
+      "ok": true,
+      "fileName": "zhenguo.wwgz-v1.0.0.json",
+      "sections": 30,
+      "channels": 5,
+      "playbackOk": true,
+      "searchOk": true,
+      "sample": "想你了"
     },
     {
       "id": "zhenguo.xhamster",
