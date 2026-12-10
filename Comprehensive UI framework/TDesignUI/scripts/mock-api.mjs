@@ -223,6 +223,17 @@ const collections = {
     // labels 只用于 403 文案，让报错能说出字段的中文名
     fieldPermissions: { note: 'tickets:note' },
     labels: { note: '处理备注', title: '工单标题' },
+    // 导出 CSV 时枚举要出中文：真后端本来就有这张字典，假后端也得有一份才拼得出表
+    valueLabels: {
+      priority: { p0: 'P0 紧急', p1: 'P1 高', p2: 'P2 普通' },
+      status: { open: '待处理', doing: '处理中', done: '已完成' },
+    },
+    // 关联列导的是对方的名字而不是编号（编号落在文件里还得自己 vlookup），
+    // requires 是目标集合的读权限：连客户都看不了的人，也别从文件里拿到客户名单
+    relations: {
+      customerId: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
+      ccCustomerIds: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
+    },
     // 名称唯一由服务端兜底：前端那份名单可能是旧的，两边同时提交时要能给出字段级 422
     uniqueFields: ['title'],
     seed: ticketSeed,
@@ -242,6 +253,10 @@ const collections = {
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
     fieldReadPermissions: { creditLimit: 'customers:credit' },
     labels: { name: '客户名称' },
+    valueLabels: {
+      level: { strategic: '战略客户', major: '重点客户', normal: '普通客户' },
+      status: { active: '合作中', pending: '待签约', paused: '已暂停' },
+    },
     uniqueFields: ['name'],
     seed: customerSeed,
   },
@@ -273,6 +288,44 @@ const json = (res, status, body) => {
   });
   res.end(body === undefined ? '' : JSON.stringify(body));
 };
+
+/** 导出出的是文件，不是 JSON：前端靠 content-type 判断「拿到文本」还是「还是 JSON」 */
+const sendCsv = (res, body) => {
+  res.writeHead(200, {
+    'content-type': 'text/csv; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    'access-control-allow-headers': 'content-type,authorization',
+  });
+  res.end(body);
+};
+
+// CSV 转义与前端 shared/csv.ts 同一套口径：含逗号 / 引号 / 换行的格子包引号，
+// 以 = + - @ 开头的格子补一个单引号——用户填的内容不能变成 Excel 会执行的公式。
+const csvCell = (value) => {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const guarded = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+};
+
+const toCsvText = (rows) =>
+  rows.map((row) => row.map((cell) => csvCell(cell)).join(',')).join('\r\n');
+
+/**
+ * 列定义协议：`key:表头` 逗号分隔，顺序就是文件里的顺序。
+ * 表头可以带中文与括号，但不能再含逗号（前端拼串时用，页面列名里没有逗号）。
+ */
+const parseCsvColumns = (raw) =>
+  String(raw ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+    .map((part) => {
+      const at = part.indexOf(':');
+      return at < 0
+        ? { key: part, label: part }
+        : { key: part.slice(0, at), label: part.slice(at + 1) };
+    });
 
 const readBody = (req) =>
   new Promise((resolve, reject) => {
@@ -568,11 +621,53 @@ const server = createServer(async (req, res) => {
     return copy;
   };
 
-  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行（前端仍用自己的列定义拼 CSV）
+  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
+  // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
   if (req.method === 'GET' && id === 'export') {
     const filtered = filterRows(config, store.rows, url.searchParams);
     const sorted = sortRows(filtered, sortableParams());
-    return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
+    const columns = parseCsvColumns(url.searchParams.get('columns'));
+    if (columns.length === 0) {
+      return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
+    }
+    // 只导勾选的那几条：id 也由服务端筛，页面不用先把全量拉下来
+    const ids = (url.searchParams.get('ids') ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item !== '');
+    const picked = ids.length > 0 ? sorted.filter((row) => ids.includes(String(row.id))) : sorted;
+    // 看不见的列不能借文件溜出去：读权限没给的列，表头与正文里都不出现
+    const gates = config.fieldReadPermissions ?? {};
+    const visible = columns.filter((column) => {
+      if (gates[column.key] && !user.permissions.includes(gates[column.key])) return false;
+      const relation = config.relations?.[column.key];
+      return !relation?.requires || user.permissions.includes(relation.requires);
+    });
+    // 关联列按对方记录的名字出（和界面上的列一致），多选用「、」连起来
+    const relationCell = (column, row) => {
+      const relation = config.relations[column.key];
+      const ids = String(row[column.key] ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item !== '');
+      if (ids.length === 0) return '—';
+      return ids
+        .map((targetId) => {
+          const hit = state[relation.collection].rows.find((item) => String(item.id) === targetId);
+          return hit ? String(hit[relation.labelField] ?? targetId) : targetId;
+        })
+        .join('、');
+    };
+    const header = visible.map((column) => column.label);
+    const body = picked.map((row) =>
+      visible.map((column) => {
+        if (config.relations?.[column.key]) return relationCell(column, row);
+        const labels = config.valueLabels?.[column.key];
+        const raw = row[column.key];
+        return labels && labels[String(raw)] !== undefined ? labels[String(raw)] : raw;
+      }),
+    );
+    return sendCsv(res, toCsvText([header, ...body]));
   }
 
   if (req.method === 'GET' && !id) {

@@ -1387,6 +1387,16 @@ function domainSource(n) {
   lines.push(
     `export type ${entity}ExportSource = (query: ${entity}ExportQuery) => Promise<${entity}Item[]>;`,
   );
+  lines.push(`/** 一列：key 是字段名，label 是屏幕上的中文表头 */`);
+  lines.push(`export type ${entity}CsvColumn = { key: string; label: string };`);
+  lines.push(
+    `/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null */`,
+  );
+  lines.push(`export type ${entity}CsvSource = (`);
+  lines.push(`  query: ${entity}ExportQuery,`);
+  lines.push(`  columns: readonly ${entity}CsvColumn[],`);
+  lines.push(`  ids: readonly string[],`);
+  lines.push(`) => Promise<string | null>;`);
   lines.push(`/** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */`);
   lines.push(
     `export type ${entity}BatchPatch = Partial<Pick<${entity}Input, ${enumFields.map((field) => q(field.key)).join(' | ')}>>;`,
@@ -1497,6 +1507,13 @@ function domainSource(n) {
   lines.push(`   * 否则本地直接筛，或按 100 条分页拉全（兜底上限 ${EXPORT_LIMIT} 条）。`);
   lines.push('   */');
   lines.push(`  exportRows: () => Promise<${entity}Item[]>;`);
+  lines.push('  /**');
+  lines.push('   * 服务端出 CSV：把「列与顺序」一起发给后端，拿回文件正文。');
+  lines.push('   * 没配后端、后端不给文本、或者请求失败都返回 null —— 页面退回自己拼。');
+  lines.push('   */');
+  lines.push(
+    `  exportCsv: (columns: readonly ${entity}CsvColumn[], ids?: readonly string[]) => Promise<string | null>;`,
+  );
   lines.push('}');
 
   lines.push('');
@@ -1578,6 +1595,8 @@ function domainSource(n) {
   lines.push(`  writer?: ${entity}Writer,`);
   lines.push(`  /** 服务端导出：给了就一次请求拿全量，没给就退回分页拉全（受前端上限保护） */`);
   lines.push(`  exportSource?: ${entity}ExportSource,`);
+  lines.push(`  /** 服务端出 CSV：给了就把列与顺序交给后端，拿不回文本时页面自己拼 */`);
+  lines.push(`  csvSource?: ${entity}CsvSource,`);
   lines.push(`): ${entity}ListStore {`);
   lines.push(`  let list: ${entity}Item[] = [...initialItems];`);
   lines.push(`  // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数`);
@@ -2160,6 +2179,15 @@ function domainSource(n) {
   lines.push('      }');
   lines.push(`      return picked.slice(0, ${n.entity.toUpperCase()}_EXPORT_LIMIT);`);
   lines.push('    },');
+  lines.push('    exportCsv: async (columns, ids = []) => {');
+  lines.push('      if (!csvSource) return null;');
+  lines.push('      try {');
+  lines.push('        return await csvSource({ ...filter, ...sortQuery() }, columns, ids);');
+  lines.push('      } catch {');
+  lines.push('        // 后端不给文件（404 / 旧版仍回 JSON / 网络抖动）都不算失败：页面会自己拼');
+  lines.push('        return null;');
+  lines.push('      }');
+  lines.push('    },');
   lines.push('  };');
   lines.push('}');
 
@@ -2406,6 +2434,7 @@ function apiSource(n) {
     `type ${entity}Page`,
     `type ${entity}Query`,
     `type ${entity}ExportQuery`,
+    `type ${entity}CsvColumn`,
   ];
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
@@ -2490,6 +2519,30 @@ export async function export${entity}s(query: ${entity}ExportQuery): Promise<${e
   delete params.pageSize;
   const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/export\`, { query: params });
   return readRows(payload).map(to${entity}Item);
+}
+
+/**
+ * 服务端出 CSV：列与顺序跟着页面走（\`key:中文表头\` 逗号串），筛选与排序照旧。
+ * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON 就返回 null，页面自己拼。
+ */
+export async function export${entity}sCsv(
+  query: ${entity}ExportQuery,
+  columns: readonly ${entity}CsvColumn[],
+  ids: readonly string[] = [],
+): Promise<string | null> {
+  const params: QueryParams = { ...to${entity}Query({ ...query, page: 1, pageSize: 1 }) };
+  delete params.page;
+  delete params.pageSize;
+  if (columns.length > 0) {
+    params.columns = columns.map((column) => \`\${column.key}:\${column.label}\`).join(',');
+  }
+  // 只导勾选的那几条：id 也交给后端筛，页面不用先把全量拉下来
+  if (ids.length > 0) params.ids = ids.join(',');
+  const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/export\`, {
+    query: params,
+    headers: { Accept: 'text/csv' },
+  });
+  return typeof payload === 'string' ? payload : null;
 }
 
 function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {  const raw = (payload as { summary?: unknown } | null)?.summary;
@@ -2605,6 +2658,7 @@ import {
 import {
   create${n.entity},
   export${n.entity}s,
+  export${n.entity}sCsv,
   fetch${n.entity}s,
   patch${n.entity},
   patch${n.entity}s,
@@ -2639,6 +2693,8 @@ export const ${n.storeName} = create${n.entity}ListStore(
   writer,
   // 导出走服务端：不分页、不收前端上限，筛选与排序都由后端算
   hasApiBackend() ? export${n.entity}s : undefined,
+  // CSV 也交给服务端出：列与顺序一起发过去，页面只管下载
+  hasApiBackend() ? export${n.entity}sCsv : undefined,
 );
 `;
 }
@@ -2742,6 +2798,7 @@ import {
   type ${entity}Page,
   type ${entity}Query,
   type ${entity}ExportQuery,
+  type ${entity}CsvColumn,
 } from './${n.fileBase}.gen';
 
 const first = ${n.entity.toUpperCase()}_CATALOG[0];
@@ -3659,6 +3716,66 @@ describe('${n.title}领域：URL 状态', () => {
     expect(queries[0]).not.toHaveProperty('pageSize');
   });
 
+  it('服务端出 CSV：列与顺序、选中 id 一起交给后端，回文本原样返回', async () => {
+    const calls: Array<{
+      query: ${entity}ExportQuery;
+      columns: ${entity}CsvColumn[];
+      ids: string[];
+    }> = [];
+    const store = create${entity}ListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (query, columns, ids) => {
+        calls.push({ query, columns: [...columns], ids: [...ids] });
+        return Promise.resolve('编号,工单标题\\r\\n' + first.id + ',x');
+      },
+    );
+    store.set${cap(enumFields[0].key)}(${q(firstEnum.options[0].value)});
+
+    const text = await store.exportCsv(
+      [
+        { key: 'id', label: '编号' },
+        { key: '${sortSample}', label: '自定义表头' },
+      ],
+      [first.id],
+    );
+
+    expect(text).toBe('编号,工单标题\\r\\n' + first.id + ',x');
+    expect(calls).toHaveLength(1);
+    // 列与顺序原样带过去：页面藏了哪几列、怎么排，文件就跟屏幕一致
+    expect(calls[0]?.columns).toEqual([
+      { key: 'id', label: '编号' },
+      { key: '${sortSample}', label: '自定义表头' },
+    ]);
+    expect(calls[0]?.ids).toEqual([first.id]);
+    expect(calls[0]?.query).toMatchObject({ ${firstEnum.key}: ${q(firstEnum.options[0].value)} });
+  });
+
+  it('服务端出不了文件就回 null：没给 csvSource、后端回 null、请求报错都一样', async () => {
+    expect(await create${entity}ListStore().exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+    const quiet = create${entity}ListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => Promise.resolve(null),
+    );
+    expect(await quiet.exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+    const broken = create${entity}ListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => Promise.reject(new Error('GET /export 失败：HTTP 404')),
+    );
+    expect(await broken.exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+  });
+
   it('视图：读账号上的列表时去问号、按 id 去重，坏条目丢掉', () => {
     const views = parse${entity}Views([
       { id: 'v-1', name: '  第一条  ', search: '?page=2' },
@@ -4000,6 +4117,12 @@ ${fields
   { key: 'updatedAt', label: '更新' },
 ];
 
+// 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
+// 是在页面里按行算出来的，后端既没这个字段也没这段逻辑，一列都不能混进去。
+const SPEC_COLUMN_KEYS = new Set<string>([${['id', ...fields.map((field) => field.key), 'updatedAt']
+    .map((key) => q(key))
+    .join(', ')}]);
+
 // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
 const actions = computed<ListAction<${entity}Item>[]>(() =>
   canWrite.value
@@ -4329,6 +4452,20 @@ const exportHint = ref('');
 
 async function exportCsv() {
   exportHint.value = '';
+  // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
+  const columns = visibleColumns.value.map((column) => ({
+    key: column.key,
+    label: column.label,
+  }));
+  // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
+  const allServerKnown = visibleColumns.value.every((column) => SPEC_COLUMN_KEYS.has(column.key));
+  if (allServerKnown && hasApiBackend()) {
+    const text = await store.exportCsv(columns, [...selectedKeys.value]);
+    if (text) {
+      downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, text);
+      return;
+    }
+  }
   let rows: ${entity}Item[];
   try {
     rows = await store.exportRows();
@@ -4847,6 +4984,16 @@ ${fields
     { key: 'updatedAt', label: '更新' },
   ];
 
+  // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
+  // 是在页面里按行算出来的，后端既没这个字段也没这段逻辑，一列都不能混进去。
+  const SPEC_COLUMN_KEYS = new Set<string>([${[
+    'id',
+    ...fields.map((field) => field.key),
+    'updatedAt',
+  ]
+    .map((key) => q(key))
+    .join(', ')}]);
+
   // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
   const actions: ListAction<${entity}Item>[] = canWrite
     ? [
@@ -5172,6 +5319,17 @@ ${
 
   const exportCsv = async () => {
     setExportHint('');
+    // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
+    const columns = visibleColumns.map((column) => ({ key: column.key, label: column.label }));
+    // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
+    const allServerKnown = visibleColumns.every((column) => SPEC_COLUMN_KEYS.has(column.key));
+    if (allServerKnown && hasApiBackend()) {
+      const text = await store.exportCsv(columns, selectedKeys);
+      if (text) {
+        downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, text);
+        return;
+      }
+    }
     let rows: ${entity}Item[];
     try {
       rows = await store.exportRows();

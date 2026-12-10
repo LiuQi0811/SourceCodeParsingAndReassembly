@@ -224,6 +224,20 @@ export default function CustomersPage({
     { key: 'updatedAt', label: '更新' },
   ];
 
+  // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
+  // 是在页面里按行算出来的，后端既没这个字段也没这段逻辑，一列都不能混进去。
+  const SPEC_COLUMN_KEYS = new Set<string>([
+    'id',
+    'name',
+    'owner',
+    'level',
+    'status',
+    'creditLimit',
+    'signedAt',
+    'note',
+    'updatedAt',
+  ]);
+
   // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
   const actions: ListAction<CustomerItem>[] = canWrite
     ? [
@@ -545,6 +559,17 @@ export default function CustomersPage({
 
   const exportCsv = async () => {
     setExportHint('');
+    // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
+    const columns = visibleColumns.map((column) => ({ key: column.key, label: column.label }));
+    // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
+    const allServerKnown = visibleColumns.every((column) => SPEC_COLUMN_KEYS.has(column.key));
+    if (allServerKnown && hasApiBackend()) {
+      const text = await store.exportCsv(columns, selectedKeys);
+      if (text) {
+        downloadCsv(`customers-${csvStamp()}.csv`, text);
+        return;
+      }
+    }
     let rows: CustomerItem[];
     try {
       rows = await store.exportRows();

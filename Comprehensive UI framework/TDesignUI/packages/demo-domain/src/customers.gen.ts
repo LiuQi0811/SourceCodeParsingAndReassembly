@@ -457,6 +457,14 @@ export type CustomerSource = (query: CustomerQuery) => Promise<CustomerPage>;
 /** 导出查询：和列表同一套筛选与排序，但不带分页 */
 export type CustomerExportQuery = Omit<CustomerQuery, 'page' | 'pageSize'>;
 export type CustomerExportSource = (query: CustomerExportQuery) => Promise<CustomerItem[]>;
+/** 一列：key 是字段名，label 是屏幕上的中文表头 */
+export type CustomerCsvColumn = { key: string; label: string };
+/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null */
+export type CustomerCsvSource = (
+  query: CustomerExportQuery,
+  columns: readonly CustomerCsvColumn[],
+  ids: readonly string[],
+) => Promise<string | null>;
 /** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */
 export type CustomerBatchPatch = Partial<Pick<CustomerInput, 'level' | 'status'>>;
 /** 写一条的选项：force = 人已经看过 409，明确要用自己这版覆盖对方的改动 */
@@ -556,6 +564,14 @@ export interface CustomerListStore {
    * 否则本地直接筛，或按 100 条分页拉全（兜底上限 2000 条）。
    */
   exportRows: () => Promise<CustomerItem[]>;
+  /**
+   * 服务端出 CSV：把「列与顺序」一起发给后端，拿回文件正文。
+   * 没配后端、后端不给文本、或者请求失败都返回 null —— 页面退回自己拼。
+   */
+  exportCsv: (
+    columns: readonly CustomerCsvColumn[],
+    ids?: readonly string[],
+  ) => Promise<string | null>;
 }
 
 /** 每页条数的可选档位：URL 校验与下拉框共用一份 */
@@ -602,6 +618,8 @@ export function createCustomerListStore(
   writer?: CustomerWriter,
   /** 服务端导出：给了就一次请求拿全量，没给就退回分页拉全（受前端上限保护） */
   exportSource?: CustomerExportSource,
+  /** 服务端出 CSV：给了就把列与顺序交给后端，拿不回文本时页面自己拼 */
+  csvSource?: CustomerCsvSource,
 ): CustomerListStore {
   let list: CustomerItem[] = [...initialItems];
   // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数
@@ -1137,6 +1155,15 @@ export function createCustomerListStore(
         if (result.rows.length === 0 || picked.length >= result.total) break;
       }
       return picked.slice(0, CUSTOMER_EXPORT_LIMIT);
+    },
+    exportCsv: async (columns, ids = []) => {
+      if (!csvSource) return null;
+      try {
+        return await csvSource({ ...filter, ...sortQuery() }, columns, ids);
+      } catch {
+        // 后端不给文件（404 / 旧版仍回 JSON / 网络抖动）都不算失败：页面会自己拼
+        return null;
+      }
     },
   };
 }

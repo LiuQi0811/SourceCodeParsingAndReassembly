@@ -32,6 +32,7 @@ import {
   type TicketPage,
   type TicketQuery,
   type TicketExportQuery,
+  type TicketCsvColumn,
 } from './tickets.gen';
 
 const first = TICKET_CATALOG[0];
@@ -1096,6 +1097,61 @@ describe('工单中心领域：URL 状态', () => {
     // 导出不分页，也就不会把 page/pageSize 传给后端
     expect(queries[0]).not.toHaveProperty('page');
     expect(queries[0]).not.toHaveProperty('pageSize');
+  });
+
+  it('服务端出 CSV：列与顺序、选中 id 一起交给后端，回文本原样返回', async () => {
+    const calls: Array<{
+      query: TicketExportQuery;
+      columns: TicketCsvColumn[];
+      ids: string[];
+    }> = [];
+    const store = createTicketListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (query, columns, ids) => {
+        calls.push({ query, columns: [...columns], ids: [...ids] });
+        return Promise.resolve('编号,工单标题\r\n' + first.id + ',x');
+      },
+    );
+    store.setPriority('p0');
+
+    const text = await store.exportCsv(
+      [
+        { key: 'id', label: '编号' },
+        { key: 'hours', label: '自定义表头' },
+      ],
+      [first.id],
+    );
+
+    expect(text).toBe('编号,工单标题\r\n' + first.id + ',x');
+    expect(calls).toHaveLength(1);
+    // 列与顺序原样带过去：页面藏了哪几列、怎么排，文件就跟屏幕一致
+    expect(calls[0]?.columns).toEqual([
+      { key: 'id', label: '编号' },
+      { key: 'hours', label: '自定义表头' },
+    ]);
+    expect(calls[0]?.ids).toEqual([first.id]);
+    expect(calls[0]?.query).toMatchObject({ priority: 'p0' });
+  });
+
+  it('服务端出不了文件就回 null：没给 csvSource、后端回 null、请求报错都一样', async () => {
+    expect(await createTicketListStore().exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+    const quiet = createTicketListStore(undefined, undefined, undefined, undefined, undefined, () =>
+      Promise.resolve(null),
+    );
+    expect(await quiet.exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+    const broken = createTicketListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => Promise.reject(new Error('GET /export 失败：HTTP 404')),
+    );
+    expect(await broken.exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
   });
 
   it('视图：读账号上的列表时去问号、按 id 去重，坏条目丢掉', () => {

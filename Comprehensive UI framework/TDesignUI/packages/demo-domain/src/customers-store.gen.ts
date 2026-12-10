@@ -9,6 +9,7 @@ import {
 import {
   createCustomer,
   exportCustomers,
+  exportCustomersCsv,
   fetchCustomers,
   patchCustomer,
   patchCustomers,
@@ -41,4 +42,6 @@ export const customerListStore = createCustomerListStore(
   writer,
   // 导出走服务端：不分页、不收前端上限，筛选与排序都由后端算
   hasApiBackend() ? exportCustomers : undefined,
+  // CSV 也交给服务端出：列与顺序一起发过去，页面只管下载
+  hasApiBackend() ? exportCustomersCsv : undefined,
 );

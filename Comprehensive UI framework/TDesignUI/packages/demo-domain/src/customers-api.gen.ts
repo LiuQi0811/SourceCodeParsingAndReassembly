@@ -18,6 +18,7 @@ import {
   type CustomerPage,
   type CustomerQuery,
   type CustomerExportQuery,
+  type CustomerCsvColumn,
 } from './customers.gen';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
@@ -96,6 +97,30 @@ export async function exportCustomers(query: CustomerExportQuery): Promise<Custo
   delete params.pageSize;
   const payload = await api.get<unknown>(`${CUSTOMER_API_PATH}/export`, { query: params });
   return readRows(payload).map(toCustomerItem);
+}
+
+/**
+ * 服务端出 CSV：列与顺序跟着页面走（`key:中文表头` 逗号串），筛选与排序照旧。
+ * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON 就返回 null，页面自己拼。
+ */
+export async function exportCustomersCsv(
+  query: CustomerExportQuery,
+  columns: readonly CustomerCsvColumn[],
+  ids: readonly string[] = [],
+): Promise<string | null> {
+  const params: QueryParams = { ...toCustomerQuery({ ...query, page: 1, pageSize: 1 }) };
+  delete params.page;
+  delete params.pageSize;
+  if (columns.length > 0) {
+    params.columns = columns.map((column) => `${column.key}:${column.label}`).join(',');
+  }
+  // 只导勾选的那几条：id 也交给后端筛，页面不用先把全量拉下来
+  if (ids.length > 0) params.ids = ids.join(',');
+  const payload = await api.get<unknown>(`${CUSTOMER_API_PATH}/export`, {
+    query: params,
+    headers: { Accept: 'text/csv' },
+  });
+  return typeof payload === 'string' ? payload : null;
 }
 
 function readCustomerSummary(payload: unknown): CustomerPage['summary'] {

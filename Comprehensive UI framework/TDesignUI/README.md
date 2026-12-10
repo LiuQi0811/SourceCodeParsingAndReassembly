@@ -509,6 +509,20 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 边界：这只是「导出时按文本读」，管不到已经存进后端的原文；对方把 CSV 另存成 `.xlsx` 或再粘进单元格照样会重新触发公式解析——真正彻底得在后端就禁掉这些前缀，或者导出成 `.xlsx`（单元格显式标成文本）。数值列仍以字符串写进 CSV，千分位与小数精度得靠查看器自己的格式。
 
+### 服务端出文件：列设置与中文表头一起交给后端
+
+上一节的服务端导出只解决了「行」：表头、列序、枚举中文、公式前缀、引号转义仍是页面在拼。列设置一变，页面就得重新拼一遍；换一个客户端（小程序、报表机器人）要同样的文件，等于把这套拼法再抄一份。这轮把「拼」也交出去：
+
+- 协议：`GET /<集合>/export?columns=key:标签,key:标签[&ids=T-1,T-2]`。给了 `columns` 就回 `text/csv; charset=utf-8`（**不带 BOM**，BOM 仍由前端 `downloadCsv` 加，避免二次写入）；不给 `columns` 仍回 `{ rows, total }`，老调用与「后端还没实现文件出口」的情况照旧。
+- 服务端负责：筛选与排序（复用列表同一套）、列序（按 `columns` 顺序）、中文表头、枚举字典出中文、关联列出对方名字、读权限列整列剔除（表头与正文都不出现）、`ids` 只导勾选、公式前缀与引号转义。这些口径与 `packages/shared/src/csv.ts` / `toCsv` 一字不差，所以「前端拼」和「后端拼」出来的文件同构。
+- 生成器：领域包多两个类型 `<Entity>CsvColumn { key, label }` 与 `<Entity>CsvSource = (query, columns, ids) => Promise<string | null>`；`<Entity>ListStore.exportCsv(columns, ids?)` 走它，任何异常都回 `null`（当作「服务端没出文件」，不是「导出失败」）；`create<Entity>ListStore` 末尾加第 6 个可选参数 `csvSource`。`-api.gen.ts` 的 `export<Entity>sCsv` 带 `Accept: text/csv`，只有真的拿到字符串才返回，否则 `null`。
+- 页面：`exportCsv()` 先问后端，拿到文本就 `downloadCsv` 收工；拿不到再落回原来那条「`exportRows` + `toCsv`」。
+- 派生列是真边界：手写层给列表追加的列（示例里的「工时档」= `hours >= 8 ? '重' : ...`）是页面按行算的，后端既没这个字段也没这段逻辑。所以生成物里落了一份 `SPEC_COLUMN_KEYS`，**可见列里只要有一列不在 spec 里，整份导出就退回本地拼**——宁可少一条服务端路径，也不让文件里出现一列空白。
+
+实测（`npm run mock:api`，admin）：`columns=id:编号,title:工单标题,priority:优先级,hours:预计工时（小时）,status:状态` 回 `text/csv; charset=utf-8`，14 行数据 + 1 行表头，优先级/状态已是 `P0 紧急`、`处理中`；加 `status=open&sorts=hours:desc` 回 6 行、首条 12 小时；`ids=T-3,T-1` 回 2 行；`editor` 账号带 `creditLimit:授信额度（元）` 请求 `customers/export`，表头只剩 3 列（额度被读权限摘掉），`admin` 同一请求回 4 列；新建标题 `=1+1` 的工单后导出，该格是 `'=1+1`，标题 `含,逗号与"引号"的标题` 出来是 `"含,逗号与""引号""的标题"`；关联列 `C-1001` / `C-1004` 分别出 `徐州云仓供应链有限公司`、`南京恒晟建材集团`，空多选出 `—`（与屏幕一致）。两端浏览器点「导出 CSV」落到 `Downloads/tickets-20261210.csv`：首三字节 `EF BB BF`、表头 11 列与屏幕同序、客户列是名字。Vue 端用 `?status=open` 筛出 6 条再勾 T-2 导出，请求是 `ids=T-2&status=open`，文件只有 1 行数据。React 端把「工时档」勾回来再导，请求退回不带 `columns`（本地兜底），文件 12 列且工时档是 `中 / 中 / 重`。单测 553（每实体 +2：列与顺序、选中 id 一起交给后端且回文本原样返回；后端没给 `csvSource` / 回 `null` / 抛错都回 `null`），四道门禁与 `build:all` 全绿。
+
+边界：表头串用逗号分隔，所以**列名里不能有逗号**（当前 spec 都没有）；`ids` 只做过滤，文件顺序仍是数据源顺序，不跟勾选顺序；关联列空值出 `—` 而不是留空，是为了和屏幕逐格对得上，要「Excel 里干净的空」得另给个人性化开关；「后端出文件」仍是同步请求，几十万行照样会顶到网关超时；派生列存在时整份退回本地，那条路径仍受 2000 条上限。
+
 ### 多列排序：Shift 点表头追加一列
 
 单列排序解决「按工时排」，但同工时的十几行还是乱序；财务对账要「先按优先级、再按工时降序」。所以排序从「一项」扩成「一组」：
@@ -1171,19 +1185,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1211 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3493 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3601 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3087 | props 契约单一来源，渲染各写一份 |
-| 单测（28 个 test 文件，549 个用例：领域 + 两端组件 + 生成物）                                                                                       | 6930 | 只测 packages，两端共用          |
+| 单测（28 个 test 文件，553 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7039 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 901  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3177 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3222 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3233 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3272 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6804 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）8927 行 + 6930 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6910 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9035 行 + 7039 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 132 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 124 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 132 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 128 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。）
 
@@ -1213,7 +1227,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 - 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n、e2e，以及读权限还没参与「筛选」校验；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序只能上移/下移（不能拖拽或置顶），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
-- **服务端导出**已接上（`GET /<集合>/export` + `exportSource`），但产物仍是前端拼的 CSV：后端要直接出带中文表头的文件，得先定字段标签协议并把列设置传过去；几十万行还要改成异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页只读，改仍在列表弹层。
+- **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。还差的：页面追加的派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地；表头协议拿逗号分列，列名里不能有逗号；几十万行仍是同步请求，要异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页只读，改仍在列表弹层。
 - 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期，没有跨标签页的续期锁（两页同时过期会有一页被轮换作废而登出），refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
 - 日期面板的视觉复核还差一次真实浏览器：验收用的内置浏览器把动画时间线冻在 0，TDesign 弹层的进场动画停在第一帧（`opacity: 0`），面板看得见节点但点不动；本轮是 `getAnimations().forEach((a) => a.finish())` 之后才点中日期格，真实浏览器不会有这一步。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
