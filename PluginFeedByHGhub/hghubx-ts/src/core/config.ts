@@ -38,10 +38,12 @@ export interface CliFlags {
   readonly jobs: number;
   /** 是否启用增量缓存，默认 true */
   readonly useCache: boolean;
+  /** 严格模式：转换失败即非零退出 */
+  readonly strict: boolean;
 }
 
 const VALUE_FLAGS = new Set(["--repos", "--name", "--converter", "--out", "--jobs"]);
-const BOOLEAN_FLAGS = new Set(["--json", "--quiet", "--dry-run", "--no-cache"]);
+const BOOLEAN_FLAGS = new Set(["--json", "--quiet", "--dry-run", "--no-cache", "--strict"]);
 
 export function parseArgs(argv: string[]): CliFlags {
   const args = argv.slice(2);
@@ -63,6 +65,7 @@ export function parseArgs(argv: string[]): CliFlags {
     out: read("--out"),
     jobs: Number.isFinite(jobsArg) && jobsArg > 0 ? jobsArg : 6,
     useCache: !args.includes("--no-cache"),
+    strict: args.includes("--strict"),
   };
 }
 

@@ -19,6 +19,14 @@ export interface TransformOutcome {
   readonly failure?: { slug: string; why: string };
 }
 
+/** convert.mjs 写出的逐文件报告（失败也 exit 0，必须读它才知道真相） */
+interface ConvertReportEntry {
+  readonly file: string;
+  readonly id: string;
+  readonly status: string;
+  readonly notes?: string[];
+}
+
 export interface TransformStrategy {
   readonly name: string;
   transform(plugin: PluginUnit, outDir: string): Promise<TransformOutcome>;
@@ -49,7 +57,29 @@ export class LegacyConverterStrategy implements TransformStrategy {
       const why = (r.stderr || r.stdout).trim().split("\n").slice(-1)[0] ?? "转换失败";
       return { units: [], failure: { slug: plugin.slug, why } };
     }
-    return { units: this.readUnits(outDir, plugin.slug) };
+
+    const units = this.readUnits(outDir, plugin.slug);
+    // 关键：转换器对单个源失败时仍然 exit 0，只把原因写进 _convert-report.json。
+    // 不读这个文件，失败就会静默消失（既有实现里少了 2 个源却毫无记录）。
+    const reported = this.readReportFailure(outDir);
+    if (reported) return { units, failure: { slug: plugin.slug, why: reported } };
+    if (!units.length) return { units, failure: { slug: plugin.slug, why: "转换器未产出任何源" } };
+    return { units };
+  }
+
+  private readReportFailure(outDir: string): string | null {
+    const file = path.join(outDir, "_convert-report.json");
+    if (!this.repo.exists(file)) return null;
+    try {
+      const entries = this.repo.readJson<ConvertReportEntry[]>(file);
+      const bad = entries.filter((e) => e.status !== "ok" && e.status !== "success");
+      if (!bad.length) return null;
+      return bad
+        .map((e) => `${e.file}: ${(e.notes ?? []).join(" / ") || e.status}`)
+        .join("; ");
+    } catch {
+      return null;
+    }
   }
 
   private readUnits(outDir: string, slug: string): SourceUnit[] {

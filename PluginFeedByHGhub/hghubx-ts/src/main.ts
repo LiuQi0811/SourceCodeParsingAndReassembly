@@ -28,6 +28,7 @@ function usage(): void {
 选项：
   --jobs N          子进程并发数（默认 6）
   --no-cache        关闭增量缓存，强制全量重转
+  --strict          有源转换失败就非零退出（CI 用）
   --repos a,b,c     指定聚合哪些仓库目录（默认 10 个）
   --name  xxx       多源包文件名（默认 hghubx-all）
   --converter path  指定旧转换器（默认 ../hghubx-all/tools/convert.mjs）
@@ -63,6 +64,7 @@ try {
     bundleName: flags.bundleName,
     jobs: flags.jobs,
     cache: flags.useCache,
+    strict: flags.strict,
   });
 } catch (error) {
   console.error(`\n✗ ${error instanceof Error ? error.message : String(error)}`);

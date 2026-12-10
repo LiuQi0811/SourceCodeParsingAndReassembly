@@ -96,6 +96,23 @@ export class DefaultExportValidator implements Validator {
   }
 }
 
+/**
+ * 测试夹具：仓库里有些"套件脚本"也带 `export const meta` + `export default`，
+ * 是拿样例插件做断言的测试工具，不是真插件。
+ * 特征：请求指向 `.invalid` 保留域名（永远不会解析），或文件名带 suite。
+ */
+export class FixtureValidator implements Validator {
+  readonly name = "not-a-fixture";
+
+  check(input: ValidationInput): Verdict {
+    if (/\.invalid\b/.test(input.code)) return reject("测试夹具（.invalid 域名）");
+    if (/(^|[-_.])(suite|fixture|mock)([-_.]|$)/i.test(input.fileName)) {
+      return reject("测试夹具（文件名）");
+    }
+    return PASS;
+  }
+}
+
 /** 体积上限，防止误把打包产物当插件 */
 export class MaxSizeValidator implements Validator {
   readonly name = "max-size";
@@ -117,6 +134,7 @@ export class MaxSizeValidator implements Validator {
 export function defaultPluginChain(): ValidatorChain {
   return new ValidatorChain("hpp-plugin", [
     new TestFileValidator(),
+    new FixtureValidator(),
     new NoImportValidator(),
     new MetaExportValidator(),
     new DefaultExportValidator(),

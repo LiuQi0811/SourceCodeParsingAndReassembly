@@ -154,6 +154,10 @@ export class PluginScanner {
         return;
       }
       const meta = this.extractor.extract(candidate.code);
+      if (!meta.id) {
+        skipped.push({ rel: candidate.file, why: "meta 缺少 id" });
+        return;
+      }
       plugins.push({
         slug: candidate.slug,
         repo: candidate.repo,

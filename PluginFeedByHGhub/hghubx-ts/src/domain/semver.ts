@@ -8,7 +8,8 @@ export class SemVer {
   private readonly parts: ReadonlyArray<number>;
 
   private constructor(parts: number[]) {
-    this.parts = parts;
+    // 数组本身也要冻结：只冻结对象的话，外部仍能 push 进去改值（单测会抓这个）
+    this.parts = Object.freeze([...parts]);
     Object.freeze(this);
   }
 

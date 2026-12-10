@@ -31,6 +31,8 @@ export interface FacadeOptions {
   readonly jobs?: number;
   /** 是否启用增量缓存 */
   readonly cache?: boolean;
+  /** 严格模式：有源转换失败就以非零退出码结束（CI 用） */
+  readonly strict?: boolean;
 }
 
 export class PipelineFacade {

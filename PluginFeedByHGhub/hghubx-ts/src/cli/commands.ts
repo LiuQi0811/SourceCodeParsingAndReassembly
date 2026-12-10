@@ -46,6 +46,11 @@ export class PipelineCommand implements Command {
         `缓存：命中 ${cacheStats.hits} / 未命中 ${cacheStats.misses}（${String(buildSummary.jobs)} 路并发）`,
       );
     }
+    const failed = Number(result.summaries.build?.failed ?? 0);
+    if (options.strict && failed > 0) {
+      console.error(`\n✗ 严格模式：${failed} 个源转换失败`);
+      return 1;
+    }
     if (bundleSummary) {
       console.log(
         `\nbundle 就绪：${String(bundleSummary.sources)} 个源 · ${String(bundleSummary.mb)} MB · sha256:${String(

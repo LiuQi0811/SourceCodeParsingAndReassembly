@@ -141,3 +141,26 @@ main.ts           入口，只装配依赖
 ```
 
 为什么 `rebuild` 的 `verify` 不阻断：转换阶段会真实联网拉分类，GitHub 海外 runner 访问部分站点受限，字节级一致只能在本地网络环境下成立。所以 CI 里把"结构自洽 + 双端对齐"设为硬门槛，把"逐字节一致"降级为提示。
+
+## 第三轮：可观测性与测试
+
+性能之外，这轮修的是"看不见的错"。
+
+**1. 转换失败曾被静默吞掉。** `convert.mjs` 对单个源失败仍然 `exit 0`，只往 `_convert-report.json` 写一条 ✗。旧逻辑只看退出码，于是 203 个插件进、201 个源出，少的 2 个既不成功也不失败，人间蒸发。现在 `LegacyConverterStrategy` 会读那份报告，把 `notes` 并入 `dedupe.json` 的 `failed`，并且「产出了 0 个源」也会显式记一条失败。
+
+**2. 那 2 个根本不是插件。** `hghub-plugins_1__suite.js` 和 `endpoint-suite.js` 是拿样例插件做断言的测试套件，恰好也满足「有 `export const meta` + 有 `export default` + 无 import」。新增 `FixtureValidator`：命中 `.invalid` 保留域名或文件名带 `suite` / `fixture` / `mock` 的直接拒收；另外扫描器要求 `meta.id` 非空，否则进 `skipped` 而不是消失。现在 collect 是 201 个插件 / 128 个唯一 id，与最终产物完全对齐。
+
+**3. `--strict`。** 有源转换失败就以非零退出，CI 用它；不加这个参数仍是"尽力而为"模式。
+
+**4. 13 个单测（`npm test`，Node 内置 test runner，零依赖）。**
+
+| 文件 | 覆盖 |
+| --- | --- |
+| `test/semver.test.ts` | 宽松解析、数字比较、不可变性 |
+| `test/validators.test.ts` | 责任链短路顺序、夹具识别、`export default` 缺失 |
+| `test/bundle-builder.test.ts` | runtime 归一化、按 id 排序去重、口令前缀、索引对齐 |
+| `test/concurrency.test.ts` | 并发上限、结果顺序、边界输入 |
+
+写测试的第一个收获：`SemVer` 号称不可变，但只 `Object.freeze(this)`，内部的 `parts` 数组仍可 `push` 改值——测试直接报 `Missing expected exception`。已改成冻结副本。
+
+CI 的 `static` job 现在是 `typecheck → test → check` 三步，`rebuild` job 用 `--strict`。

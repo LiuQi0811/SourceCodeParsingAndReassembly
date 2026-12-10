@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T15:33:08.864Z",
+  "generatedAt": "2026-12-10T15:49:37.635Z",
   "picked": [
     {
       "slug": "hghub-plugin_2__anfuns",
@@ -1218,22 +1218,6 @@
       "bytes": 23896
     },
     {
-      "slug": "hghub-plugins_1__endpoint-suite",
-      "repo": "hghub-plugins_1",
-      "file": "hghub-plugins_1/tests/failover/endpoint-suite.js",
-      "id": "",
-      "version": "0",
-      "bytes": 8352
-    },
-    {
-      "slug": "hghub-plugins_1__suite",
-      "repo": "hghub-plugins_1",
-      "file": "hghub-plugins_1/tests/failover/suite.js",
-      "id": "",
-      "version": "0",
-      "bytes": 8836
-    },
-    {
       "slug": "hghub-plugins_2__anime1.source",
       "repo": "hghub-plugins_2",
       "file": "hghub-plugins_2/plugins/anime1.source.js",
@@ -1633,7 +1617,15 @@
     },
     {
       "rel": "hghub-plugins_1/tests/91porn-repair/restrictions-qjs.js",
-      "why": "含 import，需要模块打包"
+      "why": "测试夹具（.invalid 域名）"
+    },
+    {
+      "rel": "hghub-plugins_1/tests/failover/endpoint-suite.js",
+      "why": "测试夹具（.invalid 域名）"
+    },
+    {
+      "rel": "hghub-plugins_1/tests/failover/suite.js",
+      "why": "测试夹具（.invalid 域名）"
     },
     {
       "rel": "hghub-plugins_1/tests/j18-repair/quickjs.js",

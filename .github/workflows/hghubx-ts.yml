@@ -33,6 +33,9 @@ jobs:
       - name: 类型检查（类型剥离不做检查，必须单独跑 tsc）
         run: npm run typecheck
 
+      - name: 单元测试（node:test，零依赖）
+        run: npm test
+
       - name: 产物完整性自检（结构 / id 唯一 / 双端对齐 / dist 齐全）
         run: npm run check
 
@@ -53,8 +56,8 @@ jobs:
 
       - run: npm ci
 
-      - name: 全量重建
-        run: npm run build:all
+      - name: 全量重建（严格模式：转换失败即失败）
+        run: npm run build:all -- --strict
 
       - name: 与参考产物比对（可能因网络差异不同，不阻断）
         continue-on-error: true

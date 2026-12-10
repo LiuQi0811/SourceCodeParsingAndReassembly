@@ -14,7 +14,9 @@
     "repack": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts repack",
     "verify": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts verify",
     "typecheck": "tsc --noEmit",
-    "check": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts check"
+    "check": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts check",
+    "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test test/semver.test.ts test/validators.test.ts test/bundle-builder.test.ts test/concurrency.test.ts",
+    "ci": "npm run typecheck && npm run test && npm run check"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
