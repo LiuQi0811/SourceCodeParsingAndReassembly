@@ -443,6 +443,16 @@
 	)
 	const albumBase = computed(() => conv.value?.members || roster.value.length)
 	const pendingCount = computed(() => Math.max(0, albumBase.value - uploadedCount.value))
+	/** 群人数里有一部分人不在名册里（只有总数、没有头像和签名），面板得说实话 */
+	const offRosterCount = computed(() => Math.max(0, albumBase.value - roster.value.length - 1))
+	/** 页脚那句话已经没可做的事（全员交齐 / 除我以外都催过 / 全在冷却）时，按钮置灰不再可点 */
+	const footerIdle = computed(() => {
+		if (albumCollected.value) return true
+		if (albumOnlyMe.value) return false
+		void remindTick.value
+		const cooling = coolingRemindIds(convId.value, 'album', active.value?.id || '')
+		return pendingMembers.value.filter((user) => user.id !== 'me' && !cooling.includes(user.id)).length === 0
+	})
 	/** 名单里除我之外全员都传过：参与面板就别再报「未上传 114 人」这种自相矛盾的数字 */
 	const albumCollected = computed(() => !!active.value && albumAllUploaded(active.value))
 	/** 只差我这一张：别人都交了，面板该直接点我 */
@@ -825,14 +835,17 @@
 			:members="peopleTab === 'uploaded' ? uploadedMembers : pendingMembers"
 			:state-text="peopleTab === 'uploaded' ? '已上传' : '未上传'"
 			:note="
-				peopleTab === 'uploaded' && pendingCount > 0
-					? `列表仅展示有资料的成员，其余 ${pendingCount} 人还没传，按模拟计数`
+				peopleTab === 'uploaded'
+					? offRosterCount > 0
+						? `名册 ${roster.length} 人，另有 ${offRosterCount} 人只在群人数里、没有资料`
+						: '列表按群名册展示'
 					: ''
 			"
 			:empty-text="
 				peopleTab === 'uploaded' ? '还没有人上传' : albumOnlyMe ? '别人都交齐了，就差你这一张' : '所有成员都传过了'
 			"
 			:footer-text="footerLabel()"
+			:footer-idle="footerIdle"
 			:action-of="memberAction"
 			:action-done-of="memberDone"
 			:sub-of="memberSub"

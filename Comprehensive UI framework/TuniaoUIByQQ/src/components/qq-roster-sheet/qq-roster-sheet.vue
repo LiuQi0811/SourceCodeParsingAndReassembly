@@ -34,6 +34,8 @@
 			note?: string
 			emptyText?: string
 			footerText?: string
+			/** 页脚按钮没有可做的事（都催过了 / 全员已完成）时置灰并拦截点击 */
+			footerIdle?: boolean
 			altText?: string
 			accent?: string
 			zIndex?: number
@@ -44,6 +46,7 @@
 			note: '',
 			emptyText: '暂无成员',
 			footerText: '',
+			footerIdle: false,
 			altText: '',
 			subOf: undefined,
 			actionOf: undefined,
@@ -125,7 +128,11 @@
 				<view v-if="altText" class="roster-alt" @tap="emit('alt')">
 					<text class="roster-alt__text">{{ altText }}</text>
 				</view>
-				<view class="roster-btn" @tap="emit('footer')">
+				<view
+					class="roster-btn"
+					:class="{ 'roster-btn--idle': footerIdle }"
+					@tap="footerIdle ? null : emit('footer')"
+				>
 					<text class="roster-btn__text">{{ footerText }}</text>
 				</view>
 			</view>
@@ -324,5 +331,21 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--roster-accent);
+	}
+
+	/* 没有可做的事：灰底灰字，点了也不发事件，免得弹一句“都催过了”像是报错 */
+	.roster-btn--idle {
+		background-color: var(--qq-card-2);
+		border: 1px solid var(--qq-line);
+
+		.roster-btn__text {
+			color: var(--qq-text-3);
+		}
+	}
+
+	/* 深色里面板底和卡片底几乎同色，靠一层更亮的底把按钮轮廓留住 */
+	html.qq-dark .roster-btn--idle {
+		background-color: rgba(255, 255, 255, 0.08);
+		border-color: rgba(255, 255, 255, 0.14);
 	}
 </style>
