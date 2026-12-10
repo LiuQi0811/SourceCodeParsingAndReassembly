@@ -100,6 +100,9 @@
 				</view>
 			</view>
 
+			<!-- 说明文字贴在筛选区下面：长名单（签到 37 行）里它落在滚动区尾部就永远看不见 -->
+			<text v-if="note" class="roster-note">{{ note }}</text>
+
 			<scroll-view scroll-y class="roster-list">
 				<view v-for="member in members" :key="member.id" class="roster-row" @tap="emit('row-tap', member)">
 					<qq-avatar :name="member.name" :from="member.avatarFrom" :to="member.avatarTo" :size="30" />
@@ -121,7 +124,6 @@
 				<view v-if="!members.length" class="roster-empty">
 					<text class="roster-empty__text">{{ emptyText }}</text>
 				</view>
-				<text v-if="note" class="roster-note">{{ note }}</text>
 			</scroll-view>
 
 			<view v-if="footerText" class="roster-foot">
@@ -294,7 +296,8 @@
 
 	.roster-note {
 		display: block;
-		padding: 10px 0 4px;
+		margin-top: 8px;
+		padding: 0;
 		font-size: 10px;
 		line-height: 1.6;
 		color: var(--qq-text-4);
