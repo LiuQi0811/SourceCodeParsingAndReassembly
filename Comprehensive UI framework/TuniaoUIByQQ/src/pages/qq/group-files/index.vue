@@ -7,6 +7,8 @@
 		findUserOrNull,
 		groupFilesOf,
 		groupMetaOf,
+		qqStore,
+		sendFavoriteMessage,
 		shareGroupFile,
 	} from '@/qq/store'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
@@ -16,6 +18,8 @@
 	const keyword = ref('')
 	const uploadOpen = ref(false)
 	const fileAction = ref<QQGroupFile | null>(null)
+	/** 正在选会话要发出去的那个文件 */
+	const fwdFile = ref<QQGroupFile | null>(null)
 	const uploadingName = ref('')
 	let uploadTimer: ReturnType<typeof setTimeout> | null = null
 	const ensureGroup = useGroupPageGuard(() => convId.value)
@@ -210,7 +214,7 @@
 			{
 				key: 'send',
 				label: f.sharedAt ? `再发一次 · ${f.sharedAt}` : '发送到聊天',
-				sub: '以群文件卡片发送到当前群聊',
+				sub: '选一个会话，以群文件卡片发过去',
 			},
 			{
 				key: 'download',
@@ -246,17 +250,51 @@
 		}
 	}
 
+	/** 选会话面板：本群放在最前，后面接最近几个会话 */
+	const forwardConvs = computed(() => {
+		const rows: Array<{ id: string; name: string; sub: string }> = []
+		const cur = conv.value
+		if (cur) rows.push({ id: cur.id, name: cur.name, sub: `本群 · ${cur.members} 人` })
+		qqStore.conversations.forEach((c) => {
+			if (c.id === convId.value) return
+			const target = findUserOrNull(c.targetId)
+			const name = c.type === 'group' ? c.name : target ? target.name : c.name
+			const sub = c.type === 'group' ? `群聊 · ${c.members} 人` : c.type === 'official' ? '公众号' : '单聊'
+			rows.push({ id: c.id, name, sub })
+		})
+		return rows.slice(0, 6)
+	})
+
+	function doForwardFile(convTargetId: string) {
+		const file = fwdFile.value
+		if (!file) return
+		fwdFile.value = null
+		const name = forwardConvs.value.find((c) => c.id === convTargetId)?.name || '对方'
+		if (convTargetId === convId.value) {
+			const again = !!file.sharedAt
+			shareGroupFile(convId.value, file.id)
+			uni.showToast({ title: again ? '已再发一次' : `已发送到${name}`, icon: 'none' })
+			return
+		}
+		sendFavoriteMessage(convTargetId, {
+			type: 'file',
+			title: file.name,
+			desc: `${file.size} · ${file.kind} · 群文件`,
+			url: file.url,
+		})
+		uni.showToast({ title: `已发送给${name}`, icon: 'none' })
+	}
+
 	function onFileAction(key: string) {
 		const file = fileAction.value
 		fileAction.value = null
 		if (!file) return
 		if (key === 'send') {
-			const again = !!file.sharedAt
-			shareGroupFile(convId.value, file.id)
-			uni.showToast({ title: again ? '已再发一次' : '已发送到群聊', icon: 'none' })
-			setTimeout(() => {
-				uni.navigateTo({ url: `/pages/qq/chat/index?id=${convId.value}` })
-			}, 500)
+			if (!file.url) {
+				uni.showToast({ title: `「${file.name}」是演示条目，没有真实文件`, icon: 'none' })
+				return
+			}
+			fwdFile.value = file
 			return
 		}
 		if (!file.url) {
@@ -417,6 +455,37 @@
 			@close="fileAction = null"
 			@select="onFileAction"
 		/>
+
+		<!-- 选会话转发：本群排第一，其余是最近几个会话 -->
+		<view v-if="fwdFile" class="fwd-mask" @tap="fwdFile = null">
+			<view class="fwd-sheet" @tap.stop>
+				<view class="fwd-sheet__hd">
+					<text class="fwd-sheet__title">发送到</text>
+					<text class="fwd-sheet__close" @tap="fwdFile = null">取消</text>
+				</view>
+				<text class="fwd-sheet__desc">{{ fwdFile.name }} · {{ fwdFile.size }}</text>
+				<view class="fwd-sheet__list">
+					<view
+						v-for="row in forwardConvs"
+						:key="row.id"
+						class="fwd-sheet__item"
+						@tap="doForwardFile(row.id)"
+					>
+						<view
+							class="fwd-sheet__avatar"
+							:class="{ 'fwd-sheet__avatar--group': row.sub.indexOf('群聊') === 0 || row.sub.indexOf('本群') === 0 }"
+						>
+							<text class="fwd-sheet__avatar-text">{{ row.name.slice(0, 1) }}</text>
+						</view>
+						<view class="fwd-sheet__main">
+							<text class="fwd-sheet__name">{{ row.name }}</text>
+							<text class="fwd-sheet__sub">{{ row.sub }}</text>
+						</view>
+						<tn-icon name="right" size="12px" color="#C2C6CC" />
+					</view>
+				</view>
+			</view>
+		</view>
 
 		<qq-member-sheet
 			v-if="memberCard"
@@ -626,6 +695,113 @@
 
 	.files-empty__text {
 		font-size: 12.5px;
+		color: var(--qq-text-3);
+	}
+
+	/* 选会话转发面板 */
+	.fwd-mask {
+		position: fixed;
+		left: 50%;
+		top: 0;
+		bottom: 0;
+		z-index: 12100;
+		display: flex;
+		align-items: flex-end;
+		justify-content: center;
+		width: 100%;
+		max-width: 480px;
+		transform: translateX(-50%);
+		background-color: rgba(0, 0, 0, 0.45);
+	}
+
+	.fwd-sheet {
+		width: 100%;
+		padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+		border-radius: 14px 14px 0 0;
+		background-color: var(--qq-card);
+	}
+
+	.fwd-sheet__hd {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.fwd-sheet__title {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--qq-text);
+	}
+
+	.fwd-sheet__close {
+		font-size: 12px;
+		color: var(--qq-text-3);
+	}
+
+	.fwd-sheet__desc {
+		display: block;
+		margin-top: 4px;
+		font-size: 11px;
+		color: var(--qq-text-3);
+	}
+
+	.fwd-sheet__list {
+		margin-top: 10px;
+		border-radius: 10px;
+		overflow: hidden;
+		background-color: var(--qq-card-2);
+	}
+
+	.fwd-sheet__item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 10px 12px;
+
+		& + & {
+			border-top: 1px solid var(--qq-line);
+		}
+	}
+
+	.fwd-sheet__avatar {
+		width: 32px;
+		height: 32px;
+		border-radius: 8px;
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		background-color: rgba(18, 183, 245, 0.14);
+	}
+
+	.fwd-sheet__avatar--group {
+		background-color: rgba(142, 84, 233, 0.14);
+	}
+
+	.fwd-sheet__avatar-text {
+		font-size: 13px;
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.fwd-sheet__avatar--group .fwd-sheet__avatar-text {
+		color: #8e54e9;
+	}
+
+	.fwd-sheet__main {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.fwd-sheet__name {
+		font-size: 13px;
+		color: var(--qq-text);
+	}
+
+	.fwd-sheet__sub {
+		font-size: 10px;
 		color: var(--qq-text-3);
 	}
 
