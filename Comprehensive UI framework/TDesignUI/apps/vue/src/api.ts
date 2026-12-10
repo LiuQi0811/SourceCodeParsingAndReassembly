@@ -9,5 +9,5 @@ configureApi({
   baseUrl: import.meta.env.VITE_API_BASE ?? '',
 });
 
-// token 同步到 Authorization；401 时清会话、由路由守卫送回登录页
-connectAuthToApi(authStore);
+// token 同步到 Authorization；401 先拿 refresh token 静默续期并重放，续不回来才清会话、由路由守卫送回登录页
+connectAuthToApi(authStore, { refreshPath: '/auth/refresh' });

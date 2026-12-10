@@ -41,11 +41,12 @@ export interface CustomerItem {
   updatedAt: string;
 }
 
-/** 新建 / 修改时需要用户填写的那部分 */
+/** 新建 / 修改时需要用户填写的那部分；读权限门后的字段可以不传——不归这个账号填，服务端保持原值 */
 export type CustomerInput = Pick<
   CustomerItem,
-  'name' | 'owner' | 'level' | 'status' | 'creditLimit' | 'signedAt' | 'note'
->;
+  'name' | 'owner' | 'level' | 'status' | 'signedAt' | 'note'
+> &
+  Partial<Pick<CustomerItem, 'creditLimit'>>;
 
 export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
   {
@@ -137,12 +138,24 @@ export interface CustomerFilter {
   keyword: string;
   level: CustomerLevelFilter;
   status: CustomerStatusFilter;
+  /** 授信额度（元）的下限，空串不限 */
+  creditLimitFrom: string;
+  /** 授信额度（元）的上限，空串不限 */
+  creditLimitTo: string;
+  /** 签约日期的下限，空串不限 */
+  signedAtFrom: string;
+  /** 签约日期的上限，空串不限 */
+  signedAtTo: string;
 }
 
 export const DEFAULT_CUSTOMER_FILTER: CustomerFilter = {
   keyword: '',
   level: CUSTOMER_ALL,
   status: [],
+  creditLimitFrom: '',
+  creditLimitTo: '',
+  signedAtFrom: '',
+  signedAtTo: '',
 };
 
 /** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
@@ -258,6 +271,17 @@ function parseCustomerStatusFilter(raw: string): CustomerStatusFilter {
   return [...new Set(kept)] as readonly CustomerStatus[];
 }
 
+/**
+ * 区间的一端读回：数字只留有限数（`1e3` 这类也认），日期只留 `YYYY-MM-DD`，
+ * 其余一律当没填——手改链接塞进来的脏值不该让整张表空掉。
+ */
+function readCustomerRange(raw: string, kind: 'number' | 'date'): string {
+  const text = raw.trim();
+  if (text === '') return '';
+  if (kind === 'number') return Number.isFinite(Number(text)) ? String(Number(text)) : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+}
+
 /** 从路由 query 还原：非法枚举、非正整数页码一律回默认，坏链接不进坏状态 */
 export function readCustomerUrlState(query: Record<string, unknown>): CustomerUrlState {
   const page = Number(urlText(query.page));
@@ -267,6 +291,10 @@ export function readCustomerUrlState(query: Record<string, unknown>): CustomerUr
       ? (urlText(query.level) as CustomerLevelFilter)
       : CUSTOMER_ALL,
     status: parseCustomerStatusFilter(urlText(query.status)),
+    creditLimitFrom: readCustomerRange(urlText(query.creditLimitFrom), 'number'),
+    creditLimitTo: readCustomerRange(urlText(query.creditLimitTo), 'number'),
+    signedAtFrom: readCustomerRange(urlText(query.signedAtFrom), 'date'),
+    signedAtTo: readCustomerRange(urlText(query.signedAtTo), 'date'),
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: normalizeCustomerPageSize(Number(urlText(query.pageSize))),
     sorts: parseCustomerSorts(urlText(query.sort), urlText(query.order)),
@@ -279,6 +307,10 @@ export function toCustomerUrlQuery(state: CustomerUrlState): Record<string, stri
   if (state.keyword) query.keyword = state.keyword;
   if (state.level !== CUSTOMER_ALL) query.level = state.level;
   if (state.status.length > 0) query.status = state.status.join(',');
+  if (state.creditLimitFrom) query.creditLimitFrom = state.creditLimitFrom;
+  if (state.creditLimitTo) query.creditLimitTo = state.creditLimitTo;
+  if (state.signedAtFrom) query.signedAtFrom = state.signedAtFrom;
+  if (state.signedAtTo) query.signedAtTo = state.signedAtTo;
   if (state.sorts.length > 0) query.sort = toCustomerSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
   if (state.pageSize && state.pageSize !== CUSTOMER_PAGE_SIZE) {
@@ -378,6 +410,14 @@ export function describeCustomerFilter(filter: CustomerFilter): string {
   if (filter.status.length > 0) {
     parts.push(filter.status.map((value) => customerStatusLabel(value)).join('、'));
   }
+  if (filter.creditLimitFrom && filter.creditLimitTo)
+    parts.push(`授信额度（元） ${filter.creditLimitFrom}–${filter.creditLimitTo}`);
+  else if (filter.creditLimitFrom) parts.push(`授信额度（元） ≥ ${filter.creditLimitFrom}`);
+  else if (filter.creditLimitTo) parts.push(`授信额度（元） ≤ ${filter.creditLimitTo}`);
+  if (filter.signedAtFrom && filter.signedAtTo)
+    parts.push(`签约日期 ${filter.signedAtFrom}–${filter.signedAtTo}`);
+  else if (filter.signedAtFrom) parts.push(`签约日期 ≥ ${filter.signedAtFrom}`);
+  else if (filter.signedAtTo) parts.push(`签约日期 ≤ ${filter.signedAtTo}`);
   return parts.length > 0 ? parts.join(' · ') : '全部客户';
 }
 
@@ -413,7 +453,23 @@ export function matchCustomer(item: CustomerItem, filter: CustomerFilter): boole
   const hitLevel = filter.level === CUSTOMER_ALL || item.level === filter.level;
   const hitStatus =
     filter.status.length === 0 || (filter.status as readonly string[]).includes(item.status);
-  return hitKeyword && hitLevel && hitStatus;
+  let creditLimitFrom = filter.creditLimitFrom === '' ? null : Number(filter.creditLimitFrom);
+  let creditLimitTo = filter.creditLimitTo === '' ? null : Number(filter.creditLimitTo);
+  if (creditLimitFrom !== null && creditLimitTo !== null && creditLimitFrom > creditLimitTo) {
+    [creditLimitFrom, creditLimitTo] = [creditLimitTo, creditLimitFrom];
+  }
+  const hitCreditLimit =
+    (creditLimitFrom === null || item.creditLimit >= creditLimitFrom) &&
+    (creditLimitTo === null || item.creditLimit <= creditLimitTo);
+  let signedAtFrom = filter.signedAtFrom === '' ? null : filter.signedAtFrom;
+  let signedAtTo = filter.signedAtTo === '' ? null : filter.signedAtTo;
+  if (signedAtFrom !== null && signedAtTo !== null && signedAtFrom > signedAtTo) {
+    [signedAtFrom, signedAtTo] = [signedAtTo, signedAtFrom];
+  }
+  const hitSignedAt =
+    (signedAtFrom === null || item.signedAt >= signedAtFrom) &&
+    (signedAtTo === null || item.signedAt <= signedAtTo);
+  return hitKeyword && hitLevel && hitStatus && hitCreditLimit && hitSignedAt;
 }
 
 export function filterCustomers(
@@ -457,6 +513,14 @@ export type CustomerSource = (query: CustomerQuery) => Promise<CustomerPage>;
 /** 导出查询：和列表同一套筛选与排序，但不带分页 */
 export type CustomerExportQuery = Omit<CustomerQuery, 'page' | 'pageSize'>;
 export type CustomerExportSource = (query: CustomerExportQuery) => Promise<CustomerItem[]>;
+/** 一列：key 是字段名，label 是屏幕上的中文表头 */
+export type CustomerCsvColumn = { key: string; label: string };
+/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null */
+export type CustomerCsvSource = (
+  query: CustomerExportQuery,
+  columns: readonly CustomerCsvColumn[],
+  ids: readonly string[],
+) => Promise<string | null>;
 /** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */
 export type CustomerBatchPatch = Partial<Pick<CustomerInput, 'level' | 'status'>>;
 /** 写一条的选项：force = 人已经看过 409，明确要用自己这版覆盖对方的改动 */
@@ -520,6 +584,10 @@ export interface CustomerListStore {
   setKeyword: (keyword: string) => void;
   setLevel: (value: CustomerLevelFilter) => void;
   setStatus: (value: string) => void;
+  /** 授信额度（元）区间：两端一起给，空串等于不限；只改一端时调用方把另一端原样带上 */
+  setCreditLimitRange: (from: string, to: string) => void;
+  /** 签约日期区间：两端一起给，空串等于不限；只改一端时调用方把另一端原样带上 */
+  setSignedAtRange: (from: string, to: string) => void;
   setPage: (page: number) => void;
   /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */
   setPageSize: (pageSize: number) => void;
@@ -556,6 +624,14 @@ export interface CustomerListStore {
    * 否则本地直接筛，或按 100 条分页拉全（兜底上限 2000 条）。
    */
   exportRows: () => Promise<CustomerItem[]>;
+  /**
+   * 服务端出 CSV：把「列与顺序」一起发给后端，拿回文件正文。
+   * 没配后端、后端不给文本、或者请求失败都返回 null —— 页面退回自己拼。
+   */
+  exportCsv: (
+    columns: readonly CustomerCsvColumn[],
+    ids?: readonly string[],
+  ) => Promise<string | null>;
 }
 
 /** 每页条数的可选档位：URL 校验与下拉框共用一份 */
@@ -589,6 +665,17 @@ export const CUSTOMER_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> =
 };
 
 /**
+ * 看不见的字段（缺对应读权限）：草稿里留空、表单不渲染、保存时整个键不发。
+ * 列表列、排序、导出早就按这条处理了；弹层与校验都调这一个判定，别再各写一份。
+ */
+export function invisibleCustomerFields(
+  canRead: (permission: string) => boolean,
+): readonly (keyof CustomerDraft)[] {
+  const gates: Readonly<Record<string, string>> = CUSTOMER_FIELD_READ_PERMISSIONS;
+  return (Object.keys(gates) as (keyof CustomerDraft)[]).filter((key) => !canRead(gates[key]));
+}
+
+/**
  * 列表状态机：筛选条件、页码、派生结果都在这里算。
  * 两端只订阅快照，不重复实现筛选/分页/统计逻辑。
  * 传了 source 就是「远端模式」：筛选/翻页直接查服务端，本地不再过滤；
@@ -602,6 +689,8 @@ export function createCustomerListStore(
   writer?: CustomerWriter,
   /** 服务端导出：给了就一次请求拿全量，没给就退回分页拉全（受前端上限保护） */
   exportSource?: CustomerExportSource,
+  /** 服务端出 CSV：给了就把列与顺序交给后端，拿不回文本时页面自己拼 */
+  csvSource?: CustomerCsvSource,
 ): CustomerListStore {
   let list: CustomerItem[] = [...initialItems];
   // 远端模式下的「当前页」：rows 只放这一页，total 是筛选后的总数
@@ -876,6 +965,18 @@ export function createCustomerListStore(
       emit();
       reloadNow();
     },
+    setCreditLimitRange: (from, to) => {
+      filter = { ...filter, creditLimitFrom: from.trim(), creditLimitTo: to.trim() };
+      resetPage();
+      emit();
+      reloadSoon();
+    },
+    setSignedAtRange: (from, to) => {
+      filter = { ...filter, signedAtFrom: from.trim(), signedAtTo: to.trim() };
+      resetPage();
+      emit();
+      reloadSoon();
+    },
     setPage: (next) => {
       page = next;
       emit();
@@ -922,6 +1023,10 @@ export function createCustomerListStore(
         keyword: state.keyword,
         level: state.level,
         status: state.status,
+        creditLimitFrom: state.creditLimitFrom,
+        creditLimitTo: state.creditLimitTo,
+        signedAtFrom: state.signedAtFrom,
+        signedAtTo: state.signedAtTo,
       };
       page = Math.max(1, state.page);
       if (state.pageSize) size = normalizeCustomerPageSize(state.pageSize);
@@ -949,7 +1054,7 @@ export function createCustomerListStore(
         owner: input.owner.trim(),
         level: input.level,
         status: input.status,
-        creditLimit: input.creditLimit,
+        creditLimit: input.creditLimit ?? 0,
         signedAt: input.signedAt,
         note: input.note.trim(),
         updatedAt: formatDate(today),
@@ -983,7 +1088,7 @@ export function createCustomerListStore(
         owner: input.owner.trim(),
         level: input.level,
         status: input.status,
-        creditLimit: input.creditLimit,
+        creditLimit: input.creditLimit ?? base.creditLimit,
         signedAt: input.signedAt,
         note: input.note.trim(),
         updatedAt: formatDate(new Date()),
@@ -1138,6 +1243,15 @@ export function createCustomerListStore(
       }
       return picked.slice(0, CUSTOMER_EXPORT_LIMIT);
     },
+    exportCsv: async (columns, ids = []) => {
+      if (!csvSource) return null;
+      try {
+        return await csvSource({ ...filter, ...sortQuery() }, columns, ids);
+      } catch {
+        // 后端不给文件（404 / 旧版仍回 JSON / 网络抖动）都不算失败：页面会自己拼
+        return null;
+      }
+    },
   };
 }
 
@@ -1179,8 +1293,11 @@ export function createEmptyCustomerDraft(): CustomerDraft {
 export function validateCustomerDraft(
   draft: CustomerDraft,
   existingNames: readonly string[] = [],
+  hidden: readonly string[] = [],
 ): CustomerDraftErrors {
   const errors: CustomerDraftErrors = {};
+  // 看不见的字段不归这个账号填：必填、区间、跨字段一律不判（保存时这个键也不会发出去）
+  const invisible = new Set(hidden);
   const name = draft.name.trim();
   if (name === '') {
     errors.name = '客户名称不能为空';
@@ -1198,7 +1315,7 @@ export function validateCustomerDraft(
     errors.note = '合作备注最多 200 个字';
   }
   const creditLimit = draft.creditLimit.trim();
-  if (creditLimit === '') {
+  if (!invisible.has('creditLimit') && creditLimit === '') {
     errors.creditLimit = '授信额度（元）不能为空';
   } else if (creditLimit !== '' && !Number.isFinite(Number(creditLimit))) {
     errors.creditLimit = '授信额度（元）得填数字';
@@ -1233,8 +1350,11 @@ export function isCustomerDraftValid(errors: CustomerDraftErrors): boolean {
 }
 
 /** 草稿（全是字符串）→ 领域输入；数字字段在这里转成 number，别把 `'3'` 写进数据 */
-export function toCustomerInput(draft: CustomerDraft): CustomerInput {
-  return {
+export function toCustomerInput(
+  draft: CustomerDraft,
+  hidden: readonly string[] = [],
+): CustomerInput {
+  const input: CustomerInput = {
     name: draft.name.trim(),
     owner: draft.owner.trim(),
     level: draft.level,
@@ -1243,16 +1363,19 @@ export function toCustomerInput(draft: CustomerDraft): CustomerInput {
     signedAt: draft.signedAt.trim(),
     note: draft.note.trim(),
   };
+  // 看不见的字段整个不发：服务端按「没带这个键 = 不动」处理，别拿空值把人家的数覆盖掉
+  for (const key of hidden) delete (input as Record<string, unknown>)[key];
+  return input;
 }
 
 export function toCustomerDraft(item: CustomerItem): CustomerDraft {
   return {
-    name: item.name,
-    owner: item.owner,
+    name: item.name ?? '',
+    owner: item.owner ?? '',
     level: item.level,
     status: item.status,
-    creditLimit: String(item.creditLimit),
-    signedAt: item.signedAt,
-    note: item.note,
+    creditLimit: String(item.creditLimit ?? ''),
+    signedAt: item.signedAt ?? '',
+    note: item.note ?? '',
   };
 }

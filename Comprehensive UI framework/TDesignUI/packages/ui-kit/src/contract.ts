@@ -72,7 +72,7 @@ export interface ListAction<T> {
   confirm?: (row: T) => string;
 }
 
-/** 查询区字段：输入框或一排可选标签，值是受控的，由调用方每次重算 */
+/** 查询区字段：输入框、一排可选标签，或一对区间输入（数字 / 日期） */
 export interface QueryInputField {
   key: string;
   type: 'input';
@@ -98,7 +98,27 @@ export interface QueryTagsField {
   allValue?: string;
 }
 
-export type QueryField = QueryInputField | QueryTagsField;
+/**
+ * 区间筛选：数字或日期，两头都能空——只填一边就是单边比较，两边都空等于没筛。
+ * 值仍是字符串（`from` / `to`），怎么转成数字、日期格式对不对归领域层。
+ * 改动照旧走 `onFilterChange(key, value)`，键分别是 `fromKey` / `toKey`。
+ */
+export interface QueryRangeField {
+  /** 前端渲染用的键（唯一），不参与查询串 */
+  key: string;
+  type: 'range';
+  label: string;
+  /** 下限 / 上限在筛选状态与查询串里的键名 */
+  fromKey: string;
+  toKey: string;
+  from: string;
+  to: string;
+  inputType: 'number' | 'date';
+  /** 两个输入框的提示词，如「起」「止」；不传就只显示类型提示 */
+  placeholder?: { from: string; to: string };
+}
+
+export type QueryField = QueryInputField | QueryTagsField | QueryRangeField;
 
 /**
  * 存下来的视图：名字 + 一段查询串（筛选 / 排序 / 列设置全在里面）。

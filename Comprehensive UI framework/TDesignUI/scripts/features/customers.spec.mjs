@@ -67,6 +67,9 @@ export default {
       hint: '含税授信上限，超出需走审批',
       // 读权限：额度是商业条款，没有 customers:credit 的人连列都看不到
       access: { read: 'customers:credit' },
+      // 区间筛选：数字字段给一对「起 / 止」，链接里是 creditLimitFrom=100000&creditLimitTo=500000
+      // 与读权限叠加：看不见这个字段的账号，这对照样不给筛（链接里带着也会被清掉）
+      filterRange: true,
     },
     {
       key: 'signedAt',
@@ -74,6 +77,8 @@ export default {
       type: 'date',
       required: true,
       hint: '合同首次签署日期',
+      // 日期区间：同样一对起止框，值形如 2025-01-01
+      filterRange: true,
     },
     {
       key: 'note',

@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，534 个用例）
+npm test                          # 跑全部单测（三个 project，549 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -385,9 +385,9 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 随后工单加了一列 `customerId: relation → customers`，把「两张业务表之间的外键」也补上了：列表显示客户名称、表单是下拉、没有客户读权限时降级成编号。
 
-### 详情页：只读查看 + 行点击跳转
+### 详情页：看清这一条 + 行点击跳转
 
-关联字段补完之后，列表点一行还是没反应——「看到这条」和「看清这条」是两件事。于是补了最后一块只读视图：
+关联字段补完之后，列表点一行还是没反应——「看到这条」和「看清这条」是两件事。于是补了这块详情视图（一开始是只读，后来加了编辑入口，见本节末尾）：
 
 - `ui-kit` 新增 `DetailPage`（Vue / React 各一份实现，props 契约同样只写在 `contract.ts`）：标题区 + 返回按钮，下面按 loading / error / missing / ready 四态切；ready 时把 `fields` 铺成两列 `<dl>` 网格，`tag` 渲染成状态标签，`wide` 的字段（多行备注）占满整行。
 - 列表页加了 `rowClickable` + `onRowClick` / `rowClick`：只有声明了才可点（`<tr>` 加 `is-clickable`，光标与 hover 底色跟着变），点的仍然是行数据本身，操作列的 `@click.stop` 让「编辑 / 删除」不会顺带跳走。
@@ -509,6 +509,20 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 边界：这只是「导出时按文本读」，管不到已经存进后端的原文；对方把 CSV 另存成 `.xlsx` 或再粘进单元格照样会重新触发公式解析——真正彻底得在后端就禁掉这些前缀，或者导出成 `.xlsx`（单元格显式标成文本）。数值列仍以字符串写进 CSV，千分位与小数精度得靠查看器自己的格式。
 
+### 服务端出文件：列设置与中文表头一起交给后端
+
+上一节的服务端导出只解决了「行」：表头、列序、枚举中文、公式前缀、引号转义仍是页面在拼。列设置一变，页面就得重新拼一遍；换一个客户端（小程序、报表机器人）要同样的文件，等于把这套拼法再抄一份。这轮把「拼」也交出去：
+
+- 协议：`GET /<集合>/export?columns=key:标签,key:标签[&ids=T-1,T-2]`。给了 `columns` 就回 `text/csv; charset=utf-8`（**不带 BOM**，BOM 仍由前端 `downloadCsv` 加，避免二次写入）；不给 `columns` 仍回 `{ rows, total }`，老调用与「后端还没实现文件出口」的情况照旧。
+- 服务端负责：筛选与排序（复用列表同一套）、列序（按 `columns` 顺序）、中文表头、枚举字典出中文、关联列出对方名字、读权限列整列剔除（表头与正文都不出现）、`ids` 只导勾选、公式前缀与引号转义。这些口径与 `packages/shared/src/csv.ts` / `toCsv` 一字不差，所以「前端拼」和「后端拼」出来的文件同构。
+- 生成器：领域包多两个类型 `<Entity>CsvColumn { key, label }` 与 `<Entity>CsvSource = (query, columns, ids) => Promise<string | null>`；`<Entity>ListStore.exportCsv(columns, ids?)` 走它，任何异常都回 `null`（当作「服务端没出文件」，不是「导出失败」）；`create<Entity>ListStore` 末尾加第 6 个可选参数 `csvSource`。`-api.gen.ts` 的 `export<Entity>sCsv` 带 `Accept: text/csv`，只有真的拿到字符串才返回，否则 `null`。
+- 页面：`exportCsv()` 先问后端，拿到文本就 `downloadCsv` 收工；拿不到再落回原来那条「`exportRows` + `toCsv`」。
+- 派生列是真边界：手写层给列表追加的列（示例里的「工时档」= `hours >= 8 ? '重' : ...`）是页面按行算的，后端既没这个字段也没这段逻辑。所以生成物里落了一份 `SPEC_COLUMN_KEYS`，**可见列里只要有一列不在 spec 里，整份导出就退回本地拼**——宁可少一条服务端路径，也不让文件里出现一列空白。
+
+实测（`npm run mock:api`，admin）：`columns=id:编号,title:工单标题,priority:优先级,hours:预计工时（小时）,status:状态` 回 `text/csv; charset=utf-8`，14 行数据 + 1 行表头，优先级/状态已是 `P0 紧急`、`处理中`；加 `status=open&sorts=hours:desc` 回 6 行、首条 12 小时；`ids=T-3,T-1` 回 2 行；`editor` 账号带 `creditLimit:授信额度（元）` 请求 `customers/export`，表头只剩 3 列（额度被读权限摘掉），`admin` 同一请求回 4 列；新建标题 `=1+1` 的工单后导出，该格是 `'=1+1`，标题 `含,逗号与"引号"的标题` 出来是 `"含,逗号与""引号""的标题"`；关联列 `C-1001` / `C-1004` 分别出 `徐州云仓供应链有限公司`、`南京恒晟建材集团`，空多选出 `—`（与屏幕一致）。两端浏览器点「导出 CSV」落到 `Downloads/tickets-20261210.csv`：首三字节 `EF BB BF`、表头 11 列与屏幕同序、客户列是名字。Vue 端用 `?status=open` 筛出 6 条再勾 T-2 导出，请求是 `ids=T-2&status=open`，文件只有 1 行数据。React 端把「工时档」勾回来再导，请求退回不带 `columns`（本地兜底），文件 12 列且工时档是 `中 / 中 / 重`。单测 553（每实体 +2：列与顺序、选中 id 一起交给后端且回文本原样返回；后端没给 `csvSource` / 回 `null` / 抛错都回 `null`），四道门禁与 `build:all` 全绿。
+
+边界：表头串用逗号分隔，所以**列名里不能有逗号**（当前 spec 都没有）；`ids` 只做过滤，文件顺序仍是数据源顺序，不跟勾选顺序；关联列空值出 `—` 而不是留空，是为了和屏幕逐格对得上，要「Excel 里干净的空」得另给个人性化开关；「后端出文件」仍是同步请求，几十万行照样会顶到网关超时；派生列存在时整份退回本地，那条路径仍受 2000 条上限。
+
 ### 多列排序：Shift 点表头追加一列
 
 单列排序解决「按工时排」，但同工时的十几行还是乱序；财务对账要「先按优先级、再按工时降序」。所以排序从「一项」扩成「一组」：
@@ -627,7 +641,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 实测：`editor` 登录，Vue / React 客户列表列设置都是 `8/8`（客户名、负责人、等级、状态、签约日期、备注、更新 + 编号），表头没有「授信额度（元）」；详情页该行显示「无权查看」，其余字段照旧。`admin` 同一页面是 9 列、详情显示 `2,000,000`。API 直连：`editor` 的 `GET /customers/C-1001`、`GET /customers`、`GET /customers/export` 三处回包都没有 `creditLimit` 键，`admin` 三处都有。单测新增 2 条（两个业务各 1 条：读权限表只含声明 `access.read` 的字段），四道门禁与 `build:all` 全绿（437 用例，24 个 test 文件）。
 
-边界：权限是**登录时就定下来的**（`permissions` 随会话落盘），后台改了角色不会自己变——怎么在会话里重新拿一次，见下面几节；读权限只影响展示与出参，排序这一层后来也补了（见下一小节）；读权限不参与表单校验（`editor` 本来就没有 `customers:write`，连弹层都打不开；将来若有「能写不能读」的账号，表单里的必填项会拿不到初值，需要在 spec 里禁止这种组合，目前靠人守）；导出仍是服务端出 JSON、前端拼 CSV，所以「没权限就不给这一列」只在前端生效一次，服务端并不生成文件。
+边界：权限是**登录时就定下来的**（`permissions` 随会话落盘），后台改了角色不会自己变——怎么在会话里重新拿一次，见下面几节；读权限只影响展示与出参，排序这一层后来也补了（见下一小节）；当时表单与保存还没跟上这一档（「能写不能读」的账号改不动任何一行），后来补了，「看不见的字段：表单不该要，保存也不该写坏」两节之后再说；导出仍是服务端出 JSON、前端拼 CSV，所以「没权限就不给这一列」只在前端生效一次，服务端并不生成文件。
 
 ### 列都看不见了，就别拿它排
 
@@ -640,6 +654,41 @@ const extraColumns: ListColumn<TicketItem>[] = [
 实测：`editor` 打开 `/customers?sort=creditLimit`，首帧发出 `GET /customers?...&sorts=creditLimit:asc`（服务端已忽略），随后 URL 被清成 `/customers`、重新发一次不带 `sorts` 的请求，列设置仍是 `8/8`、没有授信额度；`admin` 同一个链接正常按额度升序（`C-1003:120000、C-1005:300000、C-1006:450000`）。
 
 边界：进页首帧仍会先按链接发一次（带着隐藏排序），服务端已经不认，随后状态被清；UI 里本来就点不到这种排序（列不存在），这挡的是手拼链接与旧收藏夹里的历史链接；`hide` / `cols` / `widths` 这些列参数在更早的列设置里已经按 `columnKeys` 过滤过，不在这里重复。
+
+### 看不见的字段：表单不该要，保存也不该写坏
+
+列藏了、排序清了，写路径还漏着。`clerk / clerk` 这种「能改客户、看不见授信额度」的账号一打开编辑弹层就撞墙：`toCustomerDraft` 拿不到 `creditLimit`，`String(undefined)` 造出字面量 `"undefined"`，必填校验当场报「授信额度（元）得填数字」——有 `customers:write` 却一行都改不了；就算绕过校验，`toCustomerInput` 也会把空值发上去，把别人的额度抹掉。
+
+- 判定只写一份：生成器产出 `invisibleCustomerFields(canRead)`，复用列表藏列那套 `CUSTOMER_FIELD_READ_PERMISSIONS`；没声明 `access.read` 的业务（tickets）一个字都不变。
+- 校验 `validateCustomerDraft(draft, names, [related], hidden = [])`：被隐去的字段在**整条校验链**的第一支加 `!invisible.has(key) &&`（文本、数字、日期、关联、跨字段 `rules` 都改了位置），缺权限就不判它的必填与区间，看得见的必填照旧拦。
+- 保存 `toCustomerInput(draft, hidden = [])`：先建对象再 `delete` 隐藏键——整个键不发出去，服务端 `pick(config, body, current)` 就保持原值。
+- 回填 `toCustomerDraft`：非枚举字段一律 `item.x ?? ''`（数字走 `String(item.x ?? '')`），后端没给也不会再造出 `"undefined"`。
+- 两端弹层真有门时才动：`useAuth` + `allows` 算出 `invisible`（Vue 是 `computed`，React 是普通常量），`formFields` 用 `.filter((field) => !invisible.includes(field.key))` **真正不渲染**那一行（不是 `disabled`），`validate` / `toInput` 的每次调用（含 409 后的 revalidate 与跨实体 rules 分支）都追加 `hidden`。
+- store 的本地行也兜住：新建 `?? 0` / `?? ''`，更新 `?? base.x`，不让 `undefined` 落进内存。
+- 假后端兜第二层：`PUT` / `PATCH` / `POST` 对读不到的字段**盲写直接 403**，且 `POST` 回包也过一遍 `hideUnreadable`——顺手堵住「新建成功回包把隐去字段带回来」的泄露。新账号 `clerk / clerk`（`tickets:read`、`customers:read`、`customers:write`，独缺 `customers:credit`）就是为演示这一档加的。
+- 单测 +3（只对有读权限门的实体）：判定命中且保存不发键；缺权限不判必填、看得见的必填照旧拦；后端没给该字段时草稿是空串。
+
+实测（假后端）：`clerk` 登录 Vue，客户列表 `8/8` 列、没有「授信额度（元）」→ 点 `C-1001` 的「修改」，弹层里只有名称 / 负责人 / 等级 / 状态 / 签约日期 / 备注六项，**没有额度输入框**，也没再出现「得填数字」→ 改备注保存，行内更新为 `2026-12-10 17:20:58`；React 同样一遍（`17:21:41`）。换 `admin` 复核同一条：`creditLimit` 仍是 `2000000`，备注是 clerk 改的那句。API 直连：`clerk` 的 `GET /customers/C-1001` 回包没有 `creditLimit`；带 `creditLimit=1` 的 `PUT` → `403`；不带该键的 `PUT`（改负责人）→ `200` 且回包仍无该键。单测 563 用例（28 个 test 文件），`typecheck` / `test` / `lint` / `format:check` / `build:all` 全绿。
+
+边界：这一轮只收了「列 / 排序 / 导出 / 表单 / 保存」五处，筛选在下一节补上；`CustomerInput` 现在长成 `Pick<可见字段> & Partial<Pick<门槛字段>>`，手写调用方少传门槛字段不报错，但服务端按「不改」处理，真要把额度清零得有权限的账号显式传数字；隐藏字段不参与唯一键判重（假后端的 `uniqueFields` 都在可见文本上）。
+
+### 区间筛选：一个字段两个框，读权限连框一起管
+
+「授信额度 ≥ 100 万」「今年签的客户」这类问题，靠「等于某一档」的枚举和关键字都答不了，得能填**起止**。而「能写不能读」的账号一旦有这么一对框，又成了新的漏点：框在屏幕上，等于告诉人家这个字段存在、甚至能靠筛选条数反推数值。两件事一起做：
+
+- spec 上一句 `filterRange: true`（只许 `number` / `date`，枚举已经有多选那条路，写成别的当场报错）。`creditLimit`、`signedAt` 各加一句，其它业务不动。
+- 状态不做成对象，还是两个字符串键 `${key}From` / `${key}To`（空串＝不限），URL 同名。读回来的 `read<Entity>Range(raw, 'number' | 'date')` 只放行「有限数字」和 `YYYY-MM-DD`：`1e3` 归一成 `1000`，`abc`、`2026-1-1` 一律当没填——手改链接不该让整张表空掉。
+- `match<Entity>` 是**闭区间**（填 `2000000 / 2000000` 能命中 `2000000`），只给一头就单边比；两头写反了自动对调，不让人因为顺序填反而查不到东西。
+- 视图名跟着念得出来：两头都有是「授信额度（元） 1000000–2500000」，只有一头是「≥ / ≤」。
+- store 只加一个 `set<Field>Range(from, to)`：清区间时一次改两端、只发一次请求，走的还是 `reloadSoon`——区间本身就是边打字边筛，不必每敲一位都往返。
+- 页面 `onFilter` 收到 `xxxFrom` / `xxxTo` 时用当前快照补上另一端，不会把已经填好的那半冲掉。
+- 读权限这一侧：筛选区按 `invisible<Entity>Fields` 整块**不渲染**（Vue `computed` + `withoutHiddenRanges`，React 普通常量 + `.filter`），不是把框置灰；权限一变（挂载、点「刷新权限」）就把该字段的起止清空并 `restore`，链接里的 `creditLimitFrom` 随之消失。假后端同步补一层：`filterByRanges(config, rows, params, hidden)` 对读不到的字段整条跳过，手拼链接也筛不出条数差。
+- ui-kit 契约多一个 `QueryRangeField`（`fromKey` / `toKey` / `inputType` / `placeholder`），两端 `QueryBar` 各一段渲染：数字是 `Input`，**日期是 `DatePicker`**——`tdesign-*` 的 `Input` 不收 `type="date"`，硬塞进去 React 那端 `typecheck` 就报 `"date" | "number"` 不在枚举里。回传仍走原来的 `change(key, value)`，键是 `fromKey` / `toKey`。
+- 单测 +5：ui-kit 两端各 2 条（区间渲染起止两个框、改动按 fromKey / toKey 回传；日期区间换成两个日期选择器），生成物 +3 条（闭区间两端都算且写反自动对调、链接里脏值当没填、视图名三种念法）。
+
+实测（假后端，两端 dev 都在跑）：`admin` 打开 `/customers?creditLimitFrom=1000000&creditLimitTo=2500000` → 匹配结果 1（`C-1001`，2000000）；只给起 `1000000` → 2（`C-1001` 与 `C-1004` 5000000）；写反 `from=2500000&to=1000000` → 同样是 1；脏值 `creditLimitFrom=abc` → 6 条（当没填）；日期区间 `signedAtFrom=2025-01-01&signedAtTo=2025-12-31` → 3 条；日期下界 + 额度上界混着 → 0 条。在 Vue 页面里直接往起框敲 `1000000`（不按回车、不刷新）地址栏即变 `?creditLimitFrom=1000000`、结果变 2 条，再填止 `2500000` 变 1 条；React 5190 同样一遍。换 `clerk`（无 `customers:credit`）打开带三个参数的链接：地址栏只剩 `?signedAtFrom=2024-01-01`，筛选区没有「授信额度（元）」这一块，结果 5 条（`C-1004` 2023-07-18 被日期下界排掉）；React 一致。API 直连对照：`admin` 的 `GET /api/customers?creditLimitFrom=1000000&creditLimitTo=2500000` → `total 1`、写反 → `1`、`abc` → `6`；`clerk` 三个请求都是 `6`（服务端整条忽略）。`typecheck` / `lint` / `format:check` / `build:all` 全绿，`npm test` 570 用例（28 个 test 文件）。
+
+边界：一个字段只有一对端点，不做「区间 + 枚举」共存（同一个字段只能挑一种筛选形状）；日期按 ISO 字符串字典序比，跨时区的「今天」不在这一层；区间不进「按列设置」的显隐——它是筛选条件，不是列；视图能存区间（链接即视图），但视图名里只写数字，不带单位；假后端的区间过滤是「先按区间、再按枚举」串起来的一次 `filter`，条数统计与列表同一口径，不影响导出的列协议。
 
 ### 保存先上屏，撞上别人的改动再回滚
 
@@ -888,11 +937,11 @@ VITE_API_BASE=http://localhost:8080/api
 
 `packages/shared/src/api.ts` 是全局单例，包在 `http.ts` 之上，只有五个出口 + 一个 `api` 对象：
 
-- `configureApi({ baseUrl, timeoutMs, headers, onUnauthorized, fetchImpl })` —— 合并配置并重建客户端，必须在挂载前调
+- `configureApi({ baseUrl, timeoutMs, headers, onUnauthorized, recoverUnauthorized, fetchImpl })` —— 合并配置并重建客户端，必须在挂载前调；`recoverUnauthorized` 是 401 自救钩子，返回 `true` 表示已换到新凭证
 - `apiBaseUrl()` / `hasApiBackend()` —— 后者是 `baseUrl` 去空后非空，生成的 store 用它决定这一轮 refresh 走接口还是走样例
 - `setApiToken(token | null)` —— 统一加 `Authorization: Bearer`；登录成功后调一次，退出传 `null`
-- `apiRequest(path, options)` —— 401 时先 `setApiToken(null)` 再触发 `onUnauthorized`，不让一个过期 token 反复撞墙
-- `api.get / post / put / patch / del` —— 薄封装，行为与 `http.ts` 一致
+- `apiRequest(path, options)` —— 401 时先问 `recoverUnauthorized`（每个请求最多一次），续上了就把原请求重放；续不上（或传了 `skipRecover`）才 `setApiToken(null)` 再触发 `onUnauthorized`
+- `api.get / post / put / patch / del` —— 薄封装，行为与 `http.ts` 一致，额外接受 `skipRecover`
 
 回包形状不必约定死：`readRows()` 认裸数组、`rows` / `list` / `items` / `data` / `records`（可嵌一层），`readTotal()` 认 `total` / `totalCount` / `count`（含数字字符串），认不出就退回调用方给的兜底值。后端字段对不上时，生成的 `to<Entity>Item()` 逐字段兜底（文本 `''`、枚举取第一个选项），页面永远拿不到 `undefined`。
 
@@ -921,14 +970,17 @@ VITE_API_BASE=http://localhost:8080/api
 
 登录态是 `packages/shared/src/auth.ts` 里一个纯状态机，不碰路由也不碰框架，两端读到的是同一份结论：
 
-| 出口                                                      | 作用                                                                         |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `createAuthStore({ storageKey, version, storage })`       | 内存快照 + `localStorage` 落盘；结构被手改坏、版本不符都退回未登录           |
-| `store.setSession(token, user)` / `store.logout(reason?)` | 写入 / 清除会话；`reason` 是给登录页看的提示（如「登录已过期」）             |
-| `store.can(permission)` / `store.canAny([...])`           | 权限判断，支持 `tickets:*` 前缀通配与全局 `*`                                |
-| `allows(snapshot, permission)`                            | **页面判断按钮的口径**：没配后端一律放行，配了后端才看 permissions           |
-| `signIn(store, {username,password})` / `signOut(store)`   | 请求 `/auth/login`、`/auth/logout` 并把结果写进会话                          |
-| `connectAuthToApi(store)`                                 | token 同步到 `Authorization`；收到 401 就 `logout('登录已过期，请重新登录')` |
+| 出口                                                                                               | 作用                                                                                             |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `createAuthStore({ storageKey, version, storage })`                                                | 内存快照 + `localStorage` 落盘；结构被手改坏、版本不符都退回未登录                               |
+| `store.setSession(token, user, refreshToken?)` / `store.logout(reason?)`                           | 写入 / 清除会话；`reason` 是给登录页看的提示（如「登录已过期」）；不传 `refreshToken` 时沿用旧的 |
+| `store.getRefreshToken()`                                                                          | 读续期凭证（不进快照，页面要不到也不需要）                                                       |
+| `store.can(permission)` / `store.canAny([...])`                                                    | 权限判断，支持 `tickets:*` 前缀通配与全局 `*`                                                    |
+| `allows(snapshot, permission)`                                                                     | **页面判断按钮的口径**：没配后端一律放行，配了后端才看 permissions                               |
+| `signIn(store, {username,password})` / `signOut(store)`                                            | 请求 `/auth/login`、`/auth/logout` 并把结果（含 `refreshToken`）写进会话                         |
+| `refreshSession(store)` / `refreshAccessToken(store, path?, { lockTtlMs?, waitMs?, waitStepMs? })` | 前者换 user 不动 token；后者换一对新凭证，见下一节                                               |
+| `store.sync()` / `store.lockRefresh(ttl?)` / `store.releaseRefresh()`                              | 跨标签页：重读落盘会话、抢/放续期锁，见「多标签页续期锁」                                        |
+| `connectAuthToApi(store, { refreshPath?, expiredReason? })`                                        | token 同步到 `Authorization`；401 先静默续期并重放，续不回来才 `logout('登录已过期…')`           |
 
 「没配后端一律放行」是刻意的：`VITE_API_BASE` 为空是纯前端演示，强制登录只会让第一次 `npm run dev` 的人卡在登录页。配上后端后，未登录访问任何业务路由都会被送回 `/login?redirect=<原地址>`，登录成功后原地返回。
 
@@ -939,9 +991,48 @@ VITE_API_BASE=http://localhost:8080/api
 
 按钮级权限落在生成页面上：`gen:feature` 会在领域包里产出 `TICKET_PERMISSION_WRITE = 'tickets:write'`，页面用 `allows(...)` 决定「新建」按钮与行内「修改 / 删除」是否出现 —— **没权限就不渲染，而不是渲染出来点了报错**；`openCreate` / `onAction` 里再做一次判断，防止别的入口绕过。
 
-现场验证：`npm run mock:api` 起假后端后，`admin / admin` 能建能删，`viewer / viewer` 只能看列表（没有新建按钮、没有操作列）。假后端对 `/tickets` 一律要求 `Authorization`，所以退出登录或 token 失效后列表会立刻变成「登录已过期」提示并被弹回登录页。
+现场验证：`npm run mock:api` 起假后端后，`admin / admin` 能建能删，`viewer / viewer` 只能看列表（没有新建按钮、没有操作列）。假后端对 `/tickets` 一律要求 `Authorization`，所以未登录或凭证彻底失效后列表会变成错误提示并被弹回登录页。
 
-还没做的鉴权部分：refresh token / 静默续期、字段级权限、服务端按路由下发的菜单与导航。
+## 静默续期：401 换一次凭证，原请求重放
+
+access token 是会过期的。过期就登出意味着用户正填到一半被扔回登录页，而他其实完全有资格继续——所以客户端同时持两个凭证：`token` 进 `Authorization`，`refreshToken` 只发给 `/auth/refresh`。撞到 401 时先拿 refresh 换一对新的，再把刚才那个请求重放一次；换不回来才认命登出。
+
+三层各管一段，谁都不重复别人的活：
+
+- **请求层**（`api.ts`）只认一个钩子：`recoverUnauthorized?: () => Promise<boolean>`。`apiRequest` 改成循环，401 时问一次钩子，返回 `true` 就 `continue` 重放（`client` 已被 `configureApi` 重建，所以必须重新取，不能缓存）。每个请求**最多自救一次**（局部 `recovered` 布尔，不是模块级），重放又 401 就直接登出，不会无限换。
+- **登录层**（`auth.ts`）给实现：`refreshAccessToken(store, path='/auth/refresh')` 读 refresh token、`POST { refreshToken }`、校验 `{ token, user? }`，成功就 `setSession(newToken, newUser ?? 旧 user, newRefresh ?? 旧 refreshToken)` 并回 `true`；任何异常都回 `false`，不抛给上层。它自己带 `skipRecover`——续期接口再 401 说明 refresh 也废了，不能递归重放。
+- **连接层**：`connectAuthToApi(store, { refreshPath, expiredReason })` 配钩子。这里必须**单飞**：一页上并发好几个 401 时只发一次续期（`inflight ??= …finally(() => inflight = null)`），因为 refresh token 是轮换的，真发两次第二次必然失效，还会把刚换到的新会话一起带走。
+
+`AuthStore` 只加了两个出口，快照结构没动（既有测试的 `toEqual` 不用改）：
+
+- `setSession(token, user, refreshToken?)` —— 第三个参数可选，**不传就沿用旧值**：后端可以只回新 access token。
+- `getRefreshToken()` —— 续期凭证故意不进 `AuthSnapshot`，页面拿不到也就不会误存。
+
+落盘仍是 `tds-auth` 版本 1，`refreshToken` 只是一个可选字段：升级前存下的会话照常能用，只是不能续期，401 时仍退回登录页——不会因为缺字段把人强制登出。
+
+假后端跟着补了两个接口：
+
+- `POST /auth/refresh` —— 只看 body 里的 `refreshToken`，不要求 access 有效（过期了才来换）。**轮换**：用掉的 refresh 立刻从表里删掉，第二次拿同一个来换必回 `401`。回包 `{ token, user, refreshToken }`，access 形如 `mock-<id>~<n>`（序号只为肉眼能看出换过）。
+- `POST /auth/expire` —— 把当前 `Authorization` 里这个 access 作废，纯演示/实测用。等价于「等它自然过期」，只是不用等。
+
+实测：Vue 端 `admin` 登录后从 `localStorage` 读到凭证，用 `POST /auth/expire` 作废它，再点「重置条件」触发列表请求 → 页面一行没动、没有登出、没有错误提示，`tds-auth` 里的 token 从 `mock-u-admin~5` 变成 `~7`、`refreshToken` 同时换成新的；React 端同样一遍 `~10 → ~12`，14 行数据一直在。负路径也走通了：先用掉 React 的 refresh token、再作废它的 access，点「重置条件」→ 回到 `/login?redirect=/tickets` 并显示「登录已过期，请重新登录」。API 直连：拿旧 refresh 二次请求 `401`、用换来的新 access 取 `/tickets` 仍是 14 条。单测新增 15 条（`api.test` 5 条：续上后重放并带新 token 且不回调、只自救一次、续不回来回调、钩子抛错也按续不回来、`skipRecover` 不触发；`auth.test` 10 条：凭证随会话落盘并重开可取、老会话无凭证照常登录、登录回包带 refresh 一起存、换到新的一对、只回 token 时沿用 user 与 refresh、无凭证/回包不对/接口 401 都回 false、续期不递归、401 → 续期 → 重放成功不登出、并发三个 401 只换一次、无凭证时仍被动登出）。
+
+边界：续期失败一律按登出处理，**网络抖动也算**（宁可让用户重登，也不留一个半死的会话）；续期请求仍会带上那个刚过期的 `Authorization`，服务端的 `/auth/refresh` 不能依赖它、只能看 body；refresh token 存在 `localStorage`，能被 XSS 读走（真实系统该放 httpOnly cookie，本轮仍是纯前端演示的取舍）；没有「提前续期」，不解析 token 的 `exp`，只在撞到 401 时才换；页面内的并发 401 单飞已经做了，跨页面那一层见下一节；401 登出的那一瞬间，正在拉数据的列表页会闪一次错误态（Vue 会落到错误边界），随后才被守卫送回登录页。
+
+## 多标签页续期锁：两个标签同时过期，只换一次凭证
+
+上一节的「单飞」只在一个页面内有效。开着两个标签页时，两边各自持着同一对凭证：一起过期就各发一次 `/auth/refresh`，而 refresh token 是轮换的——后到的那次必回 401，还会把先换到的新会话一起作废。用户看到的是「明明没退，两个页一起掉线」。
+
+- **先同步，再续期**：`AuthStore` 多一个 `sync()`，重读落盘会话（登录 / 换 token / 换权限 / 退出都算变化）。续期前先调它：落盘的 token 已经不是手上这个，就说明别的页刚换过，直接回 `true` 让请求层重放，**一次网络都不发**。
+- **抢锁**：`lockRefresh(ttl)` / `releaseRefresh()`，锁落在同一个 storage 的 `tds-auth:refresh-lock`，值是 `{ owner, expiresAt }`，复用 `readPersisted` 那套版本壳。`owner` 每个 store 实例随机生成，释放只删自己上锁——不会误删别人的。
+- **抢不到就等**：每 50ms 看一眼落盘，最多等 4s；等到新 token 就回 `true`，那页既没换成也没放开就按失败处理、交给上层登出。锁带 10s 租期，持锁那页崩了别的页能接手，不会永久卡死。
+- **顺手修掉一个真 bug**：`refreshSession`（点「刷新权限」）以前拿**请求开始时**的 token 调 `setSession` 写回。这一趟里如果撞上 401 并续期成功，等于把刚换到的新 token 盖回那个已作废的旧 token，下一脚请求又 401 → 无限刷新。实测两个标签页就是这么转起来的（refresh token 序号一路涨，落盘 token 始终是那个 plain 的 `mock-u-admin`）。现在写回的是 `store.get().token`，并补了单测。
+
+实测（Vue，两个标签页同源共享 localStorage；mock 重启后重新登录 `admin`）：`POST /auth/expire` 作废 `mock-u-admin` 后，第一页点「刷新权限」→ 落盘 token 变 `mock-u-admin~2`、`refreshToken` 变 `rt-u-admin-3`、锁键已清空，页面提示「权限已更新 · 6 项」；第二页（内存里还是那个作废的 token）再点「刷新权限」→ **没有第二次续期**（`refreshToken` 仍是 `rt-u-admin-3`，真换过会变成 `rt-u-admin-5`），token 直接跟到 `~2`，页面同样提示更新、没被弹回登录页。单测 +7（跨页已换过就不发请求；两页并发只发一次且两页都拿到新凭证、锁用完即释放；锁被占又等不到 → `false` 且不发请求；锁过期可接手；别的页退出后 `sync` 变 `anonymous` 并只通知一次；别的页刷了权限（token 不变）只跟 user；刷权限途中续期不把旧 token 写回），合计 **560** 用例。
+
+边界：这把锁是 localStorage 的 best-effort——读写之间没有原子比较交换，两个标签在**同一毫秒**里写锁理论上仍可能都抢到，兜底是「等不到新 token 就登出」，最坏结果是一页重登；`sync()` 只在续期那一刻触发，别的页退出 / 换 token 不会立刻反映到当前页（下一次请求或点「刷新权限」才同步）；等待上限 4s，跨网慢到这个数就按失败登出；锁只在同源同 profile 内有效，跨设备无效。
+
+鉴权这边还剩一件事没做：服务端按路由下发的菜单与导航（字段级读写在前面几节已经补上）。
 
 ## ui-kit：同一套 props，两份展示件
 
@@ -1142,20 +1233,20 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1128 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3493 | 单一来源，换示例时整包丢弃       |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1323 | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3701 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3087 | props 契约单一来源，渲染各写一份 |
-| 单测（28 个 test 文件，534 个用例：领域 + 两端组件 + 生成物）                                                                                       | 6674 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 901  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3177 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3222 | 同上                             |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3201 | props 契约单一来源，渲染各写一份 |
+| 单测（28 个 test 文件，570 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7311 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                    | 914  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3305 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3326 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6804 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）8844 行 + 6674 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7036 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9374 行 + 7311 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 132 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 124 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 136 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 134 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。）
 
@@ -1183,9 +1274,10 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」）。剩下没覆盖的是 refresh token、i18n、e2e，以及读权限还没参与「筛选」校验；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序只能上移/下移（不能拖拽或置顶），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
+- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n、e2e；字段级读权限已经从「列 / 排序 / 导出 / 表单 / 保存 / 筛选」一路贯通（见「看不见的字段」与「区间筛选」两节）；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序只能上移/下移（不能拖拽或置顶），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
-- **服务端导出**已接上（`GET /<集合>/export` + `exportSource`），但产物仍是前端拼的 CSV：后端要直接出带中文表头的文件，得先定字段标签协议并把列设置传过去；几十万行还要改成异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页只读，改仍在列表弹层。
+- **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。还差的：页面追加的派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地；表头协议拿逗号分列，列名里不能有逗号；几十万行仍是同步请求，要异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧也接上了——门槛字段的区间块整块不渲染、链接参数会被清掉、假后端也整条忽略（见「区间筛选」一节）。
+- 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期；跨标签页已有锁（见「多标签页续期锁」），但锁是 localStorage 的 best-effort、`sync()` 也只在续期那一刻触发；refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
 - 日期面板的视觉复核还差一次真实浏览器：验收用的内置浏览器把动画时间线冻在 0，TDesign 弹层的进场动画停在第一帧（`opacity: 0`），面板看得见节点但点不动；本轮是 `getAnimations().forEach((a) => a.finish())` 之后才点中日期格，真实浏览器不会有这一步。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
 - demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。

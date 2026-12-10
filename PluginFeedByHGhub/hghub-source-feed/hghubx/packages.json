@@ -1,0 +1,10 @@
+{
+  "packages": [
+    {
+      "id": "huangguoai.drama",
+      "name": "黄果短剧",
+      "package": "../hghubx-huangguo/release/huangguoai.drama-v1.0.0.json",
+      "mature": true
+    }
+  ]
+}

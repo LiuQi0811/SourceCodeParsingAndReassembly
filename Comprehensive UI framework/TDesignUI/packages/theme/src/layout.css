@@ -565,6 +565,22 @@
   gap: 12px;
 }
 
+/* 区间筛选：一个标签 + 起止两个输入，中间一个短横；窄屏跟着输入框一起换行 */
+.tds-query-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tds-query-range .t-input__wrap {
+  width: 130px;
+}
+
+.tds-query-range-sep {
+  color: var(--tds-color-text-tertiary);
+}
+
 /* 视图条（SavedViews）：选一个存过的视图 + 存 / 删；紧跟工具栏按钮，窄屏自动换行 */
 .tds-views {
   display: flex;

@@ -32,6 +32,8 @@ import {
   type CustomerPage,
   type CustomerQuery,
   type CustomerExportQuery,
+  type CustomerCsvColumn,
+  invisibleCustomerFields,
 } from './customers.gen';
 
 const first = CUSTOMER_CATALOG[0];
@@ -619,6 +621,35 @@ describe('客户中心领域：表单校验', () => {
   });
 });
 
+describe('客户中心领域：看不见的字段', () => {
+  it('缺读权限的字段：判定命中，保存时整个键都不发', () => {
+    expect(invisibleCustomerFields(() => true)).toEqual([]);
+    expect(invisibleCustomerFields(() => false)).toEqual(['creditLimit']);
+    const draft = toCustomerDraft(CUSTOMER_CATALOG[0]);
+    expect(draft.creditLimit).toBe(String(CUSTOMER_CATALOG[0].creditLimit));
+    const input = toCustomerInput(
+      draft,
+      invisibleCustomerFields(() => false),
+    );
+    for (const key of ['creditLimit'])
+      expect(key in (input as Record<string, unknown>)).toBe(false);
+  });
+
+  it('缺权限时不判必填，看得见的必填照旧拦', () => {
+    const hidden = invisibleCustomerFields(() => false);
+    const draft = { ...toCustomerDraft(CUSTOMER_CATALOG[0]), creditLimit: '' };
+    expect(validateCustomerDraft(draft, [], hidden).creditLimit).toBeUndefined();
+    expect(validateCustomerDraft(draft).creditLimit).toBeTruthy();
+    expect(validateCustomerDraft(createEmptyCustomerDraft(), []).name).toBeTruthy();
+  });
+
+  it('后端没给这个字段时，草稿是空串，不是字面量 undefined', () => {
+    const rest = { ...CUSTOMER_CATALOG[0] } as Partial<CustomerItem>;
+    delete rest.creditLimit;
+    expect(toCustomerDraft(rest as CustomerItem).creditLimit).toBe('');
+  });
+});
+
 describe('客户中心数据源：接口回包映射', () => {
   it('后端行转成列表项，缺字段与非法枚举都走兜底', async () => {
     configureApi({
@@ -1004,6 +1035,66 @@ describe('客户中心领域：URL 状态', () => {
     expect(queries[0]).not.toHaveProperty('pageSize');
   });
 
+  it('服务端出 CSV：列与顺序、选中 id 一起交给后端，回文本原样返回', async () => {
+    const calls: Array<{
+      query: CustomerExportQuery;
+      columns: CustomerCsvColumn[];
+      ids: string[];
+    }> = [];
+    const store = createCustomerListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (query, columns, ids) => {
+        calls.push({ query, columns: [...columns], ids: [...ids] });
+        return Promise.resolve('编号,工单标题\r\n' + first.id + ',x');
+      },
+    );
+    store.setLevel('strategic');
+
+    const text = await store.exportCsv(
+      [
+        { key: 'id', label: '编号' },
+        { key: 'creditLimit', label: '自定义表头' },
+      ],
+      [first.id],
+    );
+
+    expect(text).toBe('编号,工单标题\r\n' + first.id + ',x');
+    expect(calls).toHaveLength(1);
+    // 列与顺序原样带过去：页面藏了哪几列、怎么排，文件就跟屏幕一致
+    expect(calls[0]?.columns).toEqual([
+      { key: 'id', label: '编号' },
+      { key: 'creditLimit', label: '自定义表头' },
+    ]);
+    expect(calls[0]?.ids).toEqual([first.id]);
+    expect(calls[0]?.query).toMatchObject({ level: 'strategic' });
+  });
+
+  it('服务端出不了文件就回 null：没给 csvSource、后端回 null、请求报错都一样', async () => {
+    expect(await createCustomerListStore().exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+    const quiet = createCustomerListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => Promise.resolve(null),
+    );
+    expect(await quiet.exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+    const broken = createCustomerListStore(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => Promise.reject(new Error('GET /export 失败：HTTP 404')),
+    );
+    expect(await broken.exportCsv([{ key: 'id', label: '编号' }])).toBeNull();
+  });
+
   it('视图：读账号上的列表时去问号、按 id 去重，坏条目丢掉', () => {
     const views = parseCustomerViews([
       { id: 'v-1', name: '  第一条  ', search: '?page=2' },
@@ -1089,5 +1180,48 @@ describe('客户中心领域：URL 状态', () => {
         status: ['active', 'pending'],
       }),
     ).toBe('合作中、待签约');
+  });
+
+  it('区间筛选：闭区间两端都算，写反了自动对调（不让人因为写反而查不到东西）', () => {
+    const base = DEFAULT_CUSTOMER_FILTER;
+    const value = first.creditLimit;
+    expect(
+      matchCustomer(first, {
+        ...base,
+        creditLimitFrom: String(value),
+        creditLimitTo: String(value),
+      }),
+    ).toBe(true);
+    expect(
+      matchCustomer(first, {
+        ...base,
+        creditLimitFrom: String(value + 1),
+        creditLimitTo: String(value - 1),
+      }),
+    ).toBe(true);
+    expect(matchCustomer(first, { ...base, creditLimitFrom: String(value + 1) })).toBe(false);
+    expect(matchCustomer(first, { ...base, creditLimitTo: String(value - 1) })).toBe(false);
+  });
+
+  it('区间链接：数字只认有限数，日期只认 YYYY-MM-DD，其余当没填', () => {
+    const state = readCustomerUrlState({
+      creditLimitFrom: ' 1e3 ',
+      creditLimitTo: 'abc',
+      signedAtFrom: '2026-1-1',
+      signedAtTo: '2026-12-31',
+    });
+    expect(state.creditLimitFrom).toBe('1000');
+    expect(state.creditLimitTo).toBe('');
+    expect(state.signedAtFrom).toBe('');
+    expect(state.signedAtTo).toBe('2026-12-31');
+  });
+
+  it('区间视图名：两头都有写起–止，只有一头写 ≥ / ≤', () => {
+    const base = DEFAULT_CUSTOMER_FILTER;
+    expect(describeCustomerFilter({ ...base, creditLimitFrom: 'a', creditLimitTo: 'b' })).toBe(
+      '授信额度（元） a–b',
+    );
+    expect(describeCustomerFilter({ ...base, creditLimitFrom: 'a' })).toBe('授信额度（元） ≥ a');
+    expect(describeCustomerFilter({ ...base, creditLimitTo: 'b' })).toBe('授信额度（元） ≤ b');
   });
 });

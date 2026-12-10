@@ -18,6 +18,7 @@ import {
   type TicketPage,
   type TicketQuery,
   type TicketExportQuery,
+  type TicketCsvColumn,
 } from './tickets.gen';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
@@ -69,6 +70,7 @@ function toTicketQuery(query: TicketQuery): QueryParams {
   };
   if (query.priority !== TICKET_ALL) params.priority = query.priority;
   if (query.status !== TICKET_ALL) params.status = query.status;
+
   // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
   // 多列排序用一个参数：sorts=hours:desc,title:asc（与 URL 同一套写法）
   if (query.sorts) params.sorts = query.sorts;
@@ -98,6 +100,30 @@ export async function exportTickets(query: TicketExportQuery): Promise<TicketIte
   delete params.pageSize;
   const payload = await api.get<unknown>(`${TICKET_API_PATH}/export`, { query: params });
   return readRows(payload).map(toTicketItem);
+}
+
+/**
+ * 服务端出 CSV：列与顺序跟着页面走（`key:中文表头` 逗号串），筛选与排序照旧。
+ * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON 就返回 null，页面自己拼。
+ */
+export async function exportTicketsCsv(
+  query: TicketExportQuery,
+  columns: readonly TicketCsvColumn[],
+  ids: readonly string[] = [],
+): Promise<string | null> {
+  const params: QueryParams = { ...toTicketQuery({ ...query, page: 1, pageSize: 1 }) };
+  delete params.page;
+  delete params.pageSize;
+  if (columns.length > 0) {
+    params.columns = columns.map((column) => `${column.key}:${column.label}`).join(',');
+  }
+  // 只导勾选的那几条：id 也交给后端筛，页面不用先把全量拉下来
+  if (ids.length > 0) params.ids = ids.join(',');
+  const payload = await api.get<unknown>(`${TICKET_API_PATH}/export`, {
+    query: params,
+    headers: { Accept: 'text/csv' },
+  });
+  return typeof payload === 'string' ? payload : null;
 }
 
 function readTicketSummary(payload: unknown): TicketPage['summary'] {

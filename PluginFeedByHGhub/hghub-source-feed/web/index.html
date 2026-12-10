@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HGhub / HGhubX 统一源</title>
+<style>
+  :root { color-scheme: light dark; --bg:#faf7f2; --card:#fff; --line:#e9e1d6; --text:#2b2320; --muted:#8a7d72; --accent:#8a4b1f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#171412; --card:#211d1a; --line:#332c27; --text:#efe7df; --muted:#a2948a; --accent:#e0a173; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px 48px; background:var(--bg); color:var(--text);
+    font:15px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:16px; }
+  h2 { font-size:16px; margin:0 0 6px; display:flex; align-items:center; gap:8px; }
+  .tag { font-size:11px; font-weight:500; color:var(--accent); border:1px solid currentColor; border-radius:999px; padding:1px 8px; }
+  p.hint { color:var(--muted); font-size:13px; margin:6px 0 14px; }
+  .url { display:flex; gap:8px; align-items:stretch; }
+  .url input { flex:1; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:10px;
+    background:var(--bg); color:var(--text); font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; }
+  button { border:1px solid var(--line); background:var(--bg); color:var(--text); border-radius:10px; padding:0 14px;
+    font-size:13px; cursor:pointer; white-space:nowrap; }
+  button:active { transform: translateY(1px); }
+  ul { list-style:none; margin:0; padding:0; }
+  li { border-top:1px solid var(--line); padding:12px 0; }
+  li:first-child { border-top:0; }
+  .row { display:flex; gap:12px; align-items:center; justify-content:space-between; }
+  .name { font-weight:600; font-size:14px; }
+  .meta { color:var(--muted); font-size:12px; margin-top:2px; word-break:break-all; }
+  .actions { display:flex; gap:8px; flex-shrink:0; }
+  a.btn { display:inline-flex; align-items:center; justify-content:center; height:34px; padding:0 14px; border-radius:10px;
+    background:var(--accent); color:#fff; text-decoration:none; font-size:13px; }
+  details { margin-top:10px; }
+  summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  .empty { color:var(--muted); font-size:13px; }
+  footer { color:var(--muted); font-size:12px; text-align:center; margin-top:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>HGhub / HGhubX 统一源</h1>
+  <div class="sub" id="sub"></div>
+
+  <section>
+    <h2>HGhub<span class="tag">订阅</span></h2>
+    <p class="hint">HGhub 支持订阅清单：添加下面的地址后，客户端会拉到全部插件。更新源时只要换清单里的插件，订阅地址不用变。</p>
+    <div class="url">
+      <input id="hpp-url" readonly value="__MANIFEST_URL__">
+      <button data-copy="hpp-url">复制</button>
+    </div>
+    <details><summary id="hpp-list-title">查看源列表</summary><ul id="hpp-list"></ul></details>
+  </section>
+
+  <section>
+    <h2>HGhubX<span class="tag">单源导入</span></h2>
+    <p class="hint">HGhubX 的 v1 插件是“一源一包”，没有聚合订阅；下面是已迁移的源，点「导入」会唤起客户端。</p>
+    <p><button id="hx-copy-all" class="btn">复制全部包地址</button></p>
+    <ul id="hx-list"></ul>
+    <p class="empty" id="hx-empty" hidden>还没有迁移完成的 HGhubX 源。</p>
+  </section>
+
+  <section id="blocked-section" hidden>
+    <h2>暂时无法迁移到 HGhubX</h2>
+    <p class="hint">这些源依赖 HGhubX 当前不提供的能力（宿主侧解密、网页登录等），需要改客户端本体才行。</p>
+    <ul id="blocked-list"></ul>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+
+<script>
+  const DATA = __DATA__;
+
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+
+  document.getElementById('sub').textContent =
+    `插件集 v${DATA.version} · HGhub ${DATA.hghub.count} 个源 · HGhubX ${DATA.hghubx.count} 个源`;
+  document.getElementById('footer').textContent = '生成于 ' + new Date(DATA.generatedAt).toLocaleString('zh-CN');
+
+  document.querySelectorAll('[data-copy]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const input = document.getElementById(btn.dataset.copy);
+      try {
+        await navigator.clipboard.writeText(input.value);
+        btn.textContent = '已复制';
+      } catch {
+        input.select();
+        btn.textContent = '请长按复制';
+      }
+      setTimeout(() => { btn.textContent = '复制'; }, 1600);
+    });
+  });
+
+  const hppList = document.getElementById('hpp-list');
+  DATA.hghub.plugins.forEach(p => {
+    const li = el('li');
+    const row = el('div', 'row');
+    const box = el('div');
+    box.appendChild(el('div', 'name', p.name + (p.mature ? ' · 成人' : '')));
+    box.appendChild(el('div', 'meta', p.domains && p.domains.length ? p.domains.join(' / ') : p.id));
+    row.appendChild(box);
+    li.appendChild(row);
+    hppList.appendChild(li);
+  });
+  document.getElementById('hpp-list-title').textContent = `查看源列表（${DATA.hghub.count}）`;
+
+  const hxList = document.getElementById('hx-list');
+  DATA.hghubx.sources.forEach(s => {
+    const li = el('li');
+    const row = el('div', 'row');
+    const box = el('div');
+    box.appendChild(el('div', 'name', s.name + (s.mature ? ' · 成人' : '')));
+    box.appendChild(el('div', 'meta', `v${s.version} · ${s.id}`));
+    const actions = el('div', 'actions');
+    const link = el('a', 'btn', '导入');
+    link.href = s.deepLink;
+    const copy = el('button', '', '复制包地址');
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(s.packageUrl); copy.textContent = '已复制'; }
+      catch { copy.textContent = '复制失败'; }
+      setTimeout(() => { copy.textContent = '复制包地址'; }, 1600);
+    });
+    actions.appendChild(link);
+    actions.appendChild(copy);
+    row.appendChild(box);
+    row.appendChild(actions);
+    li.appendChild(row);
+    hxList.appendChild(li);
+  });
+  if (!DATA.hghubx.sources.length) {
+    document.getElementById('hx-list').hidden = true;
+    document.getElementById('hx-empty').hidden = false;
+  }
+
+  // 手机上一张张点太累，给一个一次复制全部包地址的入口。
+  const copyAll = document.getElementById('hx-copy-all');
+  const copyAllLabel = `复制全部包地址（${DATA.hghubx.sources.length} 条）`;
+  if (!DATA.hghubx.sources.length) {
+    copyAll.hidden = true;
+  } else {
+    copyAll.textContent = copyAllLabel;
+    copyAll.addEventListener('click', async () => {
+      const text = DATA.hghubx.sources.map(s => s.packageUrl).join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        copyAll.textContent = `已复制 ${DATA.hghubx.sources.length} 条`;
+      } catch {
+        copyAll.textContent = '复制失败，请长按列表';
+      }
+      setTimeout(() => { copyAll.textContent = copyAllLabel; }, 1800);
+    });
+  }
+
+  if (DATA.unsupported.length) {
+    document.getElementById('blocked-section').hidden = false;
+    const list = document.getElementById('blocked-list');
+    DATA.unsupported.forEach(s => {
+      const li = el('li');
+      li.appendChild(el('div', 'name', s.name));
+      li.appendChild(el('div', 'meta', s.reasons.join('；')));
+      list.appendChild(li);
+    });
+  }
+</script>
+</body>
+</html>

@@ -14,7 +14,9 @@ const slowWrite = () =>
 
 const ALL = 'all';
 
-// 三个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，viewer 只能读
+// 四个演示账号：admin 能读能写，editor 能写工单但不能改「处理备注」，
+// clerk 能管客户但没有 customers:credit——授信额度对他整列隐身，表单里也不该出现，
+// viewer 只能读
 // 权限按「实体:动作」命名，和 gen:feature 产出的 <ENTITY>_PERMISSION_WRITE 对齐；
 // 字段级权限（如 tickets:note）由 collections.<集合>.fieldPermissions 声明
 // 角色权限单独放一份常量：刷新端点在运行时改账号的 permissions，如果直接引用账号对象，
@@ -30,6 +32,8 @@ const rolePermissions = {
   ],
   // 少了 tickets:note：能改工单，但改不了处理备注
   editor: ['tickets:read', 'tickets:write', 'customers:read'],
+  // 少了 customers:credit：客户能建能改，就是看不见授信额度
+  clerk: ['tickets:read', 'customers:read', 'customers:write'],
   viewer: ['tickets:read', 'customers:read'],
 };
 
@@ -48,6 +52,13 @@ const accounts = {
     roles: ['editor'],
     permissions: [...rolePermissions.editor],
   },
+  clerk: {
+    id: 'u-clerk',
+    password: 'clerk',
+    name: '客户专员',
+    roles: ['clerk'],
+    permissions: [...rolePermissions.clerk],
+  },
   viewer: {
     id: 'u-viewer',
     password: 'viewer',
@@ -64,12 +75,32 @@ const publicUser = (user) => ({
   permissions: [...user.permissions],
 });
 
-/** 认 `Authorization: Bearer mock-<id>`，认不出来就是没登录 */
-const currentUser = (req) => {
+/**
+ * 凭证：access token 形如 `mock-<userId>`，续期换出来的带序号 `mock-<userId>~<n>`。
+ * 序号没实际校验作用，只为了肉眼能看出「换过新的」。
+ * revokedAccess 收被 /auth/expire 主动作废的 token，refreshTokens 是 refresh token → userId。
+ */
+const revokedAccess = new Set();
+const refreshTokens = new Map();
+let tokenSeq = 0;
+const issueAccess = (user) => `mock-${user.id}~${++tokenSeq}`;
+const issueRefresh = (user) => {
+  const token = `rt-${user.id}-${++tokenSeq}`;
+  refreshTokens.set(token, user.id);
+  return token;
+};
+const userById = (id) => Object.values(accounts).find((user) => user.id === id) ?? null;
+const bearer = (req) => {
   const header = String(req.headers.authorization ?? '');
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!token.startsWith('mock-')) return null;
-  return Object.values(accounts).find((user) => `mock-${user.id}` === token) ?? null;
+  return header.startsWith('Bearer ') ? header.slice(7) : '';
+};
+
+/** 认 `Authorization: Bearer mock-<id>[~n]`，认不出来或已被作废就是没登录 */
+const currentUser = (req) => {
+  const token = bearer(req);
+  if (!token.startsWith('mock-') || revokedAccess.has(token)) return null;
+  const [id] = token.slice(5).split('~');
+  return userById(id);
 };
 
 /* ------------------------------- 种子数据 ------------------------------- */
@@ -203,6 +234,17 @@ const collections = {
     // labels 只用于 403 文案，让报错能说出字段的中文名
     fieldPermissions: { note: 'tickets:note' },
     labels: { note: '处理备注', title: '工单标题' },
+    // 导出 CSV 时枚举要出中文：真后端本来就有这张字典，假后端也得有一份才拼得出表
+    valueLabels: {
+      priority: { p0: 'P0 紧急', p1: 'P1 高', p2: 'P2 普通' },
+      status: { open: '待处理', doing: '处理中', done: '已完成' },
+    },
+    // 关联列导的是对方的名字而不是编号（编号落在文件里还得自己 vlookup），
+    // requires 是目标集合的读权限：连客户都看不了的人，也别从文件里拿到客户名单
+    relations: {
+      customerId: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
+      ccCustomerIds: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
+    },
     // 名称唯一由服务端兜底：前端那份名单可能是旧的，两边同时提交时要能给出字段级 422
     uniqueFields: ['title'],
     seed: ticketSeed,
@@ -218,10 +260,20 @@ const collections = {
     filters: ['level', 'status'],
     // 多选筛选：这个字段的查询串是逗号串（status=active,pending），命中其中任一即算
     multiFilters: ['status'],
+    // 区间筛选：查询串里出现 <key>From / <key>To 就按闭区间筛，坏参数当没填。
+    // 带 permission 的那条同时受读权限约束——看不见的字段，自己拼链接也筛不了
+    ranges: [
+      { key: 'creditLimit', type: 'number', permission: 'customers:credit' },
+      { key: 'signedAt', type: 'date' },
+    ],
     searchKeys: ['name', 'owner', 'note'],
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
     fieldReadPermissions: { creditLimit: 'customers:credit' },
     labels: { name: '客户名称' },
+    valueLabels: {
+      level: { strategic: '战略客户', major: '重点客户', normal: '普通客户' },
+      status: { active: '合作中', pending: '待签约', paused: '已暂停' },
+    },
     uniqueFields: ['name'],
     seed: customerSeed,
   },
@@ -253,6 +305,44 @@ const json = (res, status, body) => {
   });
   res.end(body === undefined ? '' : JSON.stringify(body));
 };
+
+/** 导出出的是文件，不是 JSON：前端靠 content-type 判断「拿到文本」还是「还是 JSON」 */
+const sendCsv = (res, body) => {
+  res.writeHead(200, {
+    'content-type': 'text/csv; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    'access-control-allow-headers': 'content-type,authorization',
+  });
+  res.end(body);
+};
+
+// CSV 转义与前端 shared/csv.ts 同一套口径：含逗号 / 引号 / 换行的格子包引号，
+// 以 = + - @ 开头的格子补一个单引号——用户填的内容不能变成 Excel 会执行的公式。
+const csvCell = (value) => {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const guarded = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+};
+
+const toCsvText = (rows) =>
+  rows.map((row) => row.map((cell) => csvCell(cell)).join(',')).join('\r\n');
+
+/**
+ * 列定义协议：`key:表头` 逗号分隔，顺序就是文件里的顺序。
+ * 表头可以带中文与括号，但不能再含逗号（前端拼串时用，页面列名里没有逗号）。
+ */
+const parseCsvColumns = (raw) =>
+  String(raw ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+    .map((part) => {
+      const at = part.indexOf(':');
+      return at < 0
+        ? { key: part, label: part }
+        : { key: part.slice(0, at), label: part.slice(at + 1) };
+    });
 
 const readBody = (req) =>
   new Promise((resolve, reject) => {
@@ -310,6 +400,39 @@ const filterRows = (config, rows, params) => {
       Array.isArray(value) ? value.includes(row[key]) : row[key] === value,
     );
   });
+};
+
+/**
+ * 区间筛选：`<key>From` / `<key>To` 两头都空就是不筛，只给一头就是单边比较，闭区间。
+ * 数字转成 Number、日期按 `YYYY-MM-DD` 字符串比大小（ISO 串的字典序就是时间序）；
+ * 解析不出来的那一头当没填，两头反了就换过来——与前端 match<Entity> 同一套口径。
+ * `hidden` 是当前账号读不到的字段：那几行字段前端连列都没有，区间参数也不该生效。
+ */
+const filterByRanges = (config, rows, params, hidden = []) => {
+  const ranges = (config.ranges ?? []).filter((range) => !hidden.includes(range.key));
+  if (ranges.length === 0) return rows;
+  const readEnd = (raw, type) => {
+    const text = String(raw ?? '').trim();
+    if (text === '') return null;
+    if (type === 'number') {
+      const num = Number(text);
+      return Number.isFinite(num) ? num : null;
+    }
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+  };
+  return rows.filter((row) =>
+    ranges.every((range) => {
+      let from = readEnd(params.get(`${range.key}From`), range.type);
+      let to = readEnd(params.get(`${range.key}To`), range.type);
+      if (from === null && to === null) return true;
+      if (from !== null && to !== null && from > to) [from, to] = [to, from];
+      const value =
+        range.type === 'number' ? Number(row[range.key] ?? 0) : String(row[range.key] ?? '');
+      if (from !== null && value < from) return false;
+      if (to !== null && value > to) return false;
+      return true;
+    }),
+  );
 };
 
 /**
@@ -405,7 +528,35 @@ const server = createServer(async (req, res) => {
       if (!user || user.password !== String(body.password ?? '')) {
         return json(res, 401, { message: '账号或密码不对（admin/admin、viewer/viewer）' });
       }
-      return json(res, 200, { token: `mock-${user.id}`, user: publicUser(user) });
+      return json(res, 200, {
+        token: `mock-${user.id}`,
+        user: publicUser(user),
+        refreshToken: issueRefresh(user),
+      });
+    }
+    // 续期：不要求 access token 有效（过期了才来换），只认 refresh token。
+    // 轮换：旧 refresh 用掉即删，第二次拿同一个来换必然 401。
+    if (req.method === 'POST' && id === 'refresh') {
+      const body = await readBody(req);
+      const given = String(body.refreshToken ?? '');
+      const userId = refreshTokens.get(given);
+      if (!userId) return json(res, 401, { message: '续期凭证无效或已用过' });
+      refreshTokens.delete(given);
+      const user = userById(userId);
+      if (!user) return json(res, 401, { message: '续期凭证对应的账号不存在' });
+      return json(res, 200, {
+        token: issueAccess(user),
+        user: publicUser(user),
+        refreshToken: issueRefresh(user),
+      });
+    }
+    // 演示/实测用：把手上这个 access token 作废，模拟「到期」。
+    // 前端下一次请求就会 401 → 静默续期 → 重放成功，页面不该被踢出去。
+    if (req.method === 'POST' && id === 'expire') {
+      const token = bearer(req);
+      if (!currentUser(req)) return json(res, 401, { message: '登录态无效' });
+      revokedAccess.add(token);
+      return json(res, 200, { revoked: true });
     }
     if (req.method === 'GET' && id === 'me') {
       const user = currentUser(req);
@@ -474,12 +625,14 @@ const server = createServer(async (req, res) => {
   }
 
   // 字段级读权限：没权限的字段不出现在回包里——前端就算想做也拿不到值
+  // 这一份名单三处共用：出参剥字段、排序不认、区间筛选不认
+  const hiddenReadFields = Object.keys(config.fieldReadPermissions ?? {}).filter(
+    (key) => !user.permissions.includes(config.fieldReadPermissions[key]),
+  );
   const hideUnreadable = (row) => {
-    const gates = config.fieldReadPermissions ?? {};
-    const hidden = Object.keys(gates).filter((key) => !user.permissions.includes(gates[key]));
-    if (hidden.length === 0) return row;
+    if (hiddenReadFields.length === 0) return row;
     const copy = { ...row };
-    for (const key of hidden) delete copy[key];
+    for (const key of hiddenReadFields) delete copy[key];
     return copy;
   };
 
@@ -505,9 +658,7 @@ const server = createServer(async (req, res) => {
   // 读权限字段不参与排序：前端会先把这种排序从状态里摘掉，这里再兜一层——
   // 就算有人自己拼链接，排序的次序本身也不该由看不见的字段决定
   const sortableParams = () => {
-    const hidden = Object.keys(config.fieldReadPermissions ?? {}).filter(
-      (key) => !user.permissions.includes(config.fieldReadPermissions[key]),
-    );
+    const hidden = hiddenReadFields;
     if (hidden.length === 0) return url.searchParams;
     const copy = new URLSearchParams(url.searchParams);
     const kept = (copy.get('sorts') ?? '')
@@ -520,16 +671,68 @@ const server = createServer(async (req, res) => {
     return copy;
   };
 
-  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行（前端仍用自己的列定义拼 CSV）
+  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
+  // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
   if (req.method === 'GET' && id === 'export') {
-    const filtered = filterRows(config, store.rows, url.searchParams);
+    const filtered = filterByRanges(
+      config,
+      filterRows(config, store.rows, url.searchParams),
+      url.searchParams,
+      hiddenReadFields,
+    );
     const sorted = sortRows(filtered, sortableParams());
-    return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
+    const columns = parseCsvColumns(url.searchParams.get('columns'));
+    if (columns.length === 0) {
+      return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
+    }
+    // 只导勾选的那几条：id 也由服务端筛，页面不用先把全量拉下来
+    const ids = (url.searchParams.get('ids') ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item !== '');
+    const picked = ids.length > 0 ? sorted.filter((row) => ids.includes(String(row.id))) : sorted;
+    // 看不见的列不能借文件溜出去：读权限没给的列，表头与正文里都不出现
+    const gates = config.fieldReadPermissions ?? {};
+    const visible = columns.filter((column) => {
+      if (gates[column.key] && !user.permissions.includes(gates[column.key])) return false;
+      const relation = config.relations?.[column.key];
+      return !relation?.requires || user.permissions.includes(relation.requires);
+    });
+    // 关联列按对方记录的名字出（和界面上的列一致），多选用「、」连起来
+    const relationCell = (column, row) => {
+      const relation = config.relations[column.key];
+      const ids = String(row[column.key] ?? '')
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item !== '');
+      if (ids.length === 0) return '—';
+      return ids
+        .map((targetId) => {
+          const hit = state[relation.collection].rows.find((item) => String(item.id) === targetId);
+          return hit ? String(hit[relation.labelField] ?? targetId) : targetId;
+        })
+        .join('、');
+    };
+    const header = visible.map((column) => column.label);
+    const body = picked.map((row) =>
+      visible.map((column) => {
+        if (config.relations?.[column.key]) return relationCell(column, row);
+        const labels = config.valueLabels?.[column.key];
+        const raw = row[column.key];
+        return labels && labels[String(raw)] !== undefined ? labels[String(raw)] : raw;
+      }),
+    );
+    return sendCsv(res, toCsvText([header, ...body]));
   }
 
   if (req.method === 'GET' && !id) {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
-    const filtered = filterRows(config, store.rows, url.searchParams);
+    const filtered = filterByRanges(
+      config,
+      filterRows(config, store.rows, url.searchParams),
+      url.searchParams,
+      hiddenReadFields,
+    );
     // 排序在分页之前：客户端翻到第 2 页看到的仍是全局升序，而不是「每页内部排一下」
     const sorted = sortRows(filtered, sortableParams());
     const pageSize = Math.max(1, Number(url.searchParams.get('pageSize')) || sorted.length || 10);
@@ -601,13 +804,21 @@ const server = createServer(async (req, res) => {
     const body = await readBody(req);
     const duplicate = duplicateField(body, null);
     if (duplicate) return rejectDuplicate(duplicate);
+    // 新建时也一样：读不到的字段不许自己填一个值进来
+    for (const [key, permission] of Object.entries(config.fieldReadPermissions ?? {})) {
+      if (!(key in body)) continue;
+      if (user.permissions.includes(permission)) continue;
+      return json(res, 403, {
+        message: `看不见「${config.labels?.[key] ?? key}」，也就不能填它（需要 ${permission}）`,
+      });
+    }
     const item = {
       id: `${config.idPrefix}${store.seq++}`,
       ...pick(config, body),
       updatedAt: stampNow(),
     };
     store.rows = [item, ...store.rows];
-    return json(res, 201, item);
+    return json(res, 201, hideUnreadable(item));
   }
 
   const index = store.rows.findIndex((row) => row.id === id);
@@ -643,6 +854,15 @@ const server = createServer(async (req, res) => {
       if (user.permissions.includes(permission)) continue;
       return json(res, 403, {
         message: `没有改「${config.labels?.[key] ?? key}」的权限（需要 ${permission}）`,
+      });
+    }
+    // 看不见的字段也不能闭着眼改：连读权限都没有，就别借着写接口把它改掉
+    const readGates = config.fieldReadPermissions ?? {};
+    for (const [key, permission] of Object.entries(readGates)) {
+      if (!(key in body)) continue;
+      if (user.permissions.includes(permission)) continue;
+      return json(res, 403, {
+        message: `看不见「${config.labels?.[key] ?? key}」，也就不能改它（需要 ${permission}）`,
       });
     }
     const item = {

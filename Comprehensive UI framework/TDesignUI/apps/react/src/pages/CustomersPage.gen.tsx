@@ -19,6 +19,7 @@ import {
   CUSTOMER_PERMISSION_WRITE,
   CUSTOMER_VIEW_PREF_KEY,
   CUSTOMER_VIEW_PREF_VERSION,
+  invisibleCustomerFields,
   describeCustomerFilter,
   parseCustomerViews,
   readCustomerUrlState,
@@ -169,7 +170,9 @@ export default function CustomersPage({
   const statusText = (value: string) =>
     value === CUSTOMER_ALL ? '全部合作状态' : customerStatusLabel(value as CustomerStatus);
 
-  const filters: QueryField[] = [
+  // 读不到的字段：区间筛选也不该出现（列、排序早就这样了，同一条口径）
+  const hiddenFieldKeys = invisibleCustomerFields((permission) => allows(auth, permission));
+  const filterFields: QueryField[] = [
     {
       key: 'keyword',
       type: 'input',
@@ -194,7 +197,33 @@ export default function CustomersPage({
       multiple: true,
       allValue: CUSTOMER_ALL,
     },
+    {
+      key: 'creditLimitFrom',
+      type: 'range',
+      label: '授信额度（元）',
+      fromKey: 'creditLimitFrom',
+      toKey: 'creditLimitTo',
+      from: snapshot.filter.creditLimitFrom,
+      to: snapshot.filter.creditLimitTo,
+      inputType: 'number',
+      placeholder: { from: '起', to: '止' },
+    },
+    {
+      key: 'signedAtFrom',
+      type: 'range',
+      label: '签约日期',
+      fromKey: 'signedAtFrom',
+      toKey: 'signedAtTo',
+      from: snapshot.filter.signedAtFrom,
+      to: snapshot.filter.signedAtTo,
+      inputType: 'date',
+      placeholder: { from: '起', to: '止' },
+    },
   ];
+  const filters = filterFields.filter(
+    (field) =>
+      !hiddenFieldKeys.some((key) => field.key === `${key}From` || field.key === `${key}To`),
+  );
 
   const columns: ListColumn<CustomerItem>[] = [
     { key: 'id', label: '编号', width: '96px' },
@@ -223,6 +252,20 @@ export default function CustomersPage({
     { key: 'note', label: '合作备注' },
     { key: 'updatedAt', label: '更新' },
   ];
+
+  // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
+  // 是在页面里按行算出来的，后端既没这个字段也没这段逻辑，一列都不能混进去。
+  const SPEC_COLUMN_KEYS = new Set<string>([
+    'id',
+    'name',
+    'owner',
+    'level',
+    'status',
+    'creditLimit',
+    'signedAt',
+    'note',
+    'updatedAt',
+  ]);
 
   // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
   const actions: ListAction<CustomerItem>[] = canWrite
@@ -278,6 +321,15 @@ export default function CustomersPage({
     if (kept.length === current.sort.length) return;
     store.restore({ ...urlStateOf(current), sorts: kept });
   }, [columnSignature, store]);
+  // 同理：读不到的字段带着的区间参数也从状态里摘掉（筛选区都没这一块了，
+  // 链接里留着 creditLimitFrom / creditLimitTo 只会让结果莫名少几条；服务端也不认，双保险）
+  const creditLimitRangeSignature = hiddenFieldKeys.includes('creditLimit') ? 'hidden' : '';
+  useEffect(() => {
+    if (creditLimitRangeSignature === '') return;
+    const current = store.get().filter;
+    if (current.creditLimitFrom === '' && current.creditLimitTo === '') return;
+    store.setCreditLimitRange('', '');
+  }, [creditLimitRangeSignature, store]);
 
   // 链接优先：带 hide / cols / widths 就以链接为准；没带就沿用本机记住的
   const storedView: ColumnView = {
@@ -545,6 +597,17 @@ export default function CustomersPage({
 
   const exportCsv = async () => {
     setExportHint('');
+    // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
+    const columns = visibleColumns.map((column) => ({ key: column.key, label: column.label }));
+    // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
+    const allServerKnown = visibleColumns.every((column) => SPEC_COLUMN_KEYS.has(column.key));
+    if (allServerKnown && hasApiBackend()) {
+      const text = await store.exportCsv(columns, selectedKeys);
+      if (text) {
+        downloadCsv(`customers-${csvStamp()}.csv`, text);
+        return;
+      }
+    }
     let rows: CustomerItem[];
     try {
       rows = await store.exportRows();
@@ -611,6 +674,14 @@ export default function CustomersPage({
     if (key === 'keyword') store.setKeyword(value);
     else if (key === 'level') store.setLevel(value as CustomerLevelFilter);
     else if (key === 'status') store.setStatus(value);
+    // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉
+    else if (key === 'creditLimitFrom')
+      store.setCreditLimitRange(value, store.get().filter.creditLimitTo);
+    else if (key === 'creditLimitTo')
+      store.setCreditLimitRange(store.get().filter.creditLimitFrom, value);
+    // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉
+    else if (key === 'signedAtFrom') store.setSignedAtRange(value, store.get().filter.signedAtTo);
+    else if (key === 'signedAtTo') store.setSignedAtRange(store.get().filter.signedAtFrom, value);
   };
 
   const onFilterReset = () => {
