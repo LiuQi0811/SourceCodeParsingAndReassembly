@@ -83,11 +83,26 @@
 		return rows.slice(0, Math.max(1, total.value))
 	})
 
+	/** 角色筛选：全部 / 群主 / 管理员 / 成员，计数用过滤前的人数，不随搜索变 */
+	const roleFilter = ref<'all' | 'owner' | 'admin' | 'member'>('all')
+
+	const roleTabs = computed(() => {
+		const count = (role: MemberRow['role']) => roster.value.filter((r) => r.role === role).length
+		return [
+			{ key: 'all' as const, label: '全部', count: roster.value.length },
+			{ key: 'owner' as const, label: '群主', count: count('owner') },
+			{ key: 'admin' as const, label: '管理员', count: count('admin') },
+			{ key: 'member' as const, label: '成员', count: count('member') },
+		]
+	})
+
 	const filtered = computed(() => {
+		const role = roleFilter.value
+		const base = role === 'all' ? roster.value : roster.value.filter((r) => r.role === role)
 		const kw = keyword.value.trim()
-		if (!kw) return roster.value
+		if (!kw) return base
 		// 名字、备注、QQ 号、群昵称都能搜到
-		return roster.value.filter((row) =>
+		return base.filter((row) =>
 			[row.user.name, row.user.qq || '', row.user.signature || ''].some((field) => field.includes(kw))
 		)
 	})
@@ -115,6 +130,9 @@
 	})
 
 	const letters = computed(() => letterGroups.value.map((group) => group.letter))
+
+	/** 长名单才挂字母条：成员类基本等于全部，群主/管理员只有几个人，挂着反而挡路 */
+	const showIndex = computed(() => roleFilter.value === 'all' || roleFilter.value === 'member')
 
 	const activeLetter = ref('')
 	/** 每个字母组头的绝对滚动位置，量一次缓存，点击跳转和滚动高亮都用它 */
@@ -355,6 +373,19 @@
 			/>
 		</view>
 
+		<view class="members-role">
+			<view
+				v-for="tab in roleTabs"
+				:key="tab.key"
+				class="members-role__pill"
+				:class="{ 'members-role__pill--on': roleFilter === tab.key }"
+				@tap="roleFilter = tab.key"
+			>
+				<text class="members-role__label">{{ tab.label }}</text>
+				<text class="members-role__count">{{ tab.count }}</text>
+			</view>
+		</view>
+
 		<view v-if="ownerRows.length" class="members-card">
 			<view class="members-card__title">群主<text class="members-card__num">{{ ownerRows.length }}</text></view>
 			<view
@@ -451,12 +482,18 @@
 			</view>
 		</view>
 
-		<qq-empty v-if="!filtered.length" icon="search" :title="`没有找到「${keyword}」`" sub="换个昵称或备注试试" compact />
+		<qq-empty
+			v-if="!filtered.length"
+			icon="search"
+			:title="keyword ? `没有找到「${keyword}」` : '这一类暂时没有人'"
+			:sub="keyword ? '换个昵称或备注试试' : '换一类看看'"
+			compact
+		/>
 
 		<text class="members-footer">群成员数据为本地演示</text>
 
 		<!-- 右侧字母索引：点一下跳到该字母段，滚动时高亮跟着走 -->
-		<view v-if="letters.length > 1" class="members-index" :style="{ left: `${indexLeft}px` }">
+		<view v-if="letters.length > 1 && showIndex" class="members-index" :style="{ left: `${indexLeft}px` }">
 			<view
 				v-for="key in letters"
 				:key="key"
@@ -631,6 +668,59 @@
 		margin-left: 8px;
 		font-size: 13px;
 		color: var(--qq-text);
+	}
+
+	/* 角色筛选胶囊：计数写在标签后面，选中是蓝底蓝字 */
+	.members-role {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 8px 12px 0;
+		padding-bottom: 2px;
+		overflow-x: auto;
+	}
+
+	.members-role__pill {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		flex: none;
+		height: 26px;
+		box-sizing: border-box;
+		padding: 0 10px;
+		border-radius: 999px;
+		background-color: var(--qq-card);
+	}
+
+	.members-role__pill--on {
+		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.members-role__label {
+		font-size: 12px;
+		color: var(--qq-text-2);
+	}
+
+	.members-role__count {
+		font-size: 10px;
+		color: var(--qq-text-3);
+	}
+
+	.members-role__pill--on .members-role__label {
+		font-weight: 600;
+		color: #12b7f5;
+	}
+
+	.members-role__pill--on .members-role__count {
+		color: rgba(18, 183, 245, 0.72);
+	}
+
+	html.qq-dark .members-role__pill {
+		background-color: rgba(255, 255, 255, 0.06);
+	}
+
+	html.qq-dark .members-role__pill--on {
+		background-color: rgba(18, 183, 245, 0.18);
 	}
 
 	.members-card {
