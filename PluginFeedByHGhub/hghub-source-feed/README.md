@@ -24,8 +24,11 @@ HGhubX 入口页：https://cdn.jsdelivr.net/gh/LiuQi0811/SourceCodeParsingAndRea
 ```
 hghub-source-feed/
   registry.json          # 扫描产物：40 个源的统一清单（ID/名称/域名/阻断项）
-  hghubx/packages.json   # 手动登记：已有的 HGhubX v1 包
+  hghubx/packages.json   # 手动登记：手写的 HGhubX v1 包
+  hghubx/hpp-sources.json# 迁移清单：哪些 HPP 源要转成 v1 包
+  hghubx/runtime/hpp-shim.js  # 运行时垫片（HPP 的 hg.* → v1 五方法）
   scripts/scan.mjs       # 从只读上游抽取 meta，生成 registry
+  scripts/build-hghubx.mjs    # HPP → v1 转换 + 联网探针 + 出包
   scripts/build.mjs      # 出两套产物 + 入口页
   web/index.html         # 入口页模板
   release/               # 产物（提交进仓库，供线上拉取）
@@ -61,22 +64,44 @@ HGhubX 的 MacCMS 订阅只认 `api.php/provide/vod` 这类标准接口，v1 插
 ## 现状
 
 - HGhub：40 / 40，与上游 `catalog.json` 一一对应，插件按上游规则内联 cache helper、给红果注入签名器。
-- HGhubX：1 / 40（黄果短剧）。其余 39 个的迁移不是改配置能解决的，`registry.json` 里的 `hghubxBlockers` 是自动扫描出的已知阻断：
+- HGhubX：5 / 40 —— 黄果短剧（原手写 v1 源）+ 河果、韓小圈、网果、伍果（HPP 源经垫片迁移，均已联网跑通首页/详情/播放/搜索）。
+
+### HPP → HGhubX 垫片
+
+`hghubx/runtime/hpp-shim.js` 在 HGhubX 的 QuickJS 沙箱里重建一个 `hg` 对象（`http.fetch` / `PluginError` / `codec` / `storage` / `endpoint` / `settings` / `env`），再把上游插件的 `home.getSections` / `catalog.list` / `search.search` / `media.getDetail` / `media.resolvePlayback` 映射到 v1 的 `home` / `category` / `search` / `detail` / `playback`：
+
+- **ID**：HGhubX 要求正整数，做法是「去掉源前缀后必须全是数字」才进入（如 `heguo:41000100525` → `41000100525`），其余直接跳过该条目；
+- **分页**：v1 只有页码，源要求的是自己的游标（有的是 JSON 串、有的是对象），所以按「频道#页码 → 上游 next」缓存到 `host.storage`；
+- **封面**：带 `transform` 的封面直接丢弃（v1 只能声明单一解密算法），普通 URL 直传;
+- **播放**：先按 `作品ID:集号` 猜选集 ID，失败再回查详情拿真实 `episodeId`。
+
+迁移清单在 `hghubx/hpp-sources.json`，一源一条配置（`source / id / name / idPrefix`）。新增一条后 `npm run build` 就会自动转换 + 探针 + 出包，探针不过的源不会产出包，只在 `release/hghubx/build-report.json` 里留失败原因。
+
+```powershell
+npm run build:hghubx            # 联网探针（默认）
+npm run build:hghubx:offline    # 不联网，只做结构转换
+```
+
+探针会在 Node 里用一份等价 host 跑完整链路：首页有卡片 → 详情有剧集 → 第一集拿到 `video_url` → 搜索可用，四项全过才写出包，避免「结构合法但打不开」。
+
+### 还没迁的源
 
 | 类型 | 源 | 原因 |
 |---|---|---|
 | CENC | 红果 | 宿主无解密能力 |
 | WebView | 青空、AGE、猫果 | 需要网页登录态 |
 | 封面变换 | 51吃瓜、黄果(HPP 版)、笔盒 | 插件侧 `transform`，v1 只能声明单一算法 |
-
-没有标注阻断的源（约 30 个）属于"可迁移但还没做"：要补一份 v1 适配配置，逐源确认数字 ID、域名白名单和频道映射。
+| ID 不合法 | 星果 | 作品 ID 是「数字@超长中文简介」，无法编码成正整数 |
+| 依赖 `html.parse` / `crypto.*` | 约 20 个 | 垫片还没实现这两块，需要时再补 |
 
 ## 新增一个 HGhubX 源
 
-1. 在 `hghubx-huangguo` 那种工程（或后续的 `hghubx/` 生成器）里产出 v1 包；
-2. 包放进本仓库任意路径，在 `hghubx/packages.json` 里登记 `id / name / package / mature`；
-3. `npm run build`，入口页会自动多一条可导入项；
-4. 用官方预检过一遍：`node scripts/pack-source.mjs --check-package <包>`。
+两条路：
+
+1. **HPP 源**：在 `hghubx/hpp-sources.json` 加一条 → `npm run build`（自动转换 + 探针 + 出包）；
+2. **手写 v1 源**：像 `hghubx-huangguo` 那样产出包，在 `hghubx/packages.json` 登记 `id / name / package / mature`。
+
+两条路产出的包都落在 `release/hghubx/`，入口页自动多一条可导入项。出包后用官方预检过一遍：`node scripts/pack-source.mjs --check-package <包>`。
 
 新增 HGhub 源不在这里做：上游 `hghub-hongguo-plugins/src/catalog.json` 加条目后重跑 `npm run scan` 即可。
 
