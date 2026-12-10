@@ -105,6 +105,10 @@
 		return Math.round((noticeReadCount.value / total) * 100)
 	})
 	const noticeUnreadCount = computed(() => Math.max(0, (conv.value?.members || 0) - noticeReadCount.value))
+	/** 我还没确认已读吗：卡头要把「你」和「未读的人」分开说，页脚能催 31 人才对得上 */
+	const noticeMinePending = computed(() => !(conv.value?.noticeReadIds || []).includes('me'))
+	/** 未读里除我之外的人数：这才是「能催几个」的口径 */
+	const noticeUnreadOthers = computed(() => Math.max(0, noticeUnreadCount.value - (noticeMinePending.value ? 1 : 0)))
 	const noticeReminded = computed(
 		() => conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
 	)
@@ -690,7 +694,8 @@
 				<view class="group-notice__row">
 					<view class="group-notice__reads" @tap.stop="onNoticeUnread">
 						<text class="group-notice__read">已读 {{ noticeReadCount }} / {{ conv?.members || 0 }}</text>
-						<text v-if="noticeUnreadCount" class="group-notice__unread">未读 {{ noticeUnreadCount }} 人</text>
+						<text v-if="noticeUnreadOthers" class="group-notice__unread">未读 {{ noticeUnreadOthers }} 人</text>
+						<text v-if="noticeMinePending" class="group-notice__unread group-notice__unread--mine">你还没看</text>
 						<tn-icon v-if="noticeUnreadCount" name="right" size="9px" color="#FF9F1C" />
 					</view>
 					<text v-if="noticeReminded" class="group-notice__remind">已于 {{ conv?.noticeRemindAt }} 提醒全体</text>
@@ -1258,6 +1263,19 @@
 	.group-notice__unread {
 		font-size: 10px;
 		color: #ff9f1c;
+	}
+
+	/* 「你还没看」单独用标签样式，别和「未读 N 人」混成一句 */
+	.group-notice__unread--mine {
+		padding: 1px 6px;
+		border-radius: 8px;
+		color: #fff;
+		background: #ff9f1c;
+	}
+
+	html.qq-dark .group-notice__unread--mine {
+		color: #ffcf9a;
+		background: rgba(255, 159, 28, 0.18);
 	}
 
 	.group-notice__remind {

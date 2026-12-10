@@ -88,6 +88,8 @@
 	const readCount = computed(() => Math.min(total.value, readMembers.value.length))
 	/** 未读人数直接数名单，不再用「群人数 - 已读」，避免我确认后和名册对不上 */
 	const unreadCount = computed(() => unreadMembers.value.length)
+	/** 我也还没确认：副标题要标明这一位是自己，不然读者会把「未读 32」当成 32 个别人 */
+	const minePending = computed(() => !readMemberIds.value.includes('me'))
 	const readMoreText = computed(() =>
 		readCount.value === 0 ? '暂无成员已读' : `等 ${readCount.value} 人已读`
 	)
@@ -431,7 +433,11 @@
 		<qq-roster-sheet
 			:visible="readOpen"
 			:title="'群公告已读'"
-			:subtitle="`已读 ${readCount} 人 · 未读 ${unreadCount} 人`"
+			:subtitle="
+				unreadCount
+					? `已读 ${readCount} 人 · 未读 ${unreadCount} 人${minePending ? '（含你）' : ''}`
+					: `已读 ${readCount} 人 · 全员已确认`
+			"
 			:tabs="[
 				{ key: 'read', label: `已读 ${readMembers.length}` },
 				{ key: 'unread', label: `未读 ${unreadMembers.length}` },
