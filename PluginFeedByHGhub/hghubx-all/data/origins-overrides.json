@@ -1,0 +1,1040 @@
+{
+  "91porn": {
+    "origins": [
+      "https://91porn.com",
+      "https://1729130453.rsc.cdn77.org",
+      "https://*.cdn77.org"
+    ],
+    "mediaOrigins": [
+      "https://1729130453.rsc.cdn77.org",
+      "https://*.cdn77.org"
+    ]
+  },
+  "4kav": {
+    "origins": [
+      "https://4k-av.com"
+    ],
+    "mediaOrigins": [
+      "https://4k-av.com"
+    ]
+  },
+  "ai2048": {
+    "origins": [
+      "https://mdaiapi.2346dv1m.work",
+      "https://*.2346dv1m.work",
+      "https://2048ai2.com"
+    ],
+    "mediaOrigins": []
+  },
+  "apple": {
+    "origins": [],
+    "mediaOrigins": []
+  },
+  "avjb": {
+    "origins": [
+      "https://avjb.com",
+      "https://bmc2.imgclh.com",
+      "https://*.imgclh.com",
+      "https://list.avstatic.com",
+      "https://*.avstatic.com",
+      "https://99newline.jb-aiwei.cc",
+      "https://*.jb-aiwei.cc"
+    ],
+    "mediaOrigins": [
+      "https://avjb.com",
+      "https://bmc2.imgclh.com",
+      "https://*.imgclh.com",
+      "https://list.avstatic.com",
+      "https://*.avstatic.com",
+      "https://99newline.jb-aiwei.cc",
+      "https://*.jb-aiwei.cc"
+    ]
+  },
+  "av591.source": {
+    "origins": [
+      "https://591av.ws",
+      "https://simg-94.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://jre15php1arl111rl1qyo.vcjuligi.com",
+      "https://*.vcjuligi.com",
+      "https://jre15q0hp1rl111rl1qyo.vcmathe.com",
+      "https://*.vcmathe.com",
+      "https://jre15php1arl111rl1qyo.vcsheaye.cc",
+      "https://*.vcsheaye.cc"
+    ],
+    "mediaOrigins": [
+      "https://591av.ws",
+      "https://simg-94.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://jre15php1arl111rl1qyo.vcjuligi.com",
+      "https://*.vcjuligi.com",
+      "https://jre15q0hp1rl111rl1qyo.vcmathe.com",
+      "https://*.vcmathe.com",
+      "https://jre15php1arl111rl1qyo.vcsheaye.cc",
+      "https://*.vcsheaye.cc"
+    ]
+  },
+  "av321.source": {
+    "origins": [
+      "https://321av.art",
+      "https://spic2-88.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://vsd999.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre6v9yi9yv7rlih8y4u4rlr1qr1.vcmathe.com",
+      "https://*.vcmathe.com"
+    ],
+    "mediaOrigins": [
+      "https://321av.art",
+      "https://spic2-88.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://vsd999.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre6v9yi9yv7rlih8y4u4rlr1qr1.vcmathe.com",
+      "https://*.vcmathe.com"
+    ]
+  },
+  "avtoday": {
+    "origins": [
+      "https://avtoday.io"
+    ],
+    "mediaOrigins": []
+  },
+  "auete.source": {
+    "origins": [
+      "https://www.aeete.com",
+      "https://*.aeete.com",
+      "https://tu.iqiyizyimg.com",
+      "https://*.iqiyizyimg.com",
+      "https://www.mdzypic.com",
+      "https://*.mdzypic.com",
+      "https://i1.vvmp4.com",
+      "https://*.vvmp4.com",
+      "https://image.jinyingimg.com",
+      "https://*.jinyingimg.com",
+      "https://i.imgs.ovh",
+      "https://*.imgs.ovh",
+      "https://image.jinyingimage.com",
+      "https://*.jinyingimage.com",
+      "https://img.guangsuimage.com",
+      "https://*.guangsuimage.com",
+      "https://www.imgzy360.com:7788",
+      "https://*.imgzy360.com",
+      "https://play.ly166.com:65",
+      "https://*.ly166.com",
+      "https://img.dytt-tupian.com",
+      "https://*.dytt-tupian.com"
+    ],
+    "mediaOrigins": [
+      "https://play.ly166.com:65",
+      "https://*.ly166.com",
+      "https://tu.iqiyizyimg.com",
+      "https://*.iqiyizyimg.com",
+      "https://www.mdzypic.com",
+      "https://*.mdzypic.com",
+      "https://i1.vvmp4.com",
+      "https://*.vvmp4.com",
+      "https://image.jinyingimg.com",
+      "https://*.jinyingimg.com",
+      "https://i.imgs.ovh",
+      "https://*.imgs.ovh",
+      "https://image.jinyingimage.com",
+      "https://*.jinyingimage.com",
+      "https://img.guangsuimage.com",
+      "https://*.guangsuimage.com",
+      "https://www.imgzy360.com:7788",
+      "https://*.imgzy360.com",
+      "https://img.dytt-tupian.com",
+      "https://*.dytt-tupian.com"
+    ]
+  },
+  "bfzy.source": {
+    "origins": [
+      "https://p.bfp261112.com",
+      "https://*.bfp261112.com",
+      "https://v.fengbao14.com",
+      "https://*.fengbao14.com"
+    ],
+    "mediaOrigins": [
+      "https://bfzyapi.com",
+      "https://v.fengbao15.com",
+      "https://*.fengbao15.com",
+      "https://v.fengbao14.com",
+      "https://*.fengbao14.com",
+      "https://c1.rrcdnbf6.com",
+      "https://*.rrcdnbf6.com",
+      "https://v.fengbao8.com",
+      "https://*.fengbao8.com",
+      "https://c1.ddbbffcdn.com",
+      "https://*.ddbbffcdn.com",
+      "https://c1.rrcdnbf5.com",
+      "https://*.rrcdnbf5.com",
+      "https://c1.rrcdnbf4.com",
+      "https://*.rrcdnbf4.com",
+      "https://p.bfp261112.com",
+      "https://*.bfp261112.com"
+    ]
+  },
+  "bl911": {
+    "origins": [
+      "https://blw66.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ],
+    "mediaOrigins": [
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://blw66.com",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ]
+  },
+  "chengguo.source": {
+    "origins": [
+      "https://api2.chengguodj.com",
+      "https://*.chengguodj.com",
+      "https://pic.tukqxb.cn",
+      "https://*.tukqxb.cn",
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn"
+    ],
+    "mediaOrigins": [
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn",
+      "https://pic.tukqxb.cn",
+      "https://*.tukqxb.cn"
+    ]
+  },
+  "dbku.source": {
+    "origins": [
+      "https://www.dbku.tv",
+      "https://*.dbku.tv",
+      "https://image.tmdb.org",
+      "https://*.tmdb.org",
+      "https://vid.dbokutv.com",
+      "https://*.dbokutv.com"
+    ],
+    "mediaOrigins": [
+      "https://vid.dbokutv.com",
+      "https://*.dbokutv.com",
+      "https://image.tmdb.org",
+      "https://*.tmdb.org",
+      "https://www.dbku.tv",
+      "https://*.dbku.tv"
+    ]
+  },
+  "duobo": {
+    "origins": [],
+    "mediaOrigins": []
+  },
+  "fanguo": {
+    "origins": [
+      "https://xifan-api-cn.youlishipin.com",
+      "https://*.youlishipin.com",
+      "https://xifan.heytapimage.com",
+      "https://*.heytapimage.com",
+      "https://img-cdn.youlishipin.com",
+      "https://dj.youlishipin.com",
+      "https://xifan.heytapdownload.com",
+      "https://*.heytapdownload.com"
+    ],
+    "mediaOrigins": [
+      "https://xifan.heytapimage.com",
+      "https://*.heytapimage.com",
+      "https://img-cdn.youlishipin.com",
+      "https://*.youlishipin.com",
+      "https://dj.youlishipin.com",
+      "https://xifan-api-cn.youlishipin.com",
+      "https://xifan.heytapdownload.com",
+      "https://*.heytapdownload.com"
+    ]
+  },
+  "ck69.source": {
+    "origins": [
+      "https://www.69ck1.com",
+      "https://*.69ck1.com",
+      "https://stimg1.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://23.225.11.173:8443",
+      "https://*.11.173",
+      "https://t0.97img.com",
+      "https://*.97img.com"
+    ],
+    "mediaOrigins": [
+      "https://www.69ck1.com",
+      "https://*.69ck1.com",
+      "https://t0.97img.com",
+      "https://*.97img.com",
+      "https://stimg1.vcwinford.cc",
+      "https://*.vcwinford.cc",
+      "https://23.225.11.173:8443",
+      "https://*.11.173"
+    ]
+  },
+  "cg91.source": {
+    "origins": [
+      "https://www.91cg1.com",
+      "https://*.91cg1.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn"
+    ],
+    "mediaOrigins": [
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn"
+    ]
+  },
+  "dhvideo.source": {
+    "origins": [
+      "https://dhvideo.cc"
+    ],
+    "mediaOrigins": [
+      "https://dhvideo.cc"
+    ]
+  },
+  "gscenes": {
+    "origins": [
+      "https://www.x4bny.cc",
+      "https://*.x4bny.cc",
+      "https://d8j16aonpq18w.cloudfront.net",
+      "https://*.cloudfront.net"
+    ],
+    "mediaOrigins": [
+      "https://d8j16aonpq18w.cloudfront.net",
+      "https://*.cloudfront.net"
+    ]
+  },
+  "hanime": {
+    "origins": [
+      "https://hanimeone.me"
+    ],
+    "mediaOrigins": []
+  },
+  "hdmoli": {
+    "origins": [
+      "https://www.hdmoli.com",
+      "https://*.hdmoli.com"
+    ],
+    "mediaOrigins": []
+  },
+  "heiliao.source": {
+    "origins": [
+      "https://heiliao.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ],
+    "mediaOrigins": [
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ]
+  },
+  "haose": {
+    "origins": [
+      "https://boot.pirvmpmir.cc",
+      "https://*.pirvmpmir.cc",
+      "https://pic.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://yd-iqla-hls.tjyyjk.cn",
+      "https://*.tjyyjk.cn"
+    ],
+    "mediaOrigins": [
+      "https://boot.pirvmpmir.cc",
+      "https://*.pirvmpmir.cc",
+      "https://pic.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://yd-iqla-hls.tjyyjk.cn",
+      "https://*.tjyyjk.cn"
+    ]
+  },
+  "hl365.source": {
+    "origins": [
+      "https://hl365.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn"
+    ],
+    "mediaOrigins": [
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://hl365.com"
+    ]
+  },
+  "hkdoll": {
+    "origins": [
+      "https://hongkongdollvideo.com"
+    ],
+    "mediaOrigins": [
+      "https://hongkongdollvideo.com"
+    ]
+  },
+  "huangguo": {
+    "origins": [
+      "https://huangguoai.com"
+    ],
+    "mediaOrigins": []
+  },
+  "huangguo.source": {
+    "origins": [
+      "https://huangguoai.com"
+    ],
+    "mediaOrigins": []
+  },
+  "huangguoac": {
+    "origins": [
+      "https://ctvr2.zeemeodb.cc",
+      "https://*.zeemeodb.cc",
+      "https://huangguoac.com",
+      "https://yd-oetd-hls.tjyyjk.cn",
+      "https://*.tjyyjk.cn",
+      "https://tp8.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://tp1.jshdwz.cn"
+    ],
+    "mediaOrigins": [
+      "https://ctvr2.zeemeodb.cc",
+      "https://*.zeemeodb.cc",
+      "https://huangguoac.com",
+      "https://yd-oetd-hls.tjyyjk.cn",
+      "https://*.tjyyjk.cn",
+      "https://tp8.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://tp1.jshdwz.cn"
+    ]
+  },
+  "hlws.source": {
+    "origins": [
+      "https://51hlws.com",
+      "https://imgpublic.ycomesc.live",
+      "https://*.ycomesc.live",
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn"
+    ],
+    "mediaOrigins": [
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn",
+      "https://imgpublic.ycomesc.live",
+      "https://*.ycomesc.live"
+    ]
+  },
+  "j18": {
+    "origins": [
+      "https://18j.tv",
+      "https://img.cdn202608.com",
+      "https://*.cdn202608.com",
+      "https://m3u8.cdn202608.com",
+      "https://video.hahahacdn.com",
+      "https://*.hahahacdn.com"
+    ],
+    "mediaOrigins": [
+      "https://img.cdn202608.com",
+      "https://*.cdn202608.com",
+      "https://m3u8.cdn202608.com",
+      "https://18j.tv",
+      "https://video.hahahacdn.com",
+      "https://*.hahahacdn.com"
+    ]
+  },
+  "jisu.source": {
+    "origins": [
+      "https://jisuzhuiju.com",
+      "https://vcover-vt-pic.puui.qpic.cn",
+      "https://*.qpic.cn",
+      "https://m.ykimg.com",
+      "https://*.ykimg.com",
+      "https://pic5.iqiyipic.com",
+      "https://*.iqiyipic.com",
+      "https://pic9.iqiyipic.com",
+      "https://pic1.iqiyipic.com",
+      "https://pic2.iqiyipic.com",
+      "https://pic0.iqiyipic.com",
+      "https://pic8.iqiyipic.com",
+      "https://pic4.iqiyipic.com",
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://i0.hdslb.com",
+      "https://*.hdslb.com",
+      "https://2img.hitv.com",
+      "https://*.hitv.com",
+      "https://1img.hitv.com",
+      "https://pic3.iqiyipic.com",
+      "https://0img.hitv.com",
+      "https://4img.hitv.com",
+      "https://3img.hitv.com",
+      "https://svip.tyghyj.com",
+      "https://*.tyghyj.com",
+      "https://pic6.iqiyipic.com",
+      "https://omts.tc.qq.com",
+      "https://*.qq.com"
+    ],
+    "mediaOrigins": [
+      "https://svip.tyghyj.com",
+      "https://*.tyghyj.com",
+      "https://vcover-vt-pic.puui.qpic.cn",
+      "https://*.qpic.cn",
+      "https://m.ykimg.com",
+      "https://*.ykimg.com",
+      "https://pic5.iqiyipic.com",
+      "https://*.iqiyipic.com",
+      "https://pic9.iqiyipic.com",
+      "https://pic1.iqiyipic.com",
+      "https://pic2.iqiyipic.com",
+      "https://pic0.iqiyipic.com",
+      "https://pic8.iqiyipic.com",
+      "https://pic4.iqiyipic.com",
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://i0.hdslb.com",
+      "https://*.hdslb.com",
+      "https://2img.hitv.com",
+      "https://*.hitv.com",
+      "https://1img.hitv.com",
+      "https://pic3.iqiyipic.com",
+      "https://0img.hitv.com",
+      "https://4img.hitv.com",
+      "https://3img.hitv.com",
+      "https://pic6.iqiyipic.com",
+      "https://omts.tc.qq.com",
+      "https://*.qq.com"
+    ]
+  },
+  "juzong.source": {
+    "origins": [
+      "https://www.juzong01.me",
+      "https://*.juzong01.me",
+      "https://p2.music.126.net",
+      "https://*.126.net",
+      "https://p1.music.126.net",
+      "https://p5.music.126.net",
+      "https://lf9-csp-sign.bytetos.com",
+      "https://*.bytetos.com"
+    ],
+    "mediaOrigins": [
+      "https://p2.music.126.net",
+      "https://*.126.net",
+      "https://p1.music.126.net",
+      "https://p5.music.126.net",
+      "https://lf9-csp-sign.bytetos.com",
+      "https://*.bytetos.com"
+    ]
+  },
+  "local.kanju": {
+    "origins": [
+      "https://kanju.ai",
+      "https://gimg0.baidu.com",
+      "https://*.baidu.com"
+    ],
+    "mediaOrigins": [
+      "https://gimg0.baidu.com",
+      "https://*.baidu.com"
+    ]
+  },
+  "huangpp": {
+    "origins": [
+      "https://huangpaopao.club",
+      "https://dyum53hre43nj.cloudfront.net",
+      "https://*.cloudfront.net"
+    ],
+    "mediaOrigins": [
+      "https://dyum53hre43nj.cloudfront.net",
+      "https://*.cloudfront.net"
+    ]
+  },
+  "local.pianku": {
+    "origins": [
+      "https://4k01.pianku.online",
+      "https://*.pianku.online"
+    ],
+    "mediaOrigins": []
+  },
+  "local.ppnix": {
+    "origins": [
+      "https://www.ppnix.com",
+      "https://*.ppnix.com",
+      "https://img.meituan.net",
+      "https://*.meituan.net",
+      "https://imgfs.oppo.cn",
+      "https://*.oppo.cn",
+      "https://s3.meituan.net",
+      "https://file.icve.com.cn",
+      "https://*.icve.com.cn",
+      "https://ipfsgw.crewshop.world",
+      "https://*.crewshop.world",
+      "https://ipfs.orbitor.dev",
+      "https://*.orbitor.dev",
+      "https://ipfs.cloudedge.vn",
+      "https://*.cloudedge.vn",
+      "https://ipfs.aleph.cloud",
+      "https://*.aleph.cloud"
+    ],
+    "mediaOrigins": [
+      "https://img.meituan.net",
+      "https://*.meituan.net",
+      "https://imgfs.oppo.cn",
+      "https://*.oppo.cn",
+      "https://s3.meituan.net",
+      "https://file.icve.com.cn",
+      "https://*.icve.com.cn",
+      "https://www.ppnix.com",
+      "https://*.ppnix.com",
+      "https://ipfsgw.crewshop.world",
+      "https://*.crewshop.world",
+      "https://ipfs.orbitor.dev",
+      "https://*.orbitor.dev",
+      "https://ipfs.cloudedge.vn",
+      "https://*.cloudedge.vn",
+      "https://ipfs.aleph.cloud",
+      "https://*.aleph.cloud"
+    ]
+  },
+  "local.dapian": {
+    "origins": [
+      "https://www.77dpw.vip",
+      "https://*.77dpw.vip",
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://m.ykimg.com",
+      "https://*.ykimg.com",
+      "https://vcover-vt-pic.puui.qpic.cn",
+      "https://*.qpic.cn",
+      "https://i0.hdslb.com",
+      "https://*.hdslb.com",
+      "https://4img.hitv.com",
+      "https://*.hitv.com",
+      "https://2img.hitv.com",
+      "https://pic6.iqiyipic.com",
+      "https://*.iqiyipic.com",
+      "https://1img.hitv.com",
+      "https://0img.hitv.com",
+      "https://puui.qpic.cn",
+      "https://pic7.iqiyipic.com",
+      "https://vv.jisuzyv.com",
+      "https://*.jisuzyv.com"
+    ],
+    "mediaOrigins": [
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://m.ykimg.com",
+      "https://*.ykimg.com",
+      "https://vcover-vt-pic.puui.qpic.cn",
+      "https://*.qpic.cn",
+      "https://i0.hdslb.com",
+      "https://*.hdslb.com",
+      "https://4img.hitv.com",
+      "https://*.hitv.com",
+      "https://2img.hitv.com",
+      "https://pic6.iqiyipic.com",
+      "https://*.iqiyipic.com",
+      "https://1img.hitv.com",
+      "https://0img.hitv.com",
+      "https://puui.qpic.cn",
+      "https://pic7.iqiyipic.com",
+      "https://vv.jisuzyv.com",
+      "https://*.jisuzyv.com",
+      "https://www.77dpw.vip",
+      "https://*.77dpw.vip"
+    ]
+  },
+  "local.kanmovie": {
+    "origins": [
+      "https://www.kanmovie.com.cn",
+      "https://*.kanmovie.com.cn"
+    ],
+    "mediaOrigins": []
+  },
+  "meiguo": {
+    "origins": [
+      "https://shiresm.lol",
+      "https://mdutpianzxusifas.com",
+      "https://aosikazyy.com",
+      "https://tuaskbgnekr.com",
+      "https://sha.lashayu.com",
+      "https://*.lashayu.com",
+      "https://t.say2025.top",
+      "https://*.say2025.top",
+      "https://kjbwhcnao.com",
+      "https://tsbfask.com:65"
+    ],
+    "mediaOrigins": [
+      "https://shiresm.lol",
+      "https://mdutpianzxusifas.com",
+      "https://aosikazyy.com",
+      "https://tuaskbgnekr.com",
+      "https://sha.lashayu.com",
+      "https://*.lashayu.com",
+      "https://t.say2025.top",
+      "https://*.say2025.top",
+      "https://kjbwhcnao.com",
+      "https://tsbfask.com:65"
+    ]
+  },
+  "miguo": {
+    "origins": [],
+    "mediaOrigins": []
+  },
+  "madou": {
+    "origins": [
+      "https://madou.club",
+      "https://dash.madou.club",
+      "https://*.madou.club"
+    ],
+    "mediaOrigins": [
+      "https://madou.club",
+      "https://dash.madou.club",
+      "https://*.madou.club"
+    ]
+  },
+  "netflixgc.source": {
+    "origins": [
+      "https://www.netflixgc.com",
+      "https://*.netflixgc.com"
+    ],
+    "mediaOrigins": []
+  },
+  "mrds": {
+    "origins": [
+      "https://mrds.com",
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn",
+      "https://mts.hhjd.mobi",
+      "https://*.hhjd.mobi",
+      "https://ts.zhixunkeji.xyz",
+      "https://*.zhixunkeji.xyz",
+      "https://tx-vv.doudou520.online",
+      "https://*.doudou520.online"
+    ],
+    "mediaOrigins": [
+      "https://hls.ohjzmm.cn",
+      "https://*.ohjzmm.cn",
+      "https://mrds.com",
+      "https://mts.hhjd.mobi",
+      "https://*.hhjd.mobi",
+      "https://ts.zhixunkeji.xyz",
+      "https://*.zhixunkeji.xyz",
+      "https://tx-vv.doudou520.online",
+      "https://*.doudou520.online"
+    ]
+  },
+  "local.cxkjg": {
+    "origins": [],
+    "mediaOrigins": []
+  },
+  "porna91": {
+    "origins": [
+      "https://91porna.com",
+      "https://yd-jhph-hls.tjyyjk.cn",
+      "https://*.tjyyjk.cn",
+      "https://tp7.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://tp1.jshdwz.cn"
+    ],
+    "mediaOrigins": [
+      "https://yd-jhph-hls.tjyyjk.cn",
+      "https://*.tjyyjk.cn",
+      "https://91porna.com",
+      "https://tp7.jshdwz.cn",
+      "https://*.jshdwz.cn",
+      "https://tp1.jshdwz.cn"
+    ]
+  },
+  "mwxk62": {
+    "origins": [
+      "https://62mwxk.com",
+      "https://www.59mgpw.com",
+      "https://*.59mgpw.com",
+      "https://www.78vsdc.com",
+      "https://*.78vsdc.com"
+    ],
+    "mediaOrigins": []
+  },
+  "porny": {
+    "origins": [
+      "https://91porny.com"
+    ],
+    "mediaOrigins": [
+      "https://91porny.com"
+    ]
+  },
+  "pornlulu": {
+    "origins": [
+      "https://www.pornlulu.net",
+      "https://*.pornlulu.net",
+      "https://qfwyshwxsw.com",
+      "https://y.155p2025.com",
+      "https://*.155p2025.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://sghiwygwns.com"
+    ],
+    "mediaOrigins": [
+      "https://qfwyshwxsw.com",
+      "https://y.155p2025.com",
+      "https://*.155p2025.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://sghiwygwns.com",
+      "https://www.pornlulu.net",
+      "https://*.pornlulu.net"
+    ]
+  },
+  "pornhub": {
+    "origins": [
+      "https://cn.pornhub.com",
+      "https://*.pornhub.com",
+      "https://pix-fl.phncdn.com",
+      "https://*.phncdn.com",
+      "https://ei.phncdn.com",
+      "https://ev.phncdn.com",
+      "https://pix-cdn77.phncdn.com"
+    ],
+    "mediaOrigins": [
+      "https://cn.pornhub.com",
+      "https://*.pornhub.com",
+      "https://pix-fl.phncdn.com",
+      "https://*.phncdn.com",
+      "https://ei.phncdn.com",
+      "https://ev.phncdn.com",
+      "https://pix-cdn77.phncdn.com"
+    ]
+  },
+  "ningguo": {
+    "origins": [
+      "https://toptv15.cyou",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://img.uyjthen.com",
+      "https://*.uyjthen.com",
+      "https://hsm3.hwzcfz.com",
+      "https://*.hwzcfz.com",
+      "https://hsckey.khvwn.com",
+      "https://*.khvwn.com",
+      "https://dpew.erlgnf.com",
+      "https://*.erlgnf.com"
+    ],
+    "mediaOrigins": [
+      "https://toptv15.cyou",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://img.uyjthen.com",
+      "https://*.uyjthen.com",
+      "https://hsm3.hwzcfz.com",
+      "https://*.hwzcfz.com",
+      "https://hsckey.khvwn.com",
+      "https://*.khvwn.com",
+      "https://dpew.erlgnf.com",
+      "https://*.erlgnf.com"
+    ]
+  },
+  "rou": {
+    "origins": [
+      "https://rou.video",
+      "https://v.rn252.xyz",
+      "https://*.rn252.xyz",
+      "https://kamq40.xyz"
+    ],
+    "mediaOrigins": [
+      "https://v.rn252.xyz",
+      "https://*.rn252.xyz",
+      "https://rou.video",
+      "https://kamq40.xyz"
+    ]
+  },
+  "tangxin.vlog": {
+    "origins": [
+      "https://tangxinvlog.app",
+      "https://t.5gcdn.xyz",
+      "https://*.5gcdn.xyz"
+    ],
+    "mediaOrigins": [
+      "https://t.5gcdn.xyz",
+      "https://*.5gcdn.xyz",
+      "https://tangxinvlog.app"
+    ]
+  },
+  "tangxin": {
+    "origins": [
+      "https://tangxinvlog.pro",
+      "https://t.5gcdn.xyz",
+      "https://*.5gcdn.xyz"
+    ],
+    "mediaOrigins": [
+      "https://t.5gcdn.xyz",
+      "https://*.5gcdn.xyz",
+      "https://tangxinvlog.pro"
+    ]
+  },
+  "xingya": {
+    "origins": [
+      "https://u.shytkjgs.com",
+      "https://*.shytkjgs.com",
+      "https://app.whjzjx.cn",
+      "https://*.whjzjx.cn",
+      "https://qiniu.rongjuwh.cn",
+      "https://*.rongjuwh.cn",
+      "https://qcapp.xingya.com.cn",
+      "https://*.xingya.com.cn",
+      "https://1975206388.qrstuvwxyzab.com:22443",
+      "https://*.qrstuvwxyzab.com"
+    ],
+    "mediaOrigins": [
+      "https://qiniu.rongjuwh.cn",
+      "https://*.rongjuwh.cn",
+      "https://qcapp.xingya.com.cn",
+      "https://*.xingya.com.cn",
+      "https://1975206388.qrstuvwxyzab.com:22443",
+      "https://*.qrstuvwxyzab.com"
+    ]
+  },
+  "xx9": {
+    "origins": [
+      "https://k5p0vw2fgfvc.xyz"
+    ],
+    "mediaOrigins": []
+  },
+  "wwgz": {
+    "origins": [],
+    "mediaOrigins": []
+  },
+  "taoguo": {
+    "origins": [
+      "https://lujj31.buzz",
+      "https://hltp.heiliaozyimg.com",
+      "https://*.heiliaozyimg.com",
+      "https://jipinvipimage.com",
+      "https://jp1009.vip",
+      "https://jp98jpg2.bar",
+      "https://bf.qugt.com:65",
+      "https://*.qugt.com",
+      "https://bf.zsxsf.com",
+      "https://*.zsxsf.com"
+    ],
+    "mediaOrigins": [
+      "https://lujj31.buzz",
+      "https://hltp.heiliaozyimg.com",
+      "https://*.heiliaozyimg.com",
+      "https://jipinvipimage.com",
+      "https://jp1009.vip",
+      "https://jp98jpg2.bar",
+      "https://bf.qugt.com:65",
+      "https://*.qugt.com",
+      "https://bf.zsxsf.com",
+      "https://*.zsxsf.com"
+    ]
+  },
+  "xhamster": {
+    "origins": [
+      "https://zh.xhamster.com",
+      "https://*.xhamster.com",
+      "https://ic-vt-nss.xhcdn.com",
+      "https://*.xhcdn.com"
+    ],
+    "mediaOrigins": [
+      "https://ic-vt-nss.xhcdn.com",
+      "https://*.xhcdn.com"
+    ]
+  },
+  "youguo": {
+    "origins": [
+      "https://youavhub.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://img.uyjthen.com",
+      "https://*.uyjthen.com",
+      "https://img1.souavzyw.vip",
+      "https://*.souavzyw.vip",
+      "https://pp2.xbp261111.top",
+      "https://*.xbp261111.top",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://2609.lbsl2026.com",
+      "https://*.lbsl2026.com"
+    ],
+    "mediaOrigins": [
+      "https://youavhub.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://img.uyjthen.com",
+      "https://*.uyjthen.com",
+      "https://img1.souavzyw.vip",
+      "https://*.souavzyw.vip",
+      "https://pp2.xbp261111.top",
+      "https://*.xbp261111.top",
+      "https://img.omutf.com",
+      "https://*.omutf.com",
+      "https://2609.lbsl2026.com",
+      "https://*.lbsl2026.com"
+    ]
+  },
+  "yingxi.source": {
+    "origins": [
+      "https://yingxivod.com",
+      "https://files.yingxivod.com",
+      "https://*.yingxivod.com",
+      "https://img.baiduimgcloud.com",
+      "https://*.baiduimgcloud.com",
+      "https://www.mdzypic.com",
+      "https://*.mdzypic.com",
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://cf83.yfvodcdn.com",
+      "https://*.yfvodcdn.com"
+    ],
+    "mediaOrigins": [
+      "https://yingxivod.com",
+      "https://files.yingxivod.com",
+      "https://*.yingxivod.com",
+      "https://img.baiduimgcloud.com",
+      "https://*.baiduimgcloud.com",
+      "https://www.mdzypic.com",
+      "https://*.mdzypic.com",
+      "https://img.jisuimage.com",
+      "https://*.jisuimage.com",
+      "https://cf83.yfvodcdn.com",
+      "https://*.yfvodcdn.com"
+    ]
+  },
+  "hhkan.source": {
+    "origins": [
+      "https://www.hhkan1.com",
+      "https://*.hhkan1.com"
+    ],
+    "mediaOrigins": []
+  },
+  "hanime16.source": {
+    "origins": [
+      "https://simg-165.lirober.com",
+      "https://*.lirober.com",
+      "https://jre1igqaobqpgrl59r1w9grc.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre1igqaobqpgrl59r1w9grc.vckeepw.top",
+      "https://*.vckeepw.top"
+    ],
+    "mediaOrigins": [
+      "https://simg-165.lirober.com",
+      "https://*.lirober.com",
+      "https://jre1igqaobqpgrl59r1w9grc.vcsheaye.cc",
+      "https://*.vcsheaye.cc",
+      "https://jre1igqaobqpgrl59r1w9grc.vckeepw.top",
+      "https://*.vckeepw.top"
+    ]
+  }
+}

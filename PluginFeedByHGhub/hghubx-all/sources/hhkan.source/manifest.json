@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "hhkan.source",
+  "name": "好好看",
+  "version": "1.0.6",
+  "apiVersion": "1",
+  "description": "好好看（hhkan1.com）：首页分区、五个频道、关键词搜索、详情与多线路 HLS。站点用 cdndefend 的 JS 挑战挡爬虫，插件里把那道 SHA1 工作量证明直接算出来拿 cookie，全程不需要浏览器。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.hhkan1.com",
+      "https://hhkan1.com",
+      "https://vres.jzxjlj.com",
+      "https://*.hhkan1.com",
+      "https://*.jzxjlj.com"
+    ],
+    "mediaOrigins": [
+      "https://www.hhkan1.com",
+      "https://hhkan1.com",
+      "https://vres.jzxjlj.com",
+      "https://*.hhkan1.com",
+      "https://*.jzxjlj.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "连续剧"
+      },
+      {
+        "id": "3",
+        "label": "动漫"
+      },
+      {
+        "id": "4",
+        "label": "综艺"
+      },
+      {
+        "id": "6",
+        "label": "短剧"
+      }
+    ]
+  }
+}

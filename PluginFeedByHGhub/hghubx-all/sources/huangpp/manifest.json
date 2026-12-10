@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "id": "huangpp",
+  "name": "黄泡泡",
+  "version": "0.2.1",
+  "apiVersion": "1",
+  "description": "黄泡泡（huangpaopao.club）：二次元里番/同人/3D 动画。游客即可拿到每部作品完整的 HLS 播放地址（站点自行签发 CDN 票据），不需要登录、不消耗金币；合集型作品按站点的 collectionMembers 还原全部集数。首页分区、分类翻页、关键词搜索齐备。注意：短剧（/drama/）第 2 集起要金币，插件只收影集。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://huangpaopao.club",
+      "https://huangpp.com",
+      "https://huangpp1.com",
+      "https://huangpp2.com",
+      "https://huangpp3.com",
+      "https://3.com",
+      "https://*.huangpaopao.club",
+      "https://*.huangpp.com",
+      "https://*.huangpp1.com",
+      "https://*.huangpp2.com",
+      "https://*.huangpp3.com",
+      "https://dyum53hre43nj.cloudfront.net",
+      "https://*.cloudfront.net"
+    ],
+    "mediaOrigins": [
+      "https://huangpaopao.club",
+      "https://huangpp.com",
+      "https://huangpp1.com",
+      "https://huangpp2.com",
+      "https://huangpp3.com",
+      "https://3.com",
+      "https://*.huangpaopao.club",
+      "https://*.huangpp.com",
+      "https://*.huangpp1.com",
+      "https://*.huangpp2.com",
+      "https://*.huangpp3.com",
+      "https://dyum53hre43nj.cloudfront.net",
+      "https://*.cloudfront.net"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "10301",
+        "label": "里番"
+      },
+      {
+        "id": "10302",
+        "label": "泡面番"
+      },
+      {
+        "id": "10303",
+        "label": "同人动画"
+      },
+      {
+        "id": "10304",
+        "label": "3D动画"
+      }
+    ]
+  }
+}

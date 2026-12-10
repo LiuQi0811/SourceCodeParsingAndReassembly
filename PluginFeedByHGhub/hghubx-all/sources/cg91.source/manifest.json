@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "cg91.source",
+  "name": "91吃瓜",
+  "version": "1.0.4",
+  "apiVersion": "1",
+  "description": "91吃瓜网（91cg1.com）：视频分类分页、搜索、详情多段视频；正文封面是 AES-128-CBC 密文，交给宿主原生 transform 解密；播放走 DPlayer 配置里的 HLS 直链。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.91cg1.com",
+      "https://91cg1.com",
+      "https://op.micgqv.cn",
+      "https://qw.mkimfs.cn",
+      "https://91cg2.com",
+      "https://pic.biacea.cn",
+      "https://*.91cg1.com",
+      "https://*.micgqv.cn",
+      "https://*.mkimfs.cn",
+      "https://*.biacea.cn",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn"
+    ],
+    "mediaOrigins": [
+      "https://pic.biacea.cn",
+      "https://www.91cg1.com",
+      "https://91cg1.com",
+      "https://op.micgqv.cn",
+      "https://qw.mkimfs.cn",
+      "https://91cg2.com",
+      "https://*.91cg1.com",
+      "https://*.micgqv.cn",
+      "https://*.mkimfs.cn",
+      "https://*.biacea.cn",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.oolrvd.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

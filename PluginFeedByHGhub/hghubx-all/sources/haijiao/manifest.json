@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "haijiao",
+  "name": "海角",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "海角社区：热门帖、视频帖、最新、视频中心（分类与封面）。列表/详情/封面匿名可用；播放需要登录令牌，在插件设置里填写。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://hj2606029d3.top",
+      "https://*.hj2606029d3.top"
+    ],
+    "mediaOrigins": [
+      "https://hj2606029d3.top",
+      "https://*.hj2606029d3.top"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "hot",
+        "label": "热门"
+      },
+      {
+        "id": "videos",
+        "label": "视频帖"
+      },
+      {
+        "id": "news",
+        "label": "最新"
+      },
+      {
+        "id": "vc",
+        "label": "视频中心"
+      }
+    ]
+  }
+}

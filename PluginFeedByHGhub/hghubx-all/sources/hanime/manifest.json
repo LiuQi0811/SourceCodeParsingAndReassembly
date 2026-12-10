@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "hanime",
+  "name": "Hanime1",
+  "version": "1.0.5",
+  "apiVersion": "1",
+  "description": "Hanime1：分类、搜索、详情与直链播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://hanimeone.me",
+      "https://hanime1.me",
+      "https://*.hanime1.me",
+      "https://*.hanimeone.me"
+    ],
+    "mediaOrigins": [
+      "https://hanimeone.me",
+      "https://hanime1.me",
+      "https://*.hanime1.me",
+      "https://*.hanimeone.me"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "local.cxkjg",
+  "name": "创享影视",
+  "version": "0.1.1",
+  "apiVersion": "1",
+  "description": "HGhubX 版 创享影视",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://ys.cxkjg.cn",
+      "https://*.cxkjg.cn"
+    ],
+    "mediaOrigins": [
+      "https://ys.cxkjg.cn",
+      "https://*.cxkjg.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

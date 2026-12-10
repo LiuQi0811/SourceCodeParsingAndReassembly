@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "id": "girigiri.source",
+  "name": "GiriGiri",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "GiriGiri 動畫（ani.girigirilove.com）：最新更新、搜尋、詳情與 m3u8/mp4 直鏈。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://ani.girigirilove.com",
+      "https://girigirilove.com",
+      "https://ana.girigirilove.com",
+      "https://akua.girigirilove.com",
+      "https://body.info",
+      "https://m3u8.girigirilove.com",
+      "https://*.girigirilove.com"
+    ],
+    "mediaOrigins": [
+      "https://m3u8.girigirilove.com",
+      "https://ani.girigirilove.com",
+      "https://girigirilove.com",
+      "https://ana.girigirilove.com",
+      "https://akua.girigirilove.com",
+      "https://body.info",
+      "https://*.girigirilove.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "all",
+        "label": "全部動畫"
+      }
+    ]
+  }
+}

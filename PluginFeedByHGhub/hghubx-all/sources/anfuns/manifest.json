@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "anfuns",
+  "name": "anfuns",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "anfuns 动漫源：分类、搜索、多线路详情与播放解析。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.anfuns.org",
+      "https://anfuns.org",
+      "https://*.anfuns.org"
+    ],
+    "mediaOrigins": [
+      "https://www.anfuns.org",
+      "https://anfuns.org",
+      "https://*.anfuns.org"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "0",
+        "label": "最近更新"
+      },
+      {
+        "id": "1",
+        "label": "新旧番剧"
+      },
+      {
+        "id": "2",
+        "label": "蓝光无修"
+      },
+      {
+        "id": "3",
+        "label": "动漫剧场"
+      },
+      {
+        "id": "4",
+        "label": "欧美动漫"
+      }
+    ]
+  }
+}

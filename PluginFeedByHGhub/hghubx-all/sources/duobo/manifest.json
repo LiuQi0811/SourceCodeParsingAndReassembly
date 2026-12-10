@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "duobo",
+  "name": "多播 duobo",
+  "version": "1.0.4",
+  "apiVersion": "1",
+  "description": "多播 duobo.vip（草老板）：站内文章按日期与主播名匹配到对象存储里的 mp4，直接播放；分类、主播聚合、搜索。首次进入要建索引（约 10 秒），之后缓存 12 小时。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://duobo.vip",
+      "https://sgp1.vultrobjects.com",
+      "https://re92.com",
+      "https://pan.duobo.vip",
+      "https://a.date",
+      "https://p.fm",
+      "https://*.vultrobjects.com",
+      "https://*.duobo.vip"
+    ],
+    "mediaOrigins": [
+      "https://duobo.vip",
+      "https://sgp1.vultrobjects.com",
+      "https://re92.com",
+      "https://pan.duobo.vip",
+      "https://a.date",
+      "https://p.fm",
+      "https://*.vultrobjects.com",
+      "https://*.duobo.vip"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "all",
+        "label": "全部（按日期）"
+      },
+      {
+        "id": "cat",
+        "label": "站内分类"
+      },
+      {
+        "id": "anchor",
+        "label": "热门主播"
+      }
+    ]
+  }
+}

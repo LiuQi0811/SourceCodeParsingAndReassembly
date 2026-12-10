@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "jpyy",
+  "name": "金牌影视",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "金牌影视匿名接口：分类、搜索、详情与播放。签名用 MD5+SHA1。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.jiabaide.cn",
+      "https://jiabaide.cn",
+      "https://m.jiabaide.cn",
+      "https://*.jiabaide.cn"
+    ],
+    "mediaOrigins": [
+      "https://www.jiabaide.cn",
+      "https://jiabaide.cn",
+      "https://m.jiabaide.cn",
+      "https://*.jiabaide.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "电视剧"
+      },
+      {
+        "id": "3",
+        "label": "综艺"
+      },
+      {
+        "id": "4",
+        "label": "动漫"
+      }
+    ]
+  }
+}

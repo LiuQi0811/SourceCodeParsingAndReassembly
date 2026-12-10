@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.dsd",
+  "name": "帝果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "帝果：線上影片目錄、搜尋與播放來源",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.dsd.com.se",
+      "https://data.link",
+      "https://dsd.com.se",
+      "https://*.com.se"
+    ],
+    "mediaOrigins": [
+      "https://www.dsd.com.se",
+      "https://data.link",
+      "https://dsd.com.se",
+      "https://*.com.se"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "獨家精選"
+      },
+      {
+        "id": "2",
+        "label": "中文字幕"
+      },
+      {
+        "id": "4",
+        "label": "無碼破解"
+      }
+    ]
+  }
+}

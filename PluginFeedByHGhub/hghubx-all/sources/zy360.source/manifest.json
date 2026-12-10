@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "zy360.source",
+  "name": "360资源站",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "360资源站（360zy.com）采集接口单文件数据源：首页分区、电影/连续剧/综艺/动漫/伦理片/短剧六大类共 47 个栏目、关键词搜索、详情与 m3u8 直连播放；7.6 万条片库，主用接口加 7 个同库镜像域名，取流探不通自动换线；父栏目自身不挂条目，按子栏目顺序接续翻页；不提供体育（17 及 NBA/足球/篮球 18、41、42），条目在列表、搜索、详情、取流四条路上都挡住；分片为明文 MPEG-TS，部分集数用 EXT-X-KEY 的 AES-128，宿主与播放器直取。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://360zy.com",
+      "https://360zy1.com",
+      "https://360zy3.com",
+      "https://360zy6.com",
+      "https://360zy8.com",
+      "https://360zy9.com",
+      "https://360zy10.com",
+      "https://360zy.tv",
+      "https://movie.douban.com",
+      "https://360zyzz.com",
+      "https://tree.at",
+      "https://*.douban.com",
+      "https://*.360zy.com"
+    ],
+    "mediaOrigins": [
+      "https://360zy.com",
+      "https://360zy1.com",
+      "https://360zy3.com",
+      "https://360zy6.com",
+      "https://360zy8.com",
+      "https://360zy9.com",
+      "https://360zy10.com",
+      "https://360zy.tv",
+      "https://movie.douban.com",
+      "https://360zyzz.com",
+      "https://tree.at",
+      "https://*.douban.com",
+      "https://*.360zy.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

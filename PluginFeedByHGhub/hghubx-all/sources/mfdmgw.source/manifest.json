@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "id": "mfdmgw.source",
+  "name": "免费动漫",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "免费动漫（mfdmgw.com）：苹果CMS + mxpro 模板。首页轮播与五个语言分区、热榜与追剧周表，全站列表走站内 ajax 接口分页；搜索改用 ajax 建议接口，绕开站内图形验证码；详情含分集，播放页从 player_aaaa 取直连 m3u8，同一部同时存在非凡与暴风两路来源时都会给出，可在播放器里切换。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.mfdmgw.com",
+      "https://mfdmgw.com",
+      "https://fffgood.com",
+      "https://vip.ffzy-plays.com",
+      "https://vip.ffzy-play6.com",
+      "https://vip.ffzy-play9.com",
+      "https://vip.ffzy-online.com",
+      "https://vip.ffzy-online2.com",
+      "https://bfeng11.com",
+      "https://v.fengbao14.com",
+      "https://lain.bgm.tv",
+      "https://hit.at",
+      "https://img.picbf.com",
+      "https://c1.ddbbffcdn.com",
+      "https://*.mfdmgw.com",
+      "https://*.ffzy-plays.com",
+      "https://*.ffzy-play6.com",
+      "https://*.ffzy-play9.com",
+      "https://*.ffzy-online.com",
+      "https://*.ffzy-online2.com",
+      "https://*.fengbao14.com",
+      "https://*.bgm.tv",
+      "https://*.picbf.com",
+      "https://*.ddbbffcdn.com",
+      "https://*.fffgood.com",
+      "https://*.bfeng11.com"
+    ],
+    "mediaOrigins": [
+      "https://img.picbf.com",
+      "https://c1.ddbbffcdn.com",
+      "https://www.mfdmgw.com",
+      "https://mfdmgw.com",
+      "https://fffgood.com",
+      "https://vip.ffzy-plays.com",
+      "https://vip.ffzy-play6.com",
+      "https://vip.ffzy-play9.com",
+      "https://vip.ffzy-online.com",
+      "https://vip.ffzy-online2.com",
+      "https://bfeng11.com",
+      "https://v.fengbao14.com",
+      "https://lain.bgm.tv",
+      "https://hit.at",
+      "https://*.mfdmgw.com",
+      "https://*.ffzy-plays.com",
+      "https://*.ffzy-play6.com",
+      "https://*.ffzy-play9.com",
+      "https://*.ffzy-online.com",
+      "https://*.ffzy-online2.com",
+      "https://*.fengbao14.com",
+      "https://*.bgm.tv",
+      "https://*.picbf.com",
+      "https://*.ddbbffcdn.com",
+      "https://*.fffgood.com",
+      "https://*.bfeng11.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "all",
+        "label": "动漫"
+      }
+    ]
+  }
+}

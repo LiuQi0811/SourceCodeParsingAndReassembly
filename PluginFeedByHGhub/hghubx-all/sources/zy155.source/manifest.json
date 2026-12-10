@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "zy155.source",
+  "name": "155资源站",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "155资源站采集接口单文件数据源：首页分区、24 个栏目、关键词搜索、详情与 m3u8 直连播放；19 万条片库，分发域名互为镜像，取流探不通自动换线。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://155api.com",
+      "https://www.155api.com",
+      "https://155p261111.com",
+      "https://v155p.com",
+      "https://*.155api.com"
+    ],
+    "mediaOrigins": [
+      "https://155api.com",
+      "https://www.155api.com",
+      "https://155p261111.com",
+      "https://v155p.com",
+      "https://*.155api.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

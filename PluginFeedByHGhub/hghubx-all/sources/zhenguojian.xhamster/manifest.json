@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.xhamster",
+  "name": "xHamster",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "xHamster：分类、搜索、详情与多清晰度播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://zh.xhamster.com",
+      "https://github.com",
+      "https://xhamster.com",
+      "https://*.xhamster.com",
+      "https://*.github.com"
+    ],
+    "mediaOrigins": [
+      "https://zh.xhamster.com",
+      "https://github.com",
+      "https://xhamster.com",
+      "https://*.xhamster.com",
+      "https://*.github.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "/newest",
+        "label": "最新"
+      },
+      {
+        "id": "/best/weekly",
+        "label": "本周最佳"
+      },
+      {
+        "id": "/4k",
+        "label": "4K"
+      }
+    ]
+  }
+}

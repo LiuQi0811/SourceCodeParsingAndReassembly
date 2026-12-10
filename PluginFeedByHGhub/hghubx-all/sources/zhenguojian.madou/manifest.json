@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.madou",
+  "name": "麻豆社",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "麻豆社：分类、搜索、详情与 HLS 播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://madou.club",
+      "https://github.com",
+      "https://*.github.com",
+      "https://*.madou.club"
+    ],
+    "mediaOrigins": [
+      "https://madou.club",
+      "https://github.com",
+      "https://*.github.com",
+      "https://*.madou.club"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

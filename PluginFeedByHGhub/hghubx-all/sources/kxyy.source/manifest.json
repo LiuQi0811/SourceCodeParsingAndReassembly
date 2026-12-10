@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "kxyy.source",
+  "name": "开心影院",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "开心影院（kxyy1.cc）：四个分类分页、关键词联想搜索、详情与多线路 m3u8 直连；主域异常自动切备用域名。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.kxyy1.cc",
+      "https://kxyytv.com",
+      "https://kxyy1.cc",
+      "https://v.fengbao14.com",
+      "https://v.lfthirtytwo.com",
+      "https://www.kxyytv.com",
+      "https://kx.host",
+      "https://*.kxyy1.cc",
+      "https://*.fengbao14.com",
+      "https://*.lfthirtytwo.com",
+      "https://*.kxyytv.com"
+    ],
+    "mediaOrigins": [
+      "https://www.kxyy1.cc",
+      "https://kxyytv.com",
+      "https://kxyy1.cc",
+      "https://v.fengbao14.com",
+      "https://v.lfthirtytwo.com",
+      "https://www.kxyytv.com",
+      "https://kx.host",
+      "https://*.kxyy1.cc",
+      "https://*.fengbao14.com",
+      "https://*.lfthirtytwo.com",
+      "https://*.kxyytv.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "电视剧"
+      },
+      {
+        "id": "3",
+        "label": "综艺"
+      },
+      {
+        "id": "4",
+        "label": "动漫"
+      }
+    ]
+  }
+}

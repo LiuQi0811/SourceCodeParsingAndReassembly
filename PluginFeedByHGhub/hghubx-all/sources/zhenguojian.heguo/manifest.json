@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.heguo",
+  "name": "河果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "河果短劇：Next.js 頁面資料目錄、詳情與分集",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.kuaikaw.cn",
+      "https://kuaikaw.cn",
+      "https://*.kuaikaw.cn"
+    ],
+    "mediaOrigins": [
+      "https://www.kuaikaw.cn",
+      "https://kuaikaw.cn",
+      "https://*.kuaikaw.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "462",
+        "label": "甜宠"
+      },
+      {
+        "id": "1102",
+        "label": "古装仙侠"
+      },
+      {
+        "id": "1145",
+        "label": "现代言情"
+      },
+      {
+        "id": "1170",
+        "label": "青春"
+      },
+      {
+        "id": "585",
+        "label": "豪门恩怨"
+      },
+      {
+        "id": "417-464",
+        "label": "逆袭"
+      },
+      {
+        "id": "439-465",
+        "label": "重生"
+      },
+      {
+        "id": "1159",
+        "label": "系统"
+      },
+      {
+        "id": "1147",
+        "label": "总裁"
+      },
+      {
+        "id": "943",
+        "label": "职场商战"
+      }
+    ]
+  }
+}

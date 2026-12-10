@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.huangguo",
+  "name": "黄果短剧",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "黄果短剧站点源：首页、分类、搜索、详情、HLS 播放与图文。封面走站点公开的 AES-CBC 图片协议。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://huangguoai.com",
+      "https://github.com",
+      "https://www.huangguoai.com",
+      "https://huangguoai.ai",
+      "https://raw.is",
+      "https://row.is",
+      "https://pic.drleao.cn",
+      "https://pic.eanfog.cn",
+      "https://pic.zdmhyg.cn",
+      "https://pic.tuafjz.cn",
+      "https://*.huangguoai.com",
+      "https://*.drleao.cn",
+      "https://*.eanfog.cn",
+      "https://*.zdmhyg.cn",
+      "https://*.tuafjz.cn",
+      "https://*.github.com",
+      "https://*.huangguoai.ai"
+    ],
+    "mediaOrigins": [
+      "https://pic.drleao.cn",
+      "https://pic.eanfog.cn",
+      "https://pic.zdmhyg.cn",
+      "https://pic.tuafjz.cn",
+      "https://huangguoai.com",
+      "https://github.com",
+      "https://www.huangguoai.com",
+      "https://huangguoai.ai",
+      "https://raw.is",
+      "https://row.is",
+      "https://*.huangguoai.com",
+      "https://*.drleao.cn",
+      "https://*.eanfog.cn",
+      "https://*.zdmhyg.cn",
+      "https://*.tuafjz.cn",
+      "https://*.github.com",
+      "https://*.huangguoai.ai"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "all",
+        "label": "全部"
+      },
+      {
+        "id": "24",
+        "label": "AI短剧"
+      },
+      {
+        "id": "25",
+        "label": "AI漫剧"
+      },
+      {
+        "id": "26",
+        "label": "AI换脸"
+      },
+      {
+        "id": "27",
+        "label": "AI魔改"
+      },
+      {
+        "id": "ranks",
+        "label": "排行榜"
+      }
+    ]
+  }
+}

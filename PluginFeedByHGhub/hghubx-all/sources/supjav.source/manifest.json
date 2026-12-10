@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "supjav.source",
+  "name": "SupJav",
+  "version": "0.2.1",
+  "apiVersion": "1",
+  "description": "SupJav（supjav.com）目录、搜索、详情与标签；支持网页验证 / 粘贴 Cookie 两种过 Cloudflare 方式。播放解析待定。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://supjav.com",
+      "https://www.supjav.com",
+      "https://hg.log.info",
+      "https://api.supjav.com",
+      "https://img.supjav.com",
+      "https://*.supjav.com",
+      "https://*.log.info"
+    ],
+    "mediaOrigins": [
+      "https://img.supjav.com",
+      "https://supjav.com",
+      "https://www.supjav.com",
+      "https://hg.log.info",
+      "https://api.supjav.com",
+      "https://*.supjav.com",
+      "https://*.log.info"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "censored-jav",
+        "label": "Censored JAV"
+      },
+      {
+        "id": "uncensored-jav",
+        "label": "Uncensored JAV"
+      },
+      {
+        "id": "chinese-subtitles",
+        "label": "中文字幕"
+      },
+      {
+        "id": "english-subtitles",
+        "label": "English Subtitles"
+      },
+      {
+        "id": "reducing-mosaic",
+        "label": "Reducing Mosaic"
+      },
+      {
+        "id": "amateur",
+        "label": "Amateur"
+      }
+    ]
+  }
+}

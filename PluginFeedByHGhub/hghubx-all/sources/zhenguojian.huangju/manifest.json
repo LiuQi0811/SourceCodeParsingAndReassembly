@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.huangju",
+  "name": "劇果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "劇果短劇（huangju.net），使用上游匿名訪客授權與 CloudFront 簽章媒体憑證",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://huangju.net",
+      "https://api.huangju.net",
+      "https://www.huangju.net",
+      "https://*.huangju.net"
+    ],
+    "mediaOrigins": [
+      "https://huangju.net",
+      "https://api.huangju.net",
+      "https://www.huangju.net",
+      "https://*.huangju.net"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "@new",
+        "label": "最新"
+      }
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "duanjutt",
+  "name": "短剧天堂",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "短剧天堂：分类、详情与播放。搜索页有验证码，当前不提供搜索。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://duanjutt.tv",
+      "https://*.duanjutt.tv"
+    ],
+    "mediaOrigins": [
+      "https://duanjutt.tv",
+      "https://*.duanjutt.tv"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "/vodtype/1.html",
+        "label": "短剧"
+      }
+    ]
+  }
+}

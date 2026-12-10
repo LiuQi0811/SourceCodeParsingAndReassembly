@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "taoguo",
+  "name": "桃果",
+  "version": "0.1.2",
+  "apiVersion": "1",
+  "description": "桃果（lujj31.buzz）：MacCMS 页面站，分类、列表、搜索、详情与 m3u8 直连播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://lujj31.buzz",
+      "https://www.lujj31.buzz",
+      "https://catscache.at",
+      "https://*.lujj31.buzz",
+      "https://hltp.heiliaozyimg.com",
+      "https://*.heiliaozyimg.com",
+      "https://jipinvipimage.com",
+      "https://jp1009.vip",
+      "https://jp98jpg2.bar",
+      "https://bf.qugt.com:65",
+      "https://*.qugt.com",
+      "https://bf.zsxsf.com",
+      "https://*.zsxsf.com"
+    ],
+    "mediaOrigins": [
+      "https://lujj31.buzz",
+      "https://www.lujj31.buzz",
+      "https://catscache.at",
+      "https://*.lujj31.buzz",
+      "https://hltp.heiliaozyimg.com",
+      "https://*.heiliaozyimg.com",
+      "https://jipinvipimage.com",
+      "https://jp1009.vip",
+      "https://jp98jpg2.bar",
+      "https://bf.qugt.com:65",
+      "https://*.qugt.com",
+      "https://bf.zsxsf.com",
+      "https://*.zsxsf.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

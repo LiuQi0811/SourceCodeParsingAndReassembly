@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.agedm",
+  "name": "AGE動漫",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "AGE 動漫番劇來源（測試站源）",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://m.agedm.io",
+      "https://api.agedm.io",
+      "https://www.agedm.io",
+      "https://agedm.io",
+      "https://m3u8.wuzhoupai.com",
+      "https://*.agedm.io",
+      "https://*.wuzhoupai.com"
+    ],
+    "mediaOrigins": [
+      "https://m3u8.wuzhoupai.com",
+      "https://m.agedm.io",
+      "https://api.agedm.io",
+      "https://www.agedm.io",
+      "https://agedm.io",
+      "https://*.agedm.io",
+      "https://*.wuzhoupai.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "tv",
+        "label": "TV番劇"
+      },
+      {
+        "id": "ova",
+        "label": "OVA"
+      },
+      {
+        "id": "theater",
+        "label": "劇場版"
+      },
+      {
+        "id": "all",
+        "label": "全部"
+      }
+    ]
+  }
+}

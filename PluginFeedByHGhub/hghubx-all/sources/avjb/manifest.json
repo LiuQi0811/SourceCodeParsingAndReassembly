@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "avjb",
+  "name": "AVJB",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "AVJB（avjb.com）：分类（运行时从站点分类页解析）、搜索、免费视频 HLS 播放。会员/金币/VIP 内容游客无法播放，已在列表中过滤。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://avjb.com",
+      "https://*.avjb.com",
+      "https://bmc2.imgclh.com",
+      "https://*.imgclh.com",
+      "https://list.avstatic.com",
+      "https://*.avstatic.com",
+      "https://99newline.jb-aiwei.cc",
+      "https://*.jb-aiwei.cc"
+    ],
+    "mediaOrigins": [
+      "https://avjb.com",
+      "https://*.avjb.com",
+      "https://bmc2.imgclh.com",
+      "https://*.imgclh.com",
+      "https://list.avstatic.com",
+      "https://*.avstatic.com",
+      "https://99newline.jb-aiwei.cc",
+      "https://*.jb-aiwei.cc"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "fixed",
+        "label": "精选"
+      },
+      {
+        "id": "g:0",
+        "label": "剧情主题"
+      },
+      {
+        "id": "g:1",
+        "label": "玩法推荐"
+      },
+      {
+        "id": "g:2",
+        "label": "身材分类"
+      },
+      {
+        "id": "g:3",
+        "label": "场景环境"
+      },
+      {
+        "id": "g:4",
+        "label": "角色扮演"
+      },
+      {
+        "id": "g:5",
+        "label": "情侣与关系"
+      },
+      {
+        "id": "g:6",
+        "label": "其他分类"
+      }
+    ]
+  }
+}

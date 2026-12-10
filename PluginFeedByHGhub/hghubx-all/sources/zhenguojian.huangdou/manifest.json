@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.huangdou",
+  "name": "黃豆",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "黃豆短劇（hdaisp.com 官方選線），需解開上游 App 公開的 AES-CBC / HMAC-SHA256 請求協定",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://hdaisp.com",
+      "https://jfcwtmyp.cc",
+      "https://qwyyalez.cc",
+      "https://tideember.cc",
+      "https://xqjurgek.top",
+      "https://data.is",
+      "https://data.vip",
+      "https://www.tideember.cc",
+      "https://www.xqjurgek.top",
+      "https://www.hdaisp.com",
+      "https://*.tideember.cc",
+      "https://*.xqjurgek.top",
+      "https://*.hdaisp.com"
+    ],
+    "mediaOrigins": [
+      "https://hdaisp.com",
+      "https://jfcwtmyp.cc",
+      "https://qwyyalez.cc",
+      "https://tideember.cc",
+      "https://xqjurgek.top",
+      "https://data.is",
+      "https://data.vip",
+      "https://www.tideember.cc",
+      "https://www.xqjurgek.top",
+      "https://www.hdaisp.com",
+      "https://*.tideember.cc",
+      "https://*.xqjurgek.top",
+      "https://*.hdaisp.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "latest",
+        "label": "最新上架"
+      },
+      {
+        "id": "all",
+        "label": "總榜"
+      },
+      {
+        "id": "mogai",
+        "label": "魔改榜"
+      },
+      {
+        "id": "search",
+        "label": "搜尋榜"
+      },
+      {
+        "id": "favorite",
+        "label": "收藏榜"
+      },
+      {
+        "id": "finish",
+        "label": "完結榜"
+      }
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "iqiyizy.source",
+  "name": "爱奇艺资源站",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "爱奇艺资源站（iqiyizy.com）采集接口单文件数据源：首页分区、电影/剧集/综艺/动漫分类树、关键词搜索、详情与 m3u8 直连播放；7 万条片库，父栏目按子栏目顺序走通全部条目。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://iqiyizy.com",
+      "https://iqiyizyapi.com",
+      "https://tree.at"
+    ],
+    "mediaOrigins": [
+      "https://iqiyizy.com",
+      "https://iqiyizyapi.com",
+      "https://tree.at"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

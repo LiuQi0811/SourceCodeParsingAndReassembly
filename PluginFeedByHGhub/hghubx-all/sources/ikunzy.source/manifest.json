@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "ikunzy.source",
+  "name": "ikun资源站",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "ikun资源站（ikunzy.com）采集接口单文件数据源：首页分区、电影/剧集/综艺/动漫分类树、关键词搜索、详情与 m3u8 直连播放；6.7 万条片库，父栏目按子栏目顺序走通全部条目，空栏目自动不展示。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://ikunzyapi.com",
+      "https://www.ikunzyapi.com",
+      "https://ikunzy.com",
+      "https://tree.at",
+      "https://*.ikunzyapi.com"
+    ],
+    "mediaOrigins": [
+      "https://ikunzyapi.com",
+      "https://www.ikunzyapi.com",
+      "https://ikunzy.com",
+      "https://tree.at",
+      "https://*.ikunzyapi.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

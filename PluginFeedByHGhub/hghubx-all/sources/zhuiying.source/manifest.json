@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "id": "zhuiying.source",
+  "name": "追影",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "追影（zhuiying3.cc）：首页九个分区、六个分类、搜索、详情与多线路解析（player_api 的 md5 token 在插件内自算）。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://zhuiying3.cc",
+      "https://www.zhuiying3.cc",
+      "https://del.mt320.com",
+      "https://v.fengbao14.com",
+      "https://zhuiying3.com",
+      "https://zhuiying1.cc",
+      "https://zhuiying1.com",
+      "https://zhuiying2.cc",
+      "https://zhuiying2.com",
+      "https://www.zhuiying.vip",
+      "https://zy.host",
+      "https://*.zhuiying3.cc",
+      "https://*.mt320.com",
+      "https://*.fengbao14.com",
+      "https://*.zhuiying.vip"
+    ],
+    "mediaOrigins": [
+      "https://zhuiying3.cc",
+      "https://www.zhuiying3.cc",
+      "https://del.mt320.com",
+      "https://v.fengbao14.com",
+      "https://zhuiying3.com",
+      "https://zhuiying1.cc",
+      "https://zhuiying1.com",
+      "https://zhuiying2.cc",
+      "https://zhuiying2.com",
+      "https://www.zhuiying.vip",
+      "https://zy.host",
+      "https://*.zhuiying3.cc",
+      "https://*.mt320.com",
+      "https://*.fengbao14.com",
+      "https://*.zhuiying.vip"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "dianying",
+        "label": "电影"
+      },
+      {
+        "id": "dianshiju",
+        "label": "电视剧"
+      },
+      {
+        "id": "dongman",
+        "label": "动漫"
+      },
+      {
+        "id": "zongyi",
+        "label": "综艺"
+      },
+      {
+        "id": "duanju",
+        "label": "短剧"
+      },
+      {
+        "id": "aiju",
+        "label": "AI剧"
+      }
+    ]
+  }
+}

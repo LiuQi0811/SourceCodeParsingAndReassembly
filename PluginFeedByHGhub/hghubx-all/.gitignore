@@ -1,0 +1,8 @@
+# 上级 .gitignore 忽略了 *.json 与 dist/，本目录的 JSON 是交付物，这里放开
+!*.json
+!dist/
+!dist/**
+
+# 分享口令是成品的 base64 副本，体积翻倍，不入库
+dist/share/
+bundle/*.share.txt

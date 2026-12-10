@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "id": "lovebox.source",
+  "name": "18PORNY",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "18PORNY（lovebox.xm0108.lol / 18porny.cloud）：MacCMS + ys002 模板，九大分区与子分类分页、短剧集库、关键词搜索、单集详情与选集、HLS 直连。播放地址由播放页 player_aaaa 下发，m3u8、AES-128 密钥与切片都是绝对地址，不需要额外请求头。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://lovebox.xm0108.lol",
+      "https://www.18porny.cloud",
+      "https://play.zoyi0lzo.com",
+      "https://aits1.vip",
+      "https://jpts1.top",
+      "https://pp2.xbp261111.top",
+      "https://98jpg1.vip",
+      "https://jpxjpg11.top",
+      "https://18porny.cloud",
+      "https://hit.at",
+      "https://*.xm0108.lol",
+      "https://*.18porny.cloud",
+      "https://*.zoyi0lzo.com",
+      "https://*.xbp261111.top",
+      "https://*.aits1.vip",
+      "https://*.jpts1.top",
+      "https://*.98jpg1.vip",
+      "https://*.jpxjpg11.top"
+    ],
+    "mediaOrigins": [
+      "https://lovebox.xm0108.lol",
+      "https://www.18porny.cloud",
+      "https://play.zoyi0lzo.com",
+      "https://aits1.vip",
+      "https://jpts1.top",
+      "https://pp2.xbp261111.top",
+      "https://98jpg1.vip",
+      "https://jpxjpg11.top",
+      "https://18porny.cloud",
+      "https://hit.at",
+      "https://*.xm0108.lol",
+      "https://*.18porny.cloud",
+      "https://*.zoyi0lzo.com",
+      "https://*.xbp261111.top",
+      "https://*.aits1.vip",
+      "https://*.jpts1.top",
+      "https://*.98jpg1.vip",
+      "https://*.jpxjpg11.top"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "guochan",
+        "label": "国产专区"
+      },
+      {
+        "id": "rihan",
+        "label": "日韩专区"
+      },
+      {
+        "id": "oumeihaiwai",
+        "label": "欧美海外"
+      },
+      {
+        "id": "dongman",
+        "label": "动漫专区"
+      },
+      {
+        "id": "ai",
+        "label": "AI专区"
+      },
+      {
+        "id": "zhuboxiezhen",
+        "label": "主播写真"
+      },
+      {
+        "id": "juqinglunli",
+        "label": "剧情伦理"
+      },
+      {
+        "id": "renwupianhao",
+        "label": "人物偏好"
+      },
+      {
+        "id": "teseticai",
+        "label": "特色题材"
+      },
+      {
+        "id": "series",
+        "label": "短剧集"
+      }
+    ]
+  }
+}

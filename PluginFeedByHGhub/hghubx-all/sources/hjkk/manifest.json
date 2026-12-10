@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "id": "hjkk",
+  "name": "韩剧看看",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "韩剧看看：韩剧、韩影、韩综分类、搜索、详情与播放解析。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.hanjukankan.com",
+      "https://hanjukankan.com",
+      "https://*.hanjukankan.com"
+    ],
+    "mediaOrigins": [
+      "https://www.hanjukankan.com",
+      "https://hanjukankan.com",
+      "https://*.hanjukankan.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "韩剧"
+      },
+      {
+        "id": "2",
+        "label": "韩影"
+      },
+      {
+        "id": "3",
+        "label": "韩综"
+      }
+    ]
+  }
+}

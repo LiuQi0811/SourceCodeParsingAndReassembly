@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.yeguo",
+  "name": "野果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "野果短劇：分類、劇集與播放來源",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://ygdj7.com",
+      "https://www.yeguodj.com",
+      "https://analyze.ukbitjmg.cc",
+      "https://analyze.buxefaex.cc",
+      "https://yeguodj.com",
+      "https://row.is",
+      "https://data.is",
+      "https://www.ygdj7.com",
+      "https://buxefaex.cc",
+      "https://fzchosdi.cc",
+      "https://delta.ygrwdsgt.cc",
+      "https://ukbitjmg.cc",
+      "https://qpvqrlnn.cc",
+      "https://*.yeguodj.com",
+      "https://*.ukbitjmg.cc",
+      "https://*.buxefaex.cc",
+      "https://*.ygdj7.com",
+      "https://*.ygrwdsgt.cc"
+    ],
+    "mediaOrigins": [
+      "https://ygdj7.com",
+      "https://www.yeguodj.com",
+      "https://analyze.ukbitjmg.cc",
+      "https://analyze.buxefaex.cc",
+      "https://yeguodj.com",
+      "https://row.is",
+      "https://data.is",
+      "https://www.ygdj7.com",
+      "https://buxefaex.cc",
+      "https://fzchosdi.cc",
+      "https://delta.ygrwdsgt.cc",
+      "https://ukbitjmg.cc",
+      "https://qpvqrlnn.cc",
+      "https://*.yeguodj.com",
+      "https://*.ukbitjmg.cc",
+      "https://*.buxefaex.cc",
+      "https://*.ygdj7.com",
+      "https://*.ygrwdsgt.cc"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "0",
+        "label": "全部"
+      },
+      {
+        "id": "theme:1",
+        "label": "題材 1"
+      },
+      {
+        "id": "theme:2",
+        "label": "題材 2"
+      },
+      {
+        "id": "theme:3",
+        "label": "題材 3"
+      },
+      {
+        "id": "theme:4",
+        "label": "題材 4"
+      },
+      {
+        "id": "theme:5",
+        "label": "題材 5"
+      },
+      {
+        "id": "theme:6",
+        "label": "題材 6"
+      },
+      {
+        "id": "theme:7",
+        "label": "題材 7"
+      },
+      {
+        "id": "theme:8",
+        "label": "題材 8"
+      },
+      {
+        "id": "theme:9",
+        "label": "題材 9"
+      },
+      {
+        "id": "theme:10",
+        "label": "題材 10"
+      },
+      {
+        "id": "theme:11",
+        "label": "題材 11"
+      },
+      {
+        "id": "theme:12",
+        "label": "題材 12"
+      },
+      {
+        "id": "theme:13",
+        "label": "題材 13"
+      },
+      {
+        "id": "theme:14",
+        "label": "題材 14"
+      },
+      {
+        "id": "theme:15",
+        "label": "題材 15"
+      },
+      {
+        "id": "theme:16",
+        "label": "題材 16"
+      },
+      {
+        "id": "theme:17",
+        "label": "題材 17"
+      },
+      {
+        "id": "theme:18",
+        "label": "題材 18"
+      },
+      {
+        "id": "theme:19",
+        "label": "題材 19"
+      },
+      {
+        "id": "theme:20",
+        "label": "題材 20"
+      },
+      {
+        "id": "setting:1",
+        "label": "設定 1"
+      },
+      {
+        "id": "setting:2",
+        "label": "設定 2"
+      },
+      {
+        "id": "setting:3",
+        "label": "設定 3"
+      }
+    ]
+  }
+}

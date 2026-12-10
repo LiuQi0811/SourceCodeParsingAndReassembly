@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "id": "mwxk62",
+  "name": "KKAV",
+  "version": "1.1.5",
+  "apiVersion": "1",
+  "description": "KKAV（入口 62mwxk.com 是跳板页，真实域名会变，插件自动解析）：点播源。2026-11-23 站点已迁移到新版 H5 平台（uni-app + /api 接口，响应为 ENC3 XOR 封包），本版按新接口重写：分类 /movie/tags、列表与搜索 /movie/list、首页 /movie/home_sections、详情 /movie/{id}。封面走 cover_64_2/<路径>.txt（data URI 文本，插件解包）；注意 /config/ini 里的 tupath 是已失效的占位域名（DNS 不存在），封面基址改为探测可用者，兜底用仍在服务的旧图床。播放仍走原",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://62mwxk.com",
+      "https://www.53fuwk.com",
+      "https://www.62mwxk.com",
+      "https://57hqky.com",
+      "https://www.57hqky.com",
+      "https://53fuwk.com",
+      "https://kkav.com",
+      "https://www.kkav.com",
+      "https://ddd.aisheji8.com",
+      "https://h3.xinghun1.com",
+      "https://h1.qhkjapp.com",
+      "https://cached.at",
+      "https://sq.2277ww.com",
+      "https://*.53fuwk.com",
+      "https://*.62mwxk.com",
+      "https://*.57hqky.com",
+      "https://*.kkav.com",
+      "https://*.aisheji8.com",
+      "https://*.xinghun1.com",
+      "https://*.qhkjapp.com",
+      "https://*.2277ww.com",
+      "https://www.59mgpw.com",
+      "https://*.59mgpw.com",
+      "https://www.78vsdc.com",
+      "https://*.78vsdc.com"
+    ],
+    "mediaOrigins": [
+      "https://62mwxk.com",
+      "https://www.53fuwk.com",
+      "https://www.62mwxk.com",
+      "https://57hqky.com",
+      "https://www.57hqky.com",
+      "https://53fuwk.com",
+      "https://kkav.com",
+      "https://www.kkav.com",
+      "https://ddd.aisheji8.com",
+      "https://h3.xinghun1.com",
+      "https://h1.qhkjapp.com",
+      "https://cached.at",
+      "https://sq.2277ww.com",
+      "https://*.53fuwk.com",
+      "https://*.62mwxk.com",
+      "https://*.57hqky.com",
+      "https://*.kkav.com",
+      "https://*.aisheji8.com",
+      "https://*.xinghun1.com",
+      "https://*.qhkjapp.com",
+      "https://*.2277ww.com",
+      "https://www.59mgpw.com",
+      "https://*.59mgpw.com",
+      "https://www.78vsdc.com",
+      "https://*.78vsdc.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "g1",
+        "label": "长片"
+      },
+      {
+        "id": "g2",
+        "label": "视频"
+      }
+    ]
+  }
+}

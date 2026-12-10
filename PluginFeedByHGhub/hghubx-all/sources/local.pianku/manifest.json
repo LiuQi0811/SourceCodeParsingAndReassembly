@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "local.pianku",
+  "name": "片库",
+  "version": "0.1.2",
+  "apiVersion": "1",
+  "description": "页面解析型点播源，含多条播放线路",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://4k01.pianku.online",
+      "https://*.pianku.online"
+    ],
+    "mediaOrigins": [
+      "https://4k01.pianku.online",
+      "https://*.pianku.online"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "20",
+        "label": "电影"
+      },
+      {
+        "id": "37",
+        "label": "剧集"
+      },
+      {
+        "id": "43",
+        "label": "动漫"
+      },
+      {
+        "id": "45",
+        "label": "综艺"
+      }
+    ]
+  }
+}

@@ -1,0 +1,468 @@
+// HPP source plugin: 花果 (maccms-type duanju source).
+// Base URL / category tokens / path styles are upstream public site constants,
+// not user credentials. No user credential, signed URL or API key is stored.
+export const meta = {
+  id: 'zhenguojian.huaguo',
+  title: '花果',
+  name: '花果',
+  version: '0.6.15',
+  protocol: 1,
+  kind: 'source',
+  description: '花果：短劇 maccms 網頁站源',
+  homepage: 'https://www.zywest263.com/',
+  defaultHeaders: { Referer: 'https://www.zywest263.com/' },
+  timeouts: { read: 30, detail: 30, playback: 30 }
+};
+
+const PROFILE = {
+  source: 'huaguo',
+  name: '花果',
+  base: 'https://www.zywest263.com',
+  hosts: ["www.zywest263.com","zywest263.com"],
+  categories: [{"id":"27","label":"短剧"}],
+  defaultCategory: '27',
+  catalogURL(category, page) {
+      const c = category || '27';
+      if (page <= 1 && !category) return SITE + '/';
+      return SITE + '/search.html?page=' + page + '&searchtype=5&tid=' + encodeURIComponent(c) + '&year=';
+    },
+  searchURL(keyword) { return SITE + '/search.html?searchword=' + encodeURIComponent(keyword); },
+  detailPaths: ["/zywview/{id}.html","/zywdetail/{id}.html","/detail/{id}.html"]
+};
+const SITE = PROFILE.base;
+// 上游公開頁面使用的通用瀏覽器 UA，不是使用者憑證。
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const CARD_CLASSES = ['col-lg-2', 'col-xl-2', 'module-item', 'module-poster-item', 'public-list-box', 'videoBox', 'detail-list-item', 'col-md-6', 'col-6', 'listItem', 'FeaturedList_featuredItem', 'BrowseList_listItem', 'SecondList_secondListItem', 'vodlist__item', 'v_list', 'entry-wrapper', 'TagBookList_tagItem'];
+const PLAYLIST_CLASSES = ['content__playlist', 'playlink', 'pcDrama_catalogItem', 'catalogItem', 'playlist', 'tab-pane', 'playList'];
+const REMARK_CLASSES = ['meta-post-type2', 'imagelabel', 'module-item-note', 'pic-text', 'lastChapter', 'SecondList_totalChapterNum', 'SecondList_bookType'];
+const DETAIL_LINK = /(?:voddetail|zywdetail|zywview|xzyxvd|xzyxvt|detail|vod|show|drama|movie|tv|p\/66\/d)\//i;
+const PLAY_LINK = /(?:^|\/)(?:vod\/)?play\/|\/vodplay\/|\/drama-play|episode_id=/i;
+
+function object(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+function list(value) { return Array.isArray(value) ? value : []; }
+function text(value) { return value == null ? '' : String(value).trim(); }
+function firstText(...values) { for (const value of values) { const out = text(value); if (out) return out; } return ''; }
+function integer(value) { const n = Number(value); return Number.isSafeInteger(n) && n > 0 ? n : 0; }
+function pluginError(hg, code, message, options) { throw new hg.PluginError(code, message, options); }
+function cancelled(hg, ctx) { if (ctx && ctx.signal && ctx.signal.aborted) pluginError(hg, 'CANCELLED', '操作已取消'); }
+function truncate(value, limit) { const chars = [...text(value)]; return chars.length > limit ? chars.slice(0, limit).join('') : chars.join(''); }
+function regexExec(pattern, input) { const match = pattern.exec(input); return match ? match.slice(1) : null; }
+function numericID(value) { const raw = text(value); return /^[0-9]{1,64}$/.test(raw) && integer(raw) > 0; }
+const SHA256_K = [
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+];
+// PoW 需大量 SHA-256；此純 JS 實作避免每次 host IPC 被插件呼叫中斷。
+function sha256Hex(hg, value) {
+  const bytes = hg.codec.utf8Encode(typeof value === 'string' ? value : String(value));
+  const bitLen = bytes.length * 8;
+  const padded = new Uint8Array((Math.floor((bytes.length + 8) / 64) + 1) * 64);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  padded[padded.length - 4] = (bitLen / 0x1000000) & 0xff;
+  padded[padded.length - 3] = (bitLen >>> 16) & 0xff;
+  padded[padded.length - 2] = (bitLen >>> 8) & 0xff;
+  padded[padded.length - 1] = bitLen & 0xff;
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+  const ror = (x, n) => ((x >>> n) | (x << (32 - n))) >>> 0;
+  for (let offset = 0; offset < padded.length; offset += 64) {
+    for (let i = 0; i < 16; i++) {
+      const at = offset + i * 4;
+      w[i] = ((padded[at] << 24) | (padded[at + 1] << 16) | (padded[at + 2] << 8) | padded[at + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const x = w[i - 15], y = w[i - 2];
+      const s0 = (ror(x, 7) ^ ror(x, 18) ^ (x >>> 3)) >>> 0;
+      const s1 = (ror(y, 17) ^ ror(y, 19) ^ (y >>> 10)) >>> 0;
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, hh = h7;
+    for (let i = 0; i < 64; i++) {
+      const s1 = (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) >>> 0;
+      const ch = ((e & f) ^ (~e & g)) >>> 0;
+      const t1 = (hh + s1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const s0 = (ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) >>> 0;
+      const maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+      const t2 = (s0 + maj) >>> 0;
+      hh = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + hh) >>> 0;
+  }
+  const digest = new Uint8Array(32);
+  const words = [h0, h1, h2, h3, h4, h5, h6, h7];
+  for (let i = 0; i < 8; i++) {
+    const v = words[i];
+    digest[i * 4] = (v >>> 24) & 0xff; digest[i * 4 + 1] = (v >>> 16) & 0xff;
+    digest[i * 4 + 2] = (v >>> 8) & 0xff; digest[i * 4 + 3] = v & 0xff;
+  }
+  return hg.codec.hexEncode(digest);
+}
+// 上游 Xcdn 機器人挑戰：向公開端點取 challenge，算 SHA-256 nonce 換 Cookie，再由宿主 Cookie 罐重試。
+async function passXcdnChallenge(hg, ctx, timeoutMs) {
+  try {
+    const init = await hg.http.fetch({
+      url: SITE + '/__xcdn/captcha/api/init',
+      headers: { 'User-Agent': UA, Accept: 'application/json', Referer: SITE + '/' },
+      responseType: 'json', signal: ctx ? ctx.signal : undefined, timeoutMs, retry: 0,
+      credentials: 'omit', cache: { ttlSec: 300, staleIfErrorSec: 86400 }
+    });
+    if (!init.ok) return false;
+    const initObj = typeof init.data === 'string' ? JSON.parse(init.data) : object(init.data);
+    const challenge = text(initObj.challenge);
+    const difficulty = Math.min(integer(initObj.difficulty) || 4, 8);
+    if (!challenge) return false;
+    // 純 JS SHA-256 避免每次 host IPC；每 128 次讓出事件迴圈，避免被 slice timeout 斬斷。
+    const zeros = '0'.repeat(difficulty);
+    let nonce = 0, hash = '', found = false;
+    while (nonce < 2000000) {
+      nonce++;
+      const candidate = challenge + String(nonce);
+      const digest = sha256Hex(hg, candidate);
+      if (digest.slice(0, difficulty) === zeros) { hash = digest; found = true; break; }
+      if (nonce % 128 === 0) await Promise.resolve();
+    }
+    if (!found) return false;
+    const verify = await hg.http.fetch({
+      url: SITE + '/__xcdn/captcha/api/verify',
+      headers: {
+        'User-Agent': UA, Accept: 'application/json', Referer: SITE + '/',
+        'X-CDN-VERIFY-NONCE': String(nonce), 'X-CDN-VERIFY-RESULT': hash
+      },
+      responseType: 'text', signal: ctx ? ctx.signal : undefined, timeoutMs, retry: 0,
+      credentials: 'omit', cache: { ttlSec: 300, staleIfErrorSec: 86400 }
+    });
+    return verify.ok || verify.status === 302;
+  } catch { return false; }
+}
+
+
+function decodeEntities(value) {
+  return text(value)
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)));
+}
+function stripTags(value) { return decodeEntities(text(value).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')); }
+function attr(tag, name) {
+  const match = new RegExp('\\b' + name + '\\s*=\\s*([\\"\'])([\\s\\S]*?)\\1', 'i').exec(tag);
+  return match ? decodeEntities(match[2]) : '';
+}
+function tagText(tag) { return stripTags(tag.replace(/^<[^>]*>/, '').replace(/<\/[^>]*>$/, '')); }
+function absoluteURL(value, base) {
+  const raw = decodeEntities(value);
+  if (!raw || /^(?:javascript|data|#)/i.test(raw)) return '';
+  try { return new URL(raw, base || SITE + '/').href; } catch { return ''; }
+}
+function cleanTitle(raw) {
+  let out = stripTags(raw);
+  const cut = /^([\s\S]*?)\s+(?:-\s|_ )/.exec(out);
+  if (cut) out = cut[1].trim();
+  for (const suffix of ['在线观看', '免费观看', '高清完整版', '完整版', '全集', '在线播放', '高清', '免费']) {
+    while (out.length > suffix.length && out.endsWith(suffix)) out = out.slice(0, -suffix.length).trim();
+  }
+  out = out.replace(/^[-_|·—\s]+|[-_|·—\s]+$/g, '');
+  return out || stripTags(raw);
+}
+function episodeNumber(raw, fallback) {
+  const match = /(?:第\s*0*(\d+)\s*[集话期])|(?:更新至|共|全)\s*0*(\d+)\s*[集话期]|(?:episode|ep)\s*#?\s*0*(\d+)/i.exec(text(raw));
+  if (match) for (const group of match.slice(1)) if (group && integer(group) > 0) return integer(group);
+  return integer(raw) || fallback || 1;
+}
+function sourceIDFromURL(link) {
+  const raw = decodeEntities(link);
+  let path = raw, queryID = '';
+  try {
+    const parsed = new URL(raw, SITE + '/');
+    path = parsed.pathname;
+    queryID = parsed.searchParams.get('id') || '';
+  } catch {}
+  if (numericID(queryID)) return queryID;
+  const parts = path.replace(/\.html$/i, '').split('/').filter(Boolean);
+  for (let index = parts.length - 1; index >= 0; index--) {
+    if (numericID(parts[index])) return parts[index];
+    const tail = parts[index].split('-').pop();
+    if (numericID(tail)) return tail;
+  }
+  return '';
+}
+function anchors(html) {
+  const out = [];
+  const pattern = /<a\b[^>]*href\s*=\s*(["'])([\s\S]*?)\1[^>]*>[\s\S]*?<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(html))) out.push({ tag: match[0], href: decodeEntities(match[2]), index: match.index });
+  return out;
+}
+function blockAround(html, index) {
+  const back = Math.max(0, index - 4000), prefix = html.slice(back, index);
+  const opens = [...prefix.matchAll(/<(li|div)\b[^>]*>/gi)];
+  const start = opens.length ? back + opens[opens.length - 1].index : Math.max(0, index - 500);
+  const after = html.slice(index, index + 4000);
+  const close = /<\/(li|div)>/i.exec(after);
+  const end = close ? index + close.index + close[0].length : Math.min(html.length, index + 1500);
+  return html.slice(start, end);
+}
+function containerBlocks(html, classes) {
+  const escaped = classes.map(name => name.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('|');
+  const pattern = new RegExp('<(li|div)\\b[^>]*class="[^"]*(?:' + escaped + ')[^"]*"[^>]*>[\\s\\S]*?<\\/\\1>', 'gi');
+  const out = [];
+  let match;
+  while ((match = pattern.exec(html))) out.push(match[0]);
+  return out;
+}
+function classText(block, classes) {
+  const escaped = classes.map(name => name.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('|');
+  const pattern = new RegExp('class="[^"]*(?:' + escaped + ')[^"]*"[^>]*>([\\s\\S]*?)<\\/', 'i');
+  return stripTags(regexExec(pattern, block)?.[0]);
+}
+function mapCard(block) {
+  const links = anchors(block);
+  const target = links.find(row => DETAIL_LINK.test(row.href) && numericID(sourceIDFromURL(row.href)));
+  if (!target) return null;
+  const seriesID = sourceIDFromURL(target.href);
+  const title = cleanTitle(firstText(attr(target.tag, 'title'), attr(target.tag, 'alt'), tagText(target.tag), classText(block, ['vodlist__title', 'module-item-title', 'post-title', 'title'])));
+  if (!title) return null;
+  const detailURL = absoluteURL(target.href, SITE + '/');
+  let cover = '';
+  for (const image of block.matchAll(/<img\b[^>]*>/gi)) {
+    cover = absoluteURL(firstText(attr(image[0], 'data-original'), attr(image[0], 'data-src'), attr(image[0], 'src')), detailURL);
+    if (cover) break;
+  }
+  if (!cover) cover = absoluteURL(firstText(attr(target.tag, 'data-original'), attr(target.tag, 'data-src')), detailURL);
+  const remark = classText(block, REMARK_CLASSES);
+  const count = episodeNumber(remark, 0);
+  const item = {
+    id: PROFILE.source + ':' + seriesID,
+    title: truncate(title, 256),
+    type: 'series',
+    description: '',
+    category: '短剧'
+  };
+  if (count > 0) item.episodeCount = count;
+  if (remark) item.tags = [truncate(remark, 48)];
+  if (cover) item.cover = { url: cover, headers: { Referer: SITE + '/' } };
+  return item;
+}
+function cardsFrom(html) {
+  const blocks = containerBlocks(html, CARD_CLASSES);
+  const source = !blocks.length ? anchors(html).filter(row => DETAIL_LINK.test(row.href)).map(row => blockAround(html, row.index)) : blocks;
+  const items = [], seen = new Set();
+  for (const block of source) {
+    const item = mapCard(block);
+    if (item && !seen.has(item.id)) { seen.add(item.id); items.push(item); }
+  }
+  return items;
+}
+function episodeLinks(html, pageURL) {
+  const blocks = containerBlocks(html, PLAYLIST_CLASSES);
+  const source = blocks.length ? blocks.flatMap(block => anchors(block)) : anchors(html).filter(row => PLAY_LINK.test(row.href));
+  const episodes = [], seen = new Set();
+  for (const row of source) {
+    if (!PLAY_LINK.test(row.href)) continue;
+    const title = cleanTitle(tagText(row.tag));
+    if (!title || /APP|下载/i.test(title)) continue;
+    const href = absoluteURL(row.href, pageURL);
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    episodes.push({ index: episodes.length + 1, number: episodeNumber(title, episodes.length + 1), title: truncate(title, 256), url: href });
+  }
+  return episodes;
+}
+function decodeUnicode(value) {
+  return text(value).replace(/\\?u([0-9a-fA-F]{4})/g, (_, hex) => {
+    const code = parseInt(hex, 16);
+    return Number.isFinite(code) ? String.fromCodePoint(code) : hex;
+  });
+}
+function playerURL(body) {
+  const data = /player_aaaa\s*=\s*(\{[\s\S]*?\})\s*<\/script>/i.exec(body);
+  const fields = [
+    data && /"url"\s*:\s*"([^"]+)"/i.exec(data[1]),
+    /\$\.url\s*=\s*"([^"]+)"/i.exec(body),
+    /"url"\s*:\s*"([^"]+\.(?:m3u8|mp4)[^"]*)"/i.exec(body),
+    /(https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)[^\s"'<>]*)/i.exec(body)
+  ];
+  for (const match of fields) {
+    if (match && match[1]) return match[1].replace(/\\\//g, '/');
+  }
+  return '';
+}
+function normalizePlaybackURL(raw) {
+  let out = text(raw).replace(/\\\//g, '/').replace(/^[,，;；]+|[,，;；]+$/g, '').trim();
+  if (!out) return '';
+  if (out.includes('p.') || out.includes('c1.')) {
+    const parts = out.split('/');
+    if (parts.length >= 3) {
+      const folder = parts[parts.length - 2], decoded = decodeUnicode(folder);
+      if (decoded !== folder) return parts.slice(0, parts.length - 2).join('/') + '/' + encodeURIComponent(decoded) + '/index.m3u8';
+    }
+  }
+  return out;
+}
+
+export default function createPlugin(hg) {
+  async function fetchText(url, ctx, timeoutMs = 30000) {
+    cancelled(hg, ctx);
+    const request = () => hg.http.fetch({
+      url,
+      headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,*/*', 'Accept-Language': 'zh-CN,zh;q=0.9', Referer: SITE + '/' },
+      responseType: 'text', signal: ctx ? ctx.signal : undefined, timeoutMs,
+      maxBytes: 8 * 1024 * 1024, retry: 1,
+      credentials: 'omit', cache: { ttlSec: 300, staleIfErrorSec: 86400 }
+    });
+    let response = await request();
+    const body = text(response.data);
+    if ((response.status === 408 || /__xcdn_pow_config|__xcdn_captcha|Bot detection/i.test(body)) && await passXcdnChallenge(hg, ctx, timeoutMs)) {
+      response = await request();
+    }
+    if (!response.ok) pluginError(hg, 'UPSTREAM_ERROR', PROFILE.name + '暫時不可用', { retryable: response.status >= 500, details: { status: response.status } });
+    return text(response.data);
+  }
+
+  async function catalog(page, category, ctx) {
+    const html = await fetchText(PROFILE.catalogURL(category, page), ctx);
+    const items = cardsFrom(html);
+    if (!items.length) pluginError(hg, 'UPSTREAM_CHANGED', PROFILE.name + '目錄格式無效或為空');
+    return items;
+  }
+
+  async function loadDetail(seriesID, ctx) {
+    let lastError = null;
+    for (const path of PROFILE.detailPaths) {
+      const url = SITE + path.replace('{id}', seriesID);
+      let html;
+      try { html = await fetchText(url, ctx); }
+      catch (error) {
+        if (error && error.code === 'CANCELLED') throw error;
+        lastError = error;
+        continue;
+      }
+      const episodes = episodeLinks(html, url);
+      if (!episodes.length) { lastError = new Error('未解析到分集列表'); continue; }
+      const metaTag = regexExec(/<meta\b[^>]*name\s*=\s*["']description["'][^>]*>/i, html)?.[0];
+      const title = cleanTitle(firstText(
+        classText(html, ['module-info-heading', 'detail-title', 'video-info-title', 'page-title']),
+        regexExec(/<title\b[^>]*>([\s\S]*?)<\/title>/i, html)?.[0]
+      ));
+      if (!title) { lastError = new Error('未解析到標題'); continue; }
+      const description = truncate(firstText(
+        classText(html, ['module-info-introduction-content', 'detail-content', 'video-info-content', 'introduction_introEllipsis']),
+        metaTag ? attr(metaTag, 'content') : ''
+      ), 2000);
+      let cover = '';
+      const pic = containerBlocks(html, ['module-item-pic', 'detail-pic', 'video-info-pic', 'pic']);
+      for (const block of pic.length ? pic : [html]) {
+        for (const image of block.matchAll(/<img\b[^>]*>/gi)) {
+          cover = absoluteURL(firstText(attr(image[0], 'data-original'), attr(image[0], 'data-src'), attr(image[0], 'src')), url);
+          if (cover) break;
+        }
+        if (cover) break;
+      }
+      const category = truncate(classText(html, ['module-info-tag-link', 'detail-tag', 'video-info-actor']), 256);
+      const item = { id: PROFILE.source + ':' + seriesID, title: truncate(title, 256), type: 'series', description, category: category || '短剧' };
+      if (cover) item.cover = { url: cover, headers: { Referer: SITE + '/' } };
+      return { item, episodes };
+    }
+    pluginError(hg, 'UPSTREAM_CHANGED', PROFILE.name + '詳情無法解析' + (lastError ? '：' + text(lastError.message).slice(0, 120) : ''));
+  }
+
+  function parseSeries(id) {
+    const parts = text(id).split(':');
+    const raw = parts[0] === PROFILE.source ? parts[1] : parts[0];
+    return numericID(raw) ? raw : '';
+  }
+  function parseEpisode(id) {
+    const parts = text(id).split(':');
+    const raw = parts[0] === PROFILE.source ? parts[1] : parts[0];
+    if (parts.length < 3 || !numericID(raw) || !integer(parts[2])) return null;
+    return { seriesID: raw, number: integer(parts[2]) };
+  }
+  function normalizeCategory(categoryId) {
+    const value = text(categoryId);
+    return value === 'default' ? '' : value;
+  }
+
+  const plugin = {
+    home: {
+      async getSections(params, ctx) {
+        const sections = [];
+        for (const category of PROFILE.categories.slice(0, 3)) {
+          const items = await catalog(1, normalizeCategory(category.id), ctx);
+          sections.push({ id: category.id, title: category.label, layout: 'row', imageAspect: 'landscape', items });
+        }
+        return { items: sections, next: null };
+      }
+    },
+    catalog: {
+      getCategories() { return PROFILE.categories.map(category => ({ ...category })); },
+      async list({ categoryId, cursor }, ctx) {
+        const category = normalizeCategory(categoryId);
+        let state = {};
+        if (cursor) { try { state = JSON.parse(cursor); } catch { pluginError(hg, 'INVALID_ARGUMENT', '分頁游標無效'); } }
+        if (!state || typeof state !== 'object' || Array.isArray(state)) pluginError(hg, 'INVALID_ARGUMENT', '分頁游標無效');
+        const page = integer(state.page) || 1;
+        const items = await catalog(page, category, ctx);
+        return { items, next: JSON.stringify({ page: page + 1, categoryId: text(categoryId) }), total: items.length };
+      }
+    },
+    search: {
+      async search({ query }, ctx) {
+        const keyword = truncate(query, 80);
+        if (!keyword) return { items: [], next: null, total: 0 };
+        const html = await fetchText(PROFILE.searchURL(keyword), ctx);
+        const items = cardsFrom(html);
+        return { items, next: null, total: items.length };
+      }
+    },
+    media: {
+      async getDetail({ id }, ctx) {
+        const seriesID = parseSeries(id);
+        if (!seriesID) pluginError(hg, 'INVALID_ARGUMENT', PROFILE.name + ' ID 無效');
+        const { item, episodes } = await loadDetail(seriesID, ctx);
+        return {
+          ...item,
+          playlists: [{ id: 'main', episodes: episodes.map(episode => ({
+            id: PROFILE.source + ':' + seriesID + ':' + episode.number,
+            index: episode.index,
+            title: episode.title,
+            label: '第' + episode.number + '集'
+          })) }]
+        };
+      },
+      async resolvePlayback({ episodeId }, ctx) {
+        const parsed = parseEpisode(episodeId);
+        if (!parsed) pluginError(hg, 'INVALID_ARGUMENT', PROFILE.name + ' 分集 ID 無效');
+        const { episodes } = await loadDetail(parsed.seriesID, ctx);
+        const episode = episodes.find(row => row.number === parsed.number);
+        if (!episode) pluginError(hg, 'UPSTREAM_CHANGED', PROFILE.name + ' 找不到指定分集');
+        const body = await fetchText(episode.url, ctx);
+        const address = normalizePlaybackURL(playerURL(body));
+        if (!/^https?:\/\//i.test(address)) pluginError(hg, 'UPSTREAM_CHANGED', PROFILE.name + ' 未返回播放位址');
+        return {
+          streams: [{ url: address, format: /\.m3u8(?:[?#]|$)/i.test(address) ? 'hls' : 'progressive', headers: { Referer: episode.url, 'User-Agent': UA } }],
+          servers: [{ id: 'main', label: '主線路' }]
+        };
+      },
+      matchUrl({ url }) {
+        try {
+          const parsed = new URL(url);
+          if (!PROFILE.hosts.includes(parsed.hostname)) return null;
+          const seriesID = sourceIDFromURL(parsed.pathname);
+          return numericID(seriesID) ? { mediaId: PROFILE.source + ':' + seriesID } : null;
+        } catch { return null; }
+      }
+    }
+  };
+  plugin.matchUrl = plugin.media.matchUrl;
+  return plugin;
+}

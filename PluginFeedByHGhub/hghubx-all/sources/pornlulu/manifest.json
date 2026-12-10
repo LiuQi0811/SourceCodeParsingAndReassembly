@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "id": "pornlulu",
+  "name": "撸撸视频 Pornlulu",
+  "version": "1.0.2",
+  "apiVersion": "1",
+  "description": "Pornlulu（撸撸）：首页、分类、排行、搜索、详情与 HLS 播放。站点前置 CDNLah「工作量验证」（SHA-256 PoW），插件内自动求解并缓存通行 Cookie。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.pornlulu.net",
+      "https://pornlulu.net",
+      "https://hg.log.info",
+      "https://pendingchallenge.at",
+      "https://*.pornlulu.net",
+      "https://*.log.info",
+      "https://qfwyshwxsw.com",
+      "https://y.155p2025.com",
+      "https://*.155p2025.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://sghiwygwns.com"
+    ],
+    "mediaOrigins": [
+      "https://www.pornlulu.net",
+      "https://pornlulu.net",
+      "https://hg.log.info",
+      "https://pendingchallenge.at",
+      "https://*.pornlulu.net",
+      "https://*.log.info",
+      "https://qfwyshwxsw.com",
+      "https://y.155p2025.com",
+      "https://*.155p2025.com",
+      "https://1111.lbp261111.top",
+      "https://*.lbp261111.top",
+      "https://sghiwygwns.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "all",
+        "label": "全部"
+      },
+      {
+        "id": "cat:13",
+        "label": "强奸乱伦"
+      },
+      {
+        "id": "cat:270",
+        "label": "日本无码"
+      },
+      {
+        "id": "cat:269",
+        "label": "日本有码"
+      },
+      {
+        "id": "cat:48",
+        "label": "中文字幕"
+      },
+      {
+        "id": "cat:254",
+        "label": "无码专区"
+      },
+      {
+        "id": "cat:86",
+        "label": "动漫精品"
+      },
+      {
+        "id": "cat:93",
+        "label": "巨乳美乳"
+      },
+      {
+        "id": "cat:367",
+        "label": "伦理三级"
+      },
+      {
+        "id": "cat:260",
+        "label": "欧美精品"
+      },
+      {
+        "id": "cat:392",
+        "label": "AV解说"
+      },
+      {
+        "id": "cat:23",
+        "label": "人妻熟女"
+      },
+      {
+        "id": "cat:416",
+        "label": "麻豆传媒"
+      },
+      {
+        "id": "cat:357",
+        "label": "AI换脸"
+      },
+      {
+        "id": "cat:653",
+        "label": "韩国-主播"
+      }
+    ]
+  }
+}

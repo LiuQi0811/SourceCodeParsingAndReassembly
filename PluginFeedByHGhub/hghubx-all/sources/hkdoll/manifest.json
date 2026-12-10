@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "hkdoll",
+  "name": "玩偶姐姐",
+  "version": "1.0.7",
+  "apiVersion": "1",
+  "description": "玩偶姐姐：分类、搜索、详情与 XOR 解密播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://hongkongdollvideo.com",
+      "https://json.stream",
+      "https://cdn2020.com",
+      "https://*.hongkongdollvideo.com"
+    ],
+    "mediaOrigins": [
+      "https://hongkongdollvideo.com",
+      "https://json.stream",
+      "https://cdn2020.com",
+      "https://*.hongkongdollvideo.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

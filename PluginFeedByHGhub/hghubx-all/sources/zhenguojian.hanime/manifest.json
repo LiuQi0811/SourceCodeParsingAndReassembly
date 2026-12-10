@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.hanime",
+  "name": "Hanime1",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "Hanime1：分类、搜索、详情与直链播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://hanime1.com",
+      "https://github.com",
+      "https://hanime1.me",
+      "https://www.hanime1.com",
+      "https://hanimeone.me",
+      "https://*.hanime1.com",
+      "https://*.github.com",
+      "https://*.hanime1.me",
+      "https://*.hanimeone.me"
+    ],
+    "mediaOrigins": [
+      "https://hanime1.com",
+      "https://github.com",
+      "https://hanime1.me",
+      "https://www.hanime1.com",
+      "https://hanimeone.me",
+      "https://*.hanime1.com",
+      "https://*.github.com",
+      "https://*.hanime1.me",
+      "https://*.hanimeone.me"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "https://hanime1.com/search?genre=%E8%A3%9D%E7%95%AA",
+        "label": "裏番"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=%E6%B3%A1%E9%BA%BB%E7%95%AA",
+        "label": "泡麵番"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=Motion%20Anime",
+        "label": "Motion Anime"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=3DCG",
+        "label": "3DCG"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=2.5D",
+        "label": "2.5D"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=2D%E5%8B%95%E7%95%AB",
+        "label": "2D動畫"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=AI%E7%94%9F%E6%88%90",
+        "label": "AI生成"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=MMD",
+        "label": "MMD"
+      },
+      {
+        "id": "https://hanime1.com/search?genre=Cosplay",
+        "label": "Cosplay"
+      }
+    ]
+  }
+}

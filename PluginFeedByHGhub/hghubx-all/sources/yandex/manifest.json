@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "id": "yandex",
+  "name": "俄网搜索",
+  "version": "1.6.0",
+  "apiVersion": "1",
+  "description": "Yandex 网页搜索（webview 过验证）；回落 Bing；空结果给诊断条目；支持贴链接提取视频与 VK 直链播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://yandex.ru",
+      "https://yandex.com",
+      "https://vk.com",
+      "https://cn.bing.com",
+      "https://e.host",
+      "https://d.host",
+      "https://bing.com",
+      "https://okcdn.ru",
+      "https://*.bing.com",
+      "https://*.yandex.ru",
+      "https://*.yandex.com"
+    ],
+    "mediaOrigins": [
+      "https://okcdn.ru",
+      "https://yandex.ru",
+      "https://yandex.com",
+      "https://vk.com",
+      "https://cn.bing.com",
+      "https://e.host",
+      "https://d.host",
+      "https://bing.com",
+      "https://*.bing.com",
+      "https://*.yandex.ru",
+      "https://*.yandex.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

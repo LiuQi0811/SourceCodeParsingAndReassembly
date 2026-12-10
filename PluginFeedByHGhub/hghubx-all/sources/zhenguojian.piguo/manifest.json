@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.piguo",
+  "name": "皮果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "皮果：短劇 maccms 網頁站源",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://ptt.red",
+      "https://www.ptt.red",
+      "https://*.ptt.red"
+    ],
+    "mediaOrigins": [
+      "https://ptt.red",
+      "https://www.ptt.red",
+      "https://*.ptt.red"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "67",
+        "label": "爽剧"
+      },
+      {
+        "id": "68",
+        "label": "言情"
+      },
+      {
+        "id": "70",
+        "label": "穿越"
+      },
+      {
+        "id": "71",
+        "label": "悬疑"
+      },
+      {
+        "id": "73",
+        "label": "古装"
+      },
+      {
+        "id": "80",
+        "label": "都市"
+      },
+      {
+        "id": "84",
+        "label": "甜宠"
+      },
+      {
+        "id": "85",
+        "label": "恋爱"
+      },
+      {
+        "id": "74",
+        "label": "其他"
+      }
+    ]
+  }
+}

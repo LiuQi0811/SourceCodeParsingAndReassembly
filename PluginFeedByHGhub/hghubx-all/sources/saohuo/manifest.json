@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "saohuo",
+  "name": "烧火电影",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "烧火电影：分类、搜索、多线路详情与 iframe 解析播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://shdy2.com",
+      "https://*.shdy2.com"
+    ],
+    "mediaOrigins": [
+      "https://shdy2.com",
+      "https://*.shdy2.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "电视剧"
+      },
+      {
+        "id": "4",
+        "label": "动漫"
+      }
+    ]
+  }
+}

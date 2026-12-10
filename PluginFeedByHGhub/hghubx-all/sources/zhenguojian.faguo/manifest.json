@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.faguo",
+  "name": "发果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "发果：短劇 maccms 網頁站源",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.xzyx168.com",
+      "https://xzyx168.com",
+      "https://*.xzyx168.com"
+    ],
+    "mediaOrigins": [
+      "https://www.xzyx168.com",
+      "https://xzyx168.com",
+      "https://*.xzyx168.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "default",
+        "label": "推荐"
+      }
+    ]
+  }
+}

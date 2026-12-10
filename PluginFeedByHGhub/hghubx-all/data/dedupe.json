@@ -1,0 +1,1089 @@
+{
+  "generatedAt": "2026-12-10T12:08:18.706Z",
+  "pluginFiles": 203,
+  "built": 201,
+  "uniqueIds": 128,
+  "kept": [
+    {
+      "id": "auete.source",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__auete.source"
+    },
+    {
+      "id": "av321.source",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__av321.source"
+    },
+    {
+      "id": "av591.source",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__av591.source"
+    },
+    {
+      "id": "bfzy.source",
+      "version": "1.0.4",
+      "from": "hghub-plugin_2__bfzy.source"
+    },
+    {
+      "id": "cg91.source",
+      "version": "1.0.4",
+      "from": "hghub-plugin_2__cg91.source"
+    },
+    {
+      "id": "chengguo.source",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__chengguo.source"
+    },
+    {
+      "id": "dbku.source",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__dbku.source"
+    },
+    {
+      "id": "dhvideo.source",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__dhvideo.source"
+    },
+    {
+      "id": "dpw.source",
+      "version": "1.1.0",
+      "from": "HGhub-Plugin__dpw.source"
+    },
+    {
+      "id": "duanju55.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__duanju55.source"
+    },
+    {
+      "id": "hanime16.source",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__hanime16.source"
+    },
+    {
+      "id": "heiliao.source",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__heiliao.source"
+    },
+    {
+      "id": "hhkan.source",
+      "version": "1.0.6",
+      "from": "hghub-plugin_2__hhkan.source"
+    },
+    {
+      "id": "hl365.source",
+      "version": "1.1.0",
+      "from": "HGhub-Plugin__hl365.source"
+    },
+    {
+      "id": "hlws.source",
+      "version": "1.0.1",
+      "from": "hghub-plugins_2__hlws.source"
+    },
+    {
+      "id": "huangguo.source",
+      "version": "1.0.5",
+      "from": "hghub-plugin_2__huangguo.source"
+    },
+    {
+      "id": "ikunzy.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__ikunzy.source"
+    },
+    {
+      "id": "iqiyizy.source",
+      "version": "1.0.2",
+      "from": "HGhub-Plugin__iqiyizy.source"
+    },
+    {
+      "id": "jisu.source",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__jisu.source"
+    },
+    {
+      "id": "juzong.source",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__juzong.source"
+    },
+    {
+      "id": "kxyy.source",
+      "version": "1.0.0",
+      "from": "hghub-plugin_2__kxyy.source"
+    },
+    {
+      "id": "lovebox.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__lovebox.source"
+    },
+    {
+      "id": "lz.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__lz.source"
+    },
+    {
+      "id": "mfdmgw.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__mfdmgw.source"
+    },
+    {
+      "id": "netflixgc.source",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__netflixgc.source"
+    },
+    {
+      "id": "pianku.source",
+      "version": "1.1.0",
+      "from": "HGhub-Plugin__pianku.source"
+    },
+    {
+      "id": "tangxin.vlog",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__tangxin.vlog"
+    },
+    {
+      "id": "yingxi.source",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__yingxi.source"
+    },
+    {
+      "id": "zy155.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__zy155.source"
+    },
+    {
+      "id": "zy360.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__zy360.source"
+    },
+    {
+      "id": "yandex",
+      "version": "1.6.0",
+      "from": "HGhub-plugins_4__yandex"
+    },
+    {
+      "id": "zhenguojian.4kav",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__4kav"
+    },
+    {
+      "id": "zhenguojian.agedm",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__agedm"
+    },
+    {
+      "id": "zhenguojian.apple",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__apple"
+    },
+    {
+      "id": "zhenguojian.avtoday",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__avtoday"
+    },
+    {
+      "id": "zhenguojian.cg51",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__cg51"
+    },
+    {
+      "id": "zhenguojian.chaoliu",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__chaoliu"
+    },
+    {
+      "id": "demo.source",
+      "version": "1.0.0",
+      "from": "hghub-hongguo-plugins__demo-source"
+    },
+    {
+      "id": "zhenguojian.dsd",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__dsd"
+    },
+    {
+      "id": "zhenguojian.faguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__faguo"
+    },
+    {
+      "id": "zhenguojian.fanguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__fanguo"
+    },
+    {
+      "id": "zhenguojian.guanguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__guanguo"
+    },
+    {
+      "id": "zhenguojian.guipian",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__guipian"
+    },
+    {
+      "id": "zhenguojian.hanime",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__hanime"
+    },
+    {
+      "id": "zhenguojian.hanxiaoquan",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__hanxiaoquan"
+    },
+    {
+      "id": "zhenguojian.hdmoli",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__hdmoli"
+    },
+    {
+      "id": "zhenguojian.heguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__heguo"
+    },
+    {
+      "id": "zhenguojian.hkdoll",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__hkdoll"
+    },
+    {
+      "id": "zhenguojian.huaguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__huaguo"
+    },
+    {
+      "id": "zhenguojian.huangdou",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__huangdou"
+    },
+    {
+      "id": "zhenguojian.huangguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__huangguo"
+    },
+    {
+      "id": "zhenguojian.huangju",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__huangju"
+    },
+    {
+      "id": "zhenguojian.jpyy",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__jpyy"
+    },
+    {
+      "id": "zhenguojian.madou",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__madou"
+    },
+    {
+      "id": "zhenguojian.maoguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__maoguo"
+    },
+    {
+      "id": "zhenguojian.niuguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__niuguo"
+    },
+    {
+      "id": "zhenguojian.piguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__piguo"
+    },
+    {
+      "id": "zhenguojian.pornhub",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__pornhub"
+    },
+    {
+      "id": "zhenguojian.wangguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__wangguo"
+    },
+    {
+      "id": "zhenguojian.wuguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__wuguo"
+    },
+    {
+      "id": "zhenguojian.wwgz",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__wwgz"
+    },
+    {
+      "id": "zhenguojian.xhamster",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__xhamster"
+    },
+    {
+      "id": "zhenguojian.xingguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__xingguo"
+    },
+    {
+      "id": "zhenguojian.yeguo",
+      "version": "0.6.15",
+      "from": "hghub-hongguo-plugins__yeguo"
+    },
+    {
+      "id": "hghub.huangguo",
+      "version": "1.0.1",
+      "from": "hghub-plugin_1__huanguo-source"
+    },
+    {
+      "id": "4kav",
+      "version": "1.0.4",
+      "from": "hghub-plugin_2__4kav"
+    },
+    {
+      "id": "91porn",
+      "version": "1.1.8",
+      "from": "hghub-plugins_1__91porn"
+    },
+    {
+      "id": "ai2048",
+      "version": "0.1.1",
+      "from": "hghub-plugin_2__ai2048"
+    },
+    {
+      "id": "anfuns",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__anfuns"
+    },
+    {
+      "id": "aowu",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__aowu"
+    },
+    {
+      "id": "apple",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__apple"
+    },
+    {
+      "id": "avjb",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__avjb"
+    },
+    {
+      "id": "avtoday",
+      "version": "1.0.6",
+      "from": "hghub-plugin_2__avtoday"
+    },
+    {
+      "id": "bl911",
+      "version": "1.0.2",
+      "from": "hghub-plugins_1__bl911"
+    },
+    {
+      "id": "ck69.source",
+      "version": "1.0.0",
+      "from": "hghub-plugin_2__ck69.source"
+    },
+    {
+      "id": "duanjutt",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__duanjutt"
+    },
+    {
+      "id": "duobo",
+      "version": "1.0.4",
+      "from": "hghub-plugin_2__duobo"
+    },
+    {
+      "id": "fanguo",
+      "version": "0.1.0",
+      "from": "hghub-plugin_2__fanguo"
+    },
+    {
+      "id": "gscenes",
+      "version": "0.1.1",
+      "from": "hghub-plugin_2__gscenes"
+    },
+    {
+      "id": "hanime",
+      "version": "1.0.5",
+      "from": "hghub-plugin_2__hanime"
+    },
+    {
+      "id": "haose",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__haose"
+    },
+    {
+      "id": "hdmoli",
+      "version": "2.0.1",
+      "from": "hghub-plugin_2__hdmoli"
+    },
+    {
+      "id": "hjkk",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__hjkk"
+    },
+    {
+      "id": "hkdoll",
+      "version": "1.0.7",
+      "from": "hghub-plugins_1__hkdoll"
+    },
+    {
+      "id": "huangguo",
+      "version": "1.1.4",
+      "from": "hghub-plugin_2__huangguo"
+    },
+    {
+      "id": "huangguoac",
+      "version": "0.1.3",
+      "from": "hghub-plugin_2__huangguoac"
+    },
+    {
+      "id": "huangpp",
+      "version": "0.2.1",
+      "from": "hghub-plugin_2__huangpp"
+    },
+    {
+      "id": "j18",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__j18"
+    },
+    {
+      "id": "jdys",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__jdys"
+    },
+    {
+      "id": "local.cxkjg",
+      "version": "0.1.1",
+      "from": "hghub-plugin_2__local.cxkjg"
+    },
+    {
+      "id": "local.dapian",
+      "version": "0.1.3",
+      "from": "hghub-plugin_2__local.dapian"
+    },
+    {
+      "id": "local.kanju",
+      "version": "0.1.3",
+      "from": "hghub-plugins_2__kanju"
+    },
+    {
+      "id": "local.kanmovie",
+      "version": "0.1.2",
+      "from": "hghub-plugin_2__local.kanmovie"
+    },
+    {
+      "id": "local.kxyy",
+      "version": "0.1.0",
+      "from": "hghub-plugin_2__local.kxyy"
+    },
+    {
+      "id": "local.pianku",
+      "version": "0.1.2",
+      "from": "hghub-plugin_2__local.pianku"
+    },
+    {
+      "id": "local.ppnix",
+      "version": "0.1.1",
+      "from": "hghub-plugin_2__local.ppnix"
+    },
+    {
+      "id": "madou",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__madou"
+    },
+    {
+      "id": "meiguo",
+      "version": "0.1.3",
+      "from": "hghub-plugin_2__meiguo"
+    },
+    {
+      "id": "miguo",
+      "version": "0.1.5",
+      "from": "hghub-plugin_2__miguo"
+    },
+    {
+      "id": "mrds",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__mrds"
+    },
+    {
+      "id": "mwxk62",
+      "version": "1.1.5",
+      "from": "hghub-plugins_1__mwxk62"
+    },
+    {
+      "id": "ningguo",
+      "version": "0.1.5",
+      "from": "hghub-plugin_2__ningguo"
+    },
+    {
+      "id": "porna91",
+      "version": "1.0.5",
+      "from": "hghub-plugin_2__porna91"
+    },
+    {
+      "id": "pornhub",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__pornhub"
+    },
+    {
+      "id": "pornlulu",
+      "version": "1.0.2",
+      "from": "hghub-plugins_1__pornlulu"
+    },
+    {
+      "id": "porny",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__porny"
+    },
+    {
+      "id": "rou",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__rou"
+    },
+    {
+      "id": "saohuo",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__saohuo"
+    },
+    {
+      "id": "tangxin",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__tangxin"
+    },
+    {
+      "id": "taoguo",
+      "version": "0.1.2",
+      "from": "hghub-plugin_2__taoguo"
+    },
+    {
+      "id": "tiantian",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__tiantian"
+    },
+    {
+      "id": "wwgz",
+      "version": "1.0.4",
+      "from": "hghub-plugin_2__wwgz"
+    },
+    {
+      "id": "xhamster",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__xhamster"
+    },
+    {
+      "id": "xiaohys",
+      "version": "1.0.1",
+      "from": "hghub-plugin_2__xiaohys"
+    },
+    {
+      "id": "xingya",
+      "version": "1.0.6",
+      "from": "hghub-plugin_2__xingya"
+    },
+    {
+      "id": "xx9",
+      "version": "1.0.6",
+      "from": "hghub-plugins_1__xx9"
+    },
+    {
+      "id": "youguo",
+      "version": "0.1.2",
+      "from": "hghub-plugin_2__youguo"
+    },
+    {
+      "id": "zhuiying.source",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__zhuiying.source"
+    },
+    {
+      "id": "haijiao",
+      "version": "1.0.1",
+      "from": "hghub-plugins_1__haijiao"
+    },
+    {
+      "id": "jpyy",
+      "version": "1.0.1",
+      "from": "hghub-plugins_1__jpyy"
+    },
+    {
+      "id": "anime1.source",
+      "version": "1.1.0",
+      "from": "hghub-plugins_2__anime1.source"
+    },
+    {
+      "id": "gimy.source",
+      "version": "1.0.0",
+      "from": "hghub-plugins_2__gimy.source"
+    },
+    {
+      "id": "girigiri.source",
+      "version": "1.0.0",
+      "from": "hghub-plugins_2__girigiri.source"
+    },
+    {
+      "id": "huangdou.source",
+      "version": "1.0.1",
+      "from": "hghub-plugins_2__huangdou.source"
+    },
+    {
+      "id": "javtiful.source",
+      "version": "1.1.0",
+      "from": "hghub-plugins_2__javtiful.source"
+    },
+    {
+      "id": "manko.source",
+      "version": "1.1.0",
+      "from": "hghub-plugins_2__manko.source"
+    },
+    {
+      "id": "ppp.source",
+      "version": "1.0.0",
+      "from": "hghub-plugins_2__ppp.source"
+    },
+    {
+      "id": "supjav.source",
+      "version": "0.2.1",
+      "from": "hghub-plugins_2__supjav.source"
+    }
+  ],
+  "dropped": [
+    {
+      "id": "auete.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__auete.source",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "av321.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__av321.source",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "av591.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__av591.source",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "bfzy.source",
+      "version": "1.0.4",
+      "from": "HGhub-Plugin__bfzy.source",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "cg91.source",
+      "version": "1.0.2",
+      "from": "HGhub-Plugin__cg91.source",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "chengguo.source",
+      "version": "1.0.2",
+      "from": "HGhub-Plugin__chengguo.source",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "dbku.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__dbku.source",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "dhvideo.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__dhvideo.source",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "hanime16.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__hanime16.source",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "heiliao.source",
+      "version": "1.0.3",
+      "from": "HGhub-Plugin__heiliao.source",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "hhkan.source",
+      "version": "1.0.3",
+      "from": "HGhub-Plugin__hhkan.source",
+      "keptVersion": "1.0.6"
+    },
+    {
+      "id": "hlws.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__hlws.source",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "huangguo.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__huangguo.source",
+      "keptVersion": "1.0.5"
+    },
+    {
+      "id": "jisu.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__jisu.source",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "juzong.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__juzong.source",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "kxyy.source",
+      "version": "1.0.0",
+      "from": "HGhub-Plugin__kxyy.source",
+      "keptVersion": "1.0.0"
+    },
+    {
+      "id": "netflixgc.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__netflixgc.source",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "tangxin.vlog",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__tangxin.vlog",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "yingxi.source",
+      "version": "1.0.1",
+      "from": "HGhub-Plugin__yingxi.source",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "91porn",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__91porn",
+      "keptVersion": "1.1.8"
+    },
+    {
+      "id": "bl911",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__bl911",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "hkdoll",
+      "version": "1.0.6",
+      "from": "hghub-plugin_2__hkdoll",
+      "keptVersion": "1.0.7"
+    },
+    {
+      "id": "hl365.source",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__hl365.source",
+      "keptVersion": "1.1.0"
+    },
+    {
+      "id": "hlws.source",
+      "version": "1.0.0",
+      "from": "hghub-plugin_2__hlws.source",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "local.kanju",
+      "version": "0.1.3",
+      "from": "hghub-plugin_2__local.kanju",
+      "keptVersion": "0.1.3"
+    },
+    {
+      "id": "madou",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__madou",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "mrds",
+      "version": "1.0.3",
+      "from": "hghub-plugin_2__mrds",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "mwxk62",
+      "version": "1.0.5",
+      "from": "hghub-plugin_2__mwxk62",
+      "keptVersion": "1.1.5"
+    },
+    {
+      "id": "pornlulu",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__pornlulu",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "xhamster",
+      "version": "1.0.2",
+      "from": "hghub-plugin_2__xhamster",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "xx9",
+      "version": "1.0.4",
+      "from": "hghub-plugin_2__xx9",
+      "keptVersion": "1.0.6"
+    },
+    {
+      "id": "4kav",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__4kav",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "apple",
+      "version": "1.0.1",
+      "from": "hghub-plugins_1__apple",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "avjb",
+      "version": "1.0.1",
+      "from": "hghub-plugins_1__avjb",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "avtoday",
+      "version": "1.0.4",
+      "from": "hghub-plugins_1__avtoday",
+      "keptVersion": "1.0.6"
+    },
+    {
+      "id": "duobo",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__duobo",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "hanime",
+      "version": "1.0.4",
+      "from": "hghub-plugins_1__hanime",
+      "keptVersion": "1.0.5"
+    },
+    {
+      "id": "haose",
+      "version": "1.0.2",
+      "from": "hghub-plugins_1__haose",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "hdmoli",
+      "version": "2.0.0",
+      "from": "hghub-plugins_1__hdmoli",
+      "keptVersion": "2.0.1"
+    },
+    {
+      "id": "huangguo",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__huangguo",
+      "keptVersion": "1.1.4"
+    },
+    {
+      "id": "j18",
+      "version": "1.0.1",
+      "from": "hghub-plugins_1__j18",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "porna91",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__porna91",
+      "keptVersion": "1.0.5"
+    },
+    {
+      "id": "pornhub",
+      "version": "1.0.2",
+      "from": "hghub-plugins_1__pornhub",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "porny",
+      "version": "1.0.1",
+      "from": "hghub-plugins_1__porny",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "rou",
+      "version": "1.0.0",
+      "from": "hghub-plugins_1__rou",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "tangxin",
+      "version": "1.0.1",
+      "from": "hghub-plugins_1__tangxin",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "wwgz",
+      "version": "1.0.3",
+      "from": "hghub-plugins_1__wwgz",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "xingya",
+      "version": "1.0.4",
+      "from": "hghub-plugins_1__xingya",
+      "keptVersion": "1.0.6"
+    },
+    {
+      "id": "cg91.source",
+      "version": "1.0.3",
+      "from": "hghub-plugins_2__cg91.source",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "chengguo.source",
+      "version": "1.0.3",
+      "from": "hghub-plugins_2__chengguo.source",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "huangguo",
+      "version": "1.0.0",
+      "from": "hghub-plugins_3__huangguo",
+      "keptVersion": "1.1.4"
+    },
+    {
+      "id": "4kav",
+      "version": "1.0.1",
+      "from": "hghub-plugins__4kav",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "anfuns",
+      "version": "1.0.1",
+      "from": "hghub-plugins__anfuns",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "aowu",
+      "version": "1.0.1",
+      "from": "hghub-plugins__aowu",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "apple",
+      "version": "1.0.1",
+      "from": "hghub-plugins__apple",
+      "keptVersion": "1.0.2"
+    },
+    {
+      "id": "avtoday",
+      "version": "1.0.1",
+      "from": "hghub-plugins__avtoday",
+      "keptVersion": "1.0.6"
+    },
+    {
+      "id": "duanjutt",
+      "version": "1.0.1",
+      "from": "hghub-plugins__duanjutt",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "hanime",
+      "version": "1.0.1",
+      "from": "hghub-plugins__hanime",
+      "keptVersion": "1.0.5"
+    },
+    {
+      "id": "hdmoli",
+      "version": "1.0.1",
+      "from": "hghub-plugins__hdmoli",
+      "keptVersion": "2.0.1"
+    },
+    {
+      "id": "hjkk",
+      "version": "1.0.1",
+      "from": "hghub-plugins__hjkk",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "hkdoll",
+      "version": "1.0.1",
+      "from": "hghub-plugins__hkdoll",
+      "keptVersion": "1.0.7"
+    },
+    {
+      "id": "huangguo",
+      "version": "1.0.0",
+      "from": "hghub-plugins__huangguo",
+      "keptVersion": "1.1.4"
+    },
+    {
+      "id": "jdys",
+      "version": "1.0.1",
+      "from": "hghub-plugins__jdys",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "jpyy",
+      "version": "1.0.1",
+      "from": "hghub-plugins__jpyy",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "madou",
+      "version": "1.0.1",
+      "from": "hghub-plugins__madou",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "pornhub",
+      "version": "1.0.1",
+      "from": "hghub-plugins__pornhub",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "saohuo",
+      "version": "1.0.1",
+      "from": "hghub-plugins__saohuo",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "tiantian",
+      "version": "1.0.1",
+      "from": "hghub-plugins__tiantian",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "wwgz",
+      "version": "1.0.1",
+      "from": "hghub-plugins__wwgz",
+      "keptVersion": "1.0.4"
+    },
+    {
+      "id": "xhamster",
+      "version": "1.0.1",
+      "from": "hghub-plugins__xhamster",
+      "keptVersion": "1.0.3"
+    },
+    {
+      "id": "xiaohys",
+      "version": "1.0.1",
+      "from": "hghub-plugins__xiaohys",
+      "keptVersion": "1.0.1"
+    },
+    {
+      "id": "xingya",
+      "version": "1.0.1",
+      "from": "hghub-plugins__xingya",
+      "keptVersion": "1.0.6"
+    },
+    {
+      "id": "huangguo",
+      "version": "1.1.0",
+      "from": "huangguo-plugin__huangguo",
+      "keptVersion": "1.1.4"
+    }
+  ],
+  "failed": []
+}

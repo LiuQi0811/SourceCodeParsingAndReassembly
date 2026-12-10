@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.maoguo",
+  "name": "貓果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "貓果短劇（七猫）：目錄、搜尋、分集與播放",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://api-store.qmplaylet.com",
+      "https://api-read.qmplaylet.com",
+      "https://api.suyanw.cn",
+      "https://itapi.top",
+      "https://xiaoqi.icofun.cn",
+      "https://*.qmplaylet.com",
+      "https://*.suyanw.cn",
+      "https://*.icofun.cn"
+    ],
+    "mediaOrigins": [
+      "https://api-store.qmplaylet.com",
+      "https://api-read.qmplaylet.com",
+      "https://api.suyanw.cn",
+      "https://itapi.top",
+      "https://xiaoqi.icofun.cn",
+      "https://*.qmplaylet.com",
+      "https://*.suyanw.cn",
+      "https://*.icofun.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "0",
+        "label": "推荐"
+      }
+    ]
+  }
+}

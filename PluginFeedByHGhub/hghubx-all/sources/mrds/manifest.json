@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "id": "mrds",
+  "name": "每日大赛",
+  "version": "1.0.3",
+  "apiVersion": "1",
+  "description": "每日大赛（mrds.com，吃瓜站，含多条镜像线路可切换）：15 个栏目、搜索、详情与 HLS 播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://mrds.com",
+      "https://mrds66.com",
+      "https://opukapynj.cc",
+      "https://mmgbaa.cn",
+      "https://gyezbp.cn",
+      "https://ohjzmm.cn",
+      "https://www.mrds66.com",
+      "https://capital.opukapynj.cc",
+      "https://*.mrds66.com",
+      "https://*.opukapynj.cc",
+      "https://*.mrds.com",
+      "https://*.mmgbaa.cn",
+      "https://*.gyezbp.cn",
+      "https://*.ohjzmm.cn",
+      "https://hls.ohjzmm.cn",
+      "https://mts.hhjd.mobi",
+      "https://*.hhjd.mobi",
+      "https://ts.zhixunkeji.xyz",
+      "https://*.zhixunkeji.xyz",
+      "https://tx-vv.doudou520.online",
+      "https://*.doudou520.online"
+    ],
+    "mediaOrigins": [
+      "https://mrds.com",
+      "https://mrds66.com",
+      "https://opukapynj.cc",
+      "https://mmgbaa.cn",
+      "https://gyezbp.cn",
+      "https://ohjzmm.cn",
+      "https://www.mrds66.com",
+      "https://capital.opukapynj.cc",
+      "https://*.mrds66.com",
+      "https://*.opukapynj.cc",
+      "https://*.mrds.com",
+      "https://*.mmgbaa.cn",
+      "https://*.gyezbp.cn",
+      "https://*.ohjzmm.cn",
+      "https://hls.ohjzmm.cn",
+      "https://mts.hhjd.mobi",
+      "https://*.hhjd.mobi",
+      "https://ts.zhixunkeji.xyz",
+      "https://*.zhixunkeji.xyz",
+      "https://tx-vv.doudou520.online",
+      "https://*.doudou520.online"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "mrds",
+        "label": "每日大赛"
+      },
+      {
+        "id": "ztds",
+        "label": "主题大赛"
+      },
+      {
+        "id": "rstt",
+        "label": "热搜吃瓜"
+      },
+      {
+        "id": "xazd",
+        "label": "校园学生"
+      },
+      {
+        "id": "blyp",
+        "label": "必撸大赛"
+      },
+      {
+        "id": "fctg",
+        "label": "反差泄密"
+      },
+      {
+        "id": "mhds",
+        "label": "网红黑料"
+      },
+      {
+        "id": "lqdp",
+        "label": "猎奇重口"
+      },
+      {
+        "id": "jdsj",
+        "label": "AV看片"
+      },
+      {
+        "id": "mxwh",
+        "label": "明星大赛"
+      },
+      {
+        "id": "smdh",
+        "label": "动漫之家"
+      },
+      {
+        "id": "dypd",
+        "label": "影视国漫"
+      },
+      {
+        "id": "czds",
+        "label": "寸止挑战"
+      },
+      {
+        "id": "omjp",
+        "label": "欧美精品"
+      },
+      {
+        "id": "tgds",
+        "label": "投稿原创"
+      }
+    ]
+  }
+}

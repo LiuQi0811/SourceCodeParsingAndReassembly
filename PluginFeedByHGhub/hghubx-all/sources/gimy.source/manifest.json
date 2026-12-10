@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "gimy.source",
+  "name": "Gimy TV",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "Gimy TV（gimytv.io）：電影/電視劇/動漫/綜藝分區、搜尋、詳情與 HLS 播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://gimytv.io",
+      "https://gimytw.cc",
+      "https://*.gimytv.io",
+      "https://*.gimytw.cc"
+    ],
+    "mediaOrigins": [
+      "https://gimytv.io",
+      "https://gimytw.cc",
+      "https://*.gimytv.io",
+      "https://*.gimytw.cc"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "/movie0/",
+        "label": "電影"
+      },
+      {
+        "id": "/drama0/",
+        "label": "電視劇"
+      },
+      {
+        "id": "/anime0/",
+        "label": "動漫"
+      },
+      {
+        "id": "/variety0/",
+        "label": "綜藝"
+      }
+    ]
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "duanju55.source",
+  "name": "五五短剧",
+  "version": "1.0.0",
+  "apiVersion": "1",
+  "description": "五五短剧（duanju55.com）：苹果CMS + shoutu39 模板。首页轮播与三个推荐栏、六个剧情分类加四十余个题材标签分页、关键词搜索、详情与直连 HLS。每部片子只有一个整片片源，播放地址写在播放页的 player_aaaa 里，m3u8 与切片都是明文，不需要额外请求头。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.duanju55.com",
+      "https://duanju55.com",
+      "https://lzv34.com",
+      "https://p.lzp261118.com",
+      "https://tyyszywvod2.com",
+      "https://v.lzcdn31.com",
+      "https://tyyswimg3.com",
+      "https://*.duanju55.com",
+      "https://*.lzp261118.com",
+      "https://*.lzcdn31.com",
+      "https://*.tyyszywvod2.com",
+      "https://*.lzv34.com",
+      "https://*.tyyswimg3.com"
+    ],
+    "mediaOrigins": [
+      "https://tyyszywvod2.com",
+      "https://v.lzcdn31.com",
+      "https://tyyswimg3.com",
+      "https://www.duanju55.com",
+      "https://duanju55.com",
+      "https://lzv34.com",
+      "https://p.lzp261118.com",
+      "https://*.duanju55.com",
+      "https://*.lzp261118.com",
+      "https://*.lzcdn31.com",
+      "https://*.tyyszywvod2.com",
+      "https://*.lzv34.com",
+      "https://*.tyyswimg3.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "type:1",
+        "label": "全部短剧"
+      }
+    ]
+  }
+}

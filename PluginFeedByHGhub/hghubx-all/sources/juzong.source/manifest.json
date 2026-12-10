@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "juzong.source",
+  "name": "剧踪影院",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "剧踪影院（juzong01.me）：首页分区、四分类分页、搜索、详情与「剧踪独家」加密线路解析（经 wgart 接口换取直链）。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.juzong01.me",
+      "https://juzong01.me",
+      "https://cached.at",
+      "https://jzpic.ok1333.cn",
+      "https://*.juzong01.me",
+      "https://*.ok1333.cn",
+      "https://p2.music.126.net",
+      "https://*.126.net",
+      "https://p1.music.126.net",
+      "https://p5.music.126.net",
+      "https://lf9-csp-sign.bytetos.com",
+      "https://*.bytetos.com"
+    ],
+    "mediaOrigins": [
+      "https://jzpic.ok1333.cn",
+      "https://www.juzong01.me",
+      "https://juzong01.me",
+      "https://cached.at",
+      "https://*.juzong01.me",
+      "https://*.ok1333.cn",
+      "https://p2.music.126.net",
+      "https://*.126.net",
+      "https://p1.music.126.net",
+      "https://p5.music.126.net",
+      "https://lf9-csp-sign.bytetos.com",
+      "https://*.bytetos.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "剧集"
+      },
+      {
+        "id": "3",
+        "label": "综艺"
+      },
+      {
+        "id": "4",
+        "label": "动漫"
+      }
+    ]
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "id": "aowu",
+  "name": "嗷呜动漫",
+  "version": "1.0.1",
+  "apiVersion": "1",
+  "description": "嗷呜动漫：DS 列表接口、详情多线路与 AES 播放解析。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.aowu.tv",
+      "https://aowu.tv",
+      "https://*.aowu.tv"
+    ],
+    "mediaOrigins": [
+      "https://www.aowu.tv",
+      "https://aowu.tv",
+      "https://*.aowu.tv"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "20",
+        "label": "新番"
+      },
+      {
+        "id": "21",
+        "label": "番剧"
+      },
+      {
+        "id": "22",
+        "label": "剧场"
+      }
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "id": "manko.source",
+  "name": "Manko",
+  "version": "1.1.0",
+  "apiVersion": "1",
+  "description": "Manko（manko.fun）：分区、分类/类型目录、标题搜索、详情与 HLS 播放。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://manko.fun",
+      "https://alpharomeo.shop",
+      "https://media.stream",
+      "https://*.manko.fun"
+    ],
+    "mediaOrigins": [
+      "https://media.stream",
+      "https://manko.fun",
+      "https://alpharomeo.shop",
+      "https://*.manko.fun"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "group:category",
+        "label": "分类"
+      }
+    ]
+  }
+}

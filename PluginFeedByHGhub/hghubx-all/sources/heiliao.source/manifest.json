@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "id": "heiliao.source",
+  "name": "黑料网",
+  "version": "1.0.3",
+  "apiVersion": "1",
+  "description": "黑料网（heiliao.com）：首页最新、三十余个吃瓜分区、关键词搜索、详情与多线路 HLS 短剧。视频地址由服务端渲染进详情页的播放器配置，带 auth_key 直连，key 也是绝对地址。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://heiliao.com",
+      "https://otdfytkw.cc",
+      "https://bspaawtn.cc",
+      "https://3jci2.otdfytkw.cc",
+      "https://9zie6.bspaawtn.cc",
+      "https://heiliao88.com",
+      "https://row.is",
+      "https://d1vpyad429lawp.cloudfront.net",
+      "https://pic.biacea.cn",
+      "https://*.otdfytkw.cc",
+      "https://*.bspaawtn.cc",
+      "https://*.cloudfront.net",
+      "https://*.biacea.cn",
+      "https://*.heiliao.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ],
+    "mediaOrigins": [
+      "https://d1vpyad429lawp.cloudfront.net",
+      "https://pic.biacea.cn",
+      "https://heiliao.com",
+      "https://otdfytkw.cc",
+      "https://bspaawtn.cc",
+      "https://3jci2.otdfytkw.cc",
+      "https://9zie6.bspaawtn.cc",
+      "https://heiliao88.com",
+      "https://row.is",
+      "https://*.otdfytkw.cc",
+      "https://*.bspaawtn.cc",
+      "https://*.cloudfront.net",
+      "https://*.biacea.cn",
+      "https://*.heiliao.com",
+      "https://op.orwebn.cn",
+      "https://*.orwebn.cn",
+      "https://as.oolrvd.cn",
+      "https://*.oolrvd.cn",
+      "https://qw.mkimfs.cn",
+      "https://*.mkimfs.cn"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": false,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  }
+}

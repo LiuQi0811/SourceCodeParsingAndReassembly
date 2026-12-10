@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.hanxiaoquan",
+  "name": "韓小圈",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "韩小圈：最新韩剧、韩国电影、韩国综艺、韩国动漫，多线路分集与播放解析",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://www.jennyhow.com",
+      "https://jennyhow.com",
+      "https://*.jennyhow.com"
+    ],
+    "mediaOrigins": [
+      "https://www.jennyhow.com",
+      "https://jennyhow.com",
+      "https://*.jennyhow.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "最新韩剧"
+      },
+      {
+        "id": "2",
+        "label": "韩国电影"
+      },
+      {
+        "id": "3",
+        "label": "韩国综艺"
+      },
+      {
+        "id": "4",
+        "label": "韩国动漫"
+      }
+    ]
+  }
+}

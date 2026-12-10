@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "dpw.source",
+  "name": "66大片网",
+  "version": "1.1.0",
+  "apiVersion": "1",
+  "description": "66大片网（77dpw.vip）：苹果CMS + mxpro 模板。首页六个分区、五个频道分页、详情与分集 HLS。列表走站内 ajax 数据接口；播放页的片源是 base64 再 urlencode 的密文，解开后只有「极速」那条是直连 m3u8，腾讯/爱奇艺/芒果/B站那几条跳正版平台，按 external 交给系统打开。站内搜索要图形验证码，未提供。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://77dpw.vip",
+      "https://www.77dpw.vip",
+      "https://vv.jisuzyv.com",
+      "https://v.qq.com",
+      "https://iqiyi.com",
+      "https://mgtv.com",
+      "https://*.77dpw.vip",
+      "https://*.jisuzyv.com",
+      "https://*.qq.com"
+    ],
+    "mediaOrigins": [
+      "https://77dpw.vip",
+      "https://www.77dpw.vip",
+      "https://vv.jisuzyv.com",
+      "https://v.qq.com",
+      "https://iqiyi.com",
+      "https://mgtv.com",
+      "https://*.77dpw.vip",
+      "https://*.jisuzyv.com",
+      "https://*.qq.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1",
+        "label": "电影"
+      },
+      {
+        "id": "2",
+        "label": "动漫"
+      },
+      {
+        "id": "3",
+        "label": "剧集"
+      },
+      {
+        "id": "4",
+        "label": "短剧"
+      },
+      {
+        "id": "5",
+        "label": "综艺"
+      }
+    ]
+  }
+}

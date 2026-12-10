@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "zhenguojian.xingguo",
+  "name": "星果",
+  "version": "0.6.15",
+  "apiVersion": "1",
+  "description": "星果短劇：標誌資源目錄、搜尋、章節列表與播放",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://read.api.duodutek.com",
+      "https://img.novel.wsljf.xyz",
+      "https://*.duodutek.com",
+      "https://*.wsljf.xyz"
+    ],
+    "mediaOrigins": [
+      "https://img.novel.wsljf.xyz",
+      "https://read.api.duodutek.com",
+      "https://*.duodutek.com",
+      "https://*.wsljf.xyz"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "1287",
+        "label": "推薦一"
+      },
+      {
+        "id": "1288",
+        "label": "推薦二"
+      },
+      {
+        "id": "1289",
+        "label": "推薦三"
+      },
+      {
+        "id": "1290",
+        "label": "推薦四"
+      },
+      {
+        "id": "1291",
+        "label": "推薦五"
+      }
+    ]
+  }
+}

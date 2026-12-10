@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "id": "xingya",
+  "name": "星芽短剧",
+  "version": "1.0.6",
+  "apiVersion": "1",
+  "description": "星芽短剧 App 接口：分类、搜索、详情与直链播放。登录令牌保存在插件存储中。",
+  "author": "lionlee0724 / HPP 转 HGhubX 适配（hghub-plugin_2）",
+  "runtime": {
+    "kind": "quickjs",
+    "entry": "source.js"
+  },
+  "network": {
+    "origins": [
+      "https://app.whjzjx.cn",
+      "https://u.shytkjgs.com",
+      "https://whjzjx.cn",
+      "https://qcapp.xingya.com.cn",
+      "https://*.whjzjx.cn",
+      "https://*.shytkjgs.com",
+      "https://*.xingya.com.cn",
+      "https://qiniu.rongjuwh.cn",
+      "https://*.rongjuwh.cn",
+      "https://1975206388.qrstuvwxyzab.com:22443",
+      "https://*.qrstuvwxyzab.com"
+    ],
+    "mediaOrigins": [
+      "https://app.whjzjx.cn",
+      "https://u.shytkjgs.com",
+      "https://whjzjx.cn",
+      "https://qcapp.xingya.com.cn",
+      "https://*.whjzjx.cn",
+      "https://*.shytkjgs.com",
+      "https://*.xingya.com.cn",
+      "https://qiniu.rongjuwh.cn",
+      "https://*.rongjuwh.cn",
+      "https://1975206388.qrstuvwxyzab.com:22443",
+      "https://*.qrstuvwxyzab.com"
+    ],
+    "publishOrigins": []
+  },
+  "capabilities": {
+    "home": true,
+    "search": true,
+    "catalog": {
+      "categories": true,
+      "topics": false,
+      "tags": false,
+      "rankings": false,
+      "authors": false
+    },
+    "detail": {
+      "episodes": true,
+      "related": false,
+      "comments": false
+    },
+    "playback": {
+      "hls": true,
+      "mp4": true,
+      "subtitles": false
+    },
+    "posts": false,
+    "account": false,
+    "lines": false
+  },
+  "media": {
+    "coverAspect": "auto"
+  },
+  "catalog": {
+    "channels": [
+      {
+        "id": "2",
+        "label": "热播剧"
+      },
+      {
+        "id": "8",
+        "label": "会员专享"
+      },
+      {
+        "id": "7",
+        "label": "星选好剧"
+      },
+      {
+        "id": "3",
+        "label": "新剧"
+      },
+      {
+        "id": "5",
+        "label": "阳光剧场"
+      }
+    ]
+  }
+}
