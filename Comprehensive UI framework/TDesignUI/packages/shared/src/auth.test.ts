@@ -273,6 +273,29 @@ describe('刷新会话', () => {
     await expect(refreshSession(store)).rejects.toThrow('user 结构不对');
     expect(store.get().user?.permissions).toEqual(['tickets:read', 'tickets:write']);
   });
+
+  it('刷权限途中撞上续期：写回的是新 token，不会把旧 token 盖回去', async () => {
+    const storage = memoryStorage();
+    const store = createAuthStore({ storage });
+    store.setSession('t-old', admin, 'rt-old');
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: async () => {
+        // 模拟「/auth/me 慢，期间 401 自救把会话换成了新凭证」
+        store.setSession('t-new', admin, 'rt-new');
+        return jsonResponse({
+          id: 'u-1',
+          name: '管理员',
+          roles: ['admin'],
+          permissions: ['tickets:read', 'customers:read'],
+        });
+      },
+    });
+
+    await refreshSession(store);
+    expect(store.get().token).toBe('t-new');
+    expect(JSON.parse(String(storage.dump()[AUTH_STORAGE_KEY])).value.token).toBe('t-new');
+  });
 });
 
 describe('静默续期', () => {
@@ -354,6 +377,113 @@ describe('静默续期', () => {
 
     await expect(refreshAccessToken(store)).resolves.toBe(false);
     expect(refreshCalls).toBe(1);
+  });
+});
+
+describe('多标签页续期', () => {
+  const lockKey = `${AUTH_STORAGE_KEY}:refresh-lock`;
+  const putLock = (storage: KeyValueStorage, owner: string, expiresAt: number) =>
+    storage.setItem(lockKey, JSON.stringify({ version: 1, value: { owner, expiresAt } }));
+
+  it('另一个标签页已经换过凭证：本页不再发请求，直接跟上新 token', async () => {
+    const storage = memoryStorage();
+    const tabA = createAuthStore({ storage });
+    tabA.setSession('t-a', admin, 'rt-a');
+    const tabB = createAuthStore({ storage });
+    expect(tabB.get().token).toBe('t-a');
+
+    tabA.setSession('t-a2', admin, 'rt-a2');
+    const fetchImpl = vi.fn(async () => jsonResponse({ token: 't-unused' }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+
+    await expect(refreshAccessToken(tabB)).resolves.toBe(true);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(tabB.get().token).toBe('t-a2');
+    expect(tabB.getRefreshToken()).toBe('rt-a2');
+  });
+
+  it('两个标签页同时过期：只换一次凭证，另一页等它换完', async () => {
+    const storage = memoryStorage();
+    const tabA = createAuthStore({ storage });
+    tabA.setSession('t-old', admin, 'rt-old');
+    const tabB = createAuthStore({ storage });
+
+    const fetchImpl = vi.fn(async () => {
+      // 慢一点，保证另一页在锁里排队而不是抢着发第二次
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return jsonResponse({ token: 't-new', refreshToken: 'rt-new' });
+    });
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+
+    const results = await Promise.all([
+      refreshAccessToken(tabA, '/auth/refresh', { waitStepMs: 10, waitMs: 2000 }),
+      refreshAccessToken(tabB, '/auth/refresh', { waitStepMs: 10, waitMs: 2000 }),
+    ]);
+
+    expect(results).toEqual([true, true]);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(tabA.get().token).toBe('t-new');
+    expect(tabB.get().token).toBe('t-new');
+    expect(tabB.getRefreshToken()).toBe('rt-new');
+    // 换完就把锁放了，别的页不会一直被挡
+    expect(storage.getItem(lockKey)).toBeNull();
+  });
+
+  it('锁被别人占着又等不到新 token：按失败处理，不再发请求', async () => {
+    const storage = memoryStorage();
+    const tabB = createAuthStore({ storage });
+    tabB.setSession('t-old', admin, 'rt-old');
+    putLock(storage, 'other-tab', Date.now() + 3000);
+    const fetchImpl = vi.fn(async () => jsonResponse({ token: 't-new' }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+
+    await expect(
+      refreshAccessToken(tabB, '/auth/refresh', { waitMs: 80, waitStepMs: 20 }),
+    ).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(tabB.get().token).toBe('t-old');
+  });
+
+  it('锁过期（那一页崩了）可以接手自己换', async () => {
+    const storage = memoryStorage();
+    const tabB = createAuthStore({ storage });
+    tabB.setSession('t-old', admin, 'rt-old');
+    putLock(storage, 'crashed-tab', Date.now() - 1000);
+    const fetchImpl = vi.fn(async () => jsonResponse({ token: 't-new', refreshToken: 'rt-new' }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+
+    await expect(refreshAccessToken(tabB)).resolves.toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(tabB.get().token).toBe('t-new');
+  });
+
+  it('别的标签页退出后 sync：本页也退出，并通知订阅者', async () => {
+    const storage = memoryStorage();
+    const tabA = createAuthStore({ storage });
+    tabA.setSession('t-a', admin, 'rt-a');
+    const tabB = createAuthStore({ storage });
+    const seen: string[] = [];
+    tabB.subscribe((snapshot) => seen.push(snapshot.status));
+
+    tabA.logout();
+    expect(tabB.sync()).toBe(true);
+    expect(tabB.get().status).toBe('anonymous');
+    expect(tabB.getRefreshToken()).toBe('');
+    expect(seen).toEqual(['anonymous']);
+    // 已经退了再同步，不该反复通知
+    expect(tabB.sync()).toBe(false);
+  });
+
+  it('别的标签页刷了权限（token 没变）：sync 也把 user 跟上', async () => {
+    const storage = memoryStorage();
+    const tabA = createAuthStore({ storage });
+    tabA.setSession('t-a', admin, 'rt-a');
+    const tabB = createAuthStore({ storage });
+
+    tabA.setSession('t-a', { ...admin, permissions: ['tickets:read'] });
+    expect(tabB.sync()).toBe(true);
+    expect(tabB.get().user?.permissions).toEqual(['tickets:read']);
+    expect(tabB.getRefreshToken()).toBe('rt-a');
   });
 });
 

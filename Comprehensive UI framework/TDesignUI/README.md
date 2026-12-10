@@ -935,16 +935,17 @@ VITE_API_BASE=http://localhost:8080/api
 
 登录态是 `packages/shared/src/auth.ts` 里一个纯状态机，不碰路由也不碰框架，两端读到的是同一份结论：
 
-| 出口                                                                     | 作用                                                                                             |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `createAuthStore({ storageKey, version, storage })`                      | 内存快照 + `localStorage` 落盘；结构被手改坏、版本不符都退回未登录                               |
-| `store.setSession(token, user, refreshToken?)` / `store.logout(reason?)` | 写入 / 清除会话；`reason` 是给登录页看的提示（如「登录已过期」）；不传 `refreshToken` 时沿用旧的 |
-| `store.getRefreshToken()`                                                | 读续期凭证（不进快照，页面要不到也不需要）                                                       |
-| `store.can(permission)` / `store.canAny([...])`                          | 权限判断，支持 `tickets:*` 前缀通配与全局 `*`                                                    |
-| `allows(snapshot, permission)`                                           | **页面判断按钮的口径**：没配后端一律放行，配了后端才看 permissions                               |
-| `signIn(store, {username,password})` / `signOut(store)`                  | 请求 `/auth/login`、`/auth/logout` 并把结果（含 `refreshToken`）写进会话                         |
-| `refreshSession(store)` / `refreshAccessToken(store, path?)`             | 前者换 user 不动 token；后者换一对新凭证，见下一节                                               |
-| `connectAuthToApi(store, { refreshPath?, expiredReason? })`              | token 同步到 `Authorization`；401 先静默续期并重放，续不回来才 `logout('登录已过期…')`           |
+| 出口                                                                                               | 作用                                                                                             |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `createAuthStore({ storageKey, version, storage })`                                                | 内存快照 + `localStorage` 落盘；结构被手改坏、版本不符都退回未登录                               |
+| `store.setSession(token, user, refreshToken?)` / `store.logout(reason?)`                           | 写入 / 清除会话；`reason` 是给登录页看的提示（如「登录已过期」）；不传 `refreshToken` 时沿用旧的 |
+| `store.getRefreshToken()`                                                                          | 读续期凭证（不进快照，页面要不到也不需要）                                                       |
+| `store.can(permission)` / `store.canAny([...])`                                                    | 权限判断，支持 `tickets:*` 前缀通配与全局 `*`                                                    |
+| `allows(snapshot, permission)`                                                                     | **页面判断按钮的口径**：没配后端一律放行，配了后端才看 permissions                               |
+| `signIn(store, {username,password})` / `signOut(store)`                                            | 请求 `/auth/login`、`/auth/logout` 并把结果（含 `refreshToken`）写进会话                         |
+| `refreshSession(store)` / `refreshAccessToken(store, path?, { lockTtlMs?, waitMs?, waitStepMs? })` | 前者换 user 不动 token；后者换一对新凭证，见下一节                                               |
+| `store.sync()` / `store.lockRefresh(ttl?)` / `store.releaseRefresh()`                              | 跨标签页：重读落盘会话、抢/放续期锁，见「多标签页续期锁」                                        |
+| `connectAuthToApi(store, { refreshPath?, expiredReason? })`                                        | token 同步到 `Authorization`；401 先静默续期并重放，续不回来才 `logout('登录已过期…')`           |
 
 「没配后端一律放行」是刻意的：`VITE_API_BASE` 为空是纯前端演示，强制登录只会让第一次 `npm run dev` 的人卡在登录页。配上后端后，未登录访问任何业务路由都会被送回 `/login?redirect=<原地址>`，登录成功后原地返回。
 
@@ -981,7 +982,20 @@ access token 是会过期的。过期就登出意味着用户正填到一半被�
 
 实测：Vue 端 `admin` 登录后从 `localStorage` 读到凭证，用 `POST /auth/expire` 作废它，再点「重置条件」触发列表请求 → 页面一行没动、没有登出、没有错误提示，`tds-auth` 里的 token 从 `mock-u-admin~5` 变成 `~7`、`refreshToken` 同时换成新的；React 端同样一遍 `~10 → ~12`，14 行数据一直在。负路径也走通了：先用掉 React 的 refresh token、再作废它的 access，点「重置条件」→ 回到 `/login?redirect=/tickets` 并显示「登录已过期，请重新登录」。API 直连：拿旧 refresh 二次请求 `401`、用换来的新 access 取 `/tickets` 仍是 14 条。单测新增 15 条（`api.test` 5 条：续上后重放并带新 token 且不回调、只自救一次、续不回来回调、钩子抛错也按续不回来、`skipRecover` 不触发；`auth.test` 10 条：凭证随会话落盘并重开可取、老会话无凭证照常登录、登录回包带 refresh 一起存、换到新的一对、只回 token 时沿用 user 与 refresh、无凭证/回包不对/接口 401 都回 false、续期不递归、401 → 续期 → 重放成功不登出、并发三个 401 只换一次、无凭证时仍被动登出）。
 
-边界：续期失败一律按登出处理，**网络抖动也算**（宁可让用户重登，也不留一个半死的会话）；续期请求仍会带上那个刚过期的 `Authorization`，服务端的 `/auth/refresh` 不能依赖它、只能看 body；refresh token 存在 `localStorage`，能被 XSS 读走（真实系统该放 httpOnly cookie，本轮仍是纯前端演示的取舍）；没有「提前续期」，不解析 token 的 `exp`，只在撞到 401 时才换；轮换只在同一页面内单飞，**多标签页同时续期**会有一页的 refresh 被先用的那页作废、从而登出——跨页锁还没做；401 登出的那一瞬间，正在拉数据的列表页会闪一次错误态（Vue 会落到错误边界），随后才被守卫送回登录页。
+边界：续期失败一律按登出处理，**网络抖动也算**（宁可让用户重登，也不留一个半死的会话）；续期请求仍会带上那个刚过期的 `Authorization`，服务端的 `/auth/refresh` 不能依赖它、只能看 body；refresh token 存在 `localStorage`，能被 XSS 读走（真实系统该放 httpOnly cookie，本轮仍是纯前端演示的取舍）；没有「提前续期」，不解析 token 的 `exp`，只在撞到 401 时才换；页面内的并发 401 单飞已经做了，跨页面那一层见下一节；401 登出的那一瞬间，正在拉数据的列表页会闪一次错误态（Vue 会落到错误边界），随后才被守卫送回登录页。
+
+## 多标签页续期锁：两个标签同时过期，只换一次凭证
+
+上一节的「单飞」只在一个页面内有效。开着两个标签页时，两边各自持着同一对凭证：一起过期就各发一次 `/auth/refresh`，而 refresh token 是轮换的——后到的那次必回 401，还会把先换到的新会话一起作废。用户看到的是「明明没退，两个页一起掉线」。
+
+- **先同步，再续期**：`AuthStore` 多一个 `sync()`，重读落盘会话（登录 / 换 token / 换权限 / 退出都算变化）。续期前先调它：落盘的 token 已经不是手上这个，就说明别的页刚换过，直接回 `true` 让请求层重放，**一次网络都不发**。
+- **抢锁**：`lockRefresh(ttl)` / `releaseRefresh()`，锁落在同一个 storage 的 `tds-auth:refresh-lock`，值是 `{ owner, expiresAt }`，复用 `readPersisted` 那套版本壳。`owner` 每个 store 实例随机生成，释放只删自己上锁——不会误删别人的。
+- **抢不到就等**：每 50ms 看一眼落盘，最多等 4s；等到新 token 就回 `true`，那页既没换成也没放开就按失败处理、交给上层登出。锁带 10s 租期，持锁那页崩了别的页能接手，不会永久卡死。
+- **顺手修掉一个真 bug**：`refreshSession`（点「刷新权限」）以前拿**请求开始时**的 token 调 `setSession` 写回。这一趟里如果撞上 401 并续期成功，等于把刚换到的新 token 盖回那个已作废的旧 token，下一脚请求又 401 → 无限刷新。实测两个标签页就是这么转起来的（refresh token 序号一路涨，落盘 token 始终是那个 plain 的 `mock-u-admin`）。现在写回的是 `store.get().token`，并补了单测。
+
+实测（Vue，两个标签页同源共享 localStorage；mock 重启后重新登录 `admin`）：`POST /auth/expire` 作废 `mock-u-admin` 后，第一页点「刷新权限」→ 落盘 token 变 `mock-u-admin~2`、`refreshToken` 变 `rt-u-admin-3`、锁键已清空，页面提示「权限已更新 · 6 项」；第二页（内存里还是那个作废的 token）再点「刷新权限」→ **没有第二次续期**（`refreshToken` 仍是 `rt-u-admin-3`，真换过会变成 `rt-u-admin-5`），token 直接跟到 `~2`，页面同样提示更新、没被弹回登录页。单测 +7（跨页已换过就不发请求；两页并发只发一次且两页都拿到新凭证、锁用完即释放；锁被占又等不到 → `false` 且不发请求；锁过期可接手；别的页退出后 `sync` 变 `anonymous` 并只通知一次；别的页刷了权限（token 不变）只跟 user；刷权限途中续期不把旧 token 写回），合计 **560** 用例。
+
+边界：这把锁是 localStorage 的 best-effort——读写之间没有原子比较交换，两个标签在**同一毫秒**里写锁理论上仍可能都抢到，兜底是「等不到新 token 就登出」，最坏结果是一页重登；`sync()` 只在续期那一刻触发，别的页退出 / 换 token 不会立刻反映到当前页（下一次请求或点「刷新权限」才同步）；等待上限 4s，跨网慢到这个数就按失败登出；锁只在同源同 profile 内有效，跨设备无效。
 
 鉴权这边还剩一件事没做：服务端按路由下发的菜单与导航（字段级读写在前面几节已经补上）。
 
@@ -1184,18 +1198,18 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1211 | 单一来源，任何应用都能用         |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1323 | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3601 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3087 | props 契约单一来源，渲染各写一份 |
-| 单测（28 个 test 文件，553 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7039 | 只测 packages，两端共用          |
+| 单测（28 个 test 文件，560 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7151 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 901  | 单一来源                         |
 | Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3233 | 导航与主题都已进 AppShell        |
 | React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3272 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6910 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9035 行 + 7039 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 6910 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9147 行 + 7151 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 132 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 128 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -1228,7 +1242,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 - 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n、e2e，以及读权限还没参与「筛选」校验；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序只能上移/下移（不能拖拽或置顶），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
 - **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。还差的：页面追加的派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地；表头协议拿逗号分列，列名里不能有逗号；几十万行仍是同步请求，要异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页只读，改仍在列表弹层。
-- 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期，没有跨标签页的续期锁（两页同时过期会有一页被轮换作废而登出），refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
+- 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期；跨标签页已有锁（见「多标签页续期锁」），但锁是 localStorage 的 best-effort、`sync()` 也只在续期那一刻触发；refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
 - 日期面板的视觉复核还差一次真实浏览器：验收用的内置浏览器把动画时间线冻在 0，TDesign 弹层的进场动画停在第一帧（`opacity: 0`），面板看得见节点但点不动；本轮是 `getAnimations().forEach((a) => a.finish())` 之后才点中日期格，真实浏览器不会有这一步。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
 - demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。
