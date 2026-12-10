@@ -219,6 +219,11 @@
 		forwardTarget.value = fav
 	}
 
+	function onForwardSelect(id: string) {
+		const row = forwardConvs.value.find((c) => c.id === id)
+		doForward(id, row ? row.name : '对方')
+	}
+
 	function doForward(convId: string, convName: string) {
 		const fav = forwardTarget.value
 		if (!fav) return
@@ -385,32 +390,14 @@
 		</view>
 
 		<!-- 转发选会话：底部面板列出最近的几个会话，点了就真的发一条 -->
-		<view v-if="forwardTarget" class="fav-fwd-mask" @tap="forwardTarget = null">
-			<view class="fav-fwd" @tap.stop>
-				<view class="fav-fwd__hd">
-					<text class="fav-fwd__title">转发到</text>
-					<text class="fav-fwd__close" @tap="forwardTarget = null">取消</text>
-				</view>
-				<text class="fav-fwd__desc">{{ forwardTarget.title }}</text>
-				<view class="fav-fwd__list">
-					<view
-						v-for="conv in forwardConvs"
-						:key="conv.id"
-						class="fav-fwd__item"
-						@tap="doForward(conv.id, conv.name)"
-					>
-						<view class="fav-fwd__avatar" :class="{ 'fav-fwd__avatar--group': conv.sub !== '单聊' && conv.sub !== '公众号' }">
-							<text class="fav-fwd__avatar-text">{{ conv.name.slice(0, 1) }}</text>
-						</view>
-						<view class="fav-fwd__main">
-							<text class="fav-fwd__name">{{ conv.name }}</text>
-							<text class="fav-fwd__sub">{{ conv.sub }}</text>
-						</view>
-						<tn-icon name="right" size="12px" color="#C2C6CC" />
-					</view>
-				</view>
-			</view>
-		</view>
+		<qq-forward-sheet
+			:visible="!!forwardTarget"
+			title="转发到"
+			:desc="forwardTarget ? forwardTarget.title : ''"
+			:rows="forwardConvs"
+			@close="forwardTarget = null"
+			@select="onForwardSelect"
+		/>
 
 		<qq-action-menu
 			:visible="!!actionFav"
@@ -823,113 +810,6 @@
 		border-color: rgba(255, 255, 255, 0.14);
 	}
 
-	/* 转发选会话面板 */
-	.fav-fwd-mask {
-		position: fixed;
-		left: 50%;
-		top: 0;
-		bottom: 0;
-		z-index: 12100;
-		display: flex;
-		align-items: flex-end;
-		justify-content: center;
-		width: 100%;
-		max-width: 480px;
-		transform: translateX(-50%);
-		background-color: rgba(0, 0, 0, 0.45);
-	}
-
-	.fav-fwd {
-		width: 100%;
-		padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
-		border-radius: 14px 14px 0 0;
-		background-color: var(--qq-card);
-	}
-
-	.fav-fwd__hd {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.fav-fwd__title {
-		font-size: 14px;
-		font-weight: 600;
-		color: var(--qq-text);
-	}
-
-	.fav-fwd__close {
-		font-size: 12px;
-		color: var(--qq-text-3);
-	}
-
-	.fav-fwd__desc {
-		display: block;
-		margin-top: 4px;
-		font-size: 11px;
-		color: var(--qq-text-3);
-	}
-
-	.fav-fwd__list {
-		margin-top: 10px;
-		border-radius: 10px;
-		overflow: hidden;
-		background-color: var(--qq-card-2);
-	}
-
-	.fav-fwd__item {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		padding: 10px 12px;
-
-		& + & {
-			border-top: 1px solid var(--qq-line);
-		}
-	}
-
-	.fav-fwd__avatar {
-		width: 32px;
-		height: 32px;
-		border-radius: 8px;
-		flex-shrink: 0;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		background-color: rgba(18, 183, 245, 0.14);
-	}
-
-	/* 群聊换个底色，和单聊一眼分得开 */
-	.fav-fwd__avatar--group {
-		background-color: rgba(142, 84, 233, 0.14);
-	}
-
-	.fav-fwd__avatar-text {
-		font-size: 13px;
-		font-weight: 600;
-		color: #12b7f5;
-	}
-
-	.fav-fwd__avatar--group .fav-fwd__avatar-text {
-		color: #8e54e9;
-	}
-
-	.fav-fwd__main {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.fav-fwd__name {
-		font-size: 13px;
-		color: var(--qq-text);
-	}
-
-	.fav-fwd__sub {
-		font-size: 10px;
-		color: var(--qq-text-3);
-	}
 
 	.fav-confirm-mask {
 		position: fixed;
