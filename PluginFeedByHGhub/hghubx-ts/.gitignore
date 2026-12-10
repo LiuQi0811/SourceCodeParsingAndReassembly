@@ -1,0 +1,23 @@
+# 临时/中间目录（每次运行自动重建）
+.staging/
+.verify-tmp/
+node_modules/
+
+# 单源分享口令体积大且可重算，不入库；成品与清单入库
+dist/share/
+bundle/*.share.txt
+
+# 增量缓存
+.cache/
+
+# 可从插件仓库重建的中间产物（CI 只需要 dist/bundle/hghub-bundle）
+plugins/
+sources/
+
+# 根仓库 .gitignore 忽略了 *.json / dist，这里按需放开（与 hghubx-all 一致）
+!*.json
+!dist/
+!dist/**
+!bundle/
+!hghub-bundle/
+!data/

@@ -1,0 +1,70 @@
+name: hghubx-ts
+
+on:
+  push:
+    paths:
+      - "PluginFeedByHGhub/hghubx-ts/**"
+      - ".github/workflows/hghubx-ts.yml"
+  pull_request:
+    paths:
+      - "PluginFeedByHGhub/hghubx-ts/**"
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: PluginFeedByHGhub/hghubx-ts
+
+jobs:
+  static:
+    name: 类型检查 + 产物自检（离线、秒级）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: PluginFeedByHGhub/hghubx-ts/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查（类型剥离不做检查，必须单独跑 tsc）
+        run: npm run typecheck
+
+      - name: 产物完整性自检（结构 / id 唯一 / 双端对齐 / dist 齐全）
+        run: npm run check
+
+  rebuild:
+    name: 全量重建 + 逐字节比对（手动触发）
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # 注意：转换阶段 convert.mjs 会真实联网拉分类，GitHub 海外 runner 访问部分站点受限，
+    # 因此"与本地参考产物逐字节一致"这一步只作提示，不阻断流水线。
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: PluginFeedByHGhub/hghubx-ts/package-lock.json
+
+      - run: npm ci
+
+      - name: 全量重建
+        run: npm run build:all
+
+      - name: 与参考产物比对（可能因网络差异不同，不阻断）
+        continue-on-error: true
+        run: npm run verify
+
+      - name: 重建后的结构自检（必须通过）
+        run: npm run check
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hghubx-bundle
+          path: PluginFeedByHGhub/hghubx-ts/bundle/hghubx-all.json
+          if-no-files-found: error

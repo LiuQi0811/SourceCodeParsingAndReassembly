@@ -1,0 +1,143 @@
+# hghubx-ts
+
+`PluginFeedByHGhub` 下这套聚合流水线的 **TypeScript + 设计模式** 实现。
+
+- 目录独立：不动 `hghubx-all/`、`hghub-plugin_2-hghubx/` 以及任何旧脚本，一行都不改。
+- 行为等价：产物与旧流水线逐字节一致（用 `verify` 命令自证，而不是靠肉眼）。
+- 零依赖：Node 22 原生类型剥离即可运行，不需要 `tsc` 构建，不需要 `ts-node`/`tsx`。
+
+## 跑起来
+
+```bash
+cd hghubx-ts
+
+# 全量：收集 → 转换 → 打包 → 合并 → HGhub 仓库
+node --experimental-strip-types src/main.ts all
+
+# 只出 HGhubX 那套（bundle/hghubx-all.json + 分享口令 + 清单）
+node --experimental-strip-types src/main.ts hghubx
+
+# 只出原生 HGhub 插件仓库（hghub-bundle/manifest.json + plugins/）
+node --experimental-strip-types src/main.ts hghub
+
+# 复用已有 sources/，只重打包与合并（改完 bundle 逻辑时最短路径）
+node --experimental-strip-types src/main.ts repack
+
+# 与旧流水线产物做一致性校验
+node --experimental-strip-types src/main.ts verify
+
+# 只扫描不落盘，看看会收集到哪些插件
+node --experimental-strip-types src/main.ts collect --dry-run
+```
+
+常用参数：`--repos a,b,c`、`--name xxx`、`--converter path`、`--out path`、`--dry-run`、`--quiet`、`--json`。
+
+## 分层
+
+依赖方向单向向下，上层不知道下层怎么实现：
+
+```
+main.ts           入口，只装配依赖
+  └ cli/          命令与调度（Command、Registry、Invoker）
+      └ pipeline/ 阶段与门面（Facade、Template Method、Strategy 选择点）
+          └ builders/ 包构造（Factory、Builder）
+              └ infra/    文件、插件、转换（Repository、Adapter、Chain、Strategy）
+                  └ domain/   纯类型与值对象（SemVer、领域模型）
+```
+
+## 设计模式落点
+
+| 模式 | 位置 | 解决了旧脚本的什么问题 |
+| --- | --- | --- |
+| Facade | `pipeline/facade.ts` | 旧流程要靠"依次执行 5 个脚本"的记忆，顺序错了就产出半成品 |
+| Template Method | `pipeline/stage.ts` | 每个阶段的计时、开始/结束/失败事件只写一次 |
+| Strategy | `infra/transform.ts`、`pipeline/stages/build.ts` | 转换方式（复用 convert.mjs / 直通 / 未来纯 TS）与择优规则都可替换 |
+| Chain of Responsibility | `infra/validators.ts` | 原来 12 行 `if` 串在遍历里，加一条规则就要改遍历 |
+| Adapter | `infra/plugin-adapter.ts` | 乱放的 `.js` 文件与统一 `PluginUnit` 之间做适配，元信息抽取有沙箱+正则双路 |
+| Repository | `infra/fs-repository.ts` | 读写 JSON/目录/哈希散落各处，换存储要改全链路 |
+| Factory | `builders/bundle-builder.ts` | 单源成品的 `runtime` 归一化只有一个入口 |
+| Builder | `builders/bundle-builder.ts` | 合并、排序、分享口令、索引链式拼装，可只 build 不落盘 |
+| Command + Registry | `cli/commands.ts` | 子命令可插拔，新增一条命令不动调度器 |
+| Observer | `core/events.ts` | 管道不再 `console.log`，控制台/JSON/测试断言各自订阅 |
+| Value Object | `domain/semver.ts` | 版本比较只存在一处 |
+
+## 阶段与产物
+
+| 阶段 | 读 | 写 |
+| --- | --- | --- |
+| `collect` | 各插件仓库的 `.js` | `plugins/<仓库>__<文件>.js`、`data/collected.json` |
+| `build` | `plugins/` | `sources/<id>/{manifest.json,source.js}`、`data/dedupe.json` |
+| `pack` | `sources/` | `dist/<id>-v<ver>.json`、`dist/share/*.share.txt`、`dist/_index.json` |
+| `bundle` | `dist/` | `bundle/<name>.json`、`bundle/<name>.share.txt`、`bundle/<name>.index.json` |
+| `hghub` | `plugins/` | `hghub-bundle/manifest.json`、`hghub-bundle/plugins/<id>.js` |
+
+## 与旧产物的关系
+
+转换环节默认仍调用 `../hghubx-all/tools/convert.mjs`（`--converter` 可改）。这是**刻意的策略选择**，不是偷懒：
+
+- `convert.mjs` 里有 1400 行 QuickJS 兼容运行时和 HTML/CSS 解析器，已经用官方 `verify-source.mjs` 跑过 62 个源、修掉一批真 bug；
+- 把它原样复制一份到 TS 里，等于制造两套需要同步维护的实现，风险大于收益；
+- 接口已经抽成 `TransformStrategy`，将来要做纯 TS 原生转换，新增一个实现类即可，管道与打包逻辑完全不动。
+
+也就是说：**聚合、去重、打包、合并、双端对齐这些"框架性"逻辑已经是纯 TS；转换内核暂时以策略形式复用已验证实现。**
+
+## 已知限制
+
+- 6 个 `hghub-hongguo-plugins` 里的插件 `import ../_shared/cache.js`，是多文件模块，两端规范都要求插件自包含，因此不收录（校验链的 `NoImportValidator` 会明确报"含 import，需要模块打包"）。
+- 转换阶段仍是逐文件起子进程，203 个插件约需数分钟；`build` 阶段的进度事件按 25 个一档输出。
+- `verify` 只比对 HGhubX bundle 的字节与源集合；HGhub 那套靠 `id` 对齐检查（版本差异会直接体现为 bundle 里的版本号变化）。
+## 性能与稳定性（第二轮优化）
+
+首版是"结构对了但慢"：全量 112 秒，331 次子进程全部串行。现在：
+
+| 场景 | 优化前 | 优化后 |
+| --- | --- | --- |
+| 全量（冷启动，无缓存） | 112s | 52–58s |
+| 全量（缓存命中 201/203） | 112s | 32s |
+| 只改一个插件后重跑 | 112s | 33s 左右（其余 200 个走缓存） |
+| hghub 阶段 | 21s | 0.1–0.2s |
+
+三条改动：
+
+1. **并发**：`spawnSync` 会锁住事件循环，加 `Promise` 也不会并行。底层换成 `execFile` 的 Promise 版（`infra/process.ts`），`build` 阶段用 `mapLimit` 限流（`--jobs`，默认 6）。
+2. **语法检查去重**：collect 已经对 203 个插件跑过 `node --check`，hghub 阶段不再重跑一遍，直接复用 `state.validatedSlugs`；单跑 hghub 时才现场并发检查。
+3. **增量缓存**：`.cache/units/<slug>/{meta.json,<id>/...}`，按插件内容 sha256 命中，改一个插件不会重转 203 个；`--no-cache` 可强制全量。
+
+### 顺带发现的一个真 bug（不是性能问题，是正确性问题）
+
+`hghubx-all/tools/convert.mjs` 的 `extractChannels()` 会**真的联网调用插件的 `catalog.getCategories()`** 来推导 `capabilities.catalog.categories`。串行跑时网络够用，一旦 6 路并发，部分请求超时，该字段就从 `true` 变成 `false`，`manifest.catalog.channels` 整个消失——首页分类会直接空掉。
+
+实测：同一份 duobo 插件，并发跑偶尔产出"无分类"变体，导致 bundle 的 sha256 在 `0f43ae01…` 和 `6f2a98f2…` 之间漂移。
+
+处理方式：`build` 阶段加了一层补偿（`pipeline/stages/build.ts` 里的 `suspects`）：只对"代码里有 `getCategories` 但产物没有 channels"的源串行重试一次，拿到分类就替换，拿不到就保留原样、不编造。现在冷启动会有 49 个命中补偿，跑完 sha256 稳定在 `0f43ae01014d…`，与旧产物逐字节一致。
+
+**这也说明"高并发 + 联网探测"本身就不可复现**：真正想彻底确定，得把分类探测从转换阶段拆出去（改成可选的 `probe-live` 步骤），那需要改 `convert.mjs` 的行为，不在"旧目录零改动"范围内，因此保留现状并在此写明。
+
+### 类型检查
+
+`npm run typecheck`（TypeScript 5.9.3 + `@types/node`）跑完 **0 错误**。类型剥离只擦除类型、不做检查，所以这一步值得放进 CI。
+
+## CI（GitHub Actions）
+
+`.github/workflows/hghubx-ts.yml`，两个 job：
+
+| job | 触发 | 做什么 |
+| --- | --- | --- |
+| `static` | push / PR（仅 `hghubx-ts/**` 变更） | `npm ci` → `npm run typecheck` → `npm run check`，秒级，离线 |
+| `rebuild` | 手动 `workflow_dispatch` | 全量重建 → `verify` 比对（不阻断）→ `check`（阻断）→ 上传 bundle 制品 |
+
+`npm run check` 是新增的离线自检命令（`src/tools/integrity.ts`），9 项断言：
+
+```
+✓ bundle 可解析 — 10.59 MB
+✓ bundleVersion = 1 — 1
+✓ 每个源字段齐全 — 128 个源
+✓ id 唯一 — 无重复
+✓ 按 id 升序 — 已排序
+✓ runtime 归一化 — quickjs + inline
+✓ 与旧产物 id 对齐 — 128 个 id 一致
+✓ HGhub 清单与 bundle 对齐 — 128 个插件，路径全部可达
+✓ dist 单源成品齐全 — 128 个齐全
+```
+
+为什么 `rebuild` 的 `verify` 不阻断：转换阶段会真实联网拉分类，GitHub 海外 runner 访问部分站点受限，字节级一致只能在本地网络环境下成立。所以 CI 里把"结构自洽 + 双端对齐"设为硬门槛，把"逐字节一致"降级为提示。

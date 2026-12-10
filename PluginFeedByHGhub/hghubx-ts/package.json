@@ -1,0 +1,23 @@
+{
+  "name": "hghubx-ts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HPP(HGhub) ⇄ HGhubX 聚合流水线的 TypeScript + 设计模式实现",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "build:all": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts all",
+    "build:hghubx": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts hghubx",
+    "build:hghub": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts hghub",
+    "repack": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts repack",
+    "verify": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts verify",
+    "typecheck": "tsc --noEmit",
+    "check": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/main.ts check"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.9.3"
+  }
+}

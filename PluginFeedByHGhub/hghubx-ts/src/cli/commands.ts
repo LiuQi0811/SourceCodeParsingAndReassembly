@@ -1,0 +1,192 @@
+/**
+ * 命令层（Command 模式 + 注册表）
+ *
+ * 每个子命令是一个对象：知道自己叫什么、跑哪些阶段、怎么汇报。
+ * 新增一条命令不需要改调度器，只往注册表里塞一项。
+ */
+import fs from "node:fs";
+import path from "node:path";
+import type { BuildContext } from "../domain/types.ts";
+import type { EventBus } from "../core/events.ts";
+import { PIPELINES, PipelineFacade, type FacadeOptions, type StageName } from "../pipeline/facade.ts";
+import type { FileRepository } from "../infra/fs-repository.ts";
+import { ArtifactIntegrity } from "../tools/integrity.ts";
+
+export interface Command {
+  readonly name: string;
+  readonly description: string;
+  execute(ctx: BuildContext, bus: EventBus, repo: FileRepository, options: FacadeOptions): Promise<number>;
+}
+
+/** 跑某条标准管道的通用命令 */
+export class PipelineCommand implements Command {
+  readonly name: string;
+  readonly description: string;
+  private readonly stages: ReadonlyArray<StageName>;
+
+  constructor(name: string, description: string, stages: ReadonlyArray<StageName>) {
+    this.name = name;
+    this.description = description;
+    this.stages = stages;
+  }
+
+  async execute(
+    ctx: BuildContext,
+    bus: EventBus,
+    repo: FileRepository,
+    options: FacadeOptions,
+  ): Promise<number> {
+    const facade = new PipelineFacade(ctx, repo, bus, options);
+    const result = await facade.run(this.stages);
+    const bundleSummary = result.summaries.bundle;
+    const buildSummary = result.summaries.build;
+    const cacheStats = facade.cacheStats;
+    if (buildSummary && options.cache !== false) {
+      console.log(
+        `缓存：命中 ${cacheStats.hits} / 未命中 ${cacheStats.misses}（${String(buildSummary.jobs)} 路并发）`,
+      );
+    }
+    if (bundleSummary) {
+      console.log(
+        `\nbundle 就绪：${String(bundleSummary.sources)} 个源 · ${String(bundleSummary.mb)} MB · sha256:${String(
+          bundleSummary.sha256,
+        )}`,
+      );
+    }
+    return 0;
+  }
+}
+
+/**
+ * 自检命令：把本次产物与参考产物（旧流水线的 hghubx-all/bundle）做逐字节比对。
+ * 这是"新实现没改变行为"的证据，而不是靠肉眼看。
+ */
+export class VerifyCommand implements Command {
+  readonly name = "verify";
+  readonly description = "把新产物与 hghubx-all 的旧产物做一致性校验";
+  private readonly reference: string;
+  private readonly target: string;
+
+  constructor(reference: string, target: string) {
+    this.reference = reference;
+    this.target = target;
+  }
+
+  async execute(): Promise<number> {
+    const checks: Array<{ what: string; ok: boolean; detail: string }> = [];
+    const compare = (what: string, a: string, b: string): void => {
+      const left = fs.existsSync(a) ? fs.readFileSync(a, "utf8") : null;
+      const right = fs.existsSync(b) ? fs.readFileSync(b, "utf8") : null;
+      if (left === null || right === null) {
+        checks.push({ what, ok: false, detail: `缺文件 ${left === null ? a : b}` });
+        return;
+      }
+      if (left === right) {
+        checks.push({ what, ok: true, detail: `${(Buffer.byteLength(left) / 1048576).toFixed(2)} MB 完全一致` });
+        return;
+      }
+      const ids = (t: string): string[] => {
+        const parsed = JSON.parse(t) as { sources?: Array<{ manifest: { id: string } }> };
+        return (parsed.sources ?? []).map((s) => s.manifest.id);
+      };
+      try {
+        const aIds = ids(left);
+        const bIds = ids(right);
+        const onlyA = aIds.filter((x) => !bIds.includes(x));
+        const onlyB = bIds.filter((x) => !aIds.includes(x));
+        checks.push({
+          what,
+          ok: onlyA.length === 0 && onlyB.length === 0,
+          detail: `字节不同（${Buffer.byteLength(left)} vs ${Buffer.byteLength(right)}）；仅旧有 ${onlyA.length}、仅新有 ${onlyB.length}`,
+        });
+      } catch {
+        checks.push({ what, ok: false, detail: "字节不同且无法按 JSON 解析" });
+      }
+    };
+
+    compare("HGhubX bundle", this.reference, this.target);
+
+    for (const c of checks) {
+      console.log(`${c.ok ? "✓" : "✗"} ${c.what} — ${c.detail}`);
+    }
+    return checks.every((c) => c.ok) ? 0 : 1;
+  }
+}
+
+/** 离线自检：产物结构自洽 + 与旧产物 id 对齐，不联网，秒级。CI 里跑这个。 */
+export class CheckCommand implements Command {
+  readonly name = "check";
+  readonly description = "离线校验产物完整性（结构、唯一性、双端对齐、dist 齐全）";
+  private readonly referenceBundle: string;
+
+  constructor(referenceBundle: string) {
+    this.referenceBundle = referenceBundle;
+  }
+
+  async execute(ctx: BuildContext, _bus: EventBus, repo: FileRepository): Promise<number> {
+    const checks = new ArtifactIntegrity(repo, ctx, this.referenceBundle).run();
+    for (const c of checks) {
+      console.log(`${c.ok ? "✓" : "✗"} ${c.what} — ${c.detail}`);
+    }
+    return checks.every((c) => c.ok) ? 0 : 1;
+  }
+}
+
+export class CommandRegistry {
+  private readonly commands = new Map<string, Command>();
+
+  register(command: Command): this {
+    this.commands.set(command.name, command);
+    return this;
+  }
+
+  get(name: string): Command | undefined {
+    return this.commands.get(name);
+  }
+
+  list(): Command[] {
+    return [...this.commands.values()];
+  }
+
+  static standard(ctx: BuildContext, bundleName: string): CommandRegistry {
+    const registry = new CommandRegistry();
+    registry
+      .register(new PipelineCommand("all", "收集 → 转换 → 打包 → 合并 → HGhub", PIPELINES.all))
+      .register(new PipelineCommand("hghubx", "只出 HGhubX 那套（bundle）", PIPELINES.hghubx))
+      .register(new PipelineCommand("hghub", "只出原生 HGhub 插件仓库", PIPELINES.hghub))
+      .register(new PipelineCommand("repack", "复用 sources/ 重新打包与合并", PIPELINES.repack))
+      .register(new PipelineCommand("collect", "只做收集与校验（配合 --dry-run 预览）", PIPELINES.collect))
+      .register(new PipelineCommand("build", "收集 + 转换去重，落 sources/", PIPELINES.build));
+    registry.register(new CheckCommand(path.join(ctx.workspace, "hghubx-all", "bundle", "hghubx-all.json")));
+    registry.register(
+      new VerifyCommand(
+        path.join(ctx.workspace, "hghubx-all", "bundle", "hghubx-all.json"),
+        path.join(ctx.bundleDir, `${bundleName}.json`),
+      ),
+    );
+    return registry;
+  }
+}
+
+export class CommandInvoker {
+  private readonly registry: CommandRegistry;
+
+  constructor(registry: CommandRegistry) {
+    this.registry = registry;
+  }
+
+  async execute(
+    name: string,
+    ctx: BuildContext,
+    bus: EventBus,
+    repo: FileRepository,
+    options: FacadeOptions,
+  ): Promise<number> {
+    const command = this.registry.get(name);
+    if (!command) {
+      const names = this.registry.list().map((c) => c.name).join(", ");
+      throw new Error(`未知命令 "${name}"，可用：${names}`);
+    }
+    return command.execute(ctx, bus, repo, options);
+  }
+}

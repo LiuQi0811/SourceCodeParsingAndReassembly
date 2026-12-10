@@ -1,0 +1,6 @@
+# 本机 core.autocrlf=true，若不固定，克隆后 JSON 换行会被改写，bundle 的 sha256 就对不上了。
+# 规则：源码统一 LF；JSON 一律按二进制处理，逐字节保真。
+* text=auto eol=lf
+
+*.json -text
+*.txt  -text
