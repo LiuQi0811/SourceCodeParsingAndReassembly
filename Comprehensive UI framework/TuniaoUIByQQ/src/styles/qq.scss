@@ -455,3 +455,15 @@ html.qq-dark .qq-ro-bar::before {
 	height: 0;
 	background: transparent;
 }
+
+/* 「已催 N 人 ›」小芯片：待办、签到、公告、相册四处的催办台账入口共用 */
+.qq-trail-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px 8px;
+	border-radius: 10px;
+	background: rgba(18, 183, 245, 0.1);
+	color: #12b7f5;
+	font-size: 12px;
+	line-height: 16px;
+}
