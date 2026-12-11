@@ -15,6 +15,8 @@
 	remindOneMember,
 	markReminded,
 	remindSummary,
+	nudgeCooldownLeft,
+	byTrailTime,
 	qqStore,
 	setGroupAlbumDue,
 	shareGroupAlbum,
@@ -239,7 +241,7 @@
 	const peopleOpen = ref(false)
 	const peopleTab = ref<'uploaded' | 'pending'>('uploaded')
 	/** 「已催 N 人」点开的那张台账：谁被催过、几点催的，和投票页共用 qq-nudge-sheet */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(
 		null
 	)
 	const roster = computed(() => groupRosterOf(convId.value))
@@ -542,8 +544,9 @@
 				// 大群名册里是补位成员，名字得从 roster 里取，不能只查好友表
 				name: id === 'me' ? '我' : roster.value.find((user) => user.id === id)?.name || '群成员',
 				at,
+				cooling: nudgeCooldownLeft(convId.value, 'album', album.id, id),
 			}))
-			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+			.sort(byTrailTime)
 		if (!entries.length) return
 		nudgeSheet.value = { sub: `群相册 · ${album.name}`, entries }
 	}

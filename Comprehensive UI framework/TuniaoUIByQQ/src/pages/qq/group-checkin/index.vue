@@ -15,6 +15,7 @@
 		remindOneMember,
 		markReminded,
 		nudgeTrailEntries,
+		nudgeCooldownLeft,
 		remindSummary,
 		shareGroupCheckin,
 		assignGroupCheckin,
@@ -397,7 +398,7 @@
 	const remindMeta = computed(() => remindSummary(state.value.remindMap, state.value.remindTimes))
 
 	/** 「已催 N 人」点开的台账：与待办、投票、相册共用 qq-nudge-sheet */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(
 		null
 	)
 	const trailCount = computed(() => Object.keys(state.value.remindMap || {}).length)
@@ -405,7 +406,10 @@
 	function openTrail() {
 		const s = state.value
 		if (!s) return
-		const entries = nudgeTrailEntries(s.remindMap, roster.value)
+		const entries = nudgeTrailEntries(s.remindMap, roster.value).map((entry) => ({
+			...entry,
+			cooling: nudgeCooldownLeft(convId.value, 'checkin', undefined, entry.id),
+		}))
 		if (!entries.length) return
 		nudgeSheet.value = { sub: '群签到 · 今日打卡', entries }
 	}

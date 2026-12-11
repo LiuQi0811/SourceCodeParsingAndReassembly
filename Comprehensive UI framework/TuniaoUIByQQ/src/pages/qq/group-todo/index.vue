@@ -21,6 +21,8 @@
 		todoAllDone,
 		todoWaitsOnlyMe,
 		findUserOrNull,
+		nudgeTrailEntries,
+		nudgeCooldownLeft,
 } from '@/qq/store'
 	import { goChatByConversation } from '@/qq/router'
 	import { dueToday, dueTomorrow, isOverdue } from '@/qq/group-due'
@@ -235,6 +237,22 @@
 	const detail = ref<QQGroupTodo | null>(null)
 	const detailTab = ref<'done' | 'pending'>('done')
 	const roster = computed(() => groupRosterOf(convId.value))
+	/** 待办详情里「已催 N 人」点开的台账，与投票页、相册共用 qq-nudge-sheet */
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(
+		null
+	)
+	const detailTrailCount = computed(() => Object.keys(detail.value?.remindMap || {}).length)
+
+	function openDetailTrail() {
+		const todo = detail.value
+		if (!todo) return
+		const entries = nudgeTrailEntries(todo.remindMap, roster.value).map((entry) => ({
+			...entry,
+			cooling: nudgeCooldownLeft(convId.value, 'todo', todo.id, entry.id),
+		}))
+		if (!entries.length) return
+		nudgeSheet.value = { sub: `群待办 · ${todo.title}`, entries }
+	}
 
 	/** 指派面板：候选人是「我」+ 当前名册 */
 	const assignOpen = ref(false)
@@ -835,9 +853,19 @@
 						</view>
 						<text class="todo-detail__pct">{{ progressOf(detail) }}%</text>
 					</view>
+					<view v-if="detailTrailCount" class="qq-trail-chip" @tap.stop="openDetailTrail">
+						<text>已催 {{ detailTrailCount }} 人 ›</text>
+					</view>
 				</template>
 			</template>
 		</qq-roster-sheet>
+
+		<qq-nudge-sheet
+			v-if="nudgeSheet"
+			:sub="nudgeSheet.sub"
+			:entries="nudgeSheet.entries"
+			@close="nudgeSheet = null"
+		/>
 
 		<qq-roster-sheet
 			:visible="assignOpen"

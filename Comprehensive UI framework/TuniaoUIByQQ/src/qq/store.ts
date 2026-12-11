@@ -638,7 +638,29 @@ export function nudgeTrailEntries(
 			name: id === 'me' ? '我' : roster.find((user) => user.id === id)?.name || '群成员',
 			at,
 		}))
-		.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+		.sort(byTrailTime)
+}
+
+/**
+ * 台账里的时刻换算成「相对今天 0 点」的分钟数：`今天 08:50`、`昨天 18:40`、`前天`都认得，
+ * 纯 `HH:mm` 当作今天。不能直接比字符串——`"今天 08:52"` 的首字符码点比 `"12:01"` 大，
+ * 种子记录和新催的记录混在一起时，最新的那行会被排到最底下。
+ */
+function trailMinutes(at: string): number | null {
+	const day = at.startsWith('前天') ? -2 : at.startsWith('昨天') ? -1 : 0
+	const match = /(\d{1,2}):(\d{2})/.exec(at)
+	if (!match) return null
+	return day * 1440 + Number(match[1]) * 60 + Number(match[2])
+}
+
+/** 台账排序：按真实时刻新到旧；认不出时刻的排最后，别插在中间 */
+export function byTrailTime(a: { at: string }, b: { at: string }) {
+	const x = trailMinutes(a.at)
+	const y = trailMinutes(b.at)
+	if (x === null && y === null) return 0
+	if (x === null) return 1
+	if (y === null) return -1
+	return y - x
 }
 
 /** 台账行内用：这个人此刻还在不在 10 分钟冷却里，还剩几分钟；0 表示可以再催 */

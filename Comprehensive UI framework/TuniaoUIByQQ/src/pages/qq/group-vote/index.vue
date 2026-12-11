@@ -16,6 +16,8 @@
 		remindOneMember,
 		markReminded,
 		remindSummary,
+		nudgeCooldownLeft,
+	byTrailTime,
 		shareGroupVote,
 		voteGroupPoll,
 		voteWaitsOnlyMe,
@@ -454,13 +456,18 @@
 	}
 
 	/** 点痕迹铺开这张投票的催办台账，只读，不给「再催一轮」 */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(null)
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(null)
 
 	function openVoteTrail(vote: QQGroupVote) {
 		const map = vote.remindMap || {}
 		const entries = Object.entries(map)
-			.map(([id, at]) => ({ id, name: id === 'me' ? '我' : findUserOrNull(id)?.name || '群成员', at }))
-			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+			.map(([id, at]) => ({
+				id,
+				name: id === 'me' ? '我' : findUserOrNull(id)?.name || '群成员',
+				at,
+				cooling: nudgeCooldownLeft(convId.value, 'vote', vote.id, id),
+			}))
+			.sort(byTrailTime)
 		if (!entries.length) return
 		nudgeSheet.value = { sub: `群投票 · ${vote.title}`, entries }
 	}
