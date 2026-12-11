@@ -122,6 +122,8 @@ export const groupVotes: QQGroupVote[] = [
 		createdAt: '今天 10:20',
 		deadline: '明天 18:00',
 		closed: false,
+		// 发起人自己跟进这一场：群信息卡「群投票」那一行才有内容
+		assigneeId: 'u_linjiahe',
 	},
 	{
 		id: 'gv2',
@@ -170,6 +172,8 @@ export const groupVotes: QQGroupVote[] = [
 			[virtualIds('c3', 128)[97]]: 1,
 			[virtualIds('c3', 128)[98]]: 1,
 		},
+		// 我发起的这场交给陈屿盯：和 gv1 一起构成「两场投票、两个负责人」
+		assigneeId: 'u_chenyu',
 	},
 	{
 		id: 'gv3',
