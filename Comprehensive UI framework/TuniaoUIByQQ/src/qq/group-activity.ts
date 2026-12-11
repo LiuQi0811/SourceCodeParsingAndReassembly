@@ -70,6 +70,36 @@ export const groupTodos: QQGroupTodo[] = [
 		memberBase: 9,
 		createdAt: '今天 10:05',
 	},
+	{
+		// 已经催过两轮的：u_yansiyuan 累计 2 次、u_lizhixia 1 次，行尾据此显示「已催 2 次」/「已提醒 09:42」
+		id: 'gt5',
+		convId: 'c5',
+		title: '把设计规范-v2.sketch 拆成独立组件库',
+		creatorId: 'u_xujiashu',
+		due: '周四 18:00',
+		done: false,
+		joined: false,
+		doneCount: 2,
+		doneIds: ['u_xujiashu', 'u_suwan'],
+		memberBase: 9,
+		assigneeId: 'u_yansiyuan',
+		createdAt: '今天 09:20',
+		remindMap: { u_yansiyuan: '今天 08:40', u_lizhixia: '今天 08:42' },
+		remindTimes: { u_yansiyuan: 2, u_lizhixia: 1 },
+	},
+	{
+		id: 'gt6',
+		convId: 'c5',
+		title: '导出 11 月组件变更清单给设计',
+		creatorId: 'u_chenyu',
+		due: '今天 12:00',
+		done: true,
+		joined: true,
+		doneCount: 7,
+		doneIds: ['u_chenyu', 'u_xujiashu', 'u_suwan', 'u_zhengyinuo', 'u_gunanzhou', 'u_fangyuan', 'me'],
+		memberBase: 9,
+		createdAt: '昨天 16:20',
+	},
 ]
 
 export const groupVotes: QQGroupVote[] = [
