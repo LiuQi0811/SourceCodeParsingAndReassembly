@@ -45,14 +45,16 @@ export const initialGroupFiles: Record<string, QQGroupFile[]> = {
 		{
 			id: 'gf-c3-4',
 			name: '设计规范-v2.sketch',
-			size: '42.8 MB',
-			bytes: 42.8 * 1024 ** 2,
+			// 真包：sketch 本质是 zip，里面是 document/meta/pages 骨架 + 6 张 800×800 参考图
+			size: '531 KB',
+			bytes: 543616,
 			time: '周二 16:40',
 			owner: '苏晚',
 			ownerId: 'u_suwan',
 			icon: 'image',
 			color: '#8E54E9',
 			kind: 'SKETCH',
+			url: '/static/qq/files/design-spec-v2.sketch',
 		},
 		{
 			id: 'gf-c3-5',

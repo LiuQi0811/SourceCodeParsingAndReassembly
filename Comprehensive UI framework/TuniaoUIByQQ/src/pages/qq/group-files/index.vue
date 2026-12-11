@@ -542,7 +542,10 @@
 			@close="memberCard = null"
 		/>
 
-		<text class="files-footer">「可预览」能直接打开，「可下载」需下载后打开 · 橙标「本次上传」刷新后失效 · 无标为演示数据</text>
+		<view class="files-foot">
+			<text class="files-footer">「可预览」直接打开，「可下载」下载后打开</text>
+			<text class="files-footer">本次上传刷新后失效 · 无标＝演示数据</text>
+		</view>
 	</view>
 </template>
 
@@ -749,11 +752,20 @@
 	}
 
 
+	/* 页脚分两行写死断点，免得窄屏把「演示数据」折成孤零零两个字 */
+	.files-foot {
+		margin-top: 18px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+	}
+
 	.files-footer {
 		display: block;
-		margin-top: 18px;
 		text-align: center;
 		font-size: 10.5px;
+		line-height: 15px;
 		color: var(--qq-text-4);
 	}
 
