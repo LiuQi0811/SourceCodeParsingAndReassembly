@@ -297,6 +297,8 @@ export function initialCheckin(convId: string): QQGroupCheckin {
 				{ userId: 'u_xujiashu', time: '08:40', streak: 5 },
 				{ userId: 'u_chenyu', time: '09:12', streak: 4 },
 				{ userId: 'u_suwan', time: '09:30', streak: 3 },
+				// 统计卡写「今日已签 4」，榜单就得真站四个人，不然下面只列得下三个名字
+				{ userId: 'u_gunanzhou', time: '09:48', streak: 2 },
 			],
 		}
 	}
