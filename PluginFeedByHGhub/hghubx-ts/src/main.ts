@@ -36,6 +36,7 @@ function usage(): void {
   --verifier path   指定官方 verify-source.mjs（默认 $HGHUBX_REPO 或 /tmp/HGhubX）
   --timeout N       live 命令的单源超时毫秒数（默认 150000）
   --retries N       live 命令失败重试次数（默认 0，建议 1 用于剔除偶发）
+  --only a,b,c      live 命令只验这几个源
   --out path        输出根目录（默认本目录）
   --dry-run         只扫描不落盘
   --quiet           安静模式
@@ -72,6 +73,7 @@ try {
     verifier: flags.verifier ?? undefined,
     timeoutMs: flags.timeoutMs,
     retries: flags.retries,
+    only: flags.only ?? undefined,
   });
 } catch (error) {
   console.error(`\n✗ ${error instanceof Error ? error.message : String(error)}`);

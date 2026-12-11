@@ -160,6 +160,7 @@ export class LiveVerifyCommand implements Command {
       jobs: options.jobs ?? 6,
       timeoutMs: options.timeoutMs ?? 150_000,
       retries: options.retries ?? 0,
+      only: options.only ?? undefined,
     }).run();
 
     console.log(

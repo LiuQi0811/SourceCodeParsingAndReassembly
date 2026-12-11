@@ -39,6 +39,8 @@ export interface FacadeOptions {
   readonly timeoutMs?: number;
   /** live 命令的失败重试次数 */
   readonly retries?: number;
+  /** live 命令只验这几个源 */
+  readonly only?: ReadonlyArray<string>;
 }
 
 export class PipelineFacade {

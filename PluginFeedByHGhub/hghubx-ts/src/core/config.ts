@@ -46,9 +46,11 @@ export interface CliFlags {
   readonly timeoutMs: number;
   /** live 命令失败重试次数 */
   readonly retries: number;
+  /** live 命令只验这几个源 */
+  readonly only: string[] | null;
 }
 
-const VALUE_FLAGS = new Set(["--repos", "--name", "--converter", "--out", "--jobs", "--verifier", "--timeout", "--retries"]);
+const VALUE_FLAGS = new Set(["--repos", "--name", "--converter", "--out", "--jobs", "--verifier", "--timeout", "--retries", "--only"]);
 const BOOLEAN_FLAGS = new Set(["--json", "--quiet", "--dry-run", "--no-cache", "--strict"]);
 
 export function parseArgs(argv: string[]): CliFlags {
@@ -59,6 +61,7 @@ export function parseArgs(argv: string[]): CliFlags {
     return i >= 0 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : null;
   };
   const reposArg = read("--repos");
+  const onlyArg = read("--only");
   const jobsArg = Number.parseInt(read("--jobs") ?? "6", 10);
   const timeoutArg = Number.parseInt(read("--timeout") ?? "150000", 10);
   const retriesArg = Number.parseInt(read("--retries") ?? "0", 10);
@@ -77,6 +80,7 @@ export function parseArgs(argv: string[]): CliFlags {
     verifier: read("--verifier"),
     timeoutMs: Number.isFinite(timeoutArg) && timeoutArg > 0 ? timeoutArg : 150_000,
     retries: Number.isFinite(retriesArg) && retriesArg > 0 ? retriesArg : 0,
+    only: onlyArg ? onlyArg.split(",").map((s2) => s2.trim()).filter(Boolean) : null,
   };
 }
 
