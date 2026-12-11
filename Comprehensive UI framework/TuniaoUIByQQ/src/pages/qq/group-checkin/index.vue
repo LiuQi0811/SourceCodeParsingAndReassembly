@@ -14,6 +14,7 @@
 		remindCheckinMembers,
 		remindOneMember,
 		markReminded,
+		nudgeTrailEntries,
 		remindSummary,
 		shareGroupCheckin,
 		assignGroupCheckin,
@@ -395,6 +396,20 @@
 
 	const remindMeta = computed(() => remindSummary(state.value.remindMap, state.value.remindTimes))
 
+	/** 「已催 N 人」点开的台账：与待办、投票、相册共用 qq-nudge-sheet */
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(
+		null
+	)
+	const trailCount = computed(() => Object.keys(state.value.remindMap || {}).length)
+
+	function openTrail() {
+		const s = state.value
+		if (!s) return
+		const entries = nudgeTrailEntries(s.remindMap, roster.value)
+		if (!entries.length) return
+		nudgeSheet.value = { sub: '群签到 · 今日打卡', entries }
+	}
+
 	/** 页脚没可做的事（全群签完 / 就差我签 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
 	const footerIdle = computed(() => {
 		if (allDone.value) return true
@@ -577,8 +592,20 @@
 						<text class="checkin-part__nudge-text">催他</text>
 					</view>
 				</view>
+				<view v-if="trailCount" class="checkin-part__trail">
+					<view class="qq-trail-chip" @tap.stop="openTrail">
+						<text>已催 {{ trailCount }} 人 ›</text>
+					</view>
+				</view>
 			</template>
 		</qq-roster-sheet>
+
+		<qq-nudge-sheet
+			v-if="nudgeSheet"
+			:sub="nudgeSheet.sub"
+			:entries="nudgeSheet.entries"
+			@close="nudgeSheet = null"
+		/>
 
 		<qq-roster-sheet
 			:visible="assignOpen"
@@ -927,6 +954,13 @@
 		align-items: center;
 		gap: 8px;
 		margin-bottom: 2px;
+	}
+
+	/* 胶囊要按内容宽度收：uni-view 默认拉满整行，直接放 chip 会变成一条通栏 */
+	.checkin-part__trail {
+		display: flex;
+		justify-content: flex-start;
+		margin: 6px 0 2px;
 	}
 
 	.checkin-part__nudged {

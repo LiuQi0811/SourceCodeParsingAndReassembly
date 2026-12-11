@@ -303,6 +303,9 @@ export function initialCheckin(convId: string): QQGroupCheckin {
 				// 统计卡写「今日已签 4」，榜单就得真站四个人，不然下面只列得下三个名字
 				{ userId: 'u_gunanzhou', time: '09:48', streak: 2 },
 			],
+			// 上午催过两个还没签的人：卡片一打开就有「已催 2 人」可点，不用先手动催一次才看得见台账
+			remindMap: { u_linjiahe: '今天 08:56', u_lizhixia: '今天 08:58' },
+			remindTimes: { u_linjiahe: 1, u_lizhixia: 1 },
 		}
 	}
 	return {

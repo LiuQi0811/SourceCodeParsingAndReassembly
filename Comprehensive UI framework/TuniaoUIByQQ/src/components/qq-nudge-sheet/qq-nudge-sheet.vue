@@ -53,7 +53,9 @@
 	.nudge-mask {
 		position: fixed;
 		inset: 0;
-		z-index: 60;
+		/* 名单面板（qq-roster-sheet）的 z-index 是 12110，台账得压在上面：
+           签到 / 待办 / 公告三处都是从名单里点「已催 N 人」进来的，层级低了会被名单整个盖住 */
+		z-index: 12120;
 		display: flex;
 		align-items: flex-end;
 		justify-content: center;
