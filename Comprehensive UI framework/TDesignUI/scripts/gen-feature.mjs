@@ -158,6 +158,8 @@ function relationImportLines(relations, fields = []) {
   for (const field of cascadeRelations(fields)) {
     const parent = cascadeParent(field, fields);
     if (parent?.related) lines.add(`  ${parent.related.getFn},`);
+    // 候选查询形状放在领域层（可单测），页面只调它
+    lines.add(`  ${field.key}CascadeQuery,`);
   }
   return [...lines].join('\n');
 }
@@ -236,21 +238,117 @@ function cascadeParent(field, fields) {
   return fields.find((item) => item.key === field.dependsOn.field);
 }
 
-/** 一条 load：主字段为空回全量，否则先取主记录再按它的枚举值筛目标表 */
+/**
+ * 级联一条查询：父记录给了就把它的枚举值叠上去，没给就只带 match 的固定条件。
+ * 形状写成领域函数而不是页面里拼对象——「候选长什么样」是业务，能单测。
+ */
+function cascadeQuerySource(field, fields) {
+  const parent = cascadeParent(field, fields);
+  const related = parent.related;
+  const rule = field.dependsOn;
+  const target = (key) => (related.targetFields ?? []).find((item) => item.key === key);
+  const filterMeta = target(rule.filter);
+  const matches = Object.entries(rule.match ?? {});
+  const literal = ([key, value]) => {
+    if (Array.isArray(value)) return `[${value.map((item) => q(item)).join(', ')}]`;
+    return target(key)?.multiple ? `[${q(value)}]` : q(value);
+  };
+  const init =
+    matches.length === 0
+      ? `  const filter: ${related.entity}Filter = { ...${related.defaultFilter} };`
+      : `  const filter: ${related.entity}Filter = {
+    ...${related.defaultFilter},
+${matches.map((entry) => `    ${entry[0]}: ${literal(entry)},`).join('\n')}
+  };`;
+  const assign = filterMeta?.multiple
+    ? `    filter.${rule.filter} = [parent.${rule.filter}];`
+    : `    filter.${rule.filter} = parent.${rule.filter};`;
+  const matchLabels = matches
+    .map(([key, value]) => {
+      const meta = target(key);
+      const values = Array.isArray(value) ? value : [value];
+      const labels = values.map((item) => meta?.optionLabels?.[meta.options.indexOf(item)] ?? item);
+      return `${meta?.label ?? key}「${labels.join('、')}」`;
+    })
+    .join('');
+  const why = matches.length
+    ? `跟主${parent.label}的${filterMeta?.label ?? rule.filter}一致，并且只列${matchLabels}`
+    : `跟主${parent.label}的${filterMeta?.label ?? rule.filter}一致，主${parent.label}没选就不限`;
+  return `/** ${field.label}的候选查询：${why} */
+export function ${field.key}CascadeQuery(
+  parent: Pick<${related.entity}Item, ${q(rule.filter)}> | null,
+): ${related.entity}Query {
+${init}
+  if (parent) {
+${assign}
+  }
+  return { ...filter, page: 1, pageSize: 100 };
+}`;
+}
+
+/** 级联的单测：查询形状钉在领域层，父记录给没给都验一遍 */
+function cascadeTestBlock(n, field, fields) {
+  const parent = cascadeParent(field, fields);
+  const rule = field.dependsOn;
+  const target = (key) => (parent.related.targetFields ?? []).find((item) => item.key === key);
+  const filterMeta = target(rule.filter);
+  const filterValue = filterMeta.options[1] ?? filterMeta.options[0];
+  const filterLiteral = filterMeta.multiple ? `[${q(filterValue)}]` : q(filterValue);
+  const matchEntries = Object.entries(rule.match ?? {});
+  const matchLines = matchEntries
+    .map(([key, value]) => {
+      const meta = target(key);
+      const literal = Array.isArray(value)
+        ? `[${value.map((item) => q(item)).join(', ')}]`
+        : meta?.multiple
+          ? `[${q(value)}]`
+          : q(value);
+      return `      ${key}: ${literal},`;
+    })
+    .join('\n');
+  return `
+describe('${n.title}领域：级联候选查询', () => {
+  it('主${parent.label}没选：不限${filterMeta.label}，固定条件照样带上', () => {
+    expect(${field.key}CascadeQuery(null)).toEqual({
+      ...DEFAULT_${parent.related.entity.toUpperCase()}_FILTER,
+${matchLines}${matchLines ? '\n' : ''}      page: 1,
+      pageSize: 100,
+    });
+  });
+
+  it('主${parent.label}选了：把它的${filterMeta.label}叠上去', () => {
+    expect(${field.key}CascadeQuery({ ${rule.filter}: ${filterLiteral} })).toMatchObject({
+      ${rule.filter}: ${filterLiteral},
+${matchLines}${matchLines ? '\n' : ''}      page: 1,
+      pageSize: 100,
+    });
+  });
+});
+`;
+}
+
+/** 级联要 import 目标领域的默认筛选：一张目标表一行 */
+function cascadeDomainImports(fields) {
+  const targets = new Map();
+  for (const field of cascadeRelations(fields)) {
+    const parent = cascadeParent(field, fields);
+    if (parent?.related) targets.set(parent.related.key, parent.related);
+  }
+  return [...targets.values()].map((related) => {
+    const upper = related.entity.toUpperCase();
+    return `import { DEFAULT_${upper}_FILTER, type ${related.entity}Filter, type ${related.entity}Item, type ${related.entity}Query } from './${related.key}.gen';`;
+  });
+}
+
+/** 一条 load：主字段为空时只带固定条件，否则先取主记录再按它的枚举值收窄 */
 function cascadeRun(field, fields, indent) {
   const parent = cascadeParent(field, fields);
   const name = field.related.nameField;
-  const filter = field.dependsOn.filter;
   return `${indent}dependsOn: ${q(field.dependsOn.field)},
 ${indent}load: async (parentId: string) => {
-${indent}  const base = { ...${field.related.defaultFilter}, page: 1, pageSize: 100 };
-${indent}  if (parentId === '') {
-${indent}    const page = await ${field.related.apiFn}(base);
-${indent}    return page.rows.map((row) => ({ value: row.id, label: row.${name} }));
-${indent}  }
-${indent}  const parent = await ${parent.related.getFn}(parentId);
-${indent}  if (!parent) return [];
-${indent}  const page = await ${field.related.apiFn}({ ...base, ${filter}: parent.${filter} });
+${indent}  const parent = parentId === '' ? null : await ${parent.related.getFn}(parentId);
+${indent}  if (parentId !== '' && !parent) return [];
+${indent}  const page = await ${field.related.apiFn}(${field.key}CascadeQuery(parent));
 ${indent}  // 主客户自己不算「抄送对象」
 ${indent}  return page.rows
 ${indent}    .filter((row) => row.id !== parentId)
@@ -272,7 +370,7 @@ ${cascadeRun(field, fields, '      ')}
     )
     .join('\n');
   return `
-// 级联候选：主字段变了才重新取，按主记录的 ${list[0].dependsOn.filter} 收窄
+// 级联候选：主字段变了才重新取；收窄条件由 <字段>CascadeQuery 在领域层拼好
 const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
   const cascades: Record<string, FormSelectCascade> = {};
 ${body}
@@ -295,7 +393,7 @@ ${cascadeRun(field, fields, '      ')}
     )
     .join('\n');
   return `
-  // 级联候选：主字段变了才重新取，按主记录的 ${list[0].dependsOn.filter} 收窄
+  // 级联候选：主字段变了才重新取；收窄条件由 <字段>CascadeQuery 在领域层拼好
   const relationCascades: Record<string, FormSelectCascade> = {};
 ${body}
 `;
@@ -330,7 +428,10 @@ ${body}
         key: item.key,
         type: item.type,
         label: item.label,
+        // 级联的固定条件要跟着筛选类型走：多选筛选在查询里是数组
+        multiple: Boolean(item.filterMultiple),
         options: (item.options ?? []).map((option) => option.value ?? option),
+        optionLabels: (item.options ?? []).map((option) => option.label ?? option),
       })),
     };
   }
@@ -405,6 +506,38 @@ function normalize(spec) {
           throw new Error(
             `关联字段 ${field.key} 的 dependsOn.filter 只支持枚举字段：${rule.filter}`,
           );
+        // match：目标表上再钉死几个枚举取值（例如「只列合作中的客户」），与 filter 一起收窄
+        if (rule.match !== undefined) {
+          if (typeof rule.match !== 'object' || rule.match === null || Array.isArray(rule.match))
+            throw new Error(`关联字段 ${field.key} 的 dependsOn.match 必须是 { 字段: 取值 }`);
+          const targetFields = parent.related?.targetFields ?? [];
+          for (const [key, value] of Object.entries(rule.match)) {
+            const meta = targetFields.find((item) => item.key === key);
+            if (!meta)
+              throw new Error(
+                `关联字段 ${field.key} 的 dependsOn.match 在 ${parent.related?.key} 里不存在：${key}`,
+              );
+            if (meta.type !== 'enum')
+              throw new Error(`关联字段 ${field.key} 的 dependsOn.match 只支持枚举字段：${key}`);
+            if (key === rule.filter)
+              throw new Error(
+                `关联字段 ${field.key} 的 dependsOn.match 不能和 dependsOn.filter 同一个字段：${key}`,
+              );
+            const values = Array.isArray(value) ? value : [value];
+            if (values.length === 0)
+              throw new Error(`关联字段 ${field.key} 的 dependsOn.match.${key} 不能是空数组`);
+            if (Array.isArray(value) && !meta.multiple)
+              throw new Error(
+                `关联字段 ${field.key} 的 dependsOn.match.${key} 不是多选筛选字段，只能给一个取值`,
+              );
+            for (const item of values) {
+              if (!meta.options.includes(item))
+                throw new Error(
+                  `关联字段 ${field.key} 的 dependsOn.match.${key} 不是合法取值：${item}`,
+                );
+            }
+          }
+        }
       }
       // search 只对关联字段有意义：写了就补成对象，后面按字段取 placeholder / emptyHint / pageSize
       if (field.search !== undefined) {
@@ -923,6 +1056,8 @@ function domainSource(n) {
   lines.push(
     `import { HttpError, formatDate, paginate, readFieldErrors, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
   );
+  // 级联的候选查询要目标领域的默认筛选与类型：spec 里写了一句 dependsOn，领域层就多一行 import
+  for (const line of cascadeDomainImports(fields)) lines.push(line);
   lines.push('');
   lines.push(`export const ${n.entity.toUpperCase()}_ALL = '全部' as const;`);
 
@@ -1028,6 +1163,12 @@ function domainSource(n) {
     lines.push(`  ${field.key}To: '',`);
   }
   lines.push('};');
+
+  // 级联候选查询：spec 里 dependsOn（+ match）一句话，落成一个可单测的纯函数
+  for (const field of cascadeRelations(fields)) {
+    lines.push('');
+    lines.push(cascadeQuerySource(field, fields));
+  }
 
   lines.push('');
   lines.push(`/** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */`);
@@ -3054,6 +3195,19 @@ ${rangeFields
   }
   draftOk.push('  }');
 
+  // 级联：候选查询的用例 + 目标领域默认筛选的 import（没有级联就都不生成）
+  const cascades = cascadeRelations(fields);
+  const cascadeTestImports = cascades.map((field) => `  ${field.key}CascadeQuery,\n`).join('');
+  const cascadeTestImportLine = [
+    ...new Set(
+      cascades.map(
+        (field) =>
+          `import { DEFAULT_${cascadeParent(field, fields).related.entity.toUpperCase()}_FILTER } from './${cascadeParent(field, fields).related.key}.gen';`,
+      ),
+    ),
+  ];
+  const cascadeTests = cascades.map((field) => cascadeTestBlock(n, field, fields)).join('');
+
   return `import { describe, expect, it, vi } from 'vitest';
 import { HttpError, configureApi } from '@tdesignui/shared';
 import { fetch${entity}s, get${entity} } from './${n.fileBase}-api.gen';
@@ -3067,7 +3221,7 @@ import {
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
   create${entity}ListStore,
   createEmpty${entity}Draft,
-  describe${entity}Filter,
+${cascadeTestImports}  describe${entity}Filter,
   is${entity}DraftValid,
   match${entity},
   move${entity}View,
@@ -3090,6 +3244,7 @@ import {
   type ${entity}ExportQuery,
   type ${entity}CsvColumn,
 ${readGated.length > 0 ? `  invisible${entity}Fields,\n` : ''}} from './${n.fileBase}.gen';
+${cascadeTestImportLine.map((line) => `${line}\n`).join('')}
 
 const first = ${n.entity.toUpperCase()}_CATALOG[0];
 const later = ${n.entity.toUpperCase()}_CATALOG[1] ?? first;
@@ -4152,7 +4307,7 @@ describe('${n.title}领域：URL 状态', () => {
     ).toBe('搜索“${n.entityLabel}” · ${viewPlainLabel}');
   });
 ${viewMultiBlock}${rangeTestBlock}});
-`;
+${cascadeTests}`;
 }
 
 /* ---------------------------------- 页面 ---------------------------------- */

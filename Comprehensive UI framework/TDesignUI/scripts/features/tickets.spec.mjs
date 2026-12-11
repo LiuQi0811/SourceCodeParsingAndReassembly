@@ -89,8 +89,9 @@ export default {
       to: 'customers',
       // 一个工单可能牵涉好几家客户：multiple 一句，值就变成逗号分隔的编号串
       multiple: true,
-      // 级联：主客户选的是哪家，抄送候选就只剩同等级的（主客户为空时回全量）
-      dependsOn: { field: 'customerId', filter: 'level' },
+      // 级联：主客户选的是哪家，抄送候选就只剩同等级的（主客户为空时不限等级）
+      // match 是同一个字段上的第二个条件：已暂停 / 待签约的客户不该出现在抄送名单里
+      dependsOn: { field: 'customerId', filter: 'level', match: { status: 'active' } },
       placeholder: '搜索客户名称，可多选',
       hint: '保存时通知这些客户，可不填',
       search: { placeholder: '输入客户名称搜索，可多选', emptyHint: '没搜到这个客户' },

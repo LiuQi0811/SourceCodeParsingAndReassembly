@@ -190,18 +190,20 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
   type: 'relation',
   to: 'customers',
   multiple: true,
-  dependsOn: { field: 'customerId', filter: 'level' },
+  // 主客户的等级当过滤条件；另外固定只列「合作中」的客户
+  dependsOn: { field: 'customerId', filter: 'level', match: { status: 'active' } },
 }
 ```
 
-- 读法：`ccCustomerIds` 的候选 = 把 `customerId` 选中那家客户取出来，用它的 `level` 去筛 `customers`。主客户没选就回全量（`pageSize: 100`），选了就先 `getCustomer(id)` 再按 `level` 拉一遍；主客户自己不进候选（自己不用抄送自己）。
-- 生成器把这段变成页面里的 `relationCascades`（Vue `computed` / React 普通对象），每项是 `{ dependsOn, load(parentValue) }`：页面只管按读权限给不给（没有 `CUSTOMER_PERMISSION_READ` 就不给），真正的重新加载交给持有草稿的弹层。契约是 `FormSelectField.cascade?: FormSelectCascade`，`ui-kit` 不认识业务，只把值往下传。
+- 读法：候选 = 「跟主客户同等级」**且**「合作中」的客户。主客户没选时不限等级，但固定条件仍在——不是回全量（已暂停、待签约的客户不该出现在抄送名单里）；主客户自己也不进候选（自己不用抄送自己）。
+- 生成物：`dependsOn` 落成**领域层**的 `<字段>CascadeQuery(parent)`（`tickets.gen.ts` 里就是 `ccCustomerIdsCascadeQuery`），返回一个 `CustomerQuery`：`{ ...DEFAULT_CUSTOMER_FILTER, status: ['active'], page: 1, pageSize: 100 }`，父记录给了再叠 `level`。查询形状是业务、不是排版，所以放在能单测的地方；页面只负责 `getCustomer(parentId)` 再把结果交给它。
+- 页面 `relationCascades`（Vue `computed` / React 普通对象）每项是 `{ dependsOn, load(parentValue) }`：页面只管按读权限给不给（没有 `CUSTOMER_PERMISSION_READ` 就不给），真正的重新加载交给持有草稿的弹层。契约是 `FormSelectField.cascade?: FormSelectCascade`，`ui-kit` 不认识业务，只把值往下传。
 - 弹层里监听依赖字段：值一变就重新 `load`，带一个自增序号丢弃慢半拍的旧回包；拿到新候选后**顺手清理失效选中项**——多选按 `,` 拆开只留还在候选里的、单选不在候选里就清空。这样「主客户从战略换成普通」时，原来抄送的战略客户不会悄悄留着、等保存时再被后端拒。
-- 校验在生成阶段做完：`dependsOn` 只允许出现在关联字段上，`field` 必须指向另一个关联字段（不许指自己），`filter` 必须是目标 spec 里真实存在的**枚举**字段；写错直接 `✗` 报错，不生成半截代码。
+- 校验在生成阶段做完：`dependsOn` 只允许出现在关联字段上，`field` 必须指向另一个关联字段（不许指自己），`filter` 必须是目标 spec 里真实存在的**枚举**字段；`match` 的键得是目标实体的枚举、值必须在 `options` 里、不能和 `filter` 同一个字段，多选筛选字段（`filterMultiple`）才允许给数组。写错直接 `✗` 报错，不生成半截代码。
 
-实测：React 工单列表 `T-1`（主客户「徐州云仓供应链有限公司」，战略客户）打开编辑 → 抄送候选只剩同级的「南京恒晟建材集团」，且已选那颗之外没有别的候选（提示「候选都选上了」）→ 把主客户改成「苏州蓝湾商贸」（major），已选的那颗 **自动消失**，候选换成「合肥新禾生鲜」→ 点选保存，`GET /tickets/T-1` 回 `customerId: "C-1002"`、`ccCustomerIds: "C-1005"`。Vue 端 `T-2`（主客户 `C-1002`、抄送为空）打开编辑，候选直接只有 `C-1005`；点选保存后回包 `ccCustomerIds: "C-1005"`。种子数据也一并改成同等级（`T-1` 抄送 `C-1004`、`T-4` 抄送 `C-1001`、`T-3` 抄送 `C-1006`、`T-6` 抄送 `C-1003`），打开哪条都不会看到「本来就是非法值」的演示。
+实测（2026-12-11）：Vue 端 `clerk` 打开 `T-1` 编辑 → 主客户「徐州云仓供应链有限公司」（战略）、抄送「南京恒晟建材集团」，抄送区提示「候选都选上了」（战略客户只剩这两家，自己与被选的都排除）→ 主客户改成「苏州蓝湾商贸」（重点），已选那颗**自动消失**、候选**为空**：合肥新禾生鲜同样是重点客户，但状态「已暂停」，被 `match` 挡掉 → 改回「南京恒晟建材集团」，候选出现「徐州云仓供应链有限公司」，点选保存，`GET /tickets/T-1` 回 `customerId: "C-1004"`、`ccCustomerIds: "C-1001"`。React 端（管理员）同一条记录走一遍结果一致，保存后详情「更新时间」为 `2026-12-11 09:45:20`，Vue 再存一次变 `09:46:22`。网络侧：弹层初始 `GET /api/customers?page=1&pageSize=100&keyword=&status=active`，选主客户后变成 `&level=strategic&status=active` / `&level=major&status=active`。API 直连对照：`level=major` 2 条（C-1002 active、C-1005 paused），加 `status=active` 剩 1 条；`status=active` 4 条、全量 6 条。主客户自己的下拉不受 `match` 影响（仍是 6 条，暂停的客户也能当主客户）。
 
-- 单测不增：级联逻辑落在生成物弹层，`apps` 里没有组件测试（与远程搜索同口径），靠上面两端实测覆盖；`ui-kit` 的契约只多了类型。
+- 单测：生成物 +2（`ccCustomerIdsCascadeQuery(null)` 只剩固定条件、`{ level: 'major' }` 叠上等级），全量 572；弹层里的监听与清理仍与远程搜索同口径，靠上面两端实测覆盖。
 
 #### 一个筛选不够用：一句 `filterMultiple` 变多选筛选
 
@@ -1234,19 +1236,19 @@ onUnmounted(stop);
 | 部分                                                                                                                                                | 行数 | 重复情况                         |
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1323 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3701 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3720 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3201 | props 契约单一来源，渲染各写一份 |
-| 单测（28 个 test 文件，570 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7311 | 只测 packages，两端共用          |
+| 单测（28 个 test 文件，572 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7331 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                    | 914  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3305 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3326 | 同上                             |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3297 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3318 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7036 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9374 行 + 7311 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7020 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9393 行 + 7331 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 136 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 134 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 136 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 136 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。）
 
@@ -1276,7 +1278,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 - 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n、e2e；字段级读权限已经从「列 / 排序 / 导出 / 表单 / 保存 / 筛选」一路贯通（见「看不见的字段」与「区间筛选」两节）；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序只能上移/下移（不能拖拽或置顶），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
-- **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。还差的：页面追加的派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地；表头协议拿逗号分列，列名里不能有逗号；几十万行仍是同步请求，要异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选），但只支持「父字段是关联字段、按目标表的枚举筛」这一种形状，多级级联、按多个字段同时收窄都还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧也接上了——门槛字段的区间块整块不渲染、链接参数会被清掉、假后端也整条忽略（见「区间筛选」一节）。
+- **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。还差的：页面追加的派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地；表头协议拿逗号分列，列名里不能有逗号；几十万行仍是同步请求，要异步任务 + 下载链接。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选，`match` 再钉住目标表其它枚举的取值范围，落成领域层可单测的 `<字段>CascadeQuery`），但父字段仍只能是「另一个关联字段」、也只能按目标表的枚举筛，A→B→C 这种多级链还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧也接上了——门槛字段的区间块整块不渲染、链接参数会被清掉、假后端也整条忽略（见「区间筛选」一节）。
 - 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期；跨标签页已有锁（见「多标签页续期锁」），但锁是 localStorage 的 best-effort、`sync()` 也只在续期那一刻触发；refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
 - 日期面板的视觉复核还差一次真实浏览器：验收用的内置浏览器把动画时间线冻在 0，TDesign 弹层的进场动画停在第一帧（`opacity: 0`），面板看得见节点但点不动；本轮是 `getAnimations().forEach((a) => a.finish())` 之后才点中日期格，真实浏览器不会有这一步。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。

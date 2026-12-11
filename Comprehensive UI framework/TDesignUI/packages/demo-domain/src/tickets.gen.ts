@@ -8,6 +8,12 @@ import {
   type PageResult,
   type Unsubscribe,
 } from '@tdesignui/shared';
+import {
+  DEFAULT_CUSTOMER_FILTER,
+  type CustomerFilter,
+  type CustomerItem,
+  type CustomerQuery,
+} from './customers.gen';
 
 export const TICKET_ALL = '全部' as const;
 
@@ -165,6 +171,20 @@ export const DEFAULT_TICKET_FILTER: TicketFilter = {
   priority: TICKET_ALL,
   status: TICKET_ALL,
 };
+
+/** 抄送客户的候选查询：跟主客户的客户等级一致，并且只列合作状态「合作中」 */
+export function ccCustomerIdsCascadeQuery(
+  parent: Pick<CustomerItem, 'level'> | null,
+): CustomerQuery {
+  const filter: CustomerFilter = {
+    ...DEFAULT_CUSTOMER_FILTER,
+    status: ['active'],
+  };
+  if (parent) {
+    filter.level = parent.level;
+  }
+  return { ...filter, page: 1, pageSize: 100 };
+}
 
 /** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
 export type TicketSortKey =

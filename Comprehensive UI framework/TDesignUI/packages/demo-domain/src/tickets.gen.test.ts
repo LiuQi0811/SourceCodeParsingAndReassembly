@@ -11,6 +11,7 @@ import {
   TICKET_PAGE_SIZE_OPTIONS,
   createTicketListStore,
   createEmptyTicketDraft,
+  ccCustomerIdsCascadeQuery,
   describeTicketFilter,
   isTicketDraftValid,
   matchTicket,
@@ -34,6 +35,7 @@ import {
   type TicketExportQuery,
   type TicketCsvColumn,
 } from './tickets.gen';
+import { DEFAULT_CUSTOMER_FILTER } from './customers.gen';
 
 const first = TICKET_CATALOG[0];
 const later = TICKET_CATALOG[1] ?? first;
@@ -1230,5 +1232,25 @@ describe('工单中心领域：URL 状态', () => {
         priority: 'p1',
       }),
     ).toBe('搜索“工单” · P1 高');
+  });
+});
+
+describe('工单中心领域：级联候选查询', () => {
+  it('主客户没选：不限客户等级，固定条件照样带上', () => {
+    expect(ccCustomerIdsCascadeQuery(null)).toEqual({
+      ...DEFAULT_CUSTOMER_FILTER,
+      status: ['active'],
+      page: 1,
+      pageSize: 100,
+    });
+  });
+
+  it('主客户选了：把它的客户等级叠上去', () => {
+    expect(ccCustomerIdsCascadeQuery({ level: 'major' })).toMatchObject({
+      level: 'major',
+      status: ['active'],
+      page: 1,
+      pageSize: 100,
+    });
   });
 });

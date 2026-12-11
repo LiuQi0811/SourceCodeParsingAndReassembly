@@ -20,6 +20,7 @@ import {
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
   getCustomer,
+  ccCustomerIdsCascadeQuery,
   type TicketItem,
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
@@ -112,21 +113,16 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
   return searches;
 });
 
-// 级联候选：主字段变了才重新取，按主记录的 level 收窄
+// 级联候选：主字段变了才重新取；收窄条件由 <字段>CascadeQuery 在领域层拼好
 const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
   const cascades: Record<string, FormSelectCascade> = {};
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
     cascades.ccCustomerIds = {
       dependsOn: 'customerId',
       load: async (parentId: string) => {
-        const base = { ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 };
-        if (parentId === '') {
-          const page = await fetchCustomers(base);
-          return page.rows.map((row) => ({ value: row.id, label: row.name }));
-        }
-        const parent = await getCustomer(parentId);
-        if (!parent) return [];
-        const page = await fetchCustomers({ ...base, level: parent.level });
+        const parent = parentId === '' ? null : await getCustomer(parentId);
+        if (parentId !== '' && !parent) return [];
+        const page = await fetchCustomers(ccCustomerIdsCascadeQuery(parent));
         // 主客户自己不算「抄送对象」
         return page.rows
           .filter((row) => row.id !== parentId)
