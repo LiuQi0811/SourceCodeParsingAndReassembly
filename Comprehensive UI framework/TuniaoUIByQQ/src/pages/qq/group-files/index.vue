@@ -1,6 +1,6 @@
 <script lang="ts" setup>
-	import { computed, ref } from 'vue'
-	import { onLoad } from '@dcloudio/uni-app'
+	import { computed, onMounted, ref } from 'vue'
+	import { onLoad, onUnload } from '@dcloudio/uni-app'
 	import {
 		addGroupFile,
 		findConversation,
@@ -134,7 +134,7 @@
 		return { icon: 'folder', color: '#4776E6' }
 	}
 
-	function finishUpload(name: string, bytes: number, kind: string) {
+	function finishUpload(name: string, bytes: number, kind: string, url?: string) {
 		const visual = visualOf(kind)
 		addGroupFile(convId.value, {
 			name,
@@ -143,17 +143,22 @@
 			icon: visual.icon,
 			color: visual.color,
 			kind: kind || 'FILE',
+			// 从本机选的文件：挂一条 blob 地址，本次会话里点开就是刚传的那份
+			url,
 		})
 		uploadingName.value = ''
 		uploadOpen.value = false
-		uni.showToast({ title: '已上传并发到群聊', icon: 'none' })
+		uni.showToast({
+			title: url ? '已上传，这条是刚选的真文件' : '已上传并发到群聊',
+			icon: 'none',
+		})
 	}
 
-	function beginUpload(name: string, bytes: number, kind: string) {
+	function beginUpload(name: string, bytes: number, kind: string, url?: string) {
 		if (uploadingName.value) return
 		uploadingName.value = name
 		if (uploadTimer) clearTimeout(uploadTimer)
-		uploadTimer = setTimeout(() => finishUpload(name, bytes, kind), 700)
+		uploadTimer = setTimeout(() => finishUpload(name, bytes, kind, url), 700)
 	}
 
 	const demoUploads = [
@@ -168,11 +173,22 @@
 		uploadOpen.value = true
 	}
 
-	function pickLocalFile() {
-		if (blocked()) return
+	/**
+	 * 常驻一个隐藏的 input[type=file]：不在点击时临时造，
+	 * 一是用户取消后不会再出现第二个 input，二是外部能直接定位它。
+	 */
+	let fileInput: HTMLInputElement | null = null
+
+	onMounted(() => {
+		// #ifdef H5
 		const input = document.createElement('input')
 		input.type = 'file'
+		input.id = 'qq-file-picker'
 		input.accept = '.pdf,.doc,.docx,.txt,.md,.zip,.rar,.7z,.jpg,.jpeg,.png,.gif,.webp,.mp4,.mov'
+		input.style.position = 'fixed'
+		input.style.left = '-2000px'
+		input.style.top = '0'
+		input.style.opacity = '0'
 		input.onchange = () => {
 			const file = input.files?.[0]
 			if (!file) return
@@ -181,9 +197,32 @@
 				return
 			}
 			const ext = file.name.split('.').pop() || 'FILE'
-			beginUpload(file.name, file.size, ext.toUpperCase())
+			// blob 地址只在这一页有效，刷新后归一成「仅记录」，但不会白屏
+			beginUpload(file.name, file.size, ext.toUpperCase(), URL.createObjectURL(file))
+			input.value = ''
 		}
-		input.click()
+		document.body.appendChild(input)
+		fileInput = input
+		// #endif
+	})
+
+	onUnload(() => {
+		// #ifdef H5
+		if (fileInput) {
+			fileInput.remove()
+			fileInput = null
+		}
+		// #endif
+	})
+
+	function pickLocalFile() {
+		if (blocked()) return
+		if (!fileInput) {
+			uni.showToast({ title: '当前环境不能选本地文件', icon: 'none' })
+			return
+		}
+		fileInput.value = ''
+		fileInput.click()
 	}
 
 	function uploadDemo(item: { name: string; size: number; kind: string }) {
