@@ -9,6 +9,8 @@
 		groupCheckinTodayCount,
 		groupTodosOf,
 		groupRosterOf,
+		nudgeTrailEntries,
+		nudgeCooldownLeft,
 		groupVotesOf,
 		groupMetaOf,
 		todoAllDone,
@@ -60,7 +62,7 @@
 		/** 这条事里已经催过几个人（remindMap 的条目数） */
 		nudged: number
 		/** 催过谁、什么时候催的，按时间倒序，点「已催 N 人」时铺开看 */
-		nudges: { id: string; name: string; at: string }[]
+		nudges: { id: string; name: string; at: string; cooling?: number }[]
 		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
 		left: string
 		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
@@ -78,20 +80,16 @@
 		go: () => void
 	}
 
-	/** 群成员 id → 昵称，用来把 remindMap 里的 id 翻成人名 */
-	const rosterName = computed(() => {
-		const map: Record<string, string> = {}
-		groupRosterOf(convId.value).forEach((user) => {
-			map[user.id] = user.name
-		})
-		return map
-	})
-
-	/** remindMap（id → 催的时间）翻成可读列表，最近催的排前面 */
-	function nudgesOf(map?: Record<string, string>) {
-		return Object.entries(map || {})
-			.map(([id, at]) => ({ id, name: rosterName.value[id] || '群成员', at }))
-			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+	/** remindMap（id → 催的时间）翻成台账行：最近催的排前面，还在 10 分钟冷却里的带上剩余分钟 */
+	function nudgesOf(
+		map: Record<string, string> | undefined,
+		kind: 'todo' | 'vote' | 'album' | 'checkin',
+		itemId?: string
+	) {
+		return nudgeTrailEntries(map, groupRosterOf(convId.value)).map((entry) => ({
+			...entry,
+			cooling: nudgeCooldownLeft(convId.value, kind, itemId, entry.id),
+		}))
 	}
 
 	function openPage(path: string, extra = '') {
@@ -138,7 +136,7 @@
 						// 只差我时缺口就是 1 个人，别用可能超填的 doneCount 相减
 						rest: todoWaitsOnlyMe(t) ? 1 : restOf(t.memberBase || conv.value?.members || 0, t.doneCount),
 						nudged: Object.keys(t.remindMap || {}).length,
-						nudges: nudgesOf(t.remindMap),
+						nudges: nudgesOf(t.remindMap, 'todo', t.id),
 						left: todoAllDone(t) ? '' : remainingText(t.due),
 						// 全员做完 / 都在 10 分钟冷却里就别再摆「催一下」了，按钮点了也只会回一句没人可催
 						canNudge:
@@ -183,7 +181,7 @@
 											? 'tomorrow'
 											: null,
 							nudged: Object.keys(v.remindMap || {}).length,
-							nudges: nudgesOf(v.remindMap),
+							nudges: nudgesOf(v.remindMap, 'vote', v.id),
 							// 全员投完了就没什么可倒计时的了，再挂「已超时」会和副标题打架
 							left: restOf(baseOfConv.value, total) === 0 ? '' : remainingText(v.deadline),
 							canNudge: false,
@@ -228,7 +226,7 @@
 										: null,
 							done: albumAllUploaded(a),
 							nudged: Object.keys(a.remindMap || {}).length,
-							nudges: nudgesOf(a.remindMap),
+							nudges: nudgesOf(a.remindMap, 'album', a.id),
 							left: albumAllUploaded(a) || !due ? '' : remainingText(due),
 							canNudge:
 								(late || (!!due && dueToday(due))) &&
@@ -264,7 +262,7 @@
 						onlyMe: checkinOnlyMe,
 						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
-						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap),
+						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap, 'checkin'),
 						left: '',
 						canNudge: false,
 						pending: 0,
