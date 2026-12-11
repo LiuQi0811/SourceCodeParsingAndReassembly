@@ -29,6 +29,16 @@
 	onLoad((options: any) => {
 		convId.value = options?.id || 'c3'
 		if (!ensureGroup()) return
+		/** 深链带 &kind=archive 这类参数进来时直接落到那一档；该档没货就停在「全部」 */
+		const wanted = String(options?.kind || '').toLowerCase()
+		if (wanted === 'doc' || wanted === 'image' || wanted === 'archive') {
+			if (groupFilesOf(convId.value).some((f) => kindGroupOf(f.kind) === wanted)) {
+				kindFilter.value = wanted
+			} else {
+				/** 链接写着压缩包但这个群没有，就把地址栏也收回来，免得显示与链接不一致 */
+				syncKindParam('all')
+			}
+		}
 	})
 
 	const conv = computed(() => findConversation(convId.value))
@@ -91,6 +101,19 @@
 	const emptySub = computed(() =>
 		keyword.value.trim() ? '换个文件名或发送人试试' : '点一下「全部」看看所有文件'
 	)
+
+	/** 地址栏跟着档位走，复制出去别人打开就落在同一档；replaceState 不派发 hashchange，uni 不会重建页面 */
+	function syncKindParam(kind: FileKind) {
+		if (typeof window === 'undefined' || !window.history || !window.history.replaceState) return
+		const base = `#/pages/qq/group-files/index?id=${convId.value}`
+		const next = kind === 'all' ? base : `${base}&kind=${kind}`
+		if (window.location.hash !== next) window.history.replaceState(null, '', next)
+	}
+
+	function selectKind(kind: FileKind) {
+		kindFilter.value = kind
+		syncKindParam(kind)
+	}
 
 	/** 点上传者看小档案：这个人一共传了多少个文件、占多大、最近一次是什么时候 */
 	const memberCard = ref<{
@@ -446,7 +469,7 @@
 				:key="tab.key"
 				class="files-filter__pill"
 				:class="{ 'files-filter__pill--active': kindFilter === tab.key }"
-				@tap="kindFilter = tab.key"
+				@tap="selectKind(tab.key)"
 				>{{ tab.label }} {{ tab.count }}</text
 			>
 		</view>
