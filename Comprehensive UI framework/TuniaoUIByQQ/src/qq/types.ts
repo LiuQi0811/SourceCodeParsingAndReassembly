@@ -180,6 +180,8 @@ export interface QQGroupFile {
 	kind: string
 	/** 真实文件在 static 目录里的地址；有值表示这条能真预览 / 真下载，没有就是纯演示条目 */
 	url?: string
+	/** 原件是本次会话从本机选的（blob 地址，不写进本地快照），刷新后失效 */
+	local?: boolean
 	/** 最近一次把文件卡片发到群聊的时间；为空表示还没发过 */
 	sharedAt?: string
 }

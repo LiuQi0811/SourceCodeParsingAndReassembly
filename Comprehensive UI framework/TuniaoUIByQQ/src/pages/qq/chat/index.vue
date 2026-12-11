@@ -976,7 +976,7 @@
 		if (multiMode.value) return
 		const file = msg.file
 		if (!file || !file.url) {
-			uni.showToast({ title: `「${msg.text}」是演示条目，没有真实文件`, icon: 'none' })
+			uni.showToast({ title: `「${msg.text}」这条没有可打开的附件`, icon: 'none' })
 			return
 		}
 		openRealFile({ url: file.url, name: file.name, kind: file.kind })

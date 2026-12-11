@@ -160,11 +160,21 @@ function dropInlinePhotos(): number {
 	return dropped
 }
 
+/**
+ * 快照里不留本机选的临时地址：blob: 只在创建它的那次会话有效，
+ * 写进本地快照后刷新会变成一条「点开是 ERR_FILE_NOT_FOUND」的死链接。
+ * 直接从序列化里剔掉 url，内存里那份仍然可用，当前会话照常能预览。
+ */
+function dropSessionUrls(key: string, value: unknown) {
+	if (key === 'url' && typeof value === 'string' && value.startsWith('blob:')) return undefined
+	return value
+}
+
 /** 立即写入本地快照（重置或离开页面前可主动调用） */
 export function persistNow() {
 	if (restoring || paused) return
 	try {
-		uni.setStorageSync(STORAGE_KEY, JSON.stringify(makeSnapshot()))
+		uni.setStorageSync(STORAGE_KEY, JSON.stringify(makeSnapshot(), dropSessionUrls))
 	} catch (e) {
 		const dropped = dropInlinePhotos()
 		if (!dropped) {
@@ -173,7 +183,7 @@ export function persistNow() {
 		}
 		console.warn(`[qq-demo] 本机存储不够，已丢掉 ${dropped} 张内联照片后重试`)
 		try {
-			uni.setStorageSync(STORAGE_KEY, JSON.stringify(makeSnapshot()))
+			uni.setStorageSync(STORAGE_KEY, JSON.stringify(makeSnapshot(), dropSessionUrls))
 			uni.showToast({
 				title: `本机存储不够，刚传的 ${dropped} 张照片没存住`,
 				icon: 'none',

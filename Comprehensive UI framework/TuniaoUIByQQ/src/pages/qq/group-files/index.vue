@@ -143,8 +143,10 @@
 			icon: visual.icon,
 			color: visual.color,
 			kind: kind || 'FILE',
-			// 从本机选的文件：挂一条 blob 地址，本次会话里点开就是刚传的那份
+			// 从本机选的文件：挂一条 blob 地址，本次会话里点开就是刚传的那份；
+			// local 一起入库，刷新后 url 会从快照里剔掉，页面据此说「原件失效」而不是当成演示条目
 			url,
+			local: !!url,
 		})
 		uploadingName.value = ''
 		uploadOpen.value = false
@@ -239,21 +241,25 @@
 		const f = fileAction.value
 		if (!f) return []
 		const real = !!f.url
+		// 上次从本机选的那份原件只在当次会话有效，刷新后地址就没了
+		const lost = !!f.local && !real
 		// 浏览器只渲染 PDF / 图片 / 文本；表格、文档、压缩包点开只会跳一个空标签
 		const renderable = real && canRenderFile(f.kind)
 		return [
 			{
 				key: 'preview',
-				label: real && !renderable ? '预览（不支持）' : '预览',
-				sub: !real
-					? '演示条目，没有真实文件'
-					: renderable
-						? f.kind === 'PDF'
-							? '在新标签打开真实 PDF'
-							: f.kind === 'JPG'
-								? '在新标签打开真实图片'
-								: '在新标签打开真实文件'
-						: `浏览器不渲染 ${f.kind}，请用下面的「下载到本地」`,
+				label: lost ? '预览（原件已失效）' : real && !renderable ? '预览（不支持）' : '预览',
+				sub: lost
+					? '上次从本机选的文件只在那次会话有效，重新从本机选一次就能预览'
+					: !real
+						? '演示条目，没有真实文件'
+						: renderable
+							? f.kind === 'PDF'
+								? '在新标签打开真实 PDF'
+								: f.kind === 'JPG'
+									? '在新标签打开真实图片'
+									: '在新标签打开真实文件'
+							: `浏览器不渲染 ${f.kind}，请用下面的「下载到本地」`,
 				// 没有原件、或浏览器打不开的，都别让人点了没反应
 				disabled: !real || !renderable,
 			},
@@ -264,8 +270,12 @@
 			},
 			{
 				key: 'download',
-				label: '下载到本地',
-				sub: real ? '下载真实文件，下载后可直接打开' : '演示条目，没有真实文件',
+				label: lost ? '下载（原件已失效）' : '下载到本地',
+				sub: lost
+					? '刷新后原件没了，重新从本机选一次才能下载'
+					: real
+						? '下载真实文件，下载后可直接打开'
+						: '演示条目，没有真实文件',
 			},
 		]
 	})
@@ -415,6 +425,7 @@
 						<text v-if="file.url" class="file-row__real" :class="{ 'file-row__real--download': !canRenderFile(file.kind) }">
 							{{ canRenderFile(file.kind) ? '可预览' : '可下载' }}
 						</text>
+						<text v-else-if="file.local" class="file-row__real file-row__real--local">本次上传</text>
 					</text>
 				</view>
 				<tn-icon name="more-horizontal" size="16px" color="#C9CDD4" />
@@ -531,7 +542,7 @@
 			@close="memberCard = null"
 		/>
 
-		<text class="files-footer">「可预览」能直接打开，「可下载」需下载后打开 · 无标为演示数据</text>
+		<text class="files-footer">「可预览」能直接打开，「可下载」需下载后打开 · 橙标「本次上传」刷新后失效 · 无标为演示数据</text>
 	</view>
 </template>
 
@@ -719,6 +730,12 @@
 	.file-row__real--download {
 		color: #5e97d8;
 		background-color: rgba(71, 118, 230, 0.12);
+	}
+
+	/* 刚从本机选的文件，刷新后原件失效：橙色提醒，既不是「可预览」也不是演示数据 */
+	.file-row__real--local {
+		color: #ff8d1a;
+		background-color: rgba(255, 141, 26, 0.14);
 	}
 
 	.files-empty {
