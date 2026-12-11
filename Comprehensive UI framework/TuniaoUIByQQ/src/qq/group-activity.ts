@@ -264,6 +264,8 @@ export const groupAlbums: QQGroupAlbum[] = [
 		createdAt: '11 月 20 日',
 		uploaders: ['u_zhengyinuo', 'me'],
 		due: '明天 20:00',
+		// 我盯着的这本、明天才到点：演示「还没到截止也能提前催一轮」
+		assigneeId: 'me',
 	},
 	{
 		id: 'ga4',

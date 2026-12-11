@@ -239,9 +239,8 @@
 							nudges: nudgesOf(a.remindMap, 'album', a.id),
 							cool: { convId: convId.value, kind: 'album', itemId: a.id },
 							left: albumAllUploaded(a) || !due ? '' : remainingText(due),
-							canNudge:
-								(late || (!!due && dueToday(due))) &&
-								remindAlbumPendingCount(convId.value, a.id) > 0,
+							// 不再等「过点或今天到点」：只要这本相册还有没传的人，负责的人就能再催一轮
+							canNudge: remindAlbumPendingCount(convId.value, a.id) > 0,
 							pending: remindAlbumPendingCount(convId.value, a.id),
 							rest: albumWaitsOnlyMe(a) ? 1 : restOf(baseOfConv.value, (a.uploaders || []).length),
 							go: () => openPage('group-album', `&open=${a.id}`),
