@@ -4,6 +4,8 @@
 		id: string
 		name: string
 		at: string
+		/** 还在 10 分钟冷却里时剩几分钟；不传或 0 就不显示 */
+		cooling?: number
 	}
 
 	const props = defineProps<{
@@ -33,6 +35,7 @@
 			<scroll-view scroll-y class="nudge-sheet__body">
 				<view v-for="entry in props.entries" :key="entry.id" class="nudge-sheet__row">
 					<text class="nudge-sheet__name">{{ entry.name }}</text>
+					<text v-if="entry.cooling" class="nudge-sheet__cool">· {{ entry.cooling }} 分钟后可再催</text>
 					<text class="nudge-sheet__at">{{ entry.at }}</text>
 				</view>
 			</scroll-view>
@@ -107,6 +110,16 @@
 	.nudge-sheet__name {
 		font-size: 12.5px;
 		color: var(--qq-text);
+	}
+
+	.nudge-sheet__cool {
+		margin-left: 6px;
+		padding: 1px 5px;
+		border-radius: 7px;
+		background-color: rgba(18, 183, 245, 0.1);
+		font-size: 9.5px;
+		line-height: 14px;
+		color: #12b7f5;
 	}
 
 	.nudge-sheet__at {

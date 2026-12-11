@@ -627,6 +627,33 @@ export function remindSummary(map?: Record<string, string>, times?: Record<strin
 	return `已催 ${entries.length} 人 · 最近 ${lastTime} @${user ? user.name : '成员'}`
 }
 
+/** 催办台账的面板行：谁 · 几点催的，按时间新到旧；名字先查名册（大群补位成员也在里面） */
+export function nudgeTrailEntries(
+	map: Record<string, string> | undefined,
+	roster: { id: string; name: string }[]
+): { id: string; name: string; at: string }[] {
+	return Object.entries(map || {})
+		.map(([id, at]) => ({
+			id,
+			name: id === 'me' ? '我' : roster.find((user) => user.id === id)?.name || '群成员',
+			at,
+		}))
+		.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+}
+
+/** 台账行内用：这个人此刻还在不在 10 分钟冷却里，还剩几分钟；0 表示可以再催 */
+export function nudgeCooldownLeft(
+	convId: string,
+	kind: RemindKind,
+	itemId: string | undefined,
+	userId: string
+) {
+	const last = remindStampMap()[`${convId}:${userId}:${remindTopicOf(kind, itemId)}`] || 0
+	if (!last) return 0
+	const left = last + REMIND_COOLDOWN_MS - Date.now()
+	return left > 0 ? Math.ceil(left / 60000) : 0
+}
+
 /** 记下「某件事里某位成员刚被催过」，五个面板统一用这个写各自的 remindMap */
 export function markReminded(
 	kind: 'todo' | 'vote' | 'album' | 'checkin',

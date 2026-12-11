@@ -13,6 +13,7 @@
 		remindOneMember,
 		markNoticeReminded,
 		nudgeTrailEntries,
+		nudgeCooldownLeft,
 		remindSummary,
 		toggleNoticeAck,
 		updateGroupNotice,
@@ -106,12 +107,16 @@
 	const remindMeta = computed(() => remindSummary(remindMap.value, remindTimes.value))
 
 	/** 「已催 N 人」点开的台账：与待办、投票、相册、签到共用 qq-nudge-sheet */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(
-		null
-	)
+	const nudgeSheet = ref<{
+		sub: string
+		entries: { id: string; name: string; at: string; cooling?: number }[]
+	} | null>(null)
 
 	function openTrail() {
-		const entries = nudgeTrailEntries(remindMap.value, allMembers.value)
+		const entries = nudgeTrailEntries(remindMap.value, allMembers.value).map((entry) => ({
+			...entry,
+			cooling: nudgeCooldownLeft(convId.value, 'notice', undefined, entry.id),
+		}))
 		if (!entries.length) return
 		nudgeSheet.value = { sub: '群公告 · 已读确认', entries }
 	}
