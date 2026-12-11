@@ -324,6 +324,8 @@
 		nudgedAt?: string
 		/** 同一个人被催过几次：超过一次时行尾报「已催 N 次」，不再只报时刻 */
 		nudgedTimes?: number
+		/** 这条线上被催过的人数：催的不是负责人（只催了其他成员）时，行尾也得有入口 */
+		nudgedCount?: number
 		/** 这条线的负责人：冷却判定要按「这件事 + 这个人」查同一张表 */
 		ownerId?: string
 		/** 这条线对应那件事的催办台账（整件事催过谁），点行尾时刻铺开看 */
@@ -396,6 +398,7 @@
 				nudgedAt: todoNudgedAt,
 				ownerId: target?.assigneeId || lateNudged?.assigneeId,
 				nudgedTimes: trailTodo ? (trailTodo.remindTimes || {})[trailTodo.assigneeId!] : undefined,
+				nudgedCount: trailTodo?.remindMap ? Object.keys(trailTodo.remindMap).length : undefined,
 				trail: trailTodo?.remindMap
 					? {
 							map: trailTodo.remindMap,
@@ -436,6 +439,7 @@
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
+				nudgedCount: single?.remindMap ? Object.keys(single.remindMap).length : undefined,
 				ownerId: single?.assigneeId,
 				trail: single?.remindMap
 					? { map: single.remindMap, title: single.title, cool: { kind: 'vote', itemId: single.id } }
@@ -470,6 +474,7 @@
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
+				nudgedCount: single?.remindMap ? Object.keys(single.remindMap).length : undefined,
 				ownerId: single?.assigneeId,
 				trail: single?.remindMap
 					? { map: single.remindMap, title: single.name, cool: { kind: 'album', itemId: single.id } }
@@ -502,6 +507,9 @@
 				ownerId: checkinOwner,
 				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
 				nudgedTimes: (groupCheckinOf(convId.value).remindTimes || {})[checkinOwner],
+				nudgedCount: groupCheckinOf(convId.value).remindMap
+					? Object.keys(groupCheckinOf(convId.value).remindMap!).length
+					: undefined,
 				trail: groupCheckinOf(convId.value).remindMap
 					? {
 							map: groupCheckinOf(convId.value).remindMap,
@@ -532,7 +540,8 @@
 		}))
 		if (!entries.length) return
 		trailPanel.value = {
-			sub: `${row.label} · ${row.trail.title}`,
+			// 签到这类「整条线就一件事、标题和行名一样」的别把自己重复两遍
+			sub: row.label === row.trail.title ? row.label : `${row.label} · ${row.trail.title}`,
 			entries,
 			// 面板开着的时候也按这张冷却表重算，蓝标会自己走到 0
 			cool: cool ? { convId: convId.value, ...cool } : undefined,
@@ -542,6 +551,9 @@
 	/** 行尾回显：催过两次以上报次数，只催过一次报时刻——与五处名单行内同一套口径 */
 	function nudgedLabel(row: OwnerRow) {
 		const times = row.nudgedTimes || 1
+		const count = row.nudgedCount || 0
+		// 催的人不止一个、且负责人自己只被催过一次：报人数，别把「整条线催过谁」藏起来
+		if (count > 1 && count > times) return `已催 ${count} 人`
 		return times > 1 ? `已催 ${times} 次` : `已提醒 ${row.nudgedAt}`
 	}
 
@@ -993,7 +1005,7 @@
 				>
 					{{ row.names }}
 				</text>
-				<text v-if="row.nudgedAt" class="group-cell__nudged" @tap.stop="openTrail(row)"
+				<text v-if="row.nudgedAt || (row.nudgedCount || 0) > 1" class="group-cell__nudged" @tap.stop="openTrail(row)"
 					>{{ nudgedLabel(row) }}</text
 				>
 				<view v-if="row.nudge" class="group-cell__nudge" @tap.stop="nudgeOwner(row)">
