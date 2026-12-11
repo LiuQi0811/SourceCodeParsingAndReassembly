@@ -19,6 +19,21 @@ export const DEFAULT_REPOS = [
   "hghub-hongguo-plugins",
 ] as const;
 
+/**
+ * 上游仓库（`sync` 命令用）。
+ *
+ * 这些是本地快照的来源仓库：sync 把它们浅克隆到 `.upstream/`，
+ * 只读、不回写快照目录；升版交给 build 的"同 id 取最高版本"。
+ */
+export const UPSTREAM_REPOS = [
+  { dir: "lionlee0724-hghub-plugin", url: "https://github.com/lionlee0724/hghub-plugin.git" },
+  { dir: "davncl-star-hghub-hongguo-plugins", url: "https://github.com/davncl-star/hghub-hongguo-plugins.git" },
+  { dir: "CoderL98-hghub-plugins", url: "https://github.com/CoderL98/hghub-plugins.git" },
+  { dir: "skfunghk-hghub-plugins", url: "https://github.com/skfunghk/hghub-plugins.git" },
+  { dir: "brady2037-hghub-plugin", url: "https://github.com/brady2037/hghub-plugin.git" },
+  { dir: "poisonhs-HGhub-Plugin", url: "https://github.com/poisonhs/HGhub-Plugin.git" },
+] as const;
+
 export const PROJECT_ROOT = path.resolve(
   path.dirname(url.fileURLToPath(import.meta.url)),
   "..",
@@ -48,9 +63,11 @@ export interface CliFlags {
   readonly retries: number;
   /** live 命令只验这几个源 */
   readonly only: string[] | null;
+  /** sync 命令拉上游时用的代理，如 http://127.0.0.1:7899 */
+  readonly proxy: string | null;
 }
 
-const VALUE_FLAGS = new Set(["--repos", "--name", "--converter", "--out", "--jobs", "--verifier", "--timeout", "--retries", "--only"]);
+const VALUE_FLAGS = new Set(["--repos", "--name", "--converter", "--out", "--jobs", "--verifier", "--timeout", "--retries", "--only", "--proxy"]);
 const BOOLEAN_FLAGS = new Set(["--json", "--quiet", "--dry-run", "--no-cache", "--strict"]);
 
 export function parseArgs(argv: string[]): CliFlags {
@@ -62,6 +79,7 @@ export function parseArgs(argv: string[]): CliFlags {
   };
   const reposArg = read("--repos");
   const onlyArg = read("--only");
+  const proxyArg = read("--proxy");
   const jobsArg = Number.parseInt(read("--jobs") ?? "6", 10);
   const timeoutArg = Number.parseInt(read("--timeout") ?? "150000", 10);
   const retriesArg = Number.parseInt(read("--retries") ?? "0", 10);
@@ -81,6 +99,7 @@ export function parseArgs(argv: string[]): CliFlags {
     timeoutMs: Number.isFinite(timeoutArg) && timeoutArg > 0 ? timeoutArg : 150_000,
     retries: Number.isFinite(retriesArg) && retriesArg > 0 ? retriesArg : 0,
     only: onlyArg ? onlyArg.split(",").map((s2) => s2.trim()).filter(Boolean) : null,
+    proxy: proxyArg,
   };
 }
 

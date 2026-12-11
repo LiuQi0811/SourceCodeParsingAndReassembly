@@ -25,6 +25,7 @@ function usage(): void {
   build      收集 + 转换去重，落 sources/
   verify    把产物与 hghubx-all 的旧产物逐字节比对
   live      联网验证每个源真能不能用（首页/搜索/播放），出清单
+  sync      拉上游最新提交 → 合并重建 → 报告升版清单
 
 选项：
   --jobs N          子进程并发数（默认 6）
@@ -37,6 +38,7 @@ function usage(): void {
   --timeout N       live 命令的单源超时毫秒数（默认 150000）
   --retries N       live 命令失败重试次数（默认 0，建议 1 用于剔除偶发）
   --only a,b,c      live 命令只验这几个源
+  --proxy url       sync 命令拉上游时的代理（如 http://127.0.0.1:7899）
   --out path        输出根目录（默认本目录）
   --dry-run         只扫描不落盘
   --quiet           安静模式
@@ -74,6 +76,7 @@ try {
     timeoutMs: flags.timeoutMs,
     retries: flags.retries,
     only: flags.only ?? undefined,
+    proxy: flags.proxy ?? undefined,
   });
 } catch (error) {
   console.error(`\n✗ ${error instanceof Error ? error.message : String(error)}`);

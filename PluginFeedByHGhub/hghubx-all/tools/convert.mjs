@@ -218,10 +218,15 @@ function buildStubHost() {
 }
 
 function evaluateLegacy(legacyCode) {
-  const sandbox = {
-    URL, URLSearchParams, console, TextEncoder, TextDecoder, setTimeout, clearTimeout,
-    structuredClone, atob, btoa, crypto: globalThis.crypto, queueMicrotask
+  const base = {
+    URL, URLSearchParams, console, TextEncoder, TextDecoder, setTimeout, setInterval, clearTimeout,
+    clearInterval, AbortController, structuredClone, atob, btoa, crypto: globalThis.crypto, queueMicrotask,
+    fetch: () => { throw new Error("NO_NETWORK_IN_BUILD"); },
+    require: () => { throw new Error("NO_MODULE_IN_BUILD"); }
   };
+  // 代码可能已做过 __ 改写，求值时两种名字都提供，否则顶层用到 URL 的插件会报 __URL is not defined
+  const sandbox = { ...base };
+  for (const [key, value] of Object.entries(base)) sandbox[`__${key}`] = value;
   const ctx = vm.createContext(sandbox);
   vm.runInContext(`${legacyCode}\n;__LEGACY_RESULT__ = { meta: meta, factory: __factory };`, ctx, { filename: "legacy.js", timeout: 5000 });
   const result = vm.runInContext("__LEGACY_RESULT__", ctx);

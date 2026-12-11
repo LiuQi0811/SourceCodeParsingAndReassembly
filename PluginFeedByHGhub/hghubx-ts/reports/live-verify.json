@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-10T16:43:50.210Z",
+  "generatedAt": "2026-12-11T01:15:06.208Z",
   "verifier": "/tmp/HGhubX/scripts/verify-source.mjs",
   "jobs": 8,
-  "total": 128,
-  "passed": 28,
-  "failed": 100,
+  "total": 136,
+  "passed": 27,
+  "failed": 109,
   "errored": 0,
   "results": [
     {
       "id": "4kav",
       "version": "1.0.4",
       "verdict": "pass",
-      "ms": 8688,
+      "ms": 10232,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -28,7 +28,7 @@
       "id": "91porn",
       "version": null,
       "verdict": "fail",
-      "ms": 27624,
+      "ms": 20545,
       "reason": "需登录/会员墙",
       "message": "该新片仅限登录用户观看，请到插件账号登录；游客可观看发布满 3 天的影片",
       "detail": {
@@ -45,7 +45,7 @@
       "id": "ai2048",
       "version": null,
       "verdict": "fail",
-      "ms": 1266,
+      "ms": 3342,
       "reason": "解析失败（页面结构变法）",
       "message": "home() 解析 JSON 失败（L1184: var err = new Error(message || \"插件出错\");）：最近请求 HTTP 200 https://2048ai2.com/api/v1/short-dramas/home?productId=1 返回 \"<!DOCTYPE html> <html lang=\"zh-CN\"> <head> <meta charset=\"U",
       "detail": {
@@ -62,7 +62,7 @@
       "id": "anfuns",
       "version": null,
       "verdict": "fail",
-      "ms": 1590,
+      "ms": 1892,
       "reason": "站点防爬（挑战页/需 JS 验证）",
       "message": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通过）",
       "detail": {
@@ -79,7 +79,7 @@
       "id": "anime1.source",
       "version": null,
       "verdict": "fail",
-      "ms": 2134,
+      "ms": 3383,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "fetch failed",
       "detail": {
@@ -96,7 +96,7 @@
       "id": "aowu",
       "version": null,
       "verdict": "fail",
-      "ms": 814,
+      "ms": 2723,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "fetch failed",
       "detail": {
@@ -113,7 +113,7 @@
       "id": "apple",
       "version": null,
       "verdict": "fail",
-      "ms": 803,
+      "ms": 3061,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "fetch failed",
       "detail": {
@@ -128,28 +128,11 @@
     },
     {
       "id": "auete.source",
-      "version": "1.0.1",
-      "verdict": "pass",
-      "ms": 11685,
-      "reason": "通过",
-      "message": "",
-      "detail": {
-        "home": 39,
-        "search": 0,
-        "playback": "segment 206"
-      },
-      "originStatus": null,
-      "challenge": false,
-      "attempts": 1,
-      "log": "live/auete.source.log"
-    },
-    {
-      "id": "av321.source",
       "version": null,
       "verdict": "fail",
-      "ms": 8604,
-      "reason": "播放真链探活失败（阶段=master，HTTP 200）",
-      "message": "播放真链探活失败（阶段=master，HTTP 200）",
+      "ms": 17618,
+      "reason": "fetch failed",
+      "message": "fetch failed",
       "detail": {
         "home": null,
         "search": null,
@@ -158,15 +141,15 @@
       "originStatus": 200,
       "challenge": false,
       "attempts": 2,
-      "log": "live/av321.source.log"
+      "log": "live/auete.source.log"
     },
     {
-      "id": "av591.source",
+      "id": "av321.source",
       "version": null,
       "verdict": "fail",
-      "ms": 17000,
-      "reason": "This operation was aborted",
-      "message": "This operation was aborted",
+      "ms": 8627,
+      "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
+      "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://vsd999.vckeepw.top, https://s574.vcjudch73.com",
       "detail": {
         "home": null,
         "search": null,
@@ -175,13 +158,30 @@
       "originStatus": 500,
       "challenge": false,
       "attempts": 2,
+      "log": "live/av321.source.log"
+    },
+    {
+      "id": "av591.source",
+      "version": "1.0.2",
+      "verdict": "pass",
+      "ms": 11206,
+      "reason": "通过",
+      "message": "",
+      "detail": {
+        "home": 60,
+        "search": 24,
+        "playback": "segment 206"
+      },
+      "originStatus": null,
+      "challenge": false,
+      "attempts": 1,
       "log": "live/av591.source.log"
     },
     {
       "id": "avjb",
       "version": "1.0.2",
       "verdict": "pass",
-      "ms": 9512,
+      "ms": 11273,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -198,7 +198,7 @@
       "id": "avtoday",
       "version": null,
       "verdict": "fail",
-      "ms": 1442,
+      "ms": 1019,
       "reason": "首页没有取到内容",
       "message": "首页没有取到内容",
       "detail": {
@@ -215,7 +215,7 @@
       "id": "bfzy.source",
       "version": null,
       "verdict": "fail",
-      "ms": 9338,
+      "ms": 8265,
       "reason": "HTTP 404（接口路径已变）",
       "message": "播放真链探活失败（阶段=master，HTTP 404）",
       "detail": {
@@ -232,7 +232,7 @@
       "id": "bl911",
       "version": "1.0.2",
       "verdict": "pass",
-      "ms": 7683,
+      "ms": 9157,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -247,9 +247,9 @@
     },
     {
       "id": "cg91.source",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "verdict": "pass",
-      "ms": 8820,
+      "ms": 8616,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -266,7 +266,7 @@
       "id": "chengguo.source",
       "version": null,
       "verdict": "fail",
-      "ms": 3476,
+      "ms": 2618,
       "reason": "接口返回 422",
       "message": "接口返回 422",
       "detail": {
@@ -283,9 +283,9 @@
       "id": "ck69.source",
       "version": null,
       "verdict": "fail",
-      "ms": 5794,
-      "reason": "ORIGIN_NOT_ALLOWED: https://jpxm3u8.com/",
-      "message": "ORIGIN_NOT_ALLOWED: https://jpxm3u8.com/20261209/b0e6cbd5f02a04d6/index.m3u8（不在 manifest.network.origins 白名单中，mediaOrigins 不计入）",
+      "ms": 6184,
+      "reason": "ORIGIN_NOT_ALLOWED: https://t27.cdn2020.",
+      "message": "ORIGIN_NOT_ALLOWED: https://t27.cdn2020.com/video/m3u8/2026/12/04/7b6012e4/index.m3u8（不在 manifest.network.origins 白名单中，mediaOrigins 不计入）",
       "detail": {
         "home": null,
         "search": null,
@@ -300,7 +300,7 @@
       "id": "dbku.source",
       "version": "1.0.2",
       "verdict": "pass",
-      "ms": 6689,
+      "ms": 6697,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -317,7 +317,7 @@
       "id": "demo.source",
       "version": null,
       "verdict": "fail",
-      "ms": 1123,
+      "ms": 1438,
       "reason": "HTTP 404（接口路径已变）",
       "message": "home() 解析 JSON 失败（L1260: var je = new Error(\"上游返回非 JSON\");）：最近请求 HTTP 404 https://example.com/api/home 返回 \"<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon \"",
       "detail": {
@@ -334,7 +334,7 @@
       "id": "dhvideo.source",
       "version": null,
       "verdict": "fail",
-      "ms": 11099,
+      "ms": 8607,
       "reason": "HTTP 5xx（服务端错误）",
       "message": "这条线路取流失败（500），换一条线路试试",
       "detail": {
@@ -351,7 +351,7 @@
       "id": "dpw.source",
       "version": null,
       "verdict": "fail",
-      "ms": 4712,
+      "ms": 4848,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://img.jisuimage.com",
       "detail": {
@@ -368,7 +368,7 @@
       "id": "duanju55.source",
       "version": null,
       "verdict": "fail",
-      "ms": 1496,
+      "ms": 1239,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "站点返回 403",
       "detail": {
@@ -385,9 +385,9 @@
       "id": "duanjutt",
       "version": null,
       "verdict": "fail",
-      "ms": 9540,
-      "reason": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通",
-      "message": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通过）",
+      "ms": 15621,
+      "reason": "站点不可达（本机网络/DNS）",
+      "message": "fetch failed",
       "detail": {
         "home": null,
         "search": null,
@@ -402,7 +402,7 @@
       "id": "duobo",
       "version": null,
       "verdict": "fail",
-      "ms": 406,
+      "ms": 408,
       "reason": "请求超时",
       "message": "clearTimeout is not defined",
       "detail": {
@@ -419,7 +419,7 @@
       "id": "fanguo",
       "version": "0.1.0",
       "verdict": "pass",
-      "ms": 3757,
+      "ms": 6454,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -436,7 +436,7 @@
       "id": "gimy.source",
       "version": null,
       "verdict": "fail",
-      "ms": 5890,
+      "ms": 5779,
       "reason": "该影片没有可播放的分集",
       "message": "该影片没有可播放的分集",
       "detail": {
@@ -453,12 +453,12 @@
       "id": "girigiri.source",
       "version": "1.0.0",
       "verdict": "pass",
-      "ms": 7539,
+      "ms": 8045,
       "reason": "通过",
       "message": "",
       "detail": {
         "home": 60,
-        "search": 1,
+        "search": 2,
         "playback": "segment 206"
       },
       "originStatus": null,
@@ -470,7 +470,7 @@
       "id": "gscenes",
       "version": null,
       "verdict": "fail",
-      "ms": 10013,
+      "ms": 7789,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "播放真链探活失败（阶段=master，HTTP 403）",
       "detail": {
@@ -487,7 +487,7 @@
       "id": "haijiao",
       "version": null,
       "verdict": "fail",
-      "ms": 3830,
+      "ms": 3332,
       "reason": "需登录/会员墙",
       "message": "海角播放需要登录：到插件设置里填写登录令牌（X-User-Token，可选用户 ID）",
       "detail": {
@@ -504,7 +504,7 @@
       "id": "hanime",
       "version": null,
       "verdict": "fail",
-      "ms": 1127,
+      "ms": 955,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://hanimeone.me/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -519,26 +519,26 @@
     },
     {
       "id": "hanime16.source",
-      "version": "1.0.2",
-      "verdict": "pass",
-      "ms": 90114,
-      "reason": "通过",
-      "message": "",
+      "version": null,
+      "verdict": "fail",
+      "ms": 10295,
+      "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
+      "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://jre1igqaobqpgrl59r1w9grc.vcmathe.com",
       "detail": {
-        "home": 60,
-        "search": 59,
-        "playback": "segment 206"
+        "home": null,
+        "search": null,
+        "playback": null
       },
-      "originStatus": null,
+      "originStatus": 500,
       "challenge": false,
-      "attempts": 1,
+      "attempts": 2,
       "log": "live/hanime16.source.log"
     },
     {
       "id": "haose",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "verdict": "pass",
-      "ms": 8959,
+      "ms": 7521,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -555,7 +555,7 @@
       "id": "hdmoli",
       "version": null,
       "verdict": "fail",
-      "ms": 1136,
+      "ms": 1083,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://www.hdmoli.com/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -572,7 +572,7 @@
       "id": "heiliao.source",
       "version": "1.0.3",
       "verdict": "pass",
-      "ms": 7037,
+      "ms": 7798,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -589,7 +589,7 @@
       "id": "hghub.huangguo",
       "version": null,
       "verdict": "fail",
-      "ms": 2726,
+      "ms": 1724,
       "reason": "播放参数无效",
       "message": "播放参数无效",
       "detail": {
@@ -606,7 +606,7 @@
       "id": "hhkan.source",
       "version": null,
       "verdict": "fail",
-      "ms": 13986,
+      "ms": 10711,
       "reason": "站点首页与频道都取不到",
       "message": "站点首页与频道都取不到",
       "detail": {
@@ -623,7 +623,7 @@
       "id": "hjkk",
       "version": null,
       "verdict": "fail",
-      "ms": 1112,
+      "ms": 990,
       "reason": "fetch failed",
       "message": "fetch failed",
       "detail": {
@@ -640,7 +640,7 @@
       "id": "hkdoll",
       "version": null,
       "verdict": "fail",
-      "ms": 7464,
+      "ms": 5770,
       "reason": "站点播放 CDN（t33.cdn2020.com）清单连接失败（网络、代理或 T",
       "message": "站点播放 CDN（t33.cdn2020.com）清单连接失败（网络、代理或 TLS 校验）；目录/详情可用不代表播放 CDN 可用，未返回可播放流",
       "detail": {
@@ -657,7 +657,7 @@
       "id": "hl365.source",
       "version": null,
       "verdict": "fail",
-      "ms": 4721,
+      "ms": 3040,
       "reason": "这条是图文爆料，没有可播放的视频",
       "message": "这条是图文爆料，没有可播放的视频",
       "detail": {
@@ -674,7 +674,7 @@
       "id": "hlws.source",
       "version": null,
       "verdict": "fail",
-      "ms": 6693,
+      "ms": 3951,
       "reason": "HTTP 404（接口路径已变）",
       "message": "站点返回 404",
       "detail": {
@@ -691,9 +691,9 @@
       "id": "huangdou.source",
       "version": null,
       "verdict": "fail",
-      "ms": 6935,
+      "ms": 5058,
       "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
-      "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://tp6.jshdwz.cn",
+      "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://tp4.jshdwz.cn",
       "detail": {
         "home": null,
         "search": null,
@@ -708,7 +708,7 @@
       "id": "huangguo",
       "version": null,
       "verdict": "fail",
-      "ms": 4825,
+      "ms": 4348,
       "reason": "播放参数无效",
       "message": "播放参数无效",
       "detail": {
@@ -725,7 +725,7 @@
       "id": "huangguo.source",
       "version": null,
       "verdict": "fail",
-      "ms": 6172,
+      "ms": 4069,
       "reason": "播放参数无效",
       "message": "播放参数无效",
       "detail": {
@@ -740,9 +740,9 @@
     },
     {
       "id": "huangguoac",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "verdict": "pass",
-      "ms": 8775,
+      "ms": 5582,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -757,9 +757,9 @@
     },
     {
       "id": "huangpp",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "verdict": "pass",
-      "ms": 17197,
+      "ms": 12722,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -776,7 +776,7 @@
       "id": "ikunzy.source",
       "version": null,
       "verdict": "fail",
-      "ms": 6524,
+      "ms": 5863,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://ynztctv.com",
       "detail": {
@@ -793,7 +793,7 @@
       "id": "iqiyizy.source",
       "version": null,
       "verdict": "fail",
-      "ms": 7900,
+      "ms": 9090,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://tu.iqiyizyimg.com",
       "detail": {
@@ -827,9 +827,9 @@
       "id": "javtiful.source",
       "version": null,
       "verdict": "fail",
-      "ms": 7133,
-      "reason": "需登录/会员墙",
-      "message": "页面没有取址票据，可能该片需要登录或已下架",
+      "ms": 9016,
+      "reason": "HTTP 403（风控/防盗链）",
+      "message": "播放真链探活失败（阶段=mp4，HTTP 403）",
       "detail": {
         "home": null,
         "search": null,
@@ -844,7 +844,7 @@
       "id": "jdys",
       "version": null,
       "verdict": "fail",
-      "ms": 1754,
+      "ms": 1251,
       "reason": "站点防爬（挑战页/需 JS 验证）",
       "message": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通过）",
       "detail": {
@@ -861,7 +861,7 @@
       "id": "jisu.source",
       "version": "1.0.1",
       "verdict": "pass",
-      "ms": 7062,
+      "ms": 7400,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -878,7 +878,7 @@
       "id": "jpyy",
       "version": null,
       "verdict": "fail",
-      "ms": 8429,
+      "ms": 3526,
       "reason": "fetch failed",
       "message": "fetch failed",
       "detail": {
@@ -895,7 +895,7 @@
       "id": "juzong.source",
       "version": "1.0.1",
       "verdict": "pass",
-      "ms": 12071,
+      "ms": 8349,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -912,7 +912,7 @@
       "id": "kxyy.source",
       "version": null,
       "verdict": "fail",
-      "ms": 11281,
+      "ms": 8078,
       "reason": "首页没有取到内容",
       "message": "首页没有取到内容",
       "detail": {
@@ -929,7 +929,7 @@
       "id": "local.cxkjg",
       "version": null,
       "verdict": "fail",
-      "ms": 15248,
+      "ms": 15380,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "This operation was aborted",
       "detail": {
@@ -946,7 +946,7 @@
       "id": "local.dapian",
       "version": null,
       "verdict": "fail",
-      "ms": 9244,
+      "ms": 7363,
       "reason": "该集暂无可直接播放的地址",
       "message": "该集暂无可直接播放的地址",
       "detail": {
@@ -963,7 +963,7 @@
       "id": "local.kanju",
       "version": null,
       "verdict": "fail",
-      "ms": 8822,
+      "ms": 6221,
       "reason": "站点请求失败（400）",
       "message": "站点请求失败（400）",
       "detail": {
@@ -980,9 +980,9 @@
       "id": "local.kanmovie",
       "version": null,
       "verdict": "fail",
-      "ms": 9129,
-      "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
-      "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://vod1.maowushi.com",
+      "ms": 7418,
+      "reason": "HTTP 404（接口路径已变）",
+      "message": "播放真链探活失败（阶段=master，HTTP 404）",
       "detail": {
         "home": null,
         "search": null,
@@ -997,7 +997,7 @@
       "id": "local.kxyy",
       "version": null,
       "verdict": "fail",
-      "ms": 1409,
+      "ms": 849,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "fetch failed",
       "detail": {
@@ -1014,7 +1014,7 @@
       "id": "local.pianku",
       "version": null,
       "verdict": "fail",
-      "ms": 962,
+      "ms": 886,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://4k01.pianku.online/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1031,9 +1031,9 @@
       "id": "local.ppnix",
       "version": null,
       "verdict": "fail",
-      "ms": 9295,
-      "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
-      "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://ipfs.secflarefdg.net",
+      "ms": 17999,
+      "reason": "站点防爬（挑战页/需 JS 验证）",
+      "message": "The operation was aborted due to timeout",
       "detail": {
         "home": null,
         "search": null,
@@ -1048,7 +1048,7 @@
       "id": "lovebox.source",
       "version": null,
       "verdict": "fail",
-      "ms": 2093,
+      "ms": 1425,
       "reason": "解析失败（页面结构变法）",
       "message": "首页结构已变化",
       "detail": {
@@ -1065,7 +1065,7 @@
       "id": "lz.source",
       "version": null,
       "verdict": "fail",
-      "ms": 5449,
+      "ms": 3628,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://p.lzp261118.com",
       "detail": {
@@ -1082,7 +1082,7 @@
       "id": "madou",
       "version": "1.0.3",
       "verdict": "pass",
-      "ms": 8671,
+      "ms": 7245,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1099,7 +1099,7 @@
       "id": "manko.source",
       "version": null,
       "verdict": "fail",
-      "ms": 6562,
+      "ms": 4704,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://image.healertanker.com",
       "detail": {
@@ -1114,9 +1114,9 @@
     },
     {
       "id": "meiguo",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "verdict": "pass",
-      "ms": 12115,
+      "ms": 8734,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1133,7 +1133,7 @@
       "id": "mfdmgw.source",
       "version": null,
       "verdict": "fail",
-      "ms": 5474,
+      "ms": 4634,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://media-img.puui.qpic.cn",
       "detail": {
@@ -1150,7 +1150,7 @@
       "id": "miguo",
       "version": null,
       "verdict": "fail",
-      "ms": 1101,
+      "ms": 1189,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "fetch failed",
       "detail": {
@@ -1167,7 +1167,7 @@
       "id": "mrds",
       "version": "1.0.3",
       "verdict": "pass",
-      "ms": 6280,
+      "ms": 4859,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1184,7 +1184,7 @@
       "id": "mwxk62",
       "version": null,
       "verdict": "fail",
-      "ms": 2649,
+      "ms": 2128,
       "reason": "解析失败（页面结构变法）",
       "message": "无法解析 KKAV 当前可用域名（入口 https://62mwxk.com 的跳转目标都打不开）",
       "detail": {
@@ -1201,7 +1201,7 @@
       "id": "netflixgc.source",
       "version": null,
       "verdict": "fail",
-      "ms": 1343,
+      "ms": 1450,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://www.netflixgc.com/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1216,9 +1216,9 @@
     },
     {
       "id": "ningguo",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "verdict": "pass",
-      "ms": 15075,
+      "ms": 12972,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1235,7 +1235,7 @@
       "id": "pianku.source",
       "version": null,
       "verdict": "fail",
-      "ms": 1116,
+      "ms": 976,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://4k01.pianku.online/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1252,7 +1252,7 @@
       "id": "porna91",
       "version": "1.0.5",
       "verdict": "pass",
-      "ms": 9869,
+      "ms": 7225,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1269,7 +1269,7 @@
       "id": "pornhub",
       "version": null,
       "verdict": "fail",
-      "ms": 7322,
+      "ms": 6975,
       "reason": "HTTP 404（接口路径已变）",
       "message": "页面暂时不可用（HTTP 404）",
       "detail": {
@@ -1286,7 +1286,7 @@
       "id": "pornlulu",
       "version": null,
       "verdict": "fail",
-      "ms": 4004,
+      "ms": 2422,
       "reason": "安全验证未通过（HTTP 400）",
       "message": "安全验证未通过（HTTP 400）",
       "detail": {
@@ -1303,7 +1303,7 @@
       "id": "porny",
       "version": null,
       "verdict": "fail",
-      "ms": 1230,
+      "ms": 889,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://91porny.com/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1320,7 +1320,7 @@
       "id": "ppp.source",
       "version": "1.0.0",
       "verdict": "pass",
-      "ms": 12247,
+      "ms": 9674,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1337,7 +1337,7 @@
       "id": "rou",
       "version": null,
       "verdict": "fail",
-      "ms": 8867,
+      "ms": 10921,
       "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
       "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://pujj49.xyz",
       "detail": {
@@ -1354,7 +1354,7 @@
       "id": "saohuo",
       "version": null,
       "verdict": "fail",
-      "ms": 1368,
+      "ms": 1106,
       "reason": "HTTP 5xx（服务端错误）",
       "message": "页面暂时不可用（HTTP 522）",
       "detail": {
@@ -1371,7 +1371,7 @@
       "id": "supjav.source",
       "version": null,
       "verdict": "fail",
-      "ms": 1250,
+      "ms": 1465,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://supjav.com/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1388,7 +1388,7 @@
       "id": "tangxin",
       "version": "1.0.2",
       "verdict": "pass",
-      "ms": 8927,
+      "ms": 5048,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1403,9 +1403,9 @@
     },
     {
       "id": "tangxin.vlog",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "verdict": "pass",
-      "ms": 10082,
+      "ms": 6085,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1420,9 +1420,9 @@
     },
     {
       "id": "taoguo",
-      "version": "0.1.2",
+      "version": "0.1.4",
       "verdict": "pass",
-      "ms": 12498,
+      "ms": 9064,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1439,7 +1439,7 @@
       "id": "tiantian",
       "version": null,
       "verdict": "fail",
-      "ms": 528,
+      "ms": 1099,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "fetch failed",
       "detail": {
@@ -1456,7 +1456,7 @@
       "id": "wwgz",
       "version": null,
       "verdict": "fail",
-      "ms": 3979,
+      "ms": 3050,
       "reason": "站点不可达（本机网络/DNS）",
       "message": "fetch failed",
       "detail": {
@@ -1473,7 +1473,7 @@
       "id": "xhamster",
       "version": null,
       "verdict": "fail",
-      "ms": 12588,
+      "ms": 10560,
       "reason": "解析失败（页面结构变法）",
       "message": "未解析到播放地址（解密失败）",
       "detail": {
@@ -1490,9 +1490,9 @@
       "id": "xiaohys",
       "version": null,
       "verdict": "fail",
-      "ms": 10015,
-      "reason": "站点防爬（挑战页/需 JS 验证）",
-      "message": "fetch failed",
+      "ms": 3214,
+      "reason": "解析失败（页面结构变法）",
+      "message": "home() 解析 JSON 失败（L1260: var je = new Error(\"上游返回非 JSON\");）：最近请求 HTTP 200 http://survey-twist.com/ 返回 \"<html> <head ><style>*{margin: 0; padding: 0;}</style><meta name=\"view\"",
       "detail": {
         "home": null,
         "search": null,
@@ -1507,7 +1507,7 @@
       "id": "xingya",
       "version": "1.0.6",
       "verdict": "pass",
-      "ms": 7339,
+      "ms": 9638,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1524,7 +1524,7 @@
       "id": "xx9",
       "version": null,
       "verdict": "fail",
-      "ms": 1647,
+      "ms": 1492,
       "reason": "ORIGIN_NOT_ALLOWED: https://api.lhfub7zq",
       "message": "ORIGIN_NOT_ALLOWED: https://api.lhfub7zqx6b.xyz/fast-endecode/main/request（不在 manifest.network.origins 白名单中，mediaOrigins 不计入）",
       "detail": {
@@ -1541,7 +1541,7 @@
       "id": "yandex",
       "version": null,
       "verdict": "fail",
-      "ms": 311,
+      "ms": 261,
       "reason": "站点防爬（挑战页/需 JS 验证）",
       "message": "",
       "detail": {
@@ -1558,7 +1558,7 @@
       "id": "yingxi.source",
       "version": "1.0.2",
       "verdict": "pass",
-      "ms": 9783,
+      "ms": 13510,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1573,9 +1573,9 @@
     },
     {
       "id": "youguo",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "verdict": "pass",
-      "ms": 12187,
+      "ms": 11423,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1592,7 +1592,7 @@
       "id": "zhenguojian.4kav",
       "version": null,
       "verdict": "fail",
-      "ms": 3128,
+      "ms": 2594,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "search() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://4k-av.com/s?q=%E6%9D%80%E7%A0%B4），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1609,7 +1609,7 @@
       "id": "zhenguojian.agedm",
       "version": null,
       "verdict": "fail",
-      "ms": 310,
+      "ms": 231,
       "reason": "接口返回空数据",
       "message": "home() 运行时空引用错误（L1469: function cancelled(hg, ctx) { if (ctx.signal.aborted) pluginError(hg, 'CANCELLED', '操作已取消'）：Cannot read properties of null (reading 'aborted')",
       "detail": {
@@ -1626,7 +1626,7 @@
       "id": "zhenguojian.apple",
       "version": null,
       "verdict": "fail",
-      "ms": 1163,
+      "ms": 1443,
       "reason": "fetch failed",
       "message": "fetch failed",
       "detail": {
@@ -1643,7 +1643,7 @@
       "id": "zhenguojian.avtoday",
       "version": null,
       "verdict": "fail",
-      "ms": 1499,
+      "ms": 1583,
       "reason": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通",
       "message": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通过）",
       "detail": {
@@ -1657,12 +1657,29 @@
       "log": "live/zhenguojian.avtoday.log"
     },
     {
+      "id": "zhenguojian.beabox",
+      "version": null,
+      "verdict": "fail",
+      "ms": 2745,
+      "reason": "笔盒標籤分類讀取失敗",
+      "message": "笔盒標籤分類讀取失敗",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 200,
+      "challenge": false,
+      "attempts": 2,
+      "log": "live/zhenguojian.beabox.log"
+    },
+    {
       "id": "zhenguojian.cg51",
       "version": null,
       "verdict": "fail",
-      "ms": 370,
+      "ms": 285,
       "reason": "接口返回空数据",
-      "message": "home() 运行时空引用错误（L1472: function cancelled(hg, ctx) { if (ctx.signal.aborted) pluginError(hg, 'CANCELLED', '操作已取消'）：Cannot read properties of null (reading 'aborted')",
+      "message": "home() 运行时空引用错误（L1594: function cancelled(hg, ctx) { if (ctx.signal.aborted) pluginError(hg, 'CANCELLED', '操作已取消'）：Cannot read properties of null (reading 'aborted')",
       "detail": {
         "home": null,
         "search": null,
@@ -1677,9 +1694,9 @@
       "id": "zhenguojian.chaoliu",
       "version": null,
       "verdict": "fail",
-      "ms": 20504,
-      "reason": "潮流AV 站台暂不可用",
-      "message": "潮流AV 站台暂不可用",
+      "ms": 20970,
+      "reason": "fetch failed",
+      "message": "fetch failed",
       "detail": {
         "home": null,
         "search": null,
@@ -1694,7 +1711,7 @@
       "id": "zhenguojian.dsd",
       "version": null,
       "verdict": "fail",
-      "ms": 1416,
+      "ms": 1301,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://www.dsd.com.se/index.php/vod/type/id/1/page/1.html），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1711,7 +1728,7 @@
       "id": "zhenguojian.faguo",
       "version": null,
       "verdict": "fail",
-      "ms": 2251,
+      "ms": 1766,
       "reason": "发果暫時不可用",
       "message": "发果暫時不可用",
       "detail": {
@@ -1728,7 +1745,7 @@
       "id": "zhenguojian.fanguo",
       "version": null,
       "verdict": "fail",
-      "ms": 247,
+      "ms": 374,
       "reason": "操作已取消",
       "message": "操作已取消",
       "detail": {
@@ -1745,7 +1762,7 @@
       "id": "zhenguojian.guanguo",
       "version": null,
       "verdict": "fail",
-      "ms": 296,
+      "ms": 261,
       "reason": "操作已取消",
       "message": "操作已取消",
       "detail": {
@@ -1762,7 +1779,7 @@
       "id": "zhenguojian.guipian",
       "version": null,
       "verdict": "fail",
-      "ms": 10266,
+      "ms": 11299,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://p.bfp261112.com",
       "detail": {
@@ -1779,9 +1796,9 @@
       "id": "zhenguojian.hanime",
       "version": null,
       "verdict": "fail",
-      "ms": 1959,
+      "ms": 1050,
       "reason": "HTTP 403（风控/防盗链）",
-      "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://hanime1.me/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
+      "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://hanimeone.me/），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
         "home": null,
         "search": null,
@@ -1796,7 +1813,7 @@
       "id": "zhenguojian.hanxiaoquan",
       "version": null,
       "verdict": "fail",
-      "ms": 11073,
+      "ms": 11017,
       "reason": "fetch failed",
       "message": "fetch failed",
       "detail": {
@@ -1813,7 +1830,7 @@
       "id": "zhenguojian.hdmoli",
       "version": null,
       "verdict": "fail",
-      "ms": 1528,
+      "ms": 1327,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://hdmoli.pro/mlist/index1-1.html），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -1830,7 +1847,7 @@
       "id": "zhenguojian.heguo",
       "version": null,
       "verdict": "fail",
-      "ms": 2410,
+      "ms": 2044,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://seoali.zqkanshu.com",
       "detail": {
@@ -1844,10 +1861,27 @@
       "log": "live/zhenguojian.heguo.log"
     },
     {
+      "id": "zhenguojian.heitao",
+      "version": null,
+      "verdict": "fail",
+      "ms": 5786,
+      "reason": "黑桃影视 播放地址缺失",
+      "message": "黑桃影视 播放地址缺失",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 200,
+      "challenge": false,
+      "attempts": 2,
+      "log": "live/zhenguojian.heitao.log"
+    },
+    {
       "id": "zhenguojian.hkdoll",
       "version": null,
       "verdict": "fail",
-      "ms": 1764,
+      "ms": 1228,
       "reason": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通",
       "message": "home({ page: 1 }) 必须返回至少 1 条条目（否则客户端检测不通过）",
       "detail": {
@@ -1861,10 +1895,27 @@
       "log": "live/zhenguojian.hkdoll.log"
     },
     {
+      "id": "zhenguojian.hongguo",
+      "version": null,
+      "verdict": "fail",
+      "ms": 548,
+      "reason": "接口返回空数据",
+      "message": "home() 运行时空引用错误（L2124: function cancelled(hg, ctx) { if (ctx.signal.aborted) pluginError(hg, 'CANCELLED', '操作已取消'）：Cannot read properties of null (reading 'aborted')",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 404,
+      "challenge": false,
+      "attempts": 2,
+      "log": "live/zhenguojian.hongguo.log"
+    },
+    {
       "id": "zhenguojian.huaguo",
       "version": null,
       "verdict": "fail",
-      "ms": 4523,
+      "ms": 5040,
       "reason": "花果暫時不可用",
       "message": "花果暫時不可用",
       "detail": {
@@ -1881,8 +1932,8 @@
       "id": "zhenguojian.huangdou",
       "version": null,
       "verdict": "fail",
-      "ms": 253,
-      "reason": "操作已取消",
+      "ms": 325,
+      "reason": "站点防爬（挑战页/需 JS 验证）",
       "message": "操作已取消",
       "detail": {
         "home": null,
@@ -1890,7 +1941,7 @@
         "playback": null
       },
       "originStatus": 200,
-      "challenge": false,
+      "challenge": true,
       "attempts": 2,
       "log": "live/zhenguojian.huangdou.log"
     },
@@ -1898,7 +1949,7 @@
       "id": "zhenguojian.huangguo",
       "version": null,
       "verdict": "fail",
-      "ms": 4587,
+      "ms": 3721,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "封面响应非明文图片且未声明 manifest.media.imageDecrypt（首 12 字节 hex=093de3b1fc4af46ff223ac4c, ascii=\".=..J.o.#.L...j.[#f....\"）",
       "detail": {
@@ -1915,7 +1966,7 @@
       "id": "zhenguojian.huangju",
       "version": null,
       "verdict": "fail",
-      "ms": 346,
+      "ms": 369,
       "reason": "操作已取消",
       "message": "操作已取消",
       "detail": {
@@ -1929,10 +1980,44 @@
       "log": "live/zhenguojian.huangju.log"
     },
     {
+      "id": "zhenguojian.ikanbot",
+      "version": null,
+      "verdict": "fail",
+      "ms": 4289,
+      "reason": "风控拦截",
+      "message": "封面探活失败：HTTP 418 (https://img3.doubanio.com/view/photo/m_ratio_poster/public/p2935829283.jpg)",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 200,
+      "challenge": false,
+      "attempts": 2,
+      "log": "live/zhenguojian.ikanbot.log"
+    },
+    {
+      "id": "zhenguojian.jinguoduanju",
+      "version": null,
+      "verdict": "fail",
+      "ms": 6608,
+      "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
+      "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://api-r8x4n6pk.rt3wjw6.com",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 200,
+      "challenge": false,
+      "attempts": 2,
+      "log": "live/zhenguojian.jinguoduanju.log"
+    },
+    {
       "id": "zhenguojian.jpyy",
       "version": null,
       "verdict": "fail",
-      "ms": 4920,
+      "ms": 3504,
       "reason": "fetch failed",
       "message": "fetch failed",
       "detail": {
@@ -1947,9 +2032,9 @@
     },
     {
       "id": "zhenguojian.madou",
-      "version": "0.6.15",
+      "version": "0.6.21",
       "verdict": "pass",
-      "ms": 7981,
+      "ms": 6914,
       "reason": "通过",
       "message": "",
       "detail": {
@@ -1966,7 +2051,7 @@
       "id": "zhenguojian.maoguo",
       "version": null,
       "verdict": "fail",
-      "ms": 267,
+      "ms": 223,
       "reason": "操作已取消",
       "message": "操作已取消",
       "detail": {
@@ -1980,10 +2065,27 @@
       "log": "live/zhenguojian.maoguo.log"
     },
     {
+      "id": "zhenguojian.missav",
+      "version": null,
+      "verdict": "fail",
+      "ms": 3116,
+      "reason": "HTTP 403（风控/防盗链）",
+      "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://missav.ws/cn/new?page=1），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 403,
+      "challenge": true,
+      "attempts": 2,
+      "log": "live/zhenguojian.missav.log"
+    },
+    {
       "id": "zhenguojian.niuguo",
       "version": null,
       "verdict": "fail",
-      "ms": 2535,
+      "ms": 2302,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://p3-novel.byteimg.com",
       "detail": {
@@ -2000,7 +2102,7 @@
       "id": "zhenguojian.piguo",
       "version": null,
       "verdict": "fail",
-      "ms": 1226,
+      "ms": 1260,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://ptt.red/p/66/c/67），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -2017,7 +2119,7 @@
       "id": "zhenguojian.pornhub",
       "version": null,
       "verdict": "fail",
-      "ms": 6807,
+      "ms": 4909,
       "reason": "HTTP 404（接口路径已变）",
       "message": "页面暂时不可用（HTTP 404）",
       "detail": {
@@ -2031,10 +2133,27 @@
       "log": "live/zhenguojian.pornhub.log"
     },
     {
+      "id": "zhenguojian.qingkong",
+      "version": null,
+      "verdict": "fail",
+      "ms": 272,
+      "reason": "接口返回空数据",
+      "message": "home() 运行时空引用错误（L1594: function cancelled(hg, ctx) { if (ctx.signal.aborted) pluginError(hg, 'CANCELLED', '操作已取消'）：Cannot read properties of null (reading 'aborted')",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 200,
+      "challenge": false,
+      "attempts": 2,
+      "log": "live/zhenguojian.qingkong.log"
+    },
+    {
       "id": "zhenguojian.wangguo",
       "version": null,
       "verdict": "fail",
-      "ms": 1302,
+      "ms": 934,
       "reason": "HTTP 403（风控/防盗链）",
       "message": "home() 命中 Cloudflare/WAF 人机验证（HTTP 403 https://www.duanju2.com/show/duanju-----------.html），离线 Node 脚本不含交互 WebView，无法代替人工通过验证",
       "detail": {
@@ -2051,7 +2170,7 @@
       "id": "zhenguojian.wuguo",
       "version": null,
       "verdict": "fail",
-      "ms": 1246,
+      "ms": 1005,
       "reason": "伍果暫時不可用",
       "message": "伍果暫時不可用",
       "detail": {
@@ -2068,7 +2187,7 @@
       "id": "zhenguojian.wwgz",
       "version": null,
       "verdict": "fail",
-      "ms": 4060,
+      "ms": 5599,
       "reason": "fetch failed",
       "message": "fetch failed",
       "detail": {
@@ -2085,7 +2204,7 @@
       "id": "zhenguojian.xhamster",
       "version": null,
       "verdict": "fail",
-      "ms": 7870,
+      "ms": 6905,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://ic-vt-nss.xhcdn.com",
       "detail": {
@@ -2102,7 +2221,7 @@
       "id": "zhenguojian.xingguo",
       "version": null,
       "verdict": "fail",
-      "ms": 197,
+      "ms": 332,
       "reason": "操作已取消",
       "message": "操作已取消",
       "detail": {
@@ -2116,10 +2235,27 @@
       "log": "live/zhenguojian.xingguo.log"
     },
     {
+      "id": "zhenguojian.xingya",
+      "version": null,
+      "verdict": "fail",
+      "ms": 6000,
+      "reason": "风控拦截",
+      "message": "封面域名未声明在 manifest.network.mediaOrigins：https://qiniu.rongjuwh.cn",
+      "detail": {
+        "home": null,
+        "search": null,
+        "playback": null
+      },
+      "originStatus": 503,
+      "challenge": false,
+      "attempts": 2,
+      "log": "live/zhenguojian.xingya.log"
+    },
+    {
       "id": "zhenguojian.yeguo",
       "version": null,
       "verdict": "fail",
-      "ms": 248,
+      "ms": 235,
       "reason": "未知原因",
       "message": "",
       "detail": {
@@ -2136,7 +2272,7 @@
       "id": "zhuiying.source",
       "version": null,
       "verdict": "fail",
-      "ms": 5100,
+      "ms": 4525,
       "reason": "fetch failed",
       "message": "fetch failed",
       "detail": {
@@ -2153,7 +2289,7 @@
       "id": "zy155.source",
       "version": null,
       "verdict": "fail",
-      "ms": 8827,
+      "ms": 7879,
       "reason": "以下播放媒体域名未声明在 manifest.network.mediaOrigi",
       "message": "以下播放媒体域名未声明在 manifest.network.mediaOrigins：https://2612.v155p.com",
       "detail": {
@@ -2170,7 +2306,7 @@
       "id": "zy360.source",
       "version": null,
       "verdict": "fail",
-      "ms": 7263,
+      "ms": 7928,
       "reason": "风控拦截",
       "message": "封面域名未声明在 manifest.network.mediaOrigins：https://www.imgzy360.com:7788",
       "detail": {

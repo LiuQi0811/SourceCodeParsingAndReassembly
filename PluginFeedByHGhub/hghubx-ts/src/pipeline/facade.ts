@@ -41,6 +41,8 @@ export interface FacadeOptions {
   readonly retries?: number;
   /** live 命令只验这几个源 */
   readonly only?: ReadonlyArray<string>;
+  /** sync 命令拉上游时用的代理 */
+  readonly proxy?: string;
 }
 
 export class PipelineFacade {

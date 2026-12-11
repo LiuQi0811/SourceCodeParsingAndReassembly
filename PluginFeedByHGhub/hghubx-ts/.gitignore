@@ -24,3 +24,6 @@ sources/
 
 # live 验证的单源日志（结论在 live-verify.md/json，原始日志体积大）
 reports/live/
+
+# 上游浅克隆（sync 命令重建，可随时删）
+.upstream/

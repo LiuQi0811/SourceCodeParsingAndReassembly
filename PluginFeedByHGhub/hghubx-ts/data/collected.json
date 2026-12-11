@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T00:56:31.953Z",
+  "generatedAt": "2026-12-11T01:09:06.725Z",
   "picked": [
     {
       "slug": "hghub-plugin_2__anfuns",
@@ -1608,6 +1608,1694 @@
       "id": "zhenguojian.yeguo",
       "version": "0.6.15",
       "bytes": 18178
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__anfuns",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/anfuns.js",
+      "id": "anfuns",
+      "version": "1.0.1",
+      "bytes": 7289
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__aowu",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/aowu.js",
+      "id": "aowu",
+      "version": "1.0.1",
+      "bytes": 9913
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__duanjutt",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/duanjutt.js",
+      "id": "duanjutt",
+      "version": "1.0.1",
+      "bytes": 6469
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hjkk",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/hjkk.js",
+      "id": "hjkk",
+      "version": "1.0.1",
+      "bytes": 8540
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__jdys",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/jdys.js",
+      "id": "jdys",
+      "version": "1.0.1",
+      "bytes": 7730
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__kxyy.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/kxyy.source.js",
+      "id": "kxyy.source",
+      "version": "1.0.0",
+      "bytes": 14957
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__local.kxyy",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/local.kxyy.js",
+      "id": "local.kxyy",
+      "version": "0.1.0",
+      "bytes": 8242
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__saohuo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/saohuo.js",
+      "id": "saohuo",
+      "version": "1.0.1",
+      "bytes": 8170
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__tiantian",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/tiantian.js",
+      "id": "tiantian",
+      "version": "1.0.1",
+      "bytes": 7399
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__xiaohys",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/xiaohys.js",
+      "id": "xiaohys",
+      "version": "1.0.1",
+      "bytes": 9513
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__zhuiying.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/archive/zhuiying.source.js",
+      "id": "zhuiying.source",
+      "version": "1.0.2",
+      "bytes": 15128
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__4kav",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/4kav.js",
+      "id": "4kav",
+      "version": "1.0.4",
+      "bytes": 10206
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__91porn",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/91porn.js",
+      "id": "91porn",
+      "version": "1.0.2",
+      "bytes": 16342
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__ai2048",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/ai2048.js",
+      "id": "ai2048",
+      "version": "0.1.1",
+      "bytes": 15718
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__apple",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/apple.js",
+      "id": "apple",
+      "version": "1.0.2",
+      "bytes": 6201
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__auete.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/auete.source.js",
+      "id": "auete.source",
+      "version": "1.0.1",
+      "bytes": 15076
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__av321.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/av321.source.js",
+      "id": "av321.source",
+      "version": "1.0.2",
+      "bytes": 11836
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__av591.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/av591.source.js",
+      "id": "av591.source",
+      "version": "1.0.2",
+      "bytes": 14132
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__avjb",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/avjb.js",
+      "id": "avjb",
+      "version": "1.0.2",
+      "bytes": 16188
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__avtoday",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/avtoday.js",
+      "id": "avtoday",
+      "version": "1.0.6",
+      "bytes": 9004
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__bfzy.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/bfzy.source.js",
+      "id": "bfzy.source",
+      "version": "1.0.4",
+      "bytes": 13077
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__bl911",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/bl911.js",
+      "id": "bl911",
+      "version": "1.0.2",
+      "bytes": 20242
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__cg91.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/cg91.source.js",
+      "id": "cg91.source",
+      "version": "1.0.5",
+      "bytes": 14796
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__chengguo.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/chengguo.source.js",
+      "id": "chengguo.source",
+      "version": "1.0.5",
+      "bytes": 15907
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__ck69.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/ck69.source.js",
+      "id": "ck69.source",
+      "version": "1.0.1",
+      "bytes": 7908
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__dbku.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/dbku.source.js",
+      "id": "dbku.source",
+      "version": "1.0.2",
+      "bytes": 21265
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__dhvideo.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/dhvideo.source.js",
+      "id": "dhvideo.source",
+      "version": "1.0.2",
+      "bytes": 15426
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__duobo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/duobo.js",
+      "id": "duobo",
+      "version": "1.0.4",
+      "bytes": 306860
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__fanguo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/fanguo.js",
+      "id": "fanguo",
+      "version": "0.1.0",
+      "bytes": 7433
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__gscenes",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/gscenes.js",
+      "id": "gscenes",
+      "version": "0.1.2",
+      "bytes": 16164
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hanime",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/hanime.js",
+      "id": "hanime",
+      "version": "1.0.5",
+      "bytes": 10153
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hanime16.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/hanime16.source.js",
+      "id": "hanime16.source",
+      "version": "1.0.3",
+      "bytes": 10614
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__haose",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/haose.js",
+      "id": "haose",
+      "version": "1.0.4",
+      "bytes": 24451
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hdmoli",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/hdmoli.js",
+      "id": "hdmoli",
+      "version": "2.0.1",
+      "bytes": 10093
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__heiliao.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/heiliao.source.js",
+      "id": "heiliao.source",
+      "version": "1.0.3",
+      "bytes": 15107
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hhkan.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/hhkan.source.js",
+      "id": "hhkan.source",
+      "version": "1.0.6",
+      "bytes": 21408
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hkdoll",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/hkdoll.js",
+      "id": "hkdoll",
+      "version": "1.0.6",
+      "bytes": 10387
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hl365.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/hl365.source.js",
+      "id": "hl365.source",
+      "version": "1.0.2",
+      "bytes": 13789
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__hlws.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/hlws.source.js",
+      "id": "hlws.source",
+      "version": "1.0.0",
+      "bytes": 10456
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__huangguo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/huangguo.js",
+      "id": "huangguo",
+      "version": "1.1.5",
+      "bytes": 39444
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__huangguo.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/huangguo.source.js",
+      "id": "huangguo.source",
+      "version": "1.0.6",
+      "bytes": 40767
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__huangguoac",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/huangguoac.js",
+      "id": "huangguoac",
+      "version": "0.1.4",
+      "bytes": 14174
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__huangpp",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/huangpp.js",
+      "id": "huangpp",
+      "version": "0.2.2",
+      "bytes": 18030
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__j18",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/j18.js",
+      "id": "j18",
+      "version": "1.0.2",
+      "bytes": 12362
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__jisu.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/jisu.source.js",
+      "id": "jisu.source",
+      "version": "1.0.1",
+      "bytes": 11162
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__juzong.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/juzong.source.js",
+      "id": "juzong.source",
+      "version": "1.0.1",
+      "bytes": 15893
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__local.cxkjg",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/local.cxkjg.js",
+      "id": "local.cxkjg",
+      "version": "0.1.1",
+      "bytes": 5014
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__local.dapian",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/local.dapian.js",
+      "id": "local.dapian",
+      "version": "0.1.4",
+      "bytes": 11268
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__local.kanju",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/local.kanju.js",
+      "id": "local.kanju",
+      "version": "0.1.5",
+      "bytes": 13989
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__local.kanmovie",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/local.kanmovie.js",
+      "id": "local.kanmovie",
+      "version": "0.1.4",
+      "bytes": 8337
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__local.pianku",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/local.pianku.js",
+      "id": "local.pianku",
+      "version": "0.1.4",
+      "bytes": 14342
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__local.ppnix",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/local.ppnix.js",
+      "id": "local.ppnix",
+      "version": "0.1.2",
+      "bytes": 6185
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__madou",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/madou.js",
+      "id": "madou",
+      "version": "1.0.3",
+      "bytes": 6733
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__meiguo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/meiguo.js",
+      "id": "meiguo",
+      "version": "0.1.4",
+      "bytes": 16895
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__miguo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/miguo.js",
+      "id": "miguo",
+      "version": "0.1.7",
+      "bytes": 20361
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__mrds",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/mrds.js",
+      "id": "mrds",
+      "version": "1.0.3",
+      "bytes": 8275
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__mwxk62",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/mwxk62.js",
+      "id": "mwxk62",
+      "version": "1.0.5",
+      "bytes": 19497
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__netflixgc.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/netflixgc.source.js",
+      "id": "netflixgc.source",
+      "version": "1.0.2",
+      "bytes": 14401
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__ningguo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/ningguo.js",
+      "id": "ningguo",
+      "version": "0.1.6",
+      "bytes": 17577
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__porna91",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/porna91.js",
+      "id": "porna91",
+      "version": "1.0.5",
+      "bytes": 10347
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__pornhub",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/pornhub.js",
+      "id": "pornhub",
+      "version": "1.0.3",
+      "bytes": 8056
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__pornlulu",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/pornlulu.js",
+      "id": "pornlulu",
+      "version": "1.0.2",
+      "bytes": 16893
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__porny",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/porny.js",
+      "id": "porny",
+      "version": "1.0.3",
+      "bytes": 8429
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__rou",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/rou.js",
+      "id": "rou",
+      "version": "1.0.4",
+      "bytes": 17982
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__tangxin",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/tangxin.js",
+      "id": "tangxin",
+      "version": "1.0.2",
+      "bytes": 10123
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__tangxin.vlog",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/tangxin.vlog.js",
+      "id": "tangxin.vlog",
+      "version": "1.0.4",
+      "bytes": 11753
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__taoguo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/taoguo.js",
+      "id": "taoguo",
+      "version": "0.1.4",
+      "bytes": 20996
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__wwgz",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/wwgz.js",
+      "id": "wwgz",
+      "version": "1.0.4",
+      "bytes": 9664
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__xhamster",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/xhamster.js",
+      "id": "xhamster",
+      "version": "1.0.3",
+      "bytes": 11886
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__xingya",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/xingya.js",
+      "id": "xingya",
+      "version": "1.0.6",
+      "bytes": 9944
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__xx9",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/xx9.js",
+      "id": "xx9",
+      "version": "1.0.5",
+      "bytes": 21351
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__yingxi.source",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/yingxi.source.js",
+      "id": "yingxi.source",
+      "version": "1.0.2",
+      "bytes": 21498
+    },
+    {
+      "slug": "hghubx-ts-.upstream-lionlee0724-hghub-plugin__youguo",
+      "repo": "hghubx-ts/.upstream/lionlee0724-hghub-plugin",
+      "file": "hghubx-ts/.upstream/lionlee0724-hghub-plugin/plugins/youguo.js",
+      "id": "youguo",
+      "version": "0.1.3",
+      "bytes": 10611
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__4kav",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/4kav.js",
+      "id": "zhenguojian.4kav",
+      "version": "0.6.21",
+      "bytes": 15183
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__agedm",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/agedm.js",
+      "id": "zhenguojian.agedm",
+      "version": "0.6.21",
+      "bytes": 17187
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__apple",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/apple.js",
+      "id": "zhenguojian.apple",
+      "version": "0.6.21",
+      "bytes": 11897
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__avtoday",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/avtoday.js",
+      "id": "zhenguojian.avtoday",
+      "version": "0.6.21",
+      "bytes": 12607
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__beabox",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/beabox.js",
+      "id": "zhenguojian.beabox",
+      "version": "0.6.21",
+      "bytes": 32695
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__cg51",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/cg51.js",
+      "id": "zhenguojian.cg51",
+      "version": "0.6.21",
+      "bytes": 17256
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__chaoliu",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/chaoliu.js",
+      "id": "zhenguojian.chaoliu",
+      "version": "0.6.21",
+      "bytes": 22481
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__dsd",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/dsd.js",
+      "id": "zhenguojian.dsd",
+      "version": "0.6.21",
+      "bytes": 29453
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__demo-source",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/examples/demo-source.js",
+      "id": "demo.source",
+      "version": "1.0.0",
+      "bytes": 3732
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__faguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/faguo.js",
+      "id": "zhenguojian.faguo",
+      "version": "0.6.21",
+      "bytes": 24302
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__fanguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/fanguo.js",
+      "id": "zhenguojian.fanguo",
+      "version": "0.6.21",
+      "bytes": 16258
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__guanguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/guanguo.js",
+      "id": "zhenguojian.guanguo",
+      "version": "0.6.21",
+      "bytes": 17823
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__guipian",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/guipian.js",
+      "id": "zhenguojian.guipian",
+      "version": "0.6.21",
+      "bytes": 21984
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hanime",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/hanime.js",
+      "id": "zhenguojian.hanime",
+      "version": "0.6.21",
+      "bytes": 15068
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hanxiaoquan",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/hanxiaoquan.js",
+      "id": "zhenguojian.hanxiaoquan",
+      "version": "0.6.21",
+      "bytes": 20394
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hdmoli",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/hdmoli.js",
+      "id": "zhenguojian.hdmoli",
+      "version": "0.6.21",
+      "bytes": 13729
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__heguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/heguo.js",
+      "id": "zhenguojian.heguo",
+      "version": "0.6.21",
+      "bytes": 19007
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__heitao",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/heitao.js",
+      "id": "zhenguojian.heitao",
+      "version": "0.6.21",
+      "bytes": 19397
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hkdoll",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/hkdoll.js",
+      "id": "zhenguojian.hkdoll",
+      "version": "0.6.21",
+      "bytes": 12690
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hongguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/hongguo.js",
+      "id": "zhenguojian.hongguo",
+      "version": "0.6.21",
+      "bytes": 350084
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huaguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/huaguo.js",
+      "id": "zhenguojian.huaguo",
+      "version": "0.6.21",
+      "bytes": 36177
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huangdou",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/huangdou.js",
+      "id": "zhenguojian.huangdou",
+      "version": "0.6.21",
+      "bytes": 30136
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huangguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/huangguo.js",
+      "id": "zhenguojian.huangguo",
+      "version": "0.6.21",
+      "bytes": 34418
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huangju",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/huangju.js",
+      "id": "zhenguojian.huangju",
+      "version": "0.6.21",
+      "bytes": 21874
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__ikanbot",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/ikanbot.js",
+      "id": "zhenguojian.ikanbot",
+      "version": "0.6.21",
+      "bytes": 19653
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__jinguoduanju",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/jinguoduanju.js",
+      "id": "zhenguojian.jinguoduanju",
+      "version": "0.6.21",
+      "bytes": 21748
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__jpyy",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/jpyy.js",
+      "id": "zhenguojian.jpyy",
+      "version": "0.6.21",
+      "bytes": 13958
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__madou",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/madou.js",
+      "id": "zhenguojian.madou",
+      "version": "0.6.21",
+      "bytes": 12210
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__maoguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/maoguo.js",
+      "id": "zhenguojian.maoguo",
+      "version": "0.6.21",
+      "bytes": 20376
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__missav",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/missav.js",
+      "id": "zhenguojian.missav",
+      "version": "0.6.21",
+      "bytes": 18806
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__niuguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/niuguo.js",
+      "id": "zhenguojian.niuguo",
+      "version": "0.6.21",
+      "bytes": 26022
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__piguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/piguo.js",
+      "id": "zhenguojian.piguo",
+      "version": "0.6.21",
+      "bytes": 60647
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__pornhub",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/pornhub.js",
+      "id": "zhenguojian.pornhub",
+      "version": "0.6.21",
+      "bytes": 13806
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__qingkong",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/qingkong.js",
+      "id": "zhenguojian.qingkong",
+      "version": "0.6.21",
+      "bytes": 23674
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__wangguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/wangguo.js",
+      "id": "zhenguojian.wangguo",
+      "version": "0.6.21",
+      "bytes": 24227
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__wuguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/wuguo.js",
+      "id": "zhenguojian.wuguo",
+      "version": "0.6.21",
+      "bytes": 23587
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__wwgz",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/wwgz.js",
+      "id": "zhenguojian.wwgz",
+      "version": "0.6.21",
+      "bytes": 13874
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__xhamster",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/xhamster.js",
+      "id": "zhenguojian.xhamster",
+      "version": "0.6.21",
+      "bytes": 12651
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__xingguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/xingguo.js",
+      "id": "zhenguojian.xingguo",
+      "version": "0.6.21",
+      "bytes": 17963
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__xingya",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/xingya.js",
+      "id": "zhenguojian.xingya",
+      "version": "0.6.21",
+      "bytes": 14881
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__yeguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/dist/yeguo.js",
+      "id": "zhenguojian.yeguo",
+      "version": "0.6.21",
+      "bytes": 23539
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__demo-source",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/examples/demo-source.js",
+      "id": "demo.source",
+      "version": "1.0.0",
+      "bytes": 3732
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__agedm",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/agedm.js",
+      "id": "zhenguojian.agedm",
+      "version": "0.6.21",
+      "bytes": 11826
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__cg51",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/cg51.js",
+      "id": "zhenguojian.cg51",
+      "version": "0.6.21",
+      "bytes": 11896
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__4kav",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/4kav.js",
+      "id": "zhenguojian.4kav",
+      "version": "0.6.21",
+      "bytes": 9823
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__apple",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/apple.js",
+      "id": "zhenguojian.apple",
+      "version": "0.6.21",
+      "bytes": 6536
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__avtoday",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/avtoday.js",
+      "id": "zhenguojian.avtoday",
+      "version": "0.6.21",
+      "bytes": 7244
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hanime",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/hanime.js",
+      "id": "zhenguojian.hanime",
+      "version": "0.6.21",
+      "bytes": 9706
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hdmoli",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/hdmoli.js",
+      "id": "zhenguojian.hdmoli",
+      "version": "0.6.21",
+      "bytes": 8367
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hkdoll",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/hkdoll.js",
+      "id": "zhenguojian.hkdoll",
+      "version": "0.6.21",
+      "bytes": 7328
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huangguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/huangguo.js",
+      "id": "zhenguojian.huangguo",
+      "version": "0.6.21",
+      "bytes": 29054
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__jpyy",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/jpyy.js",
+      "id": "zhenguojian.jpyy",
+      "version": "0.6.21",
+      "bytes": 8598
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__madou",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/madou.js",
+      "id": "zhenguojian.madou",
+      "version": "0.6.21",
+      "bytes": 6849
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__pornhub",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/pornhub.js",
+      "id": "zhenguojian.pornhub",
+      "version": "0.6.21",
+      "bytes": 8443
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__wwgz",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/wwgz.js",
+      "id": "zhenguojian.wwgz",
+      "version": "0.6.21",
+      "bytes": 8514
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__xhamster",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/xhamster.js",
+      "id": "zhenguojian.xhamster",
+      "version": "0.6.21",
+      "bytes": 7287
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__chaoliu",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/guoapp/chaoliu.js",
+      "id": "zhenguojian.chaoliu",
+      "version": "0.6.21",
+      "bytes": 17101
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__dsd",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/dsd.js",
+      "id": "zhenguojian.dsd",
+      "version": "0.6.21",
+      "bytes": 24094
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__faguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/faguo.js",
+      "id": "zhenguojian.faguo",
+      "version": "0.6.21",
+      "bytes": 18941
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__fanguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/fanguo.js",
+      "id": "zhenguojian.fanguo",
+      "version": "0.6.21",
+      "bytes": 10896
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__guanguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/guanguo.js",
+      "id": "zhenguojian.guanguo",
+      "version": "0.6.21",
+      "bytes": 12460
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__guipian",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/guipian.js",
+      "id": "zhenguojian.guipian",
+      "version": "0.6.21",
+      "bytes": 16621
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__hanxiaoquan",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/hanxiaoquan.js",
+      "id": "zhenguojian.hanxiaoquan",
+      "version": "0.6.21",
+      "bytes": 15027
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__heguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/heguo.js",
+      "id": "zhenguojian.heguo",
+      "version": "0.6.21",
+      "bytes": 13646
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huaguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/huaguo.js",
+      "id": "zhenguojian.huaguo",
+      "version": "0.6.21",
+      "bytes": 30815
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huangdou",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/huangdou.js",
+      "id": "zhenguojian.huangdou",
+      "version": "0.6.21",
+      "bytes": 24772
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__huangju",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/huangju.js",
+      "id": "zhenguojian.huangju",
+      "version": "0.6.21",
+      "bytes": 16511
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__maoguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/maoguo.js",
+      "id": "zhenguojian.maoguo",
+      "version": "0.6.21",
+      "bytes": 15014
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__niuguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/niuguo.js",
+      "id": "zhenguojian.niuguo",
+      "version": "0.6.21",
+      "bytes": 20660
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__piguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/piguo.js",
+      "id": "zhenguojian.piguo",
+      "version": "0.6.21",
+      "bytes": 55286
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__wangguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/wangguo.js",
+      "id": "zhenguojian.wangguo",
+      "version": "0.6.21",
+      "bytes": 18864
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__wuguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/wuguo.js",
+      "id": "zhenguojian.wuguo",
+      "version": "0.6.21",
+      "bytes": 18226
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__xingguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/xingguo.js",
+      "id": "zhenguojian.xingguo",
+      "version": "0.6.21",
+      "bytes": 12600
+    },
+    {
+      "slug": "hghubx-ts-.upstream-davncl-star-hghub-hongguo-plugins__yeguo",
+      "repo": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins",
+      "file": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/zhenguojian/yeguo.js",
+      "id": "zhenguojian.yeguo",
+      "version": "0.6.21",
+      "bytes": 18178
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__4kav",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/4kav.js",
+      "id": "4kav",
+      "version": "1.0.1",
+      "bytes": 9216
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__anfuns",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/anfuns.js",
+      "id": "anfuns",
+      "version": "1.0.1",
+      "bytes": 7495
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__aowu",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/aowu.js",
+      "id": "aowu",
+      "version": "1.0.1",
+      "bytes": 10189
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__apple",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/apple.js",
+      "id": "apple",
+      "version": "1.0.1",
+      "bytes": 6368
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__avtoday",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/avtoday.js",
+      "id": "avtoday",
+      "version": "1.0.1",
+      "bytes": 6565
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__duanjutt",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/duanjutt.js",
+      "id": "duanjutt",
+      "version": "1.0.1",
+      "bytes": 6667
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__hanime",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/hanime.js",
+      "id": "hanime",
+      "version": "1.0.1",
+      "bytes": 6426
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__hdmoli",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/hdmoli.js",
+      "id": "hdmoli",
+      "version": "1.0.1",
+      "bytes": 8124
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__hjkk",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/hjkk.js",
+      "id": "hjkk",
+      "version": "1.0.1",
+      "bytes": 8797
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__hkdoll",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/hkdoll.js",
+      "id": "hkdoll",
+      "version": "1.0.1",
+      "bytes": 7159
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__huangguo",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/huangguo.js",
+      "id": "huangguo",
+      "version": "1.0.0",
+      "bytes": 28894
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__jdys",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/jdys.js",
+      "id": "jdys",
+      "version": "1.0.1",
+      "bytes": 7956
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__jpyy",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/jpyy.js",
+      "id": "jpyy",
+      "version": "1.0.1",
+      "bytes": 8355
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__madou",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/madou.js",
+      "id": "madou",
+      "version": "1.0.1",
+      "bytes": 6680
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__pornhub",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/pornhub.js",
+      "id": "pornhub",
+      "version": "1.0.1",
+      "bytes": 6612
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__saohuo",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/saohuo.js",
+      "id": "saohuo",
+      "version": "1.0.1",
+      "bytes": 8395
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__tiantian",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/tiantian.js",
+      "id": "tiantian",
+      "version": "1.0.1",
+      "bytes": 7611
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__wwgz",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/wwgz.js",
+      "id": "wwgz",
+      "version": "1.0.1",
+      "bytes": 7987
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__xhamster",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/xhamster.js",
+      "id": "xhamster",
+      "version": "1.0.1",
+      "bytes": 7119
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__xiaohys",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/xiaohys.js",
+      "id": "xiaohys",
+      "version": "1.0.1",
+      "bytes": 9779
+    },
+    {
+      "slug": "hghubx-ts-.upstream-CoderL98-hghub-plugins__xingya",
+      "repo": "hghubx-ts/.upstream/CoderL98-hghub-plugins",
+      "file": "hghubx-ts/.upstream/CoderL98-hghub-plugins/plugins/xingya.js",
+      "id": "xingya",
+      "version": "1.0.1",
+      "bytes": 9271
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__anime1.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/anime1.source.js",
+      "id": "anime1.source",
+      "version": "1.1.0",
+      "bytes": 9587
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__cg91.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/cg91.source.js",
+      "id": "cg91.source",
+      "version": "1.0.3",
+      "bytes": 13188
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__chengguo.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/chengguo.source.js",
+      "id": "chengguo.source",
+      "version": "1.0.3",
+      "bytes": 14627
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__gimy.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/gimy.source.js",
+      "id": "gimy.source",
+      "version": "1.0.0",
+      "bytes": 7898
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__girigiri.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/girigiri.source.js",
+      "id": "girigiri.source",
+      "version": "1.0.0",
+      "bytes": 8513
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__hlws.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/hlws.source.js",
+      "id": "hlws.source",
+      "version": "1.0.1",
+      "bytes": 11068
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__huangdou.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/huangdou.source.js",
+      "id": "huangdou.source",
+      "version": "1.0.1",
+      "bytes": 10718
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__javtiful.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/javtiful.source.js",
+      "id": "javtiful.source",
+      "version": "1.6.0",
+      "bytes": 12886
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__kanju",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/kanju.js",
+      "id": "local.kanju",
+      "version": "0.1.3",
+      "bytes": 13209
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__manko.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/manko.source.js",
+      "id": "manko.source",
+      "version": "1.1.0",
+      "bytes": 11864
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__ppp.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/ppp.source.js",
+      "id": "ppp.source",
+      "version": "1.0.0",
+      "bytes": 9310
+    },
+    {
+      "slug": "hghubx-ts-.upstream-skfunghk-hghub-plugins__supjav.source",
+      "repo": "hghubx-ts/.upstream/skfunghk-hghub-plugins",
+      "file": "hghubx-ts/.upstream/skfunghk-hghub-plugins/plugins/supjav.source.js",
+      "id": "supjav.source",
+      "version": "0.3.0",
+      "bytes": 14900
+    },
+    {
+      "slug": "hghubx-ts-.upstream-brady2037-hghub-plugin__huanguo-source",
+      "repo": "hghubx-ts/.upstream/brady2037-hghub-plugin",
+      "file": "hghubx-ts/.upstream/brady2037-hghub-plugin/huanguo-source.js",
+      "id": "hghub.huangguo",
+      "version": "1.0.1",
+      "bytes": 29408
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__auete.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/auete.source.js",
+      "id": "auete.source",
+      "version": "1.0.0",
+      "bytes": 12525
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__av321.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/av321.source.js",
+      "id": "av321.source",
+      "version": "1.0.0",
+      "bytes": 9964
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__av591.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/av591.source.js",
+      "id": "av591.source",
+      "version": "1.0.0",
+      "bytes": 11836
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__bfzy.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/bfzy.source.js",
+      "id": "bfzy.source",
+      "version": "1.0.4",
+      "bytes": 13427
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__cg91.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/cg91.source.js",
+      "id": "cg91.source",
+      "version": "1.0.2",
+      "bytes": 12641
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__chengguo.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/chengguo.source.js",
+      "id": "chengguo.source",
+      "version": "1.0.2",
+      "bytes": 14256
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__dbku.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/dbku.source.js",
+      "id": "dbku.source",
+      "version": "1.0.1",
+      "bytes": 21846
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__dhvideo.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/dhvideo.source.js",
+      "id": "dhvideo.source",
+      "version": "1.0.0",
+      "bytes": 14414
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__dpw.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/dpw.source.js",
+      "id": "dpw.source",
+      "version": "1.1.0",
+      "bytes": 15215
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__duanju55.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/duanju55.source.js",
+      "id": "duanju55.source",
+      "version": "1.0.0",
+      "bytes": 15594
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__hanime16.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/hanime16.source.js",
+      "id": "hanime16.source",
+      "version": "1.0.1",
+      "bytes": 9839
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__heiliao.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/heiliao.source.js",
+      "id": "heiliao.source",
+      "version": "1.0.3",
+      "bytes": 15539
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__hhkan.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/hhkan.source.js",
+      "id": "hhkan.source",
+      "version": "1.0.3",
+      "bytes": 19450
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__hl365.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/hl365.source.js",
+      "id": "hl365.source",
+      "version": "1.1.0",
+      "bytes": 15278
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__hlws.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/hlws.source.js",
+      "id": "hlws.source",
+      "version": "1.0.0",
+      "bytes": 10739
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__huangguo.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/huangguo.source.js",
+      "id": "huangguo.source",
+      "version": "1.0.1",
+      "bytes": 28675
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__ikunzy.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/ikunzy.source.js",
+      "id": "ikunzy.source",
+      "version": "1.0.1",
+      "bytes": 15369
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__iqiyizy.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/iqiyizy.source.js",
+      "id": "iqiyizy.source",
+      "version": "1.0.2",
+      "bytes": 14556
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__jisu.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/jisu.source.js",
+      "id": "jisu.source",
+      "version": "1.0.1",
+      "bytes": 11455
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__juzong.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/juzong.source.js",
+      "id": "juzong.source",
+      "version": "1.0.1",
+      "bytes": 16316
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__kxyy.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/kxyy.source.js",
+      "id": "kxyy.source",
+      "version": "1.0.0",
+      "bytes": 15350
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__lovebox.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/lovebox.source.js",
+      "id": "lovebox.source",
+      "version": "1.0.0",
+      "bytes": 21021
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__lz.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/lz.source.js",
+      "id": "lz.source",
+      "version": "1.0.1",
+      "bytes": 17098
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__mfdmgw.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/mfdmgw.source.js",
+      "id": "mfdmgw.source",
+      "version": "1.0.1",
+      "bytes": 19587
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__netflixgc.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/netflixgc.source.js",
+      "id": "netflixgc.source",
+      "version": "1.0.1",
+      "bytes": 15305
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__pianku.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/pianku.source.js",
+      "id": "pianku.source",
+      "version": "1.2.0",
+      "bytes": 19894
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__tangxin.vlog",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/tangxin.vlog.js",
+      "id": "tangxin.vlog",
+      "version": "1.0.1",
+      "bytes": 10594
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__yingxi.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/yingxi.source.js",
+      "id": "yingxi.source",
+      "version": "1.0.1",
+      "bytes": 22087
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__zy155.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/zy155.source.js",
+      "id": "zy155.source",
+      "version": "1.0.0",
+      "bytes": 12354
+    },
+    {
+      "slug": "hghubx-ts-.upstream-poisonhs-HGhub-Plugin__zy360.source",
+      "repo": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin",
+      "file": "hghubx-ts/.upstream/poisonhs-HGhub-Plugin/plugins/zy360.source.js",
+      "id": "zy360.source",
+      "version": "1.0.1",
+      "bytes": 20995
     }
   ],
   "skipped": [
@@ -1669,6 +3357,46 @@
     },
     {
       "rel": "hghub-hongguo-plugins/vendor/thl-sign.js",
+      "why": "不是 HPP 1.0 单文件插件"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/_shared/cache.js",
+      "why": "不是 HPP 1.0 单文件插件"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/coder98/xingya.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/guoapp/beabox.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/guoapp/heitao.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/guoapp/ikanbot.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/guoapp/jinguoduanju.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/guoapp/missav.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/hongguo.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/src/qingkong.js",
+      "why": "含 import，需要模块打包"
+    },
+    {
+      "rel": "hghubx-ts/.upstream/davncl-star-hghub-hongguo-plugins/vendor/thl-sign.js",
       "why": "不是 HPP 1.0 单文件插件"
     }
   ]

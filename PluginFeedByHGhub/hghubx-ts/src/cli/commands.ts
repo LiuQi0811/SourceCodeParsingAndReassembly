@@ -12,6 +12,8 @@ import { PIPELINES, PipelineFacade, type FacadeOptions, type StageName } from ".
 import type { FileRepository } from "../infra/fs-repository.ts";
 import { ArtifactIntegrity } from "../tools/integrity.ts";
 import { LiveVerifier } from "../tools/live-verify.ts";
+import { UpstreamSync } from "../infra/upstream.ts";
+import { UPSTREAM_REPOS } from "../core/config.ts";
 
 export interface Command {
   readonly name: string;
@@ -182,6 +184,60 @@ export class LiveVerifyCommand implements Command {
   }
 }
 
+/**
+ * 上游同步：拉最新提交 → 合并重建 → 报告升版清单。
+ *
+ * 只读上游，不改本地 10 个快照目录；升版由 build 的"同 id 取最高版本"完成。
+ */
+export class SyncCommand implements Command {
+  readonly name = "sync";
+  readonly description = "拉上游最新提交，合并重建并列出升版/新增/无变化";
+
+  async execute(
+    ctx: BuildContext,
+    bus: EventBus,
+    repo: FileRepository,
+    options: FacadeOptions,
+  ): Promise<number> {
+    const sync = new UpstreamSync(path.join(ctx.root, ".upstream"), options.proxy ?? null);
+    console.log(`▶ 拉取上游 ${String(UPSTREAM_REPOS.length)} 个仓库${options.proxy ? `（代理 ${options.proxy}）` : ""}`);
+    const { dirs, results } = await sync.pull(UPSTREAM_REPOS);
+    for (const r of results) {
+      console.log(`${r.ok ? "✓" : "✗"} ${r.dir} — ${r.note}`);
+    }
+    const usable = results.filter((r) => r.ok).length;
+    if (usable === 0) {
+      console.error("\n✗ 一个上游都没拉到，检查网络或 --proxy 后重试");
+      return 1;
+    }
+
+    const diff = sync.diffAgainst(ctx.sourcesDir, dirs);
+    if (diff.added.length || diff.updated.length) {
+      console.log(
+        `\n上游相对当前产物：新增 ${String(diff.added.length)}、升版 ${String(diff.updated.length)}、未变 ${String(diff.same)}`,
+      );
+      for (const u of diff.updated.slice(0, 30)) console.log(`  ↑ ${u.id} ${u.from} → ${u.to}`);
+      if (diff.added.length) console.log(`  + ${diff.added.join(", ")}`);
+    } else {
+      console.log(`\n上游与当前产物版本一致（比对 ${String(diff.same)} 个），无需重建`);
+      return 0;
+    }
+
+    // 扫描器按"相对 workspace 的目录名"找仓库，所以这里转成相对路径再合并
+    const relDirs = dirs.map((d) => path.relative(ctx.workspace, d));
+    const merged = { ...ctx, repos: [...ctx.repos, ...relDirs] };
+    const facade = new PipelineFacade(merged, repo, bus, options);
+    const result = await facade.run(PIPELINES.all);
+    const bundleSummary = result.summaries.bundle;
+    if (bundleSummary) {
+      console.log(
+        `\nbundle 就绪：${String(bundleSummary.sources)} 个源 · ${String(bundleSummary.mb)} MB · sha256:${String(bundleSummary.sha256)}`,
+      );
+    }
+    return 0;
+  }
+}
+
 export class CommandRegistry {
   private readonly commands = new Map<string, Command>();
 
@@ -208,6 +264,7 @@ export class CommandRegistry {
       .register(new PipelineCommand("collect", "只做收集与校验（配合 --dry-run 预览）", PIPELINES.collect))
       .register(new PipelineCommand("build", "收集 + 转换去重，落 sources/", PIPELINES.build));
     registry.register(new LiveVerifyCommand());
+    registry.register(new SyncCommand());
     registry.register(new CheckCommand(path.join(ctx.workspace, "hghubx-all", "bundle", "hghubx-all.json")));
     registry.register(
       new VerifyCommand(
