@@ -42,6 +42,8 @@ export const groupTodos: QQGroupTodo[] = [
 		doneCount: 34,
 		doneIds: ['u_suwan', 'u_xujiashu', 'u_yansiyuan', ...virtualIds('c3', 31)],
 		memberBase: 128,
+		// 我盯着的、明天中午才到点：演示「还没到截止也能提前催一轮」
+		assigneeId: 'me',
 		createdAt: '今天 08:50',
 	},
 	{

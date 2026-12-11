@@ -147,10 +147,9 @@
 						nudges: nudgesOf(t.remindMap, 'todo', t.id),
 						cool: { convId: convId.value, kind: 'todo', itemId: t.id },
 						left: todoAllDone(t) ? '' : remainingText(t.due),
-						// 全员做完 / 都在 10 分钟冷却里就别再摆「催一下」了，按钮点了也只会回一句没人可催
-						canNudge:
-							(isOverdue(t.due) || dueToday(t.due)) &&
-							remindTodoPendingCount(convId.value, t.id) > 0,
+						// 和相册同一个口径：还有没做完的人就能催，不再等「过点或今天到点」
+						// 全员做完 / 都在 10 分钟冷却里时依旧是 0，按钮点了只会回一句没人可催
+						canNudge: remindTodoPendingCount(convId.value, t.id) > 0,
 						pending: remindTodoPendingCount(convId.value, t.id),
 						go: () => openPage('group-todo', `&open=${t.id}`),
 					})),
