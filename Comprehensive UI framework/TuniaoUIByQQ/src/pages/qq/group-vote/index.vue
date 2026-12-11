@@ -456,7 +456,11 @@
 	}
 
 	/** 点痕迹铺开这张投票的催办台账，只读，不给「再催一轮」 */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(null)
+	const nudgeSheet = ref<{
+		sub: string
+		entries: { id: string; name: string; at: string; cooling?: number }[]
+		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
+	} | null>(null)
 
 	function openVoteTrail(vote: QQGroupVote) {
 		const map = vote.remindMap || {}
@@ -469,7 +473,11 @@
 			}))
 			.sort(byTrailTime)
 		if (!entries.length) return
-		nudgeSheet.value = { sub: `群投票 · ${vote.title}`, entries }
+		nudgeSheet.value = {
+			sub: `群投票 · ${vote.title}`,
+			entries,
+			cool: { convId: convId.value, kind: 'vote', itemId: vote.id },
+		}
 	}
 
 	const remindMeta = computed(() => remindSummary(partVote.value?.remindMap, partVote.value?.remindTimes))
@@ -800,6 +808,7 @@
 		<!-- 这张投票催过谁：行尾「已催 N 人」点开的只读台账 -->
 		<qq-nudge-sheet
 			v-if="nudgeSheet"
+			:cool="nudgeSheet.cool"
 			:sub="nudgeSheet.sub"
 			:entries="nudgeSheet.entries"
 			@close="nudgeSheet = null"

@@ -110,6 +110,7 @@
 	const nudgeSheet = ref<{
 		sub: string
 		entries: { id: string; name: string; at: string; cooling?: number }[]
+		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
 	} | null>(null)
 
 	function openTrail() {
@@ -118,7 +119,11 @@
 			cooling: nudgeCooldownLeft(convId.value, 'notice', undefined, entry.id),
 		}))
 		if (!entries.length) return
-		nudgeSheet.value = { sub: '群公告 · 已读确认', entries }
+		nudgeSheet.value = {
+			sub: '群公告 · 已读确认',
+			entries,
+			cool: { convId: convId.value, kind: 'notice' },
+		}
 	}
 
 	function openReader(tab: 'read' | 'unread' = 'read') {
@@ -497,6 +502,7 @@
 
 		<qq-nudge-sheet
 			v-if="nudgeSheet"
+			:cool="nudgeSheet.cool"
 			:sub="nudgeSheet.sub"
 			:entries="nudgeSheet.entries"
 			@close="nudgeSheet = null"

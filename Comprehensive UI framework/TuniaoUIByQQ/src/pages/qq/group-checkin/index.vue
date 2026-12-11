@@ -398,9 +398,11 @@
 	const remindMeta = computed(() => remindSummary(state.value.remindMap, state.value.remindTimes))
 
 	/** 「已催 N 人」点开的台账：与待办、投票、相册共用 qq-nudge-sheet */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(
-		null
-	)
+	const nudgeSheet = ref<{
+		sub: string
+		entries: { id: string; name: string; at: string; cooling?: number }[]
+		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
+	} | null>(null)
 	const trailCount = computed(() => Object.keys(state.value.remindMap || {}).length)
 
 	function openTrail() {
@@ -411,7 +413,11 @@
 			cooling: nudgeCooldownLeft(convId.value, 'checkin', undefined, entry.id),
 		}))
 		if (!entries.length) return
-		nudgeSheet.value = { sub: '群签到 · 今日打卡', entries }
+		nudgeSheet.value = {
+			sub: '群签到 · 今日打卡',
+			entries,
+			cool: { convId: convId.value, kind: 'checkin' },
+		}
 	}
 
 	/** 页脚没可做的事（全群签完 / 就差我签 / 剩下全在冷却）时把按钮置灰、点了也不弹提示 */
@@ -606,6 +612,7 @@
 
 		<qq-nudge-sheet
 			v-if="nudgeSheet"
+			:cool="nudgeSheet.cool"
 			:sub="nudgeSheet.sub"
 			:entries="nudgeSheet.entries"
 			@close="nudgeSheet = null"

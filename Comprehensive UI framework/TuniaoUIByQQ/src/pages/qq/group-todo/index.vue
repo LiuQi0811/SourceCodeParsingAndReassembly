@@ -238,9 +238,12 @@
 	const detailTab = ref<'done' | 'pending'>('done')
 	const roster = computed(() => groupRosterOf(convId.value))
 	/** 待办详情里「已催 N 人」点开的台账，与投票页、相册共用 qq-nudge-sheet */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(
-		null
-	)
+	const nudgeSheet = ref<{
+		sub: string
+		entries: { id: string; name: string; at: string; cooling?: number }[]
+	
+		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
+	} | null>(null)
 	const detailTrailCount = computed(() => Object.keys(detail.value?.remindMap || {}).length)
 
 	function openDetailTrail() {
@@ -251,7 +254,11 @@
 			cooling: nudgeCooldownLeft(convId.value, 'todo', todo.id, entry.id),
 		}))
 		if (!entries.length) return
-		nudgeSheet.value = { sub: `群待办 · ${todo.title}`, entries }
+		nudgeSheet.value = {
+			sub: `群待办 · ${todo.title}`,
+			entries,
+			cool: { convId: convId.value, kind: 'todo', itemId: todo.id },
+		}
 	}
 
 	/** 指派面板：候选人是「我」+ 当前名册 */
@@ -862,6 +869,7 @@
 
 		<qq-nudge-sheet
 			v-if="nudgeSheet"
+			:cool="nudgeSheet.cool"
 			:sub="nudgeSheet.sub"
 			:entries="nudgeSheet.entries"
 			@close="nudgeSheet = null"

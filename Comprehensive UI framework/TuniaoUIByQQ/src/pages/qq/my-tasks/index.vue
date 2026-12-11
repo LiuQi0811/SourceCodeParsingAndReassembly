@@ -66,6 +66,8 @@
 		nudged: number
 		/** 催过谁、什么时候催的，按时间倒序，点「已催 N 人」时铺开看 */
 		nudges: { id: string; name: string; at: string; cooling?: number }[]
+		/** 这件事的活动类型：台账面板开着时据此实时重算蓝标 */
+		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
 		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
 		left: string
 		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
@@ -143,6 +145,7 @@
 						rest: todoWaitsOnlyMe(t) ? 1 : restOf(t.memberBase || conv.value?.members || 0, t.doneCount),
 						nudged: Object.keys(t.remindMap || {}).length,
 						nudges: nudgesOf(t.remindMap, 'todo', t.id),
+						cool: { convId: convId.value, kind: 'todo', itemId: t.id },
 						left: todoAllDone(t) ? '' : remainingText(t.due),
 						// 全员做完 / 都在 10 分钟冷却里就别再摆「催一下」了，按钮点了也只会回一句没人可催
 						canNudge:
@@ -188,6 +191,7 @@
 											: null,
 							nudged: Object.keys(v.remindMap || {}).length,
 							nudges: nudgesOf(v.remindMap, 'vote', v.id),
+							cool: { convId: convId.value, kind: 'vote', itemId: v.id },
 							// 全员投完了就没什么可倒计时的了，再挂「已超时」会和副标题打架
 							left: restOf(baseOfConv.value, total) === 0 ? '' : remainingText(v.deadline),
 							canNudge: false,
@@ -233,6 +237,7 @@
 							done: albumAllUploaded(a),
 							nudged: Object.keys(a.remindMap || {}).length,
 							nudges: nudgesOf(a.remindMap, 'album', a.id),
+							cool: { convId: convId.value, kind: 'album', itemId: a.id },
 							left: albumAllUploaded(a) || !due ? '' : remainingText(due),
 							canNudge:
 								(late || (!!due && dueToday(due))) &&
@@ -269,6 +274,7 @@
 						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
 						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap, 'checkin'),
+						cool: { convId: convId.value, kind: 'checkin' },
 						left: '',
 						canNudge: false,
 						pending: 0,
@@ -587,6 +593,7 @@
 			v-if="panelRow"
 			:sub="`${panelRow.tag} · ${panelRow.title}`"
 			:entries="panelRow.nudges"
+			:cool="panelRow.cool"
 			:act-text="
 				panelRow.canNudge
 					? panelRow.pending

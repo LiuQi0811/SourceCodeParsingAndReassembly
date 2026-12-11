@@ -1,4 +1,7 @@
 <script lang="ts" setup>
+	import { computed } from 'vue'
+	import { nudgeCooldownLeft, type RemindKind } from '@/qq/store'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 	/** 催办明细：谁被催过、几点催的，「我负责的事」和群信息页共用这一张面板 */
 	interface NudgeEntry {
 		id: string
@@ -17,7 +20,25 @@
 		actDone?: boolean
 		/** 按钮跟行的压力档走：超时红、今天橙 */
 		late?: boolean
+		/**
+		 * 这件事的活动类型：面板开着的时候按这张冷却表实时重算，
+		 * 「10 分钟后可再催」会自己走到 0 并消失，不用关掉重开
+		 */
+		cool?: { convId: string; kind: RemindKind; itemId?: string }
 	}>()
+
+	/** 面板一般只开几百秒，15 秒一滴够用了 */
+	const tick = useRemindTick(15 * 1000)
+
+	/** 页面传进来的 cooling 只是开面板那一刻的快照，这里按 tick 重算成活的 */
+	const rows = computed(() => {
+		void tick.value
+		const cool = props.cool
+		return props.entries.map((entry) => ({
+			...entry,
+			cooling: cool ? nudgeCooldownLeft(cool.convId, cool.kind, cool.itemId, entry.id) : entry.cooling || 0,
+		}))
+	})
 
 	const emit = defineEmits<{
 		(e: 'close'): void
@@ -29,11 +50,11 @@
 	<view class="nudge-mask" @tap="emit('close')">
 		<view class="nudge-sheet" @tap.stop>
 			<view class="nudge-sheet__head">
-				<text class="nudge-sheet__title">已催 {{ props.entries.length }} 人</text>
+				<text class="nudge-sheet__title">已催 {{ rows.length }} 人</text>
 				<text class="nudge-sheet__sub">{{ props.sub }}</text>
 			</view>
 			<scroll-view scroll-y class="nudge-sheet__body">
-				<view v-for="entry in props.entries" :key="entry.id" class="nudge-sheet__row">
+				<view v-for="entry in rows" :key="entry.id" class="nudge-sheet__row">
 					<text class="nudge-sheet__name">{{ entry.name }}</text>
 					<text v-if="entry.cooling" class="nudge-sheet__cool">· {{ entry.cooling }} 分钟后可再催</text>
 					<text class="nudge-sheet__at">{{ entry.at }}</text>

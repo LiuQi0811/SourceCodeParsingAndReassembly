@@ -508,6 +508,7 @@
 	const trailPanel = ref<{
 		sub: string
 		entries: { id: string; name: string; at: string; cooling?: number }[]
+		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
 	} | null>(null)
 
 	function openTrail(row: OwnerRow) {
@@ -519,7 +520,12 @@
 			cooling: cool ? nudgeCooldownLeft(convId.value, cool.kind, cool.itemId, entry.id) : 0,
 		}))
 		if (!entries.length) return
-		trailPanel.value = { sub: `${row.label} · ${row.trail.title}`, entries }
+		trailPanel.value = {
+			sub: `${row.label} · ${row.trail.title}`,
+			entries,
+			// 面板开着的时候也按这张冷却表重算，蓝标会自己走到 0
+			cool: cool ? { convId: convId.value, ...cool } : undefined,
+		}
 	}
 
 	/** 行尾回显：催过两次以上报次数，只催过一次报时刻——与五处名单行内同一套口径 */
@@ -1002,6 +1008,7 @@
 
 		<qq-nudge-sheet
 			v-if="trailPanel"
+			:cool="trailPanel.cool"
 			:sub="trailPanel.sub"
 			:entries="trailPanel.entries"
 			@close="trailPanel = null"

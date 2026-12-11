@@ -241,9 +241,11 @@
 	const peopleOpen = ref(false)
 	const peopleTab = ref<'uploaded' | 'pending'>('uploaded')
 	/** 「已催 N 人」点开的那张台账：谁被催过、几点催的，和投票页共用 qq-nudge-sheet */
-	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string; cooling?: number }[] } | null>(
-		null
-	)
+	const nudgeSheet = ref<{
+		sub: string
+		entries: { id: string; name: string; at: string; cooling?: number }[]
+		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
+	} | null>(null)
 	const roster = computed(() => groupRosterOf(convId.value))
 	/** 点名单里的某个人，看他这本相册传没传 */
 	const memberCard = ref<{
@@ -548,7 +550,11 @@
 			}))
 			.sort(byTrailTime)
 		if (!entries.length) return
-		nudgeSheet.value = { sub: `群相册 · ${album.name}`, entries }
+		nudgeSheet.value = {
+			sub: `群相册 · ${album.name}`,
+			entries,
+			cool: { convId: convId.value, kind: 'album', itemId: album.id },
+		}
 	}
 	/** 过点红、今天橙；还没到今天的就用蓝色，别提前报压力 */
 	const nudgeUploadTone = computed(() => {
@@ -908,6 +914,7 @@
 
 		<qq-nudge-sheet
 			v-if="nudgeSheet"
+			:cool="nudgeSheet.cool"
 			:sub="nudgeSheet.sub"
 			:entries="nudgeSheet.entries"
 			@close="nudgeSheet = null"
