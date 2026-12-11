@@ -49,9 +49,38 @@ function saveBlob(url: string, name: string) {
 		})
 }
 
+/**
+ * 纯文本（md / txt）不能直接 window.open 静态地址：
+ * 开发服务器给这类文件不带 charset，浏览器会按本地编码猜，中文全成乱码。
+ * 这里自己 fetch 成文本，再用带 charset 的 blob 打开。
+ */
+function previewText(url: string) {
+	fetch(url, { signal: AbortSignal.timeout(8000) })
+		.then((res) => res.text())
+		.then((text) => {
+			const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+			const objectUrl = URL.createObjectURL(blob)
+			window.open(objectUrl, '_blank')
+			// 新标签要读完内容，别马上回收
+			setTimeout(() => URL.revokeObjectURL(objectUrl), 30000)
+		})
+		.catch(() => {
+			uni.showToast({ title: '打开失败，请稍后再试', icon: 'none' })
+		})
+}
+
+function isPlainText(kind: string) {
+	const value = String(kind || '').toUpperCase()
+	return value === 'MD' || value === 'TXT'
+}
+
 /** 打开真实文件：能渲染就新标签预览，不能渲染就直接下载 */
 export function openRealFile(file: { url?: string; name: string; kind: string }): FileOpenResult {
 	if (!file.url) return 'missing'
+	if (isPlainText(file.kind)) {
+		previewText(file.url)
+		return 'preview'
+	}
 	if (canRenderFile(file.kind)) {
 		window.open(file.url, '_blank')
 		return 'preview'

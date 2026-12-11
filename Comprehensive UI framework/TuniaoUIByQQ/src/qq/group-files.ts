@@ -87,8 +87,10 @@ export const initialGroupFiles: Record<string, QQGroupFile[]> = {
 		{
 			id: 'gf-c5-1',
 			name: '队服尺码表.xlsx',
-			size: '1.8 MB',
-			bytes: 1.8 * 1024 ** 2,
+			// 真表：9 名队员的身高体重与建议尺码，表头蓝底白字
+			size: '5.4 KB',
+			bytes: 5567,
+			url: '/static/qq/files/uniform-size-chart.xlsx',
 			time: '昨天 20:12',
 			owner: '许嘉树',
 			ownerId: 'u_xujiashu',
@@ -99,8 +101,10 @@ export const initialGroupFiles: Record<string, QQGroupFile[]> = {
 		{
 			id: 'gf-c5-2',
 			name: '开黑语音频道说明.md',
-			size: '12 KB',
-			bytes: 12 * 1024,
+			// 真文档：房间号、开黑时间表、四条规矩与常见问题
+			size: '1 KB',
+			bytes: 1033,
+			url: '/static/qq/files/voice-channel-notes.md',
 			time: '昨天 19:40',
 			owner: '陈屿',
 			ownerId: 'u_chenyu',

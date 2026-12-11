@@ -13,7 +13,7 @@
 	} from '@/qq/store'
 	import { useGroupPageGuard, useGroupReadOnly } from '@/qq/group-page-guard'
 	import type { QQGroupFile } from '@/qq/types'
-	import { canRenderFile } from '@/qq/file-open'
+	import { canRenderFile, openRealFile } from '@/qq/file-open'
 
 	const convId = ref('')
 	const keyword = ref('')
@@ -283,7 +283,8 @@
 	/** 预览：H5 直接新标签打开静态文件，浏览器自带 PDF / 文本 / 图片阅读器 */
 	function openTarget(file: QQGroupFile) {
 		if (!file.url) return
-		window.open(file.url, '_blank')
+		// 和聊天 / 收藏 / 我的文件同一套口径：md、txt 也要按 UTF-8 打开，否则中文乱码
+		openRealFile({ url: file.url, name: file.name, kind: file.kind })
 	}
 
 	/** 下载：拉成 blob 再触发浏览器下载，落下来的是能打开的真文件 */
