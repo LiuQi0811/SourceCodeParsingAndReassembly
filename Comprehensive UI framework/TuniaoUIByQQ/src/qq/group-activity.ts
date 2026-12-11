@@ -238,6 +238,8 @@ export const groupAlbums: QQGroupAlbum[] = [
 			[virtualIds('c3', 128)[11]]: 1,
 			[virtualIds('c3', 128)[12]]: 2,
 		},
+		// 这本截止早过点了，指给许嘉树盯着收尾
+		assigneeId: 'u_xujiashu',
 	},
 	{
 		id: 'ga2',
@@ -248,6 +250,8 @@ export const groupAlbums: QQGroupAlbum[] = [
 		createdAt: '11 月 08 日',
 		uploaders: ['u_suwan', 'u_zhengyinuo'],
 		due: '今天 23:00',
+		// 今晚截止的这本指给陈屿，和 ga1 一起演示「多本相册轮着催」
+		assigneeId: 'u_chenyu',
 	},
 	{
 		id: 'ga3',

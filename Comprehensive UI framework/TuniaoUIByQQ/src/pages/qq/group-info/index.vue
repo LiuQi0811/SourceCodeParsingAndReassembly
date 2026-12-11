@@ -316,6 +316,8 @@
 		markId: string
 		/** 按钮文字：一条线只有一件事时用默认「催他」，多件事时点名「催这场」 */
 		short?: string
+		/** 这次要催的「这件事 + 这个人」一次都没催过：卡头浅蓝条据此点名 */
+		fresh?: boolean
 	}
 	type OwnerRow = {
 		key: string
@@ -359,20 +361,24 @@
 	}
 
 	/**
-	 * 多场投票时挑一场来催：只挑有负责人、不是我、当前不在冷却里的，
-	 * 按截止时间从近到远——最紧急的那场先催，催完进了冷却，下一次自然会轮到下一场。
+	 * 同一类事有好几件时挑一件来催：只挑有负责人、不是我、当前不在冷却里的，
+	 * 按截止时间从近到远——最紧急的那件先催，催完进了冷却，下一次自然会轮到下一件。
 	 */
-	function pickVoteToNudge(rows: QQGroupVote[]): QQGroupVote | null {
+	function pickNudgeTarget<Row extends { id: string; assigneeId?: string }>(
+		rows: Row[],
+		kind: 'vote' | 'album',
+		dueOf: (row: Row) => string | undefined
+	): Row | null {
 		const cands = rows.filter(
-			(v) =>
-				!!v.assigneeId &&
-				v.assigneeId !== 'me' &&
-				nudgeCooldownLeft(convId.value, 'vote', v.id, v.assigneeId) === 0
+			(r) =>
+				!!r.assigneeId &&
+				r.assigneeId !== 'me' &&
+				nudgeCooldownLeft(convId.value, kind, r.id, r.assigneeId) === 0
 		)
 		if (!cands.length) return null
 		return cands.sort((a, b) => {
-			const x = dueDate(a.deadline)?.getTime() ?? Number.MAX_SAFE_INTEGER
-			const y = dueDate(b.deadline)?.getTime() ?? Number.MAX_SAFE_INTEGER
+			const x = dueDate(dueOf(a) || '')?.getTime() ?? Number.MAX_SAFE_INTEGER
+			const y = dueDate(dueOf(b) || '')?.getTime() ?? Number.MAX_SAFE_INTEGER
 			return x - y
 		})[0]
 	}
@@ -474,7 +480,7 @@
 			// 多场投票时行尾也得留台账入口，不然催过谁在卡上完全看不见
 			const voteTrail = mergeTrailOf(votes, 'vote')
 			// 多场时也点一场来催：按截止从近到远挑最紧急、且不在冷却里的那一场
-			const nudgeVote = single || pickVoteToNudge(votes)
+			const nudgeVote = pickNudgeTarget(votes, 'vote', (v) => v.deadline)
 			// 和待办同一套：冷却里就不摆「催他」，过期自己回来
 			const voteReady = !!nudgeVote && nudgeVote.assigneeId !== 'me'
 			rows.push({
@@ -494,6 +500,7 @@
 								remind: { kind: 'vote', itemId: nudgeVote!.id },
 								markId: nudgeVote!.id,
 								short: single ? '催他' : '催这场',
+								fresh: !(nudgeVote!.remindMap || {})[nudgeVote!.assigneeId!],
 							}
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
@@ -512,10 +519,9 @@
 				albums.map((a) => ({ id: a.id, title: a.name, remindMap: a.remindMap })),
 				'album'
 			)
-			const albumReady =
-				!!single &&
-				single.assigneeId !== 'me' &&
-				nudgeCooldownLeft(convId.value, 'album', single.id, single.assigneeId!) === 0
+			// 多本相册也按「截止最近的先催」轮着来，一本都没得催才整段换成冷却提示
+			const nudgeAlbum = pickNudgeTarget(albums, 'album', (a) => a.due)
+			const albumReady = !!nudgeAlbum
 			rows.push({
 				key: 'album',
 				label: '群相册',
@@ -525,13 +531,16 @@
 				nudge:
 					albumReady
 						? {
-								userId: single.assigneeId!,
-								sentence: `记得给相册传点照片：${single.name}`,
-								topic: `album:${single.id}`,
+								userId: nudgeAlbum!.assigneeId!,
+								sentence: `记得给相册传点照片：${nudgeAlbum!.name}`,
+								topic: `album:${nudgeAlbum!.id}`,
 								label: '群相册',
-								title: single.name,
-								remind: { kind: 'album', itemId: single.id },
-								markId: single.id,
+								title: nudgeAlbum!.name,
+								remind: { kind: 'album', itemId: nudgeAlbum!.id },
+								markId: nudgeAlbum!.id,
+								short: single ? '催他' : '催这本',
+								// 这本 + 这个人一次都没催过，卡头浅蓝条才点名
+								fresh: !(nudgeAlbum!.remindMap || {})[nudgeAlbum!.assigneeId!],
 							}
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
@@ -638,7 +647,13 @@
 	}
 
 	/** 指派了别人、这一轮还没催过的线，卡头顺手报个数 */
-	const pendingNudgeRows = computed(() => owners.value.filter((row) => row.nudge && !row.nudgedAt))
+	/**
+ * 卡头浅蓝条：只点名「这次要催的那件 + 那个人」一次都还没催过的线。
+ * 多件事的线催过别人之后，行尾照旧报人数，但不再自称「还没催」。
+ */
+	const pendingNudgeRows = computed(() =>
+		owners.value.filter((row) => row.nudge && (row.nudge.fresh ?? !row.nudgedAt))
+	)
 
 	/** 浅蓝条里点名的第一件事 */
 	const pendingTitle = computed(() => pendingNudgeRows.value[0]?.nudge?.title || '')
