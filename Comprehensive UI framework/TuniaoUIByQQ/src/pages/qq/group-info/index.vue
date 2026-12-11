@@ -403,6 +403,11 @@
 		if (votes.length) {
 			const names = [...new Set(votes.map((v) => nameOf(v.assigneeId!)))]
 			const single = votes.length === 1 ? votes[0] : null
+			// 和待办同一套：冷却里就不摆「催他」，过期自己回来
+			const voteReady =
+				!!single &&
+				single.assigneeId !== 'me' &&
+				nudgeCooldownLeft(convId.value, 'vote', single.id, single.assigneeId!) === 0
 			rows.push({
 				key: 'vote',
 				label: '群投票',
@@ -410,7 +415,7 @@
 				mine: votes.some((v) => v.assigneeId === 'me'),
 				go: () => goGroupVote(convId.value),
 				nudge:
-					single && single.assigneeId !== 'me'
+					voteReady
 						? {
 								userId: single.assigneeId!,
 								sentence: `记得来投一票：${single.title}`,
@@ -432,6 +437,10 @@
 		if (albums.length) {
 			const names = [...new Set(albums.map((a) => nameOf(a.assigneeId!)))]
 			const single = albums.length === 1 ? albums[0] : null
+			const albumReady =
+				!!single &&
+				single.assigneeId !== 'me' &&
+				nudgeCooldownLeft(convId.value, 'album', single.id, single.assigneeId!) === 0
 			rows.push({
 				key: 'album',
 				label: '群相册',
@@ -439,7 +448,7 @@
 				mine: albums.some((a) => a.assigneeId === 'me'),
 				go: () => goGroupAlbum(convId.value),
 				nudge:
-					single && single.assigneeId !== 'me'
+					albumReady
 						? {
 								userId: single.assigneeId!,
 								sentence: `记得给相册传点照片：${single.name}`,
@@ -459,6 +468,9 @@
 		}
 		const checkinOwner = groupCheckinOf(convId.value).assigneeId
 		if (checkinOwner) {
+			// 签到按自然日换 topic，今天催过的人明天自然又能催
+			const checkinReady =
+				checkinOwner !== 'me' && nudgeCooldownLeft(convId.value, 'checkin', undefined, checkinOwner) === 0
 			rows.push({
 				key: 'checkin',
 				label: '今日签到',
@@ -466,7 +478,7 @@
 				mine: checkinOwner === 'me',
 				go: () => goGroupCheckin(convId.value),
 				nudge:
-					checkinOwner !== 'me'
+					checkinReady
 						? {
 								userId: checkinOwner,
 								sentence: '今天的签到交给你盯了，记得催大家打卡',
