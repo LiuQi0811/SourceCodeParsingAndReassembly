@@ -49,7 +49,8 @@
 	} from '@/qq/router'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
 	import { useRejoinConfirm } from '@/qq/use-rejoin-confirm'
-	import { dueToday, isOverdue } from '@/qq/group-due'
+	import type { QQGroupVote } from '@/qq/types'
+	import { dueDate, dueToday, isOverdue } from '@/qq/group-due'
 
 	const convId = ref('')
 	/** 冷却会自己过期：每 20 秒推一次，行尾红点/「催他」跟着时间回正 */
@@ -313,6 +314,8 @@
 		title: string
 		remind: { kind: 'todo' | 'vote' | 'album' | 'checkin'; itemId?: string }
 		markId: string
+		/** 按钮文字：一条线只有一件事时用默认「催他」，多件事时点名「催这场」 */
+		short?: string
 	}
 	type OwnerRow = {
 		key: string
@@ -327,6 +330,8 @@
 		nudgedTimes?: number
 		/** 这条线上被催过的人数：催的不是负责人（只催了其他成员）时，行尾也得有入口 */
 		nudgedCount?: number
+		/** 整条线全都躺在冷却里、这一轮没人可催：卡头据此报「刚催过 N 分钟」 */
+		coolLeft?: number
 		/** 这条线的负责人：冷却判定要按「这件事 + 这个人」查同一张表 */
 		ownerId?: string
 		/** 这条线对应那件事的催办台账（整件事催过谁），点行尾时刻铺开看 */
@@ -340,6 +345,36 @@
 		urgent?: boolean
 		/** 没人逾期，但有今天到点的事：橙点，比红点轻一档 */
 		soon?: boolean
+	}
+
+	/** 同类事项全在冷却里时，整条线最短的那段剩余分钟；还有一场没催就给 0 */
+	function minCoolingLeft(rows: { id: string; assigneeId?: string }[], kind: 'vote' | 'album'): number {
+		let min = 0
+		for (const r of rows) {
+			if (!r.assigneeId || r.assigneeId === 'me') continue
+			const left = nudgeCooldownLeft(convId.value, kind, r.id, r.assigneeId)
+			if (left > 0 && (!min || left < min)) min = left
+		}
+		return min
+	}
+
+	/**
+	 * 多场投票时挑一场来催：只挑有负责人、不是我、当前不在冷却里的，
+	 * 按截止时间从近到远——最紧急的那场先催，催完进了冷却，下一次自然会轮到下一场。
+	 */
+	function pickVoteToNudge(rows: QQGroupVote[]): QQGroupVote | null {
+		const cands = rows.filter(
+			(v) =>
+				!!v.assigneeId &&
+				v.assigneeId !== 'me' &&
+				nudgeCooldownLeft(convId.value, 'vote', v.id, v.assigneeId) === 0
+		)
+		if (!cands.length) return null
+		return cands.sort((a, b) => {
+			const x = dueDate(a.deadline)?.getTime() ?? Number.MAX_SAFE_INTEGER
+			const y = dueDate(b.deadline)?.getTime() ?? Number.MAX_SAFE_INTEGER
+			return x - y
+		})[0]
 	}
 
 	/**
@@ -438,11 +473,10 @@
 			const single = votes.length === 1 ? votes[0] : null
 			// 多场投票时行尾也得留台账入口，不然催过谁在卡上完全看不见
 			const voteTrail = mergeTrailOf(votes, 'vote')
+			// 多场时也点一场来催：按截止从近到远挑最紧急、且不在冷却里的那一场
+			const nudgeVote = single || pickVoteToNudge(votes)
 			// 和待办同一套：冷却里就不摆「催他」，过期自己回来
-			const voteReady =
-				!!single &&
-				single.assigneeId !== 'me' &&
-				nudgeCooldownLeft(convId.value, 'vote', single.id, single.assigneeId!) === 0
+			const voteReady = !!nudgeVote && nudgeVote.assigneeId !== 'me'
 			rows.push({
 				key: 'vote',
 				label: '群投票',
@@ -452,18 +486,20 @@
 				nudge:
 					voteReady
 						? {
-								userId: single.assigneeId!,
-								sentence: `记得来投一票：${single.title}`,
-								topic: `vote:${single.id}`,
+								userId: nudgeVote!.assigneeId!,
+								sentence: `记得来投一票：${nudgeVote!.title}`,
+								topic: `vote:${nudgeVote!.id}`,
 								label: '群投票',
-								title: single.title,
-								remind: { kind: 'vote', itemId: single.id },
-								markId: single.id,
+								title: nudgeVote!.title,
+								remind: { kind: 'vote', itemId: nudgeVote!.id },
+								markId: nudgeVote!.id,
+								short: single ? '催他' : '催这场',
 							}
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
 				nudgedCount: voteTrail ? Object.keys(voteTrail.map || {}).length : undefined,
+				coolLeft: nudgeVote ? 0 : minCoolingLeft(votes, 'vote'),
 				ownerId: single?.assigneeId,
 				trail: voteTrail,
 			})
@@ -501,6 +537,7 @@
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
 				nudgedCount: albumTrail ? Object.keys(albumTrail.map || {}).length : undefined,
+				coolLeft: albumReady ? 0 : minCoolingLeft(albums, 'album'),
 				ownerId: single?.assigneeId,
 				trail: albumTrail,
 			})
@@ -610,6 +647,7 @@
 	const coolingRows = computed(() => {
 		void remindTick.value
 		return owners.value.filter((row) => {
+			if (row.coolLeft) return true
 			if (!row.ownerId || row.ownerId === 'me' || !row.trail?.cool) return false
 			const cool = row.trail.cool
 			return nudgeCooldownLeft(convId.value, cool.kind, cool.itemId, row.ownerId) > 0
@@ -619,6 +657,7 @@
 	/** 冷却里最短的那个还剩几分钟，卡头直接报出来 */
 	const coolingLeftText = computed(() => {
 		const lefts = coolingRows.value.map((row) => {
+			if (row.coolLeft) return row.coolLeft
 			const cool = row.trail!.cool!
 			return nudgeCooldownLeft(convId.value, cool.kind, cool.itemId, row.ownerId!)
 		})
@@ -1033,7 +1072,7 @@
 					>{{ nudgedLabel(row) }}</text
 				>
 				<view v-if="row.nudge" class="group-cell__nudge" @tap.stop="nudgeOwner(row)">
-					<text class="group-cell__nudge-text">催他</text>
+					<text class="group-cell__nudge-text">{{ row.nudge.short || '催他' }}</text>
 				</view>
 				<tn-icon name="right" size="13px" color="#C9CDD4" />
 			</view>
