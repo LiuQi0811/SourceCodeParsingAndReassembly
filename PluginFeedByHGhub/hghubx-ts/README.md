@@ -107,6 +107,25 @@ main.ts           入口，只装配依赖
 | `pack` | `sources/` | `dist/<id>-v<ver>.json`、`dist/share/*.share.txt`、`dist/_index.json` |
 | `bundle` | `dist/` | `bundle/<name>.json`、`bundle/<name>.share.txt`、`bundle/<name>.index.json` |
 | `hghub` | `plugins/` | `hghub-bundle/manifest.json`、`hghub-bundle/plugins/<id>.js` |
+| `curate` | `bundle/hghubx-all.json` + `reports/live-verify.json` | `curated/hghubx-curated.json`、`curated/hghub/manifest.json` |
+
+## 分级包（curate）
+
+全量包 136 个源，实测只有 27 个能跑通——导入后一打开满屏报错，体验比"少而准"差。`curate` 另出一份精选包，**全量包一个字节不动，两者并存**：
+
+```bash
+node --experimental-strip-types src/main.ts live    # 先验一轮，出 reports/live-verify.json
+node --experimental-strip-types src/main.ts curate  # 再按结果挑
+```
+
+入选规则只有两条：
+
+- 本轮 `live` 验证通过（首页/搜索/播放至少一项真跑通）；
+- 或官方原因明确是登录墙（`需登录`/`会员墙`）——站点活着、插件正常，只是游客看不了新片，属于"能用但要账号"，不该误杀。
+
+403 风控、WAF 挑战页、DNS 失败、接口 404、解析失败一律不进。当前结果：**29 个源 · 2.35 MB**（全量版 136 个 · 11.78 MB）。
+
+注意它是一次验证结果的**快照**，不随 `sync` 自动变；站点复活或挂掉都不会自己反映，要更新就重跑 `live` + `curate`。
 
 ## 与旧产物的关系
 

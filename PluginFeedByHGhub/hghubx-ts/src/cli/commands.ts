@@ -13,6 +13,7 @@ import type { FileRepository } from "../infra/fs-repository.ts";
 import { ArtifactIntegrity } from "../tools/integrity.ts";
 import { LiveVerifier } from "../tools/live-verify.ts";
 import { UpstreamSync } from "../infra/upstream.ts";
+import { Curator } from "../tools/curate.ts";
 import { UPSTREAM_REPOS } from "../core/config.ts";
 
 export interface Command {
@@ -238,6 +239,35 @@ export class SyncCommand implements Command {
   }
 }
 
+/**
+ * 分级包：从全量 bundle 里挑出"验证过能用"的子集，另出一份。
+ * 全量包不动，两个入口并存。
+ */
+export class CurateCommand implements Command {
+  readonly name = "curate";
+  readonly description = "按 live 验证结果生成精选包（全量包不动）";
+
+  async execute(ctx: BuildContext): Promise<number> {
+    const bundlePath = path.join(ctx.bundleDir, "hghubx-all.json");
+    const reportPath = path.join(ctx.root, "reports", "live-verify.json");
+    if (!fs.existsSync(reportPath)) {
+      console.error(`✗ 缺少验证报告 ${reportPath}，先跑 live`);
+      return 1;
+    }
+    const result = new Curator({
+      bundlePath,
+      reportPath,
+      outDir: path.join(ctx.root, "curated"),
+      name: "hghubx-curated",
+    }).run();
+
+    console.log(`精选包：${String(result.selected.length)} 个源 · ${String(result.mb)} MB · sha256:${result.sha256.slice(0, 12)}`);
+    console.log(`排除 ${String(result.excluded)} 个；其中 ${String(result.allowlisted.length)} 个按"需登录"放行：${result.allowlisted.join(", ") || "无"}`);
+    console.log(`产物：curated/hghubx-curated.json（HGhubX）、curated/hghub/manifest.json（HGhub）`);
+    return 0;
+  }
+}
+
 export class CommandRegistry {
   private readonly commands = new Map<string, Command>();
 
@@ -265,6 +295,7 @@ export class CommandRegistry {
       .register(new PipelineCommand("build", "收集 + 转换去重，落 sources/", PIPELINES.build));
     registry.register(new LiveVerifyCommand());
     registry.register(new SyncCommand());
+    registry.register(new CurateCommand());
     registry.register(new CheckCommand(path.join(ctx.workspace, "hghubx-all", "bundle", "hghubx-all.json")));
     registry.register(
       new VerifyCommand(

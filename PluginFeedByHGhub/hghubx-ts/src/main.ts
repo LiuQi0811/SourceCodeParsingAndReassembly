@@ -26,6 +26,7 @@ function usage(): void {
   verify    把产物与 hghubx-all 的旧产物逐字节比对
   live      联网验证每个源真能不能用（首页/搜索/播放），出清单
   sync      拉上游最新提交 → 合并重建 → 报告升版清单
+  curate    按 live 结果生成精选包（全量包保持不变）
 
 选项：
   --jobs N          子进程并发数（默认 6）
