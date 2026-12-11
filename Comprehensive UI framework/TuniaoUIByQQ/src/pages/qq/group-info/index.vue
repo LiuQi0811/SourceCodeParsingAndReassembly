@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 	import {
 		findConversation,
 		findUserOrNull,
@@ -50,6 +51,8 @@
 	import { dueToday, isOverdue } from '@/qq/group-due'
 
 	const convId = ref('')
+	/** 冷却会自己过期：每 20 秒推一次，行尾红点/「催他」跟着时间回正 */
+	const remindTick = useRemindTick()
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	const quitOpen = ref(false)
 
@@ -336,6 +339,8 @@
 
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
 	const owners = computed(() => {
+		// 读一滴 tick：冷却过期的瞬间，红点和「催他」要自己回来，不能等用户手动刷新
+		void remindTick.value
 		const nameOf = (id: string) => (id === 'me' ? '我' : findUserOrNull(id)?.name || '')
 		const rows: OwnerRow[] = []
 		const todos = groupTodosOf(convId.value).filter((t) => t.assigneeId && !t.joined)
@@ -343,8 +348,12 @@
 			const names = [...new Set(todos.map((t) => nameOf(t.assigneeId!)))]
 			const single = todos.length === 1 ? todos[0] : null
 			// 别人手上逾期、又还没人催过的，才算这张卡要动手的急件；自己逾期该自己去做
+			// 判「该不该动手」看的是 10 分钟冷却而不是有没有催过：催完红点先灭，人被晾 10 分钟就再亮回来
 			const urgentTodo = todos.find(
-				(t) => t.assigneeId !== 'me' && isOverdue(t.due) && !(t.remindMap || {})[t.assigneeId!]
+				(t) =>
+					t.assigneeId !== 'me' &&
+					isOverdue(t.due) &&
+					nudgeCooldownLeft(convId.value, 'todo', t.id, t.assigneeId!) === 0
 			)
 			// 行尾「催他」优先催急件；没有急件才退回「这条线只有一件」的旧规矩
 			const target = urgentTodo || single

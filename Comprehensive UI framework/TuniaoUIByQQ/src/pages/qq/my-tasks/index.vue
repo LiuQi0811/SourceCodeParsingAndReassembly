@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 	import { computed, ref, watch } from 'vue'
 	import { onLoad } from '@dcloudio/uni-app'
+	import { useRemindTick } from '@/qq/use-remind-tick'
 	import {
 		findConversation,
 		groupAlbumsOf,
@@ -27,6 +28,8 @@
 	import { dueToday, dueTomorrow, isOverdue, remainingText } from '@/qq/group-due'
 
 	const convId = ref('')
+	/** 「还有 N 人没催」里的人数排除了冷却中的人，冷却过期得自己涨回来 */
+	const remindTick = useRemindTick()
 	const ensureGroup = useGroupPageGuard(() => convId.value)
 	/** 从群信息「N 项待催」进来时带上的档位，落到顶部 tab 上 */
 	const wantedTab = ref<'all' | 'late' | 'today' | 'nudge' | 'onlyme'>('all')
@@ -86,6 +89,7 @@
 		kind: 'todo' | 'vote' | 'album' | 'checkin',
 		itemId?: string
 	) {
+		void remindTick.value
 		return nudgeTrailEntries(map, groupRosterOf(convId.value)).map((entry) => ({
 			...entry,
 			cooling: nudgeCooldownLeft(convId.value, kind, itemId, entry.id),
@@ -98,6 +102,8 @@
 
 	/** 四条线里自己负责的项，按待办 → 投票 → 相册 → 签到排 */
 	const groups = computed(() => {
+		// 同一滴 tick：冷却一过期，「再催一轮 · 还有 N 人」要自己冒出来
+		void remindTick.value
 		const sections: { key: string; label: string; tone: TaskRow['tone']; rows: TaskRow[] }[] = []
 
 		const todos = groupTodosOf(convId.value).filter((t) => t.assigneeId === 'me' && !t.joined)
