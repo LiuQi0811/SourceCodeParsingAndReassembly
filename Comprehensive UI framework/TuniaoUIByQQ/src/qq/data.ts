@@ -296,6 +296,14 @@ export const conversations: QQConversation[] = [
 			'u_yansiyuan',
 			'u_lizhixia',
 		],
+		// 未读的 40 位补位成员里催过两个：其中一位上午被催了两轮
+		noticeRemindMap: {
+			[virtualIds('c3', 128)[88]]: '今天 08:44',
+			[virtualIds('c3', 128)[89]]: '今天 08:46',
+		},
+		noticeRemindTimes: {
+			[virtualIds('c3', 128)[89]]: 2,
+		},
 		notice: '本周需求评审改到周五下午三点，地点 3F 会议室；请各组提前把原型和接口文档发到群文件。',
 	},
 	{
@@ -331,6 +339,9 @@ export const conversations: QQConversation[] = [
 			'u_zhengyinuo',
 			'u_yansiyuan',
 		],
+		// 只剩李知夏一个别人没确认，上午已经单独催过一次
+		noticeRemindMap: { u_lizhixia: '今天 08:50' },
+		noticeRemindTimes: { u_lizhixia: 1 },
 		notice: '本周五晚上一起开黑，语音频道已建好，进群文件看队服尺码表。',
 	},
 	{

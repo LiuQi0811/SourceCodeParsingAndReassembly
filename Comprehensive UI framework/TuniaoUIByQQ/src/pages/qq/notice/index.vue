@@ -12,6 +12,7 @@
 		remindNoticeMembers,
 		remindOneMember,
 		markNoticeReminded,
+		nudgeTrailEntries,
 		remindSummary,
 		toggleNoticeAck,
 		updateGroupNotice,
@@ -103,6 +104,17 @@
 		return remindMap.value[userId] || ''
 	}
 	const remindMeta = computed(() => remindSummary(remindMap.value, remindTimes.value))
+
+	/** 「已催 N 人」点开的台账：与待办、投票、相册、签到共用 qq-nudge-sheet */
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(
+		null
+	)
+
+	function openTrail() {
+		const entries = nudgeTrailEntries(remindMap.value, allMembers.value)
+		if (!entries.length) return
+		nudgeSheet.value = { sub: '群公告 · 已读确认', entries }
+	}
 
 	function openReader(tab: 'read' | 'unread' = 'read') {
 		readTab.value = tab
@@ -468,6 +480,21 @@
 			@alt="remindAllInGroup"
 			@row-tap="openMemberCard"
 			@close="readOpen = false"
+		>
+			<template #header>
+				<view v-if="remindedCount" class="notice-part__trail">
+					<view class="qq-trail-chip" @tap.stop="openTrail">
+						<text>已催 {{ remindedCount }} 人 ›</text>
+					</view>
+				</view>
+			</template>
+		</qq-roster-sheet>
+
+		<qq-nudge-sheet
+			v-if="nudgeSheet"
+			:sub="nudgeSheet.sub"
+			:entries="nudgeSheet.entries"
+			@close="nudgeSheet = null"
 		/>
 
 		<qq-member-sheet
@@ -496,6 +523,13 @@
 </template>
 
 <style lang="scss" scoped>
+	/* 胶囊按内容宽度收：uni-view 默认拉满整行，直接放 chip 会变成一条通栏 */
+	.notice-part__trail {
+		display: flex;
+		justify-content: flex-start;
+		margin: 6px 0 2px;
+	}
+
 	.notice-page {
 		padding-bottom: calc(78px + env(safe-area-inset-bottom));
 	}
