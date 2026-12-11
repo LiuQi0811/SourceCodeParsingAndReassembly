@@ -42,17 +42,55 @@
 		return !!file.ownerId && removedIds.value.includes(file.ownerId)
 	}
 
+	/** 类型分组：文档 / 图片 / 压缩包。sketch 算文档，它是设计稿源文件不是图片 */
+	type FileKind = 'all' | 'doc' | 'image' | 'archive'
+	const kindFilter = ref<FileKind>('all')
+
+	function kindGroupOf(kind: string): 'doc' | 'image' | 'archive' {
+		const value = String(kind || '').toUpperCase()
+		if (['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP'].includes(value)) return 'image'
+		if (['ZIP', 'RAR', '7Z'].includes(value)) return 'archive'
+		return 'doc'
+	}
+
+	/** 胶囊只在有货时才出现，数字跟着当前群的文件走 */
+	const kindTabs = computed(() => {
+		const counts = { doc: 0, image: 0, archive: 0 }
+		files.value.forEach((f) => (counts[kindGroupOf(f.kind)] += 1))
+		const rows: { key: FileKind; label: string; count: number }[] = [
+			{ key: 'all', label: '全部', count: files.value.length },
+		]
+		if (counts.doc) rows.push({ key: 'doc', label: '文档', count: counts.doc })
+		if (counts.image) rows.push({ key: 'image', label: '图片', count: counts.image })
+		if (counts.archive) rows.push({ key: 'archive', label: '压缩包', count: counts.archive })
+		return rows
+	})
+
 	const filtered = computed(() => {
+		const byKind =
+			kindFilter.value === 'all'
+				? files.value
+				: files.value.filter((f) => kindGroupOf(f.kind) === kindFilter.value)
 		const kw = keyword.value.trim()
-		if (!kw) return files.value
+		if (!kw) return byKind
 		const lower = kw.toLowerCase()
-		return files.value.filter(
+		return byKind.filter(
 			(f) =>
 				f.name.toLowerCase().includes(lower) ||
 				f.kind.toLowerCase().includes(lower) ||
 				f.owner.includes(kw)
 		)
 	})
+
+	/** 空态分两种：搜不到某个词，还是这一档本来就没有 */
+	const emptyTitle = computed(() => {
+		if (keyword.value.trim()) return `没有找到「${keyword.value.trim()}」`
+		return '这一档没有文件'
+	})
+
+	const emptySub = computed(() =>
+		keyword.value.trim() ? '换个文件名或发送人试试' : '点一下「全部」看看所有文件'
+	)
 
 	/** 点上传者看小档案：这个人一共传了多少个文件、占多大、最近一次是什么时候 */
 	const memberCard = ref<{
@@ -402,6 +440,17 @@
 			/>
 		</view>
 
+		<view v-if="kindTabs.length > 1" class="files-filter">
+			<text
+				v-for="tab in kindTabs"
+				:key="tab.key"
+				class="files-filter__pill"
+				:class="{ 'files-filter__pill--active': kindFilter === tab.key }"
+				@tap="kindFilter = tab.key"
+				>{{ tab.label }} {{ tab.count }}</text
+			>
+		</view>
+
 		<view v-if="filtered.length" class="files-card">
 			<view
 				v-for="file in filtered"
@@ -433,7 +482,7 @@
 			</view>
 		</view>
 
-		<qq-empty v-else icon="search" :title="`没有找到「${keyword}」`" sub="换个文件名或发送人试试" compact />
+		<qq-empty v-else icon="search" :title="emptyTitle" :sub="emptySub" compact />
 
 		<!-- 上传面板 -->
 		<view v-if="uploadOpen" class="upload-mask" @tap="uploadOpen = false">
@@ -752,6 +801,39 @@
 		color: var(--qq-text-3);
 	}
 
+
+	/* 类型胶囊：和成员页那排同一档尺寸，货多时横向滑动 */
+	.files-filter {
+		display: flex;
+		gap: 8px;
+		margin-top: 10px;
+		padding: 0 12px;
+		box-sizing: border-box;
+		overflow-x: auto;
+		white-space: nowrap;
+		-webkit-overflow-scrolling: touch;
+	}
+
+	.files-filter::-webkit-scrollbar {
+		display: none;
+	}
+
+	.files-filter__pill {
+		flex: 0 0 auto;
+		padding: 0 12px;
+		height: 28px;
+		line-height: 28px;
+		border-radius: 14px;
+		font-size: 12px;
+		color: var(--qq-text-2);
+		background-color: var(--qq-card-2);
+	}
+
+	.files-filter__pill--active {
+		color: #12b7f5;
+		background-color: rgba(18, 183, 245, 0.12);
+		font-weight: 600;
+	}
 
 	/* 页脚分两行写死断点，免得窄屏把「演示数据」折成孤零零两个字 */
 	.files-foot {
