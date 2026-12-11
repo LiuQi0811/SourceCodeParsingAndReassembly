@@ -238,8 +238,10 @@
 	/** 谁给这本相册传过照片 */
 	const peopleOpen = ref(false)
 	const peopleTab = ref<'uploaded' | 'pending'>('uploaded')
-	/** 从「已催 N 人」进来时把被催过的成员顶到未上传名单最前，125 行里不用翻页找台账 */
-	const nudgeFocusMode = ref(false)
+	/** 「已催 N 人」点开的那张台账：谁被催过、几点催的，和投票页共用 qq-nudge-sheet */
+	const nudgeSheet = ref<{ sub: string; entries: { id: string; name: string; at: string }[] } | null>(
+		null
+	)
 	const roster = computed(() => groupRosterOf(convId.value))
 	/** 点名单里的某个人，看他这本相册传没传 */
 	const memberCard = ref<{
@@ -470,7 +472,6 @@
 		if (!active.value) return
 		// 已交齐只有「已上传」一档；只差我这一张时直接落「未上传」，让用户看见那个人是自己
 		peopleTab.value = !albumCollected.value && albumWaitsOnlyMe(active.value) ? 'pending' : 'uploaded'
-		nudgeFocusMode.value = false
 		peopleOpen.value = true
 	}
 
@@ -530,27 +531,22 @@
 	})
 	/** 已经催过多少人：这枚痕迹会一直留在卡头，点开是参与面板的催办台账 */
 	const nudgeTrailCount = computed(() => Object.keys(active.value?.remindMap || {}).length)
+	/** 「已催 N 人」= 打开那张催办台账：谁被催过、什么时候催的，按时间新到旧 */
 	function openNudgeTrail() {
-		if (!active.value) return
-		// 「已催 N 人」的痕迹落在未上传名单的行尾（已提醒 xx / 已催 N 次），
-		// 点这枚就该看那本台账；落到「已上传」档只会看到交过照片的人，跟催办无关。
-		// 收齐后未上传档不存在，仍回落到已上传。
-		peopleTab.value = albumCollected.value ? 'uploaded' : 'pending'
-		nudgeFocusMode.value = !albumCollected.value
-		peopleOpen.value = true
+		const album = active.value
+		if (!album) return
+		const map = album.remindMap || {}
+		const entries = Object.entries(map)
+			.map(([id, at]) => ({
+				id,
+				// 大群名册里是补位成员，名字得从 roster 里取，不能只查好友表
+				name: id === 'me' ? '我' : roster.value.find((user) => user.id === id)?.name || '群成员',
+				at,
+			}))
+			.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+		if (!entries.length) return
+		nudgeSheet.value = { sub: `群相册 · ${album.name}`, entries }
 	}
-
-	/** 面板里的名单：台账视图下把催过的排前面，没催过的仍按名册顺序 */
-	const peopleMembers = computed(() => {
-		const list = peopleTab.value === 'uploaded' ? uploadedMembers.value : pendingMembers.value
-		if (peopleTab.value !== 'pending' || !nudgeFocusMode.value) return list
-		const map = active.value?.remindMap || {}
-		return [...list].sort((a, b) => {
-			const sa = map[a.id] ? 1 : 0
-			const sb = map[b.id] ? 1 : 0
-			return sb - sa
-		})
-	})
 	/** 过点红、今天橙；还没到今天的就用蓝色，别提前报压力 */
 	const nudgeUploadTone = computed(() => {
 		const tone = dueToneOf(active.value?.due)
@@ -855,7 +851,7 @@
 							]
 			"
 			:active-tab="peopleTab"
-			:members="peopleMembers"
+			:members="peopleTab === 'uploaded' ? uploadedMembers : pendingMembers"
 			:state-text="peopleTab === 'uploaded' ? '已上传' : '未上传'"
 			:note="
 				peopleTab === 'uploaded'
@@ -906,6 +902,13 @@
 				</view>
 			</template>
 		</qq-roster-sheet>
+
+		<qq-nudge-sheet
+			v-if="nudgeSheet"
+			:sub="nudgeSheet.sub"
+			:entries="nudgeSheet.entries"
+			@close="nudgeSheet = null"
+		/>
 
 		<qq-roster-sheet
 			:visible="assignOpen"
