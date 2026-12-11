@@ -68,6 +68,8 @@ export const groupTodos: QQGroupTodo[] = [
 		doneCount: 5,
 		doneIds: ['u_xujiashu', 'u_suwan', 'u_chenyu'],
 		memberBase: 9,
+		// 和 gt5 一起构成「两条待办、两个负责人」：明天到点，先催逾期的 gt5，再轮到这条
+		assigneeId: 'u_zhengyinuo',
 		createdAt: '今天 10:05',
 	},
 	{

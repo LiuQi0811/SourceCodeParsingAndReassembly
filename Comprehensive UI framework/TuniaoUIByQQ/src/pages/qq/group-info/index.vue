@@ -350,7 +350,7 @@
 	}
 
 	/** 同类事项全在冷却里时，整条线最短的那段剩余分钟；还有一场没催就给 0 */
-	function minCoolingLeft(rows: { id: string; assigneeId?: string }[], kind: 'vote' | 'album'): number {
+	function minCoolingLeft(rows: { id: string; assigneeId?: string }[], kind: 'todo' | 'vote' | 'album'): number {
 		let min = 0
 		for (const r of rows) {
 			if (!r.assigneeId || r.assigneeId === 'me') continue
@@ -366,7 +366,7 @@
 	 */
 	function pickNudgeTarget<Row extends { id: string; assigneeId?: string }>(
 		rows: Row[],
-		kind: 'vote' | 'album',
+		kind: 'todo' | 'vote' | 'album',
 		dueOf: (row: Row) => string | undefined
 	): Row | null {
 		const cands = rows.filter(
@@ -389,7 +389,7 @@
 	 */
 	function mergeTrailOf(
 		rows: { id: string; title: string; remindMap?: Record<string, string> }[],
-		kind: 'vote' | 'album'
+		kind: 'todo' | 'vote' | 'album'
 	): OwnerRow['trail'] {
 		const withMap = rows.filter((r) => r.remindMap && Object.keys(r.remindMap).length)
 		if (!withMap.length) return undefined
@@ -401,7 +401,9 @@
 		entries.sort(byTrailTime)
 		const map: Record<string, string> = {}
 		for (const e of entries) if (!map[e.id]) map[e.id] = e.at
-		return { map, title: `共 ${rows.length} 场` }
+		// 量词跟着线走：待办论「条」、相册论「本」、投票论「场」
+		const unit = kind === 'todo' ? '条' : kind === 'album' ? '本' : '场'
+		return { map, title: `共 ${rows.length} ${unit}` }
 	}
 
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
@@ -422,16 +424,16 @@
 					isOverdue(t.due) &&
 					nudgeCooldownLeft(convId.value, 'todo', t.id, t.assigneeId!) === 0
 			)
-			// 「这条线只有一件」也得看冷却：刚催过的单件不能还摆着「催他」
-			const singleReady =
-				!!single &&
-				single.assigneeId !== 'me' &&
-				nudgeCooldownLeft(convId.value, 'todo', single.id, single.assigneeId!) === 0
-			// 行尾「催他」优先催急件；没有急件才退回「这条线只有一件」，且冷却里不摆
-			const target = urgentTodo || (singleReady ? single : null)
+			// 行尾「催他」优先催急件；没有急件就按截止从近到远挑一条没在冷却里的（多件时轮流催）
+			const target = urgentTodo || pickNudgeTarget(todos, 'todo', (t) => t.due)
 			const todoUrgent = !!urgentTodo
 			// 没有急件时，看有没有今天就要到点的
 			const todoSoon = !todoUrgent && todos.some((t) => !isOverdue(t.due) && dueToday(t.due))
+			// 多件待办也把台账合成一条，行尾只报人数；只有一件时照旧带 cooldown 那块
+			const todoTrail = mergeTrailOf(
+				todos.map((t) => ({ id: t.id, title: t.title, remindMap: t.remindMap })),
+				'todo'
+			)
 			// 刚催完急件后按钮会消失，但行尾的「已催 HH:MM」要留着，否则催没催过就看不出来了
 			const lateNudged = todos.find((t) => isOverdue(t.due) && (t.remindMap || {})[t.assigneeId!])
 			const todoNudgedAt = target
@@ -439,7 +441,6 @@
 				: lateNudged
 					? (lateNudged.remindMap || {})[lateNudged.assigneeId!]
 					: undefined
-			const trailTodo = target || lateNudged
 			rows.push({
 				key: 'todo',
 				label: '群待办',
@@ -456,19 +457,16 @@
 								title: target.title,
 								remind: { kind: 'todo', itemId: target.id },
 								markId: target.id,
+								short: single ? '催他' : '催这条',
+								fresh: !(target.remindMap || {})[target.assigneeId!],
 							}
 						: undefined,
 				nudgedAt: todoNudgedAt,
-				ownerId: target?.assigneeId || lateNudged?.assigneeId,
-				nudgedTimes: trailTodo ? (trailTodo.remindTimes || {})[trailTodo.assigneeId!] : undefined,
-				nudgedCount: trailTodo?.remindMap ? Object.keys(trailTodo.remindMap).length : undefined,
-				trail: trailTodo?.remindMap
-					? {
-							map: trailTodo.remindMap,
-							title: trailTodo.title,
-							cool: { kind: 'todo', itemId: trailTodo.id },
-						}
-					: undefined,
+				ownerId: single ? single.assigneeId : target?.assigneeId || lateNudged?.assigneeId,
+				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
+				nudgedCount: todoTrail ? Object.keys(todoTrail.map || {}).length : undefined,
+				coolLeft: target ? 0 : minCoolingLeft(todos, 'todo'),
+				trail: todoTrail,
 				urgent: todoUrgent,
 				soon: todoSoon,
 			})
