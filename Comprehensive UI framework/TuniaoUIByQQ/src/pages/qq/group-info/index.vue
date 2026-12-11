@@ -20,6 +20,7 @@
 		markReminded,
 		nudgeTrailEntries,
 		nudgeCooldownLeft,
+		byTrailTime,
 		qqStore,
 		remindOneMember,
 		remindTodoPendingCount,
@@ -341,6 +342,27 @@
 		soon?: boolean
 	}
 
+	/**
+	 * 同类事项不止一件事时，台账合成一条：同一个人只留最近那次，行尾只报人数。
+	 * 只有一件事时仍按单件事走，蓝标照旧按「这件事 + 这个人」查冷却。
+	 */
+	function mergeTrailOf(
+		rows: { id: string; title: string; remindMap?: Record<string, string> }[],
+		kind: 'vote' | 'album'
+	): OwnerRow['trail'] {
+		const withMap = rows.filter((r) => r.remindMap && Object.keys(r.remindMap).length)
+		if (!withMap.length) return undefined
+		if (rows.length === 1) {
+			const one = withMap[0]
+			return { map: one.remindMap!, title: one.title, cool: { kind, itemId: one.id } }
+		}
+		const entries = withMap.flatMap((r) => Object.entries(r.remindMap!).map(([id, at]) => ({ id, at })))
+		entries.sort(byTrailTime)
+		const map: Record<string, string> = {}
+		for (const e of entries) if (!map[e.id]) map[e.id] = e.at
+		return { map, title: `共 ${rows.length} 场` }
+	}
+
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
 	const owners = computed(() => {
 		// 读一滴 tick：冷却过期的瞬间，红点和「催他」要自己回来，不能等用户手动刷新
@@ -414,6 +436,8 @@
 		if (votes.length) {
 			const names = [...new Set(votes.map((v) => nameOf(v.assigneeId!)))]
 			const single = votes.length === 1 ? votes[0] : null
+			// 多场投票时行尾也得留台账入口，不然催过谁在卡上完全看不见
+			const voteTrail = mergeTrailOf(votes, 'vote')
 			// 和待办同一套：冷却里就不摆「催他」，过期自己回来
 			const voteReady =
 				!!single &&
@@ -439,17 +463,19 @@
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
-				nudgedCount: single?.remindMap ? Object.keys(single.remindMap).length : undefined,
+				nudgedCount: voteTrail ? Object.keys(voteTrail.map || {}).length : undefined,
 				ownerId: single?.assigneeId,
-				trail: single?.remindMap
-					? { map: single.remindMap, title: single.title, cool: { kind: 'vote', itemId: single.id } }
-					: undefined,
+				trail: voteTrail,
 			})
 		}
 		const albums = groupAlbumsOf(convId.value).filter((a) => a.assigneeId)
 		if (albums.length) {
 			const names = [...new Set(albums.map((a) => nameOf(a.assigneeId!)))]
 			const single = albums.length === 1 ? albums[0] : null
+			const albumTrail = mergeTrailOf(
+				albums.map((a) => ({ id: a.id, title: a.name, remindMap: a.remindMap })),
+				'album'
+			)
 			const albumReady =
 				!!single &&
 				single.assigneeId !== 'me' &&
@@ -474,11 +500,9 @@
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
-				nudgedCount: single?.remindMap ? Object.keys(single.remindMap).length : undefined,
+				nudgedCount: albumTrail ? Object.keys(albumTrail.map || {}).length : undefined,
 				ownerId: single?.assigneeId,
-				trail: single?.remindMap
-					? { map: single.remindMap, title: single.name, cool: { kind: 'album', itemId: single.id } }
-					: undefined,
+				trail: albumTrail,
 			})
 		}
 		const checkinOwner = groupCheckinOf(convId.value).assigneeId
