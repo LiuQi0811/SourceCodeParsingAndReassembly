@@ -324,6 +324,8 @@
 		nudgedAt?: string
 		/** 同一个人被催过几次：超过一次时行尾报「已催 N 次」，不再只报时刻 */
 		nudgedTimes?: number
+		/** 这条线的负责人：冷却判定要按「这件事 + 这个人」查同一张表 */
+		ownerId?: string
 		/** 这条线对应那件事的催办台账（整件事催过谁），点行尾时刻铺开看 */
 		trail?: {
 			map?: Record<string, string>
@@ -355,8 +357,13 @@
 					isOverdue(t.due) &&
 					nudgeCooldownLeft(convId.value, 'todo', t.id, t.assigneeId!) === 0
 			)
-			// 行尾「催他」优先催急件；没有急件才退回「这条线只有一件」的旧规矩
-			const target = urgentTodo || single
+			// 「这条线只有一件」也得看冷却：刚催过的单件不能还摆着「催他」
+			const singleReady =
+				!!single &&
+				single.assigneeId !== 'me' &&
+				nudgeCooldownLeft(convId.value, 'todo', single.id, single.assigneeId!) === 0
+			// 行尾「催他」优先催急件；没有急件才退回「这条线只有一件」，且冷却里不摆
+			const target = urgentTodo || (singleReady ? single : null)
 			const todoUrgent = !!urgentTodo
 			// 没有急件时，看有没有今天就要到点的
 			const todoSoon = !todoUrgent && todos.some((t) => !isOverdue(t.due) && dueToday(t.due))
@@ -387,6 +394,7 @@
 							}
 						: undefined,
 				nudgedAt: todoNudgedAt,
+				ownerId: target?.assigneeId || lateNudged?.assigneeId,
 				nudgedTimes: trailTodo ? (trailTodo.remindTimes || {})[trailTodo.assigneeId!] : undefined,
 				trail: trailTodo?.remindMap
 					? {
@@ -428,6 +436,7 @@
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
+				ownerId: single?.assigneeId,
 				trail: single?.remindMap
 					? { map: single.remindMap, title: single.title, cool: { kind: 'vote', itemId: single.id } }
 					: undefined,
@@ -461,6 +470,7 @@
 						: undefined,
 				nudgedAt: single ? (single.remindMap || {})[single.assigneeId!] : undefined,
 				nudgedTimes: single ? (single.remindTimes || {})[single.assigneeId!] : undefined,
+				ownerId: single?.assigneeId,
 				trail: single?.remindMap
 					? { map: single.remindMap, title: single.name, cool: { kind: 'album', itemId: single.id } }
 					: undefined,
@@ -489,6 +499,7 @@
 								markId: convId.value,
 							}
 						: undefined,
+				ownerId: checkinOwner,
 				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
 				nudgedTimes: (groupCheckinOf(convId.value).remindTimes || {})[checkinOwner],
 				trail: groupCheckinOf(convId.value).remindMap
@@ -558,6 +569,25 @@
 
 	/** 浅蓝条里点名的第一件事 */
 	const pendingTitle = computed(() => pendingNudgeRows.value[0]?.nudge?.title || '')
+
+	/** 有人负责、但这会儿都在 10 分钟冷却里：卡头别再退回「指派后催办先 @ 他」 */
+	const coolingRows = computed(() => {
+		void remindTick.value
+		return owners.value.filter((row) => {
+			if (!row.ownerId || row.ownerId === 'me' || !row.trail?.cool) return false
+			const cool = row.trail.cool
+			return nudgeCooldownLeft(convId.value, cool.kind, cool.itemId, row.ownerId) > 0
+		})
+	})
+
+	/** 冷却里最短的那个还剩几分钟，卡头直接报出来 */
+	const coolingLeftText = computed(() => {
+		const lefts = coolingRows.value.map((row) => {
+			const cool = row.trail!.cool!
+			return nudgeCooldownLeft(convId.value, cool.kind, cool.itemId, row.ownerId!)
+		})
+		return lefts.length ? Math.min(...lefts) : 0
+	})
 
 	/** 卡头的提醒条：直接催其中第一条，省得逐行找 */
 	function nudgeFirstPending() {
@@ -942,6 +972,9 @@
 						<tn-icon name="right" size="10px" color="#32c48d" />
 					</view>
 				</view>
+				<text v-else-if="coolingRows.length" class="group-card__hint"
+					>刚催过，{{ coolingLeftText }} 分钟后再提醒</text
+				>
 				<text v-else class="group-card__hint">指派后催办先 @ 他</text>
 			</view>
 			<view v-if="pendingNudgeRows.length" class="group-card__pending" @tap="nudgeFirstPending">
