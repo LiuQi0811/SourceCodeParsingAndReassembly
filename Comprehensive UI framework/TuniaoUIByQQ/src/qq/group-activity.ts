@@ -263,6 +263,9 @@ export const groupAlbums: QQGroupAlbum[] = [
 		creatorId: 'u_xujiashu',
 		uploaders: ['u_xujiashu'],
 		createdAt: '11 月 22 日',
+		// 上午已经在群里催过一轮：郑一诺、方予安各一次。卡片一打开就能看到「已催 2 人」「再催 5 人」
+		remindMap: { u_zhengyinuo: '今天 08:50', u_yansiyuan: '今天 08:52' },
+		remindTimes: { u_zhengyinuo: 1, u_yansiyuan: 1 },
 	},
 ]
 
