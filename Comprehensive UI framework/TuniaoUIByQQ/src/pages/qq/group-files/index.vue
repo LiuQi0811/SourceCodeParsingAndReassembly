@@ -195,7 +195,11 @@
 		return { icon: 'folder', color: '#4776E6' }
 	}
 
-	function finishUpload(name: string, bytes: number, kind: string, url?: string) {
+	/**
+	 * url 是这条文件点开能拿到的真东西；local 表示这个地址只在本次会话有效（本机选的 blob）。
+	 * 面板里的演示文件挂的是仓库静态文件，刷新后照样能打开，所以 local 传 false。
+	 */
+	function finishUpload(name: string, bytes: number, kind: string, url?: string, local?: boolean) {
 		const visual = visualOf(kind)
 		addGroupFile(convId.value, {
 			name,
@@ -207,27 +211,47 @@
 			// 从本机选的文件：挂一条 blob 地址，本次会话里点开就是刚传的那份；
 			// local 一起入库，刷新后 url 会从快照里剔掉，页面据此说「原件失效」而不是当成演示条目
 			url,
-			local: !!url,
+			local: !!local,
 		})
 		uploadingName.value = ''
 		uploadOpen.value = false
 		uni.showToast({
-			title: url ? '已上传，这条是刚选的真文件' : '已上传并发到群聊',
+			title: local
+				? '已上传，这条是刚选的真文件'
+				: url
+				? '已上传，这条带着真附件，点开就能看'
+				: '已上传并发到群聊',
 			icon: 'none',
 		})
 	}
 
-	function beginUpload(name: string, bytes: number, kind: string, url?: string) {
+	function beginUpload(name: string, bytes: number, kind: string, url?: string, local?: boolean) {
 		if (uploadingName.value) return
 		uploadingName.value = name
 		if (uploadTimer) clearTimeout(uploadTimer)
-		uploadTimer = setTimeout(() => finishUpload(name, bytes, kind, url), 700)
+		uploadTimer = setTimeout(() => finishUpload(name, bytes, kind, url, local), 700)
 	}
 
+	/** 面板里的三条演示文件都挂了仓库里的真文件，体积是真实字节数，传上去点开就能看到内容 */
 	const demoUploads = [
-		{ name: '产品验收清单-1128.pdf', size: 1.2 * 1024 ** 2, kind: 'PDF' },
-		{ name: '交互录屏-联系人流程.zip', size: 8.4 * 1024 ** 2, kind: 'ZIP' },
-		{ name: '周会纪要-1128.docx', size: 240 * 1024, kind: 'DOCX' },
+		{
+			name: '产品验收清单-1128.pdf',
+			size: 107893,
+			kind: 'PDF',
+			url: '/static/qq/files/acceptance-checklist-1128.pdf',
+		},
+		{
+			name: '联系人流程截图.zip',
+			size: 256925,
+			kind: 'ZIP',
+			url: '/static/qq/files/contact-flow-shots.zip',
+		},
+		{
+			name: '周会纪要-1128.docx',
+			size: 1587,
+			kind: 'DOCX',
+			url: '/static/qq/files/weekly-meeting-1128.docx',
+		},
 	]
 
 	function onUpload() {
@@ -261,7 +285,7 @@
 			}
 			const ext = file.name.split('.').pop() || 'FILE'
 			// blob 地址只在这一页有效，刷新后归一成「仅记录」，但不会白屏
-			beginUpload(file.name, file.size, ext.toUpperCase(), URL.createObjectURL(file))
+			beginUpload(file.name, file.size, ext.toUpperCase(), URL.createObjectURL(file), true)
 			input.value = ''
 		}
 		document.body.appendChild(input)
@@ -288,9 +312,9 @@
 		fileInput.click()
 	}
 
-	function uploadDemo(item: { name: string; size: number; kind: string }) {
+	function uploadDemo(item: { name: string; size: number; kind: string; url?: string }) {
 		if (blocked()) return
-		beginUpload(item.name, item.size, item.kind)
+		beginUpload(item.name, item.size, item.kind, item.url, false)
 	}
 
 	function onFile(file: QQGroupFile) {
