@@ -68,6 +68,8 @@
 		nudges: { id: string; name: string; at: string; cooling?: number }[]
 		/** 这件事的活动类型：台账面板开着时据此实时重算蓝标 */
 		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
+		/** 这件的催办记录（id → 催的时间），说明条算「还要等几分钟」时要用 */
+		remindMap?: Record<string, string>
 		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
 		left: string
 		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
@@ -146,6 +148,7 @@
 						nudged: Object.keys(t.remindMap || {}).length,
 						nudges: nudgesOf(t.remindMap, 'todo', t.id),
 						cool: { convId: convId.value, kind: 'todo', itemId: t.id },
+						remindMap: t.remindMap,
 						left: todoAllDone(t) ? '' : remainingText(t.due),
 						// 和相册同一个口径：还有没做完的人就能催，不再等「过点或今天到点」
 						// 全员做完 / 都在 10 分钟冷却里时依旧是 0，按钮点了只会回一句没人可催
@@ -191,6 +194,7 @@
 							nudged: Object.keys(v.remindMap || {}).length,
 							nudges: nudgesOf(v.remindMap, 'vote', v.id),
 							cool: { convId: convId.value, kind: 'vote', itemId: v.id },
+							remindMap: v.remindMap,
 							// 全员投完了就没什么可倒计时的了，再挂「已超时」会和副标题打架
 							left: restOf(baseOfConv.value, total) === 0 ? '' : remainingText(v.deadline),
 							canNudge: false,
@@ -237,6 +241,7 @@
 							nudged: Object.keys(a.remindMap || {}).length,
 							nudges: nudgesOf(a.remindMap, 'album', a.id),
 							cool: { convId: convId.value, kind: 'album', itemId: a.id },
+							remindMap: a.remindMap,
 							left: albumAllUploaded(a) || !due ? '' : remainingText(due),
 							// 不再等「过点或今天到点」：只要这本相册还有没传的人，负责的人就能再催一轮
 							canNudge: remindAlbumPendingCount(convId.value, a.id) > 0,
@@ -417,6 +422,57 @@
 		shownGroups.value.flatMap((section) => section.rows).filter((row) => row.overdue && !row.nudged)
 	)
 
+	/** 这行被催过的人里，最短的那份冷却还剩几分钟（0 = 都过了，或者算不出来） */
+	function rowCoolLeft(row: TaskRow) {
+		if (!row.cool || row.cool.kind === 'notice') return 0
+		let min = 0
+		nudgesOf(row.remindMap, row.cool.kind, row.cool.itemId).forEach((entry) => {
+			if (entry.cooling > 0 && (!min || entry.cooling < min)) min = entry.cooling
+		})
+		return min
+	}
+
+	/** 超时件全催过一轮、还在冷却里：说明条改报等待时间，别就那么空掉 */
+	const lateCoolLeft = computed(() => {
+		void remindTick.value
+		if (!lateTotal.value || lateUnnudged.value.length) return 0
+		let min = 0
+		shownGroups.value
+			.flatMap((section) => section.rows)
+			.filter((row) => row.overdue)
+			.forEach((row) => {
+				const left = rowCoolLeft(row)
+				if (left > 0 && (!min || left < min)) min = left
+			})
+		return min
+	})
+
+	/**
+	 * 「已超时」档说明条右边那一下：还有没催过的先催它；都催过一轮就在冷却里报等待时长；
+	 * 冷却一过，同一个位置换成「再催一轮」，接着挑还没被催过的人。
+	 */
+	const lateNotice = computed(() => {
+		if (lateUnnudged.value.length)
+			return { text: `${lateUnnudged.value.length} 件超时还没催过`, act: '催第一条', cool: false }
+		if (!lateTotal.value) return null
+		const left = lateCoolLeft.value
+		if (left) return { text: `${lateTotal.value} 件超时都催过了`, act: `${left} 分钟后可再提醒`, cool: true }
+		return { text: `${lateTotal.value} 件超时都催过了`, act: '再催一轮', cool: true }
+	})
+
+	function lateAct() {
+		if (lateUnnudged.value.length) return nudgeRow(lateUnnudged.value[0])
+		if (lateCoolLeft.value) {
+			uni.showToast({ title: `刚催过，${lateCoolLeft.value} 分钟后再提醒`, icon: 'none' })
+			return
+		}
+		const next = shownGroups.value
+			.flatMap((section) => section.rows)
+			.find((row) => row.overdue && canNudgeNow(row))
+		if (next) return nudgeRow(next)
+		uni.showToast({ title: '这几件都催过了', icon: 'none' })
+	}
+
 	const shownTotal = computed(() => shownGroups.value.reduce((n, section) => n + section.rows.length, 0))
 
 	/** 手上这些件里，缺口只剩自己一个人的有几件 */
@@ -535,12 +591,13 @@
 		</view>
 
 		<view
-			v-if="tab === 'late' && lateUnnudged.length"
+			v-if="tab === 'late' && lateNotice"
 			class="tasks-notice"
-			@tap="nudgeRow(lateUnnudged[0])"
+			:class="{ 'tasks-notice--cool': lateNotice.cool }"
+			@tap="lateAct()"
 		>
-			<text class="tasks-notice__text">{{ lateUnnudged.length }} 件超时还没催过</text>
-			<text class="tasks-notice__act">催第一条</text>
+			<text class="tasks-notice__text">{{ lateNotice.text }}</text>
+			<text class="tasks-notice__act">{{ lateNotice.act }}</text>
 		</view>
 
 		<view v-for="section in shownGroups" :key="section.key" class="tasks-group">
@@ -854,6 +911,16 @@
 		font-weight: 600;
 		line-height: 14px;
 		color: #12b7f5;
+	}
+
+	// 都催过一轮、还在冷却里：整条退成灰蓝，等时间自己走完
+	.tasks-notice--cool {
+		background-color: rgba(18, 183, 245, 0.05);
+	}
+
+	.tasks-notice--cool .tasks-notice__text,
+	.tasks-notice--cool .tasks-notice__act {
+		color: #8a9199;
 	}
 
 	.tasks-group {
