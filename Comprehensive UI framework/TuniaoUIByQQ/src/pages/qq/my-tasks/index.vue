@@ -389,11 +389,6 @@
 		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.overdue).length, 0)
 	)
 
-	/** 「已超时」档里一次都没催过的那些：这档一打开就把它们顶到前面点名，别让催过的人占满视线 */
-	const lateUnnudged = computed(() =>
-		groups.value.flatMap((section) => section.rows).filter((row) => row.overdue && !row.nudged)
-	)
-
 	const shownGroups = computed(() => {
 		if (tab.value === 'all') return groups.value
 		const hit = (row: TaskRow) =>
@@ -407,9 +402,20 @@
 							? row.onlyMe
 							: true
 		return groups.value
-			.map((section) => ({ ...section, rows: section.rows.filter(hit) }))
+			.map((section) => {
+				const rows = section.rows.filter(hit)
+				// 「已超时」档里把一次都没催过的顶到前面：顶部「催第一条」点下去，必须是眼睛看到的这一行
+				const ordered =
+					tab.value === 'late' ? rows.slice().sort((a, b) => Number(!!a.nudged) - Number(!!b.nudged)) : rows
+				return { ...section, rows: ordered }
+			})
 			.filter((section) => section.rows.length)
 	})
+
+	/** 「已超时」档里一次都没催过的那些：跟着显示顺序走，说明条点名的那条和第一行永远是同一件 */
+	const lateUnnudged = computed(() =>
+		shownGroups.value.flatMap((section) => section.rows).filter((row) => row.overdue && !row.nudged)
+	)
 
 	const shownTotal = computed(() => shownGroups.value.reduce((n, section) => n + section.rows.length, 0))
 
@@ -465,7 +471,7 @@
 
 	const heroSub = computed(() => {
 		const name = conv.value ? conv.value.name : '当前群'
-		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 项超时还没催，先处理它们`
+		if (urgentTotal.value) return `${name} · ${urgentTotal.value} 件超时还没催，先处理它们`
 		if (todayTotal.value) {
 			const tail = nearestLeft.value ? `，最近一件${nearestLeft.value}` : '，别拖到晚上'
 			return `${name} · 今天有 ${todayTotal.value} 件要截止${tail}`
@@ -481,7 +487,7 @@
 		<view class="tasks-hero">
 			<view class="tasks-hero__main">
 				<text class="tasks-hero__num">{{ total }}</text>
-				<text class="tasks-hero__label">项在你手上</text>
+				<text class="tasks-hero__label">件在你手上</text>
 			</view>
 			<text class="tasks-hero__sub">{{ heroSub }}</text>
 			<view v-if="onlyMeTotal" class="tasks-hero__onlyme" @tap="pickOnlyMe">
@@ -544,8 +550,8 @@
 				<text v-if="section.rows.length > 1 && section.gap" class="tasks-group__gap"
 					>最紧{{ section.gapOnlyMe ? '只差你' : `还差 ${section.gap} 人` }}</text
 				>
-				<text v-if="urgentCount(section)" class="tasks-group__urgent">{{ urgentCount(section) }} 项超时未催</text>
-				<text class="tasks-group__count">{{ section.rows.length }} 项</text>
+				<text v-if="urgentCount(section)" class="tasks-group__urgent">{{ urgentCount(section) }} 件超时未催</text>
+				<text class="tasks-group__count">{{ section.rows.length }} 件</text>
 			</view>
 			<view
 				v-for="row in section.rows"

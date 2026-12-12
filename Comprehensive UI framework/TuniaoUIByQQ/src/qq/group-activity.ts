@@ -270,6 +270,20 @@ export const groupAlbums: QQGroupAlbum[] = [
 		assigneeId: 'me',
 	},
 	{
+		id: 'ga5',
+		convId: 'c3',
+		name: '年会照片',
+		photos: ['/static/qq/m6.jpg', '/static/qq/m3.jpg'],
+		creatorId: 'u_chenyu',
+		createdAt: '11 月 28 日',
+		uploaders: ['u_chenyu', 'u_lizhixia'],
+		// 昨天就过点了、昨天下午已经催过两个人：演示「已超时」档里把催过的排到后面，说明条只数没催的
+		due: '昨天 19:00',
+		assigneeId: 'me',
+		remindMap: { u_chenyu: '昨天 16:10', u_lizhixia: '昨天 16:12' },
+		remindTimes: { u_chenyu: 1, u_lizhixia: 1 },
+	},
+	{
 		id: 'ga4',
 		convId: 'c5',
 		name: '猫咪日常',
