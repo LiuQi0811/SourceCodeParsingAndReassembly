@@ -1114,22 +1114,24 @@ describe('DetailPage', () => {
 });
 
 describe('SavedViews', () => {
-  it('没有视图时不给下拉；重命名和删除要先选中，存视图先出输入框', async () => {
+  it('没有视图时不给下拉；重命名、置顶和删除要先选中，存视图先出输入框', async () => {
     const wrapper = mount(SavedViews, { props: { views: [], defaultName: '全部客户' } });
     expect(wrapper.find('.t-select').exists()).toBe(false);
     const buttons = wrapper.findAll('button');
     expect(buttons.map((button) => button.text())).toEqual([
       '存为视图',
       '重命名',
+      '置顶',
       '上移',
       '下移',
       '删除视图',
     ]);
-    // 没有选中项时「重命名」「上移」「下移」「删除视图」都点不动
+    // 没有选中项时「重命名」「置顶」「上移」「下移」「删除视图」都点不动
     expect(buttons[1]!.attributes('disabled')).toBeDefined();
     expect(buttons[2]!.attributes('disabled')).toBeDefined();
     expect(buttons[3]!.attributes('disabled')).toBeDefined();
     expect(buttons[4]!.attributes('disabled')).toBeDefined();
+    expect(buttons[5]!.attributes('disabled')).toBeDefined();
     await buttons[0]!.trigger('click');
     // 存视图改成内联输入：默认名预填好，还没提交
     expect(wrapper.find('input').element.value).toBe('全部客户');
@@ -1168,8 +1170,8 @@ describe('SavedViews', () => {
 
     expect(wrapper.text()).toContain('已同步到账号');
     // 选中第一条：上移到边界就灰，下移可点
-    const up = wrapper.findAll('button')[2]!;
-    const down = wrapper.findAll('button')[3]!;
+    const up = wrapper.findAll('button')[3]!;
+    const down = wrapper.findAll('button')[4]!;
     expect(up.attributes('disabled')).toBeDefined();
     expect(down.attributes('disabled')).toBeUndefined();
     await down.trigger('click');
@@ -1189,5 +1191,35 @@ describe('SavedViews', () => {
     await wrapper.find('input').setValue('常用客户');
     await wrapper.findAll('button')[0]!.trigger('click');
     expect(wrapper.emitted('rename')?.[0]).toEqual(['v-1', '常用客户']);
+  });
+
+  it('置顶按钮跟着当前视图变：没置顶点一下请求置顶，置顶了就变「取消置顶」', async () => {
+    const views = [
+      { id: 'v-1', name: '常用客户', pinned: true },
+      { id: 'v-2', name: '逾期客户' },
+    ];
+    const wrapper = mount(SavedViews, { props: { views, activeId: 'v-2' } });
+    const pin = wrapper.findAll('button')[2]!;
+    expect(pin.text()).toBe('置顶');
+    await pin.trigger('click');
+    expect(wrapper.emitted('pin')?.[0]).toEqual(['v-2', true]);
+
+    // 选中的是已置顶那条：文案翻过来，点一下是取消
+    await wrapper.setProps({ activeId: 'v-1' });
+    expect(wrapper.findAll('button')[2]!.text()).toBe('取消置顶');
+    await wrapper.findAll('button')[2]!.trigger('click');
+    expect(wrapper.emitted('pin')?.[1]).toEqual(['v-1', false]);
+  });
+
+  it('置顶的视图在下拉里带前缀，未置顶的只有名字', () => {
+    const views = [
+      { id: 'v-1', name: '常用客户', pinned: true },
+      { id: 'v-2', name: '逾期客户' },
+    ];
+    const wrapper = mount(SavedViews, { props: { views, activeId: 'v-1' } });
+    expect(wrapper.findComponent(Select).props('options')).toEqual([
+      { label: '置顶 · 常用客户', value: 'v-1' },
+      { label: '逾期客户', value: 'v-2' },
+    ]);
   });
 });

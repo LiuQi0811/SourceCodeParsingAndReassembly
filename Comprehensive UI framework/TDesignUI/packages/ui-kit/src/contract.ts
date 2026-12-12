@@ -122,11 +122,13 @@ export type QueryField = QueryInputField | QueryTagsField | QueryRangeField;
 
 /**
  * 存下来的视图：名字 + 一段查询串（筛选 / 排序 / 列设置全在里面）。
- * 存到哪儿、跟谁走是页面的事，组件只负责「列出、选一个、存一个、删一个」。
+ * 存到哪儿、跟谁走是页面的事，组件只负责「列出、选一个、存一个、置顶、删一个」。
  */
 export interface SavedView {
   id: string;
   name: string;
+  /** 置顶：排在最前面，跟着账号走；不给按「未置顶」处理 */
+  pinned?: boolean;
 }
 
 export interface SavedViewsProps {
@@ -138,6 +140,8 @@ export interface SavedViewsProps {
   defaultName?: string;
   saveLabel?: string;
   renameLabel?: string;
+  pinLabel?: string;
+  unpinLabel?: string;
   moveUpLabel?: string;
   moveDownLabel?: string;
   deleteLabel?: string;

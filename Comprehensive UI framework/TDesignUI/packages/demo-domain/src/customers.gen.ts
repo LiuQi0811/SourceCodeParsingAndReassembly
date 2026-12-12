@@ -339,6 +339,8 @@ export interface CustomerView {
   name: string;
   /** 查询串，不带问号；应用视图就是把它塞回路由 */
   search: string;
+  /** 置顶：排在最前面、上移下移不跨这条线；旧数据里没有这个键就是未置顶 */
+  pinned: boolean;
 }
 
 /** 读账号上的视图：不是数组、条目不成形、名字为空或太长的一律丢掉 */
@@ -356,18 +358,32 @@ export function parseCustomerViews(raw: unknown): CustomerView[] {
     if (seen.has(id)) continue;
     seen.add(id);
     const search = typeof record.search === 'string' ? record.search.replace(/^\?/, '') : '';
-    views.push({ id, name, search });
+    views.push({ id, name, search, pinned: record.pinned === true });
   }
   return views;
 }
 
-/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面 */
+/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面（置顶状态沿用旧的） */
 export function upsertCustomerView(
   views: readonly CustomerView[],
   view: CustomerView,
 ): CustomerView[] {
+  const existing = views.find((item) => item.id === view.id);
   const others = views.filter((item) => item.id !== view.id);
-  return [view, ...others].slice(0, CUSTOMER_VIEW_LIMIT);
+  const saved = { ...view, pinned: existing?.pinned ?? view.pinned };
+  return [saved, ...others].slice(0, CUSTOMER_VIEW_LIMIT);
+}
+
+/** 置顶 / 取消置顶：置顶的排前面，组内保持原顺序；本来就是这个状态、id 不存在时原样返回 */
+export function pinCustomerView(
+  views: readonly CustomerView[],
+  id: string,
+  pinned: boolean,
+): CustomerView[] {
+  const found = views.find((item) => item.id === id);
+  if (!found || found.pinned === pinned) return [...views];
+  const next = views.map((item) => (item.id === id ? { ...item, pinned } : item));
+  return [...next.filter((item) => item.pinned), ...next.filter((item) => !item.pinned)];
 }
 
 export function removeCustomerView(views: readonly CustomerView[], id: string): CustomerView[] {
@@ -387,7 +403,7 @@ export function renameCustomerView(
   return views.map((item) => (item.id === id ? { ...item, name: trimmed } : item));
 }
 
-/** 挪一位：-1 上移、+1 下移；到边界或找不到 id 就原样返回 */
+/** 挪一位：-1 上移、+1 下移；到边界、跨置顶线或找不到 id 就原样返回 */
 export function moveCustomerView(
   views: readonly CustomerView[],
   id: string,
@@ -396,6 +412,8 @@ export function moveCustomerView(
   const from = views.findIndex((item) => item.id === id);
   const to = from + Math.sign(offset);
   if (from < 0 || to < 0 || to >= views.length || offset === 0) return [...views];
+  // 不跨「置顶 / 未置顶」这条线：跨过去等于顺序跟分组打架，看着像丢了置顶
+  if (views[from].pinned !== views[to].pinned) return [...views];
   const next = [...views];
   [next[from], next[to]] = [next[to], next[from]];
   return next;

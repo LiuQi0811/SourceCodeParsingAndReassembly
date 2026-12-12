@@ -29,6 +29,7 @@ import {
   ccCustomerIdsCascadeQuery,
   describeTicketFilter,
   parseTicketViews,
+  pinTicketView,
   readTicketUrlState,
   removeTicketView,
   renameTicketView,
@@ -496,6 +497,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         id: existing?.id ?? 'view-' + String(Date.now()),
         name: nextName,
         search: currentSearch,
+        // 同名覆盖时不把置顶状态丢掉：存一次等于更新这条视图，不是新建
+        pinned: existing?.pinned ?? false,
       }),
     );
   };
@@ -503,6 +506,11 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
   const renameView = (id: string, name: string) => {
     persistViews(renameTicketView(views, id, name));
+  };
+
+  // 置顶：置顶的排前面、组内顺序不动；跟着账号同步
+  const pinView = (id: string, pinned: boolean) => {
+    persistViews(pinTicketView(views, id, pinned));
   };
 
   // 挪一位：到边界不动，顺序按账号同步
@@ -814,6 +822,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
               onApply={applyView}
               onSave={saveView}
               onRename={renameView}
+              onPin={pinView}
               onMove={moveView}
               onRemove={removeView}
             />

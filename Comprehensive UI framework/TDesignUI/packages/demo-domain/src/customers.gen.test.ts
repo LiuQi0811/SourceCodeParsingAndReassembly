@@ -17,6 +17,7 @@ import {
   moveCustomerView,
   nextCustomerId,
   parseCustomerViews,
+  pinCustomerView,
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
@@ -1105,7 +1106,7 @@ describe('客户中心领域：URL 状态', () => {
       null,
     ]);
     expect(views.map((view) => view.name)).toEqual(['第一条', '按名字兜底']);
-    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2' });
+    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2', pinned: false });
     expect(views[1].id).toBe('按名字兜底');
   });
 
@@ -1116,15 +1117,59 @@ describe('客户中心领域：URL 状态', () => {
   });
 
   it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
-    const base = parseCustomerViews([{ id: 'v-1', name: '一号', search: 'page=2' }]);
-    const next = upsertCustomerView(base, { id: 'v-2', name: '二号', search: '' });
-    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
-    expect(upsertCustomerView(next, { id: 'v-1', name: '一号改', search: 'page=3' })[0]).toEqual({
-      id: 'v-1',
-      name: '一号改',
-      search: 'page=3',
+    const base = parseCustomerViews([{ id: 'v-1', name: '一号', search: 'page=2', pinned: true }]);
+    const next = upsertCustomerView(base, {
+      id: 'v-2',
+      name: '二号',
+      search: '',
+      pinned: false,
     });
+    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    expect(
+      upsertCustomerView(next, { id: 'v-1', name: '一号改', search: 'page=3', pinned: false })[0],
+    ).toEqual({ id: 'v-1', name: '一号改', search: 'page=3', pinned: true });
     expect(removeCustomerView(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：置顶的排到前面、组内保持原顺序，取消置顶就回原位', () => {
+    const base = parseCustomerViews([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+      { id: 'v-3', name: '三号', search: 'keyword=a' },
+    ]);
+    const pinned = pinCustomerView(base, 'v-2', true);
+    expect(pinned.map((view) => view.id)).toEqual(['v-2', 'v-1', 'v-3']);
+    expect(pinned[0]?.pinned).toBe(true);
+    // 再置顶一次不动（幂等），取消之后回到原来的相对顺序
+    expect(pinCustomerView(pinned, 'v-2', true)).toEqual(pinned);
+    expect(pinCustomerView(pinned, 'v-2', false).map((view) => view.id)).toEqual([
+      'v-2',
+      'v-1',
+      'v-3',
+    ]);
+    // 两条都置顶时，组内按置顶先后排
+    expect(pinCustomerView(pinned, 'v-3', true).map((view) => view.id)).toEqual([
+      'v-2',
+      'v-3',
+      'v-1',
+    ]);
+    expect(pinCustomerView(base, 'v-9', true)).toEqual(base);
+  });
+
+  it('视图：上移下移不跨置顶线，置顶那条也不会被挤下去', () => {
+    const base = pinCustomerView(
+      parseCustomerViews([
+        { id: 'v-1', name: '一号', search: 'page=2' },
+        { id: 'v-2', name: '二号', search: '' },
+      ]),
+      'v-2',
+      true,
+    );
+    expect(base.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    // 未置顶的往上挤，会跨过置顶线——原样退回
+    expect(moveCustomerView(base, 'v-1', -1)).toEqual(base);
+    // 置顶的想往下走，同样不跨
+    expect(moveCustomerView(base, 'v-2', 1)).toEqual(base);
   });
 
   it('视图：改名只换名字、不动顺序；空名、超长、撞名、找不到 id 都原样返回', () => {
@@ -1155,6 +1200,7 @@ describe('客户中心领域：URL 状态', () => {
       id: 'v-2',
       name: '二号',
       search: '',
+      pinned: false,
     });
     expect(moveCustomerView(base, 'v-1', -1)).toEqual(base);
     expect(moveCustomerView(base, 'v-3', 1)).toEqual(base);

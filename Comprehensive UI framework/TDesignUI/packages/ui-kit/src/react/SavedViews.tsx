@@ -7,6 +7,7 @@ export interface SavedViewsReactProps extends SavedViewsProps {
   onApply: (id: string) => void;
   onSave: (name: string) => void;
   onRename: (id: string, name: string) => void;
+  onPin: (id: string, pinned: boolean) => void;
   onMove: (id: string, offset: number) => void;
   onRemove: () => void;
 }
@@ -18,6 +19,8 @@ export function SavedViews({
   defaultName = '',
   saveLabel = '存为视图',
   renameLabel = '重命名',
+  pinLabel = '置顶',
+  unpinLabel = '取消置顶',
   moveUpLabel = '上移',
   moveDownLabel = '下移',
   deleteLabel = '删除视图',
@@ -25,6 +28,7 @@ export function SavedViews({
   onApply,
   onSave,
   onRename,
+  onPin,
   onMove,
   onRemove,
 }: SavedViewsReactProps) {
@@ -33,6 +37,8 @@ export function SavedViews({
   const [draft, setDraft] = useState('');
   const [nameError, setNameError] = useState('');
   const activeIndex = views.findIndex((view) => view.id === activeId);
+  // 当前视图是否已置顶：按钮文案与动作都跟着它翻，不用页面再传一份状态
+  const activePinned = views[activeIndex]?.pinned === true;
 
   const begin = (mode: 'save' | 'rename') => {
     if (mode === 'rename' && activeId === '') return;
@@ -72,7 +78,10 @@ export function SavedViews({
           clearable
           value={activeId}
           placeholder={placeholder}
-          options={views.map((view) => ({ label: view.name, value: view.id }))}
+          options={views.map((view) => ({
+            label: view.pinned ? `置顶 · ${view.name}` : view.name,
+            value: view.id,
+          }))}
           onChange={(value) => {
             if (typeof value === 'string' && value !== '') onApply(value);
           }}
@@ -108,6 +117,14 @@ export function SavedViews({
             onClick={() => begin('rename')}
           >
             {renameLabel}
+          </Button>
+          <Button
+            size="small"
+            variant="outline"
+            disabled={activeId === ''}
+            onClick={() => onPin(activeId, !activePinned)}
+          >
+            {activePinned ? unpinLabel : pinLabel}
           </Button>
           <Button
             size="small"

@@ -6,12 +6,14 @@ import { Button, Input, Select } from 'tdesign-vue-next';
 // props 就地声明（不从 contract 引类型）：Vue 的 SFC 编译器解析不了跨文件的 readonly 数组
 const props = withDefaults(
   defineProps<{
-    views: readonly { id: string; name: string }[];
+    views: readonly { id: string; name: string; pinned?: boolean }[];
     activeId?: string;
     placeholder?: string;
     defaultName?: string;
     saveLabel?: string;
     renameLabel?: string;
+    pinLabel?: string;
+    unpinLabel?: string;
     moveUpLabel?: string;
     moveDownLabel?: string;
     deleteLabel?: string;
@@ -23,6 +25,8 @@ const props = withDefaults(
     defaultName: '',
     saveLabel: '存为视图',
     renameLabel: '重命名',
+    pinLabel: '置顶',
+    unpinLabel: '取消置顶',
     moveUpLabel: '上移',
     moveDownLabel: '下移',
     deleteLabel: '删除视图',
@@ -34,11 +38,14 @@ const emit = defineEmits<{
   apply: [id: string];
   save: [name: string];
   rename: [id: string, name: string];
+  pin: [id: string, pinned: boolean];
   move: [id: string, offset: number];
   remove: [];
 }>();
 
 const activeIndex = computed(() => props.views.findIndex((view) => view.id === props.activeId));
+// 当前视图是否已置顶：按钮文案与动作都跟着它翻，不用页面再传一份状态
+const activePinned = computed(() => props.views[activeIndex.value]?.pinned === true);
 
 // 改名与存视图共用一行内联输入：默认名照筛选拼，回车或点「保存」提交
 const editing = ref<'' | 'save' | 'rename'>('');
@@ -85,7 +92,12 @@ function submit() {
     <Select
       v-if="props.views.length > 0 && !editing"
       :value="props.activeId"
-      :options="props.views.map((view) => ({ label: view.name, value: view.id }))"
+      :options="
+        props.views.map((view) => ({
+          label: view.pinned ? `置顶 · ${view.name}` : view.name,
+          value: view.id,
+        }))
+      "
       :placeholder="props.placeholder"
       size="small"
       clearable
@@ -107,6 +119,14 @@ function submit() {
       <Button size="small" variant="outline" @click="begin('save')">{{ props.saveLabel }}</Button>
       <Button size="small" variant="outline" :disabled="!props.activeId" @click="begin('rename')">
         {{ props.renameLabel }}
+      </Button>
+      <Button
+        size="small"
+        variant="outline"
+        :disabled="!props.activeId"
+        @click="emit('pin', props.activeId, !activePinned)"
+      >
+        {{ activePinned ? props.unpinLabel : props.pinLabel }}
       </Button>
       <Button
         size="small"

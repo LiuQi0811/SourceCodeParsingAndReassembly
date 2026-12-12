@@ -1402,6 +1402,8 @@ function domainSource(n) {
   lines.push('  name: string;');
   lines.push('  /** 查询串，不带问号；应用视图就是把它塞回路由 */');
   lines.push('  search: string;');
+  lines.push('  /** 置顶：排在最前面、上移下移不跨这条线；旧数据里没有这个键就是未置顶 */');
+  lines.push('  pinned: boolean;');
   lines.push('}');
   lines.push('');
   lines.push('/** 读账号上的视图：不是数组、条目不成形、名字为空或太长的一律丢掉 */');
@@ -1423,17 +1425,33 @@ function domainSource(n) {
   lines.push(
     "    const search = typeof record.search === 'string' ? record.search.replace(/^\\?/, '') : '';",
   );
-  lines.push('    views.push({ id, name, search });');
+  lines.push('    views.push({ id, name, search, pinned: record.pinned === true });');
   lines.push('  }');
   lines.push('  return views;');
   lines.push('}');
   lines.push('');
-  lines.push('/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面 */');
+  lines.push('/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面（置顶状态沿用旧的） */');
   lines.push(
     `export function upsert${entity}View(views: readonly ${entity}View[], view: ${entity}View): ${entity}View[] {`,
   );
+  lines.push('  const existing = views.find((item) => item.id === view.id);');
   lines.push('  const others = views.filter((item) => item.id !== view.id);');
-  lines.push(`  return [view, ...others].slice(0, ${n.entity.toUpperCase()}_VIEW_LIMIT);`);
+  lines.push('  const saved = { ...view, pinned: existing?.pinned ?? view.pinned };');
+  lines.push(`  return [saved, ...others].slice(0, ${n.entity.toUpperCase()}_VIEW_LIMIT);`);
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    '/** 置顶 / 取消置顶：置顶的排前面，组内保持原顺序；本来就是这个状态、id 不存在时原样返回 */',
+  );
+  lines.push(
+    `export function pin${entity}View(views: readonly ${entity}View[], id: string, pinned: boolean): ${entity}View[] {`,
+  );
+  lines.push('  const found = views.find((item) => item.id === id);');
+  lines.push('  if (!found || found.pinned === pinned) return [...views];');
+  lines.push('  const next = views.map((item) => (item.id === id ? { ...item, pinned } : item));');
+  lines.push(
+    '  return [...next.filter((item) => item.pinned), ...next.filter((item) => !item.pinned)];',
+  );
   lines.push('}');
   lines.push('');
   lines.push(
@@ -1455,13 +1473,15 @@ function domainSource(n) {
   lines.push('  return views.map((item) => (item.id === id ? { ...item, name: trimmed } : item));');
   lines.push('}');
   lines.push('');
-  lines.push('/** 挪一位：-1 上移、+1 下移；到边界或找不到 id 就原样返回 */');
+  lines.push('/** 挪一位：-1 上移、+1 下移；到边界、跨置顶线或找不到 id 就原样返回 */');
   lines.push(
     `export function move${entity}View(views: readonly ${entity}View[], id: string, offset: number): ${entity}View[] {`,
   );
   lines.push('  const from = views.findIndex((item) => item.id === id);');
   lines.push('  const to = from + Math.sign(offset);');
   lines.push('  if (from < 0 || to < 0 || to >= views.length || offset === 0) return [...views];');
+  lines.push('  // 不跨「置顶 / 未置顶」这条线：跨过去等于顺序跟分组打架，看着像丢了置顶');
+  lines.push('  if (views[from].pinned !== views[to].pinned) return [...views];');
   lines.push('  const next = [...views];');
   lines.push('  [next[from], next[to]] = [next[to], next[from]];');
   lines.push('  return next;');
@@ -3234,6 +3254,7 @@ ${cascadeTestImports}  describe${entity}Filter,
   move${entity}View,
   next${entity}Id,
   parse${entity}Views,
+  pin${entity}View,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
@@ -4238,7 +4259,7 @@ describe('${n.title}领域：URL 状态', () => {
       null,
     ]);
     expect(views.map((view) => view.name)).toEqual(['第一条', '按名字兜底']);
-    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2' });
+    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2', pinned: false });
     expect(views[1].id).toBe('按名字兜底');
   });
 
@@ -4249,13 +4270,57 @@ describe('${n.title}领域：URL 状态', () => {
   });
 
   it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
-    const base = parse${entity}Views([{ id: 'v-1', name: '一号', search: 'page=2' }]);
-    const next = upsert${entity}View(base, { id: 'v-2', name: '二号', search: '' });
+    const base = parse${entity}Views([{ id: 'v-1', name: '一号', search: 'page=2', pinned: true }]);
+    const next = upsert${entity}View(base, {
+      id: 'v-2',
+      name: '二号',
+      search: '',
+      pinned: false,
+    });
     expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
     expect(
-      upsert${entity}View(next, { id: 'v-1', name: '一号改', search: 'page=3' })[0],
-    ).toEqual({ id: 'v-1', name: '一号改', search: 'page=3' });
+      upsert${entity}View(next, { id: 'v-1', name: '一号改', search: 'page=3', pinned: false })[0],
+    ).toEqual({ id: 'v-1', name: '一号改', search: 'page=3', pinned: true });
     expect(remove${entity}View(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：置顶的排到前面、组内保持原顺序，取消置顶就回原位', () => {
+    const base = parse${entity}Views([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+      { id: 'v-3', name: '三号', search: 'keyword=a' },
+    ]);
+    const pinned = pin${entity}View(base, 'v-2', true);
+    expect(pinned.map((view) => view.id)).toEqual(['v-2', 'v-1', 'v-3']);
+    expect(pinned[0]?.pinned).toBe(true);
+    // 再置顶一次不动（幂等），取消之后回到原来的相对顺序
+    expect(pin${entity}View(pinned, 'v-2', true)).toEqual(pinned);
+    expect(pin${entity}View(pinned, 'v-2', false).map((view) => view.id)).toEqual([
+      'v-2',
+      'v-1',
+      'v-3',
+    ]);
+    // 两条都置顶时，组内按置顶先后排
+    expect(
+      pin${entity}View(pinned, 'v-3', true).map((view) => view.id),
+    ).toEqual(['v-2', 'v-3', 'v-1']);
+    expect(pin${entity}View(base, 'v-9', true)).toEqual(base);
+  });
+
+  it('视图：上移下移不跨置顶线，置顶那条也不会被挤下去', () => {
+    const base = pin${entity}View(
+      parse${entity}Views([
+        { id: 'v-1', name: '一号', search: 'page=2' },
+        { id: 'v-2', name: '二号', search: '' },
+      ]),
+      'v-2',
+      true,
+    );
+    expect(base.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    // 未置顶的往上挤，会跨过置顶线——原样退回
+    expect(move${entity}View(base, 'v-1', -1)).toEqual(base);
+    // 置顶的想往下走，同样不跨
+    expect(move${entity}View(base, 'v-2', 1)).toEqual(base);
   });
 
   it('视图：改名只换名字、不动顺序；空名、超长、撞名、找不到 id 都原样返回', () => {
@@ -4294,6 +4359,7 @@ describe('${n.title}领域：URL 状态', () => {
       id: 'v-2',
       name: '二号',
       search: '',
+      pinned: false,
     });
     expect(move${entity}View(base, 'v-1', -1)).toEqual(base);
     expect(move${entity}View(base, 'v-3', 1)).toEqual(base);
@@ -4400,6 +4466,7 @@ import {
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
 ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
   parse${entity}Views,
+  pin${entity}View,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
@@ -4868,6 +4935,8 @@ function saveView(name?: string) {
       id: existing?.id ?? 'view-' + String(Date.now()),
       name: nextName,
       search: currentSearch.value,
+      // 同名覆盖时不把置顶状态丢掉：存一次等于更新这条视图，不是新建
+      pinned: existing?.pinned ?? false,
     }),
   );
 }
@@ -4875,6 +4944,11 @@ function saveView(name?: string) {
 // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
 function renameView(id: string, name: string) {
   persistViews(rename${entity}View(views.value, id, name));
+}
+
+// 置顶：置顶的排前面、组内顺序不动；跟着账号同步
+function pinView(id: string, pinned: boolean) {
+  persistViews(pin${entity}View(views.value, id, pinned));
 }
 
 // 挪一位：到边界不动，顺序按账号同步
@@ -5174,6 +5248,7 @@ function saveAnyway(input: ${entity}Input) {
         @apply="applyView"
         @save="saveView"
         @rename="renameView"
+        @pin="pinView"
         @move="moveView"
         @remove="removeView"
       />
@@ -5308,6 +5383,7 @@ import {
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
 ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
   parse${entity}Views,
+  pin${entity}View,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
@@ -5758,6 +5834,8 @@ ${
         id: existing?.id ?? 'view-' + String(Date.now()),
         name: nextName,
         search: currentSearch,
+        // 同名覆盖时不把置顶状态丢掉：存一次等于更新这条视图，不是新建
+        pinned: existing?.pinned ?? false,
       }),
     );
   };
@@ -5765,6 +5843,11 @@ ${
   // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
   const renameView = (id: string, name: string) => {
     persistViews(rename${entity}View(views, id, name));
+  };
+
+  // 置顶：置顶的排前面、组内顺序不动；跟着账号同步
+  const pinView = (id: string, pinned: boolean) => {
+    persistViews(pin${entity}View(views, id, pinned));
   };
 
   // 挪一位：到边界不动，顺序按账号同步
@@ -6090,6 +6173,7 @@ ${rangeFields
               onApply={applyView}
               onSave={saveView}
               onRename={renameView}
+              onPin={pinView}
               onMove={moveView}
               onRemove={removeView}
             />

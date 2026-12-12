@@ -1261,6 +1261,7 @@ describe('SavedViews', () => {
         onSave={(name) => saves.push(name)}
         onApply={() => undefined}
         onRename={() => undefined}
+        onPin={() => undefined}
         onMove={() => undefined}
         onRemove={() => removes.push(1)}
       />,
@@ -1292,6 +1293,7 @@ describe('SavedViews', () => {
         onSave={(name) => saves.push(name)}
         onApply={() => undefined}
         onRename={() => undefined}
+        onPin={() => undefined}
         onMove={() => undefined}
         onRemove={() => undefined}
       />,
@@ -1326,6 +1328,7 @@ describe('SavedViews', () => {
         onApply={(id) => applied.push(id)}
         onSave={() => undefined}
         onRename={(id, name) => renames.push(`${id}:${name}`)}
+        onPin={() => undefined}
         onMove={(id, offset) => moves.push(`${id}:${offset}`)}
         onRemove={() => removes.push(1)}
       />,
@@ -1368,5 +1371,67 @@ describe('SavedViews', () => {
     fireEvent.change(input, { target: { value: '常用客户' } });
     fireEvent.click(screen.getByText('保存'));
     expect(renames).toEqual(['v-2:常用客户']);
+  });
+
+  it('置顶按钮跟着当前视图变：没置顶点一下请求置顶，置顶了就变「取消置顶」', () => {
+    const pins: string[] = [];
+    const { rerender } = render(
+      <SavedViews
+        views={[
+          { id: 'v-1', name: '常用客户', pinned: true },
+          { id: 'v-2', name: '逾期客户' },
+        ]}
+        activeId="v-2"
+        onApply={() => undefined}
+        onSave={() => undefined}
+        onRename={() => undefined}
+        onPin={(id, pinned) => pins.push(`${id}:${pinned}`)}
+        onMove={() => undefined}
+        onRemove={() => undefined}
+      />,
+    );
+    const pin = screen.getByText('置顶').closest('.t-button') as HTMLElement;
+    fireEvent.click(pin);
+    expect(pins).toEqual(['v-2:true']);
+
+    // 选中的是已置顶那条：文案翻过来，点一下是取消
+    rerender(
+      <SavedViews
+        views={[
+          { id: 'v-1', name: '常用客户', pinned: true },
+          { id: 'v-2', name: '逾期客户' },
+        ]}
+        activeId="v-1"
+        onApply={() => undefined}
+        onSave={() => undefined}
+        onRename={() => undefined}
+        onPin={(id, pinned) => pins.push(`${id}:${pinned}`)}
+        onMove={() => undefined}
+        onRemove={() => undefined}
+      />,
+    );
+    const unpin = screen.getByText('取消置顶').closest('.t-button') as HTMLElement;
+    fireEvent.click(unpin);
+    expect(pins).toEqual(['v-2:true', 'v-1:false']);
+  });
+
+  it('置顶的视图在下拉里带前缀，未置顶的只有名字', () => {
+    const { container } = render(
+      <SavedViews
+        views={[
+          { id: 'v-1', name: '常用客户', pinned: true },
+          { id: 'v-2', name: '逾期客户' },
+        ]}
+        activeId="v-1"
+        onApply={() => undefined}
+        onSave={() => undefined}
+        onRename={() => undefined}
+        onPin={() => undefined}
+        onMove={() => undefined}
+        onRemove={() => undefined}
+      />,
+    );
+    const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
+    expect(shown.value).toBe('置顶 · 常用客户');
   });
 });
