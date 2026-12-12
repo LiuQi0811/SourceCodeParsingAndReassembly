@@ -32,6 +32,18 @@ import { useAuth } from '../../useAuth';
 /** 声明了 dependsOn 的字段：主字段变了按这个清单重算候选 */
 const CASCADED_FIELDS = [{ key: 'ccCustomerIds', multiple: true }] as const;
 
+/** 分段：spec 里每个字段声明的 section；没列在这里的字段落在无标题的那一段 */
+const FORM_SECTION: Readonly<Record<string, string>> = {
+  title: '基本信息',
+  owner: '基本信息',
+  priority: '处理安排',
+  status: '处理安排',
+  hours: '处理安排',
+  dueAt: '处理安排',
+  customerId: '关联客户',
+  ccCustomerIds: '关联客户',
+  note: '处理备注',
+};
 export interface TicketFormDialogProps {
   visible: boolean;
   /** 传了就按编辑回填，不传 / null 是新建 */
@@ -295,6 +307,19 @@ export function TicketFormDialog({
     },
   ] as FormField[];
 
+  // 分段：给 FormSection 的 sections，标题与顺序都由 spec 定
+  const formSections = (() => {
+    // 顺序＝字段第一次出现的顺序；没写 section 的落在无标题那一段
+    const groups: { title: string; fields: FormField[] }[] = [];
+    for (const field of formFields) {
+      const title = FORM_SECTION[field.key] ?? '';
+      const found = groups.find((group) => group.title === title);
+      if (found) found.fields.push(field);
+      else groups.push({ title, fields: [field] });
+    }
+    return groups;
+  })();
+
   const onFieldChange = (key: string, value: string) => {
     const next = { ...draft, [key]: value } as TicketDraft;
     setDraft(next);
@@ -337,6 +362,7 @@ export function TicketFormDialog({
     >
       <FormSection
         fields={formFields}
+        sections={formSections}
         error={error}
         submitting={submitting}
         hint={hint}

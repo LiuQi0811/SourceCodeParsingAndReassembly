@@ -17,6 +17,7 @@ export default {
   fields: [
     {
       key: 'name',
+      section: '基本信息',
       label: '客户名称',
       type: 'text',
       required: true,
@@ -27,6 +28,7 @@ export default {
     },
     {
       key: 'owner',
+      section: '基本信息',
       label: '负责人',
       type: 'text',
       max: 10,
@@ -35,6 +37,7 @@ export default {
     },
     {
       key: 'level',
+      section: '合作状态',
       label: '客户等级',
       type: 'enum',
       options: [
@@ -45,6 +48,7 @@ export default {
     },
     {
       key: 'status',
+      section: '合作状态',
       label: '合作状态',
       type: 'enum',
       status: true,
@@ -58,6 +62,7 @@ export default {
     },
     {
       key: 'creditLimit',
+      section: '商业条款',
       label: '授信额度（元）',
       type: 'number',
       required: true,
@@ -73,6 +78,7 @@ export default {
     },
     {
       key: 'signedAt',
+      section: '商业条款',
       label: '签约日期',
       type: 'date',
       required: true,
@@ -82,6 +88,7 @@ export default {
     },
     {
       key: 'note',
+      section: '备注',
       label: '合作备注',
       type: 'textarea',
       max: 200,

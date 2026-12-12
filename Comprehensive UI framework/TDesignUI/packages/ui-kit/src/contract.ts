@@ -346,6 +346,11 @@ export type FormField = FormInputField | FormTagsField | FormSelectField;
 /** 表单区：字段列表 + 保存/取消 + 一句说明；弹层与页面共用 */
 export interface FormSectionProps {
   fields: readonly FormField[];
+  /**
+   * 分段：给了就按段渲染（每段一个小组标题），顺序即数组顺序；
+   * 标题为空串的那段不加标题，等于原来的平铺。不传 / 传空数组就是平铺。
+   */
+  sections?: readonly FormSectionGroup[];
   submitLabel?: string;
   cancelLabel?: string;
   hint?: string;
@@ -355,6 +360,12 @@ export interface FormSectionProps {
   submitting?: boolean;
   /** 备用动作：只在需要时出现（如 409 之后「仍然保存我的」），不传就不渲染 */
   secondary?: FormSecondaryAction;
+}
+
+/** 表单的一段：标题 + 这一段里的字段（渲染顺序与数组一致） */
+export interface FormSectionGroup {
+  title: string;
+  fields: readonly FormField[];
 }
 
 /** 备用动作：按钮文案 + 一句后果说明（比如「会覆盖对方的改动」） */

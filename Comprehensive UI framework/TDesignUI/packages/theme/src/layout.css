@@ -946,6 +946,19 @@
   gap: 16px;
 }
 
+/* 分段：一段一个竖排容器，标题在上、字段在下；没标题的那段只是间距容器 */
+.tds-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tds-form-group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tds-color-text);
+}
+
 /* 多行文本（textarea）：TDesign 的 Textarea 不带 label，这里自己排一行标签 + 说明 */
 .tds-form-field {
   display: flex;

@@ -1167,6 +1167,37 @@ describe('FormSection', () => {
     expect(container.textContent).toContain('苏州蓝湾商贸');
     expect(container.textContent).toContain('只能查看');
   });
+
+  it('sections 按时段分组渲染：段标题按序出现，字段回到自己那一段', () => {
+    const { container } = render(
+      <FormSection
+        fields={fields}
+        sections={[
+          { title: '基本信息', fields: [fields[0]!] },
+          { title: '负责人', fields: [fields[1]!, fields[2]!] },
+        ]}
+        onChange={() => undefined}
+      />,
+    );
+    expect(
+      Array.from(container.querySelectorAll('.tds-form-group-title')).map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(['基本信息', '负责人']);
+    const groups = Array.from(container.querySelectorAll('.tds-form-group'));
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.querySelectorAll('input')).toHaveLength(1);
+    expect(groups[1]!.querySelectorAll('input')).toHaveLength(1);
+    expect(groups[1]!.querySelectorAll('.tds-pickable')).toHaveLength(2);
+  });
+
+  it('不传 sections 就是原来的平铺：没有段标题，字段仍在一个容器里', () => {
+    const { container } = render(<FormSection fields={fields} onChange={() => undefined} />);
+    expect(container.querySelectorAll('.tds-form-group-title')).toHaveLength(0);
+    expect(container.querySelectorAll('.tds-form-group')).toHaveLength(1);
+    expect(container.querySelectorAll('.tds-form-fields')).toHaveLength(1);
+    expect(container.querySelectorAll('input')).toHaveLength(2);
+  });
 });
 
 describe('DetailPage', () => {

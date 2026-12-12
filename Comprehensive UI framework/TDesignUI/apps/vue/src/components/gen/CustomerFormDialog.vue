@@ -22,6 +22,16 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
+/** 分段：spec 里每个字段声明的 section；没列在这里的字段落在无标题的那一段 */
+const FORM_SECTION: Readonly<Record<string, string>> = {
+  name: '基本信息',
+  owner: '基本信息',
+  level: '合作状态',
+  status: '合作状态',
+  creditLimit: '商业条款',
+  signedAt: '商业条款',
+  note: '备注',
+};
 
 /*
  * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
@@ -174,6 +184,19 @@ const formFields = computed<FormField[]>(() =>
   ).filter((field) => !invisible.value.includes(field.key as keyof CustomerDraft)),
 );
 
+// 分段：给 FormSection 的 sections，标题与顺序都由 spec 定
+const formSections = computed(() => {
+  // 顺序＝字段第一次出现的顺序；没写 section 的落在无标题那一段
+  const groups: { title: string; fields: FormField[] }[] = [];
+  for (const field of formFields.value) {
+    const title = FORM_SECTION[field.key] ?? '';
+    const found = groups.find((group) => group.title === title);
+    if (found) found.fields.push(field);
+    else groups.push({ title, fields: [field] });
+  }
+  return groups;
+});
+
 function onFieldChange(key: string, value: string) {
   draft.value = { ...draft.value, [key]: value } as CustomerDraft;
   // 这个字段改了，服务端上一条针对它的意见就作废
@@ -214,6 +237,7 @@ function submitSecondary() {
   >
     <FormSection
       :fields="formFields"
+      :sections="formSections"
       :error="props.error"
       :submitting="props.submitting"
       :hint="props.hint"

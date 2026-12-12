@@ -17,6 +17,7 @@ export default {
   fields: [
     {
       key: 'title',
+      section: '基本信息',
       label: '工单标题',
       type: 'text',
       required: true,
@@ -27,6 +28,7 @@ export default {
     },
     {
       key: 'owner',
+      section: '基本信息',
       label: '负责人',
       type: 'text',
       required: true,
@@ -36,6 +38,7 @@ export default {
     },
     {
       key: 'priority',
+      section: '处理安排',
       label: '优先级',
       type: 'enum',
       options: [
@@ -46,6 +49,7 @@ export default {
     },
     {
       key: 'status',
+      section: '处理安排',
       label: '状态',
       type: 'enum',
       status: true,
@@ -57,6 +61,7 @@ export default {
     },
     {
       key: 'hours',
+      section: '处理安排',
       label: '预计工时（小时）',
       type: 'number',
       required: true,
@@ -67,6 +72,7 @@ export default {
     },
     {
       key: 'dueAt',
+      section: '处理安排',
       label: '截止日期',
       type: 'date',
       required: true,
@@ -74,6 +80,7 @@ export default {
     },
     {
       key: 'customerId',
+      section: '关联客户',
       label: '客户',
       type: 'relation',
       to: 'customers',
@@ -84,6 +91,7 @@ export default {
     },
     {
       key: 'ccCustomerIds',
+      section: '关联客户',
       label: '抄送客户',
       type: 'relation',
       to: 'customers',
@@ -98,6 +106,7 @@ export default {
     },
     {
       key: 'note',
+      section: '处理备注',
       label: '处理备注',
       type: 'textarea',
       max: 200,

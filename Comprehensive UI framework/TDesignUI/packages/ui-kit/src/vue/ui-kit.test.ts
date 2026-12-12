@@ -857,6 +857,35 @@ describe('FormSection', () => {
     expect(wrapper.emitted('change')?.filter((args) => args[0] === 'status')).toHaveLength(0);
   });
 
+  it('sections 按时段分组渲染：段标题按序出现，字段回到自己那一段', () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields,
+        sections: [
+          { title: '基本信息', fields: [fields[0]!] },
+          { title: '负责人', fields: [fields[1]!, fields[2]!] },
+        ],
+      },
+    });
+    expect(wrapper.findAll('.tds-form-group-title').map((title) => title.text())).toEqual([
+      '基本信息',
+      '负责人',
+    ]);
+    const groups = wrapper.findAll('.tds-form-group');
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.findAll('input')).toHaveLength(1);
+    expect(groups[1]!.findAll('input')).toHaveLength(1);
+    expect(groups[1]!.findAll('.tds-pickable')).toHaveLength(2);
+  });
+
+  it('不传 sections 就是原来的平铺：没有段标题，字段仍在一个容器里', () => {
+    const wrapper = mount(FormSection, { props: { fields } });
+    expect(wrapper.findAll('.tds-form-group-title')).toHaveLength(0);
+    expect(wrapper.findAll('.tds-form-group')).toHaveLength(1);
+    expect(wrapper.findAll('.tds-form-fields')).toHaveLength(1);
+    expect(wrapper.findAll('input')).toHaveLength(2);
+  });
+
   it('select 带 search 时走远程：敲字防抖只发最后一次，结果点一下回传值', async () => {
     const run = vi.fn(async (keyword: string) =>
       keyword.includes('苏')

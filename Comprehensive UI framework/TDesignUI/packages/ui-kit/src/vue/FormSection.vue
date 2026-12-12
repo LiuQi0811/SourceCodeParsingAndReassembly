@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-vue-next';
-import type { FormField, FormInputField, FormSecondaryAction } from '../contract';
+import type { FormField, FormInputField, FormSectionGroup, FormSecondaryAction } from '../contract';
 import TagPicker from './TagPicker.vue';
 import SearchSelect from './SearchSelect.vue';
 
@@ -8,10 +9,12 @@ import SearchSelect from './SearchSelect.vue';
  * 表单区：字段全部由契约描述（输入框 / 长文本 / 标签），错误与提示文案由调用方算。
  * 页面只声明「有哪些字段、错误是什么」，不再重复写标签、tips、按钮排布。
  * error 是本层的整段提示（比如保存失败），字段级错误仍走 field.error。
+ * sections 给了就分段渲染，标题为空的一段不带标题（等于平铺）。
  */
 const props = withDefaults(
   defineProps<{
     fields: readonly FormField[];
+    sections?: readonly FormSectionGroup[];
     submitLabel?: string;
     cancelLabel?: string;
     hint?: string;
@@ -20,6 +23,7 @@ const props = withDefaults(
     secondary?: FormSecondaryAction;
   }>(),
   {
+    sections: undefined,
     submitLabel: '保存',
     cancelLabel: '取消',
     hint: '',
@@ -36,6 +40,13 @@ const emit = defineEmits<{
   secondary: [];
 }>();
 
+/** 没给分段就退回一段无标题的「整段」——渲染路径只有一条，不写两套模板 */
+const groups = computed<readonly FormSectionGroup[]>(() =>
+  props.sections && props.sections.length > 0
+    ? props.sections
+    : [{ title: '', fields: props.fields }],
+);
+
 /** textarea 走 TDesign 的多行组件，它没有 label / tips 属性，自己补一层 */
 const isTextarea = (field: FormField): field is FormInputField & { inputType: 'textarea' } =>
   field.type === 'input' && field.inputType === 'textarea';
@@ -51,89 +62,96 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
 <template>
   <div class="tds-form">
     <Alert v-if="props.error" theme="error" :message="props.error" />
-    <div class="tds-form-fields">
-      <template v-for="field in props.fields" :key="field.key">
-        <div v-if="isTextarea(field)" class="tds-form-field">
-          <span class="tds-form-label">{{ field.label }}</span>
-          <Textarea
+    <div v-for="(group, index) in groups" :key="index" class="tds-form-group">
+      <span v-if="group.title" class="tds-form-group-title">{{ group.title }}</span>
+      <div class="tds-form-fields">
+        <template v-for="field in group.fields" :key="field.key">
+          <div v-if="isTextarea(field)" class="tds-form-field">
+            <span class="tds-form-label">{{ field.label }}</span>
+            <Textarea
+              :value="field.value"
+              :disabled="field.readonly"
+              :placeholder="field.placeholder ?? ''"
+              :autosize="{ minRows: 3, maxRows: 6 }"
+              :status="field.error ? 'error' : 'default'"
+              @change="(value: string) => emit('change', field.key, value)"
+            />
+            <span
+              v-if="field.error || field.hint"
+              class="tds-form-tips"
+              :class="{ 'is-error': field.error }"
+            >
+              {{ field.error || field.hint }}
+            </span>
+          </div>
+          <DatePicker
+            v-else-if="isDate(field)"
             :value="field.value"
             :disabled="field.readonly"
-            :placeholder="field.placeholder ?? ''"
-            :autosize="{ minRows: 3, maxRows: 6 }"
+            :label="field.label"
+            :placeholder="field.placeholder ?? '选择日期'"
+            clearable
             :status="field.error ? 'error' : 'default'"
-            @change="(value: string) => emit('change', field.key, value)"
+            :tips="field.error || field.hint || ''"
+            @change="(value: string) => emit('change', field.key, value ?? '')"
           />
-          <span
-            v-if="field.error || field.hint"
-            class="tds-form-tips"
-            :class="{ 'is-error': field.error }"
-          >
-            {{ field.error || field.hint }}
-          </span>
-        </div>
-        <DatePicker
-          v-else-if="isDate(field)"
-          :value="field.value"
-          :disabled="field.readonly"
-          :label="field.label"
-          :placeholder="field.placeholder ?? '选择日期'"
-          clearable
-          :status="field.error ? 'error' : 'default'"
-          :tips="field.error || field.hint || ''"
-          @change="(value: string) => emit('change', field.key, value ?? '')"
-        />
-        <Input
-          v-else-if="field.type === 'input'"
-          :disabled="field.readonly"
-          :type="singleLineType(field)"
-          :label="field.label"
-          :value="field.value"
-          :placeholder="field.placeholder ?? ''"
-          clearable
-          :status="field.error ? 'error' : 'default'"
-          :tips="field.error || field.hint || ''"
-          @change="
-            (value: string | number) =>
-              emit('change', field.key, value === null || value === undefined ? '' : String(value))
-          "
-        />
-        <SearchSelect
-          v-else-if="field.type === 'select' && (field.search || field.multiple)"
-          :label="field.label"
-          :value="field.value"
-          :options="field.options"
-          :search="field.search"
-          :multiple="field.multiple"
-          :placeholder="field.placeholder"
-          :hint="field.hint"
-          :error="field.error"
-          :readonly="field.readonly"
-          @pick="(value: string) => emit('change', field.key, value)"
-        />
-        <Select
-          v-else-if="field.type === 'select'"
-          :value="field.value"
-          :disabled="field.readonly"
-          :label="field.label"
-          :options="field.options"
-          :placeholder="field.placeholder ?? '请选择'"
-          clearable
-          filterable
-          :status="field.error ? 'error' : 'default'"
-          :tips="field.error || field.hint || ''"
-          @change="(value: unknown) => emit('change', field.key, value ? String(value) : '')"
-        />
-        <TagPicker
-          v-else
-          :label="field.label"
-          :disabled="field.readonly"
-          :options="field.options"
-          :selected="field.value"
-          :text="field.text"
-          :error="field.error"
-          @pick="(value: string) => emit('change', field.key, value)"
-        />
-      </template>
+          <Input
+            v-else-if="field.type === 'input'"
+            :disabled="field.readonly"
+            :type="singleLineType(field)"
+            :label="field.label"
+            :value="field.value"
+            :placeholder="field.placeholder ?? ''"
+            clearable
+            :status="field.error ? 'error' : 'default'"
+            :tips="field.error || field.hint || ''"
+            @change="
+              (value: string | number) =>
+                emit(
+                  'change',
+                  field.key,
+                  value === null || value === undefined ? '' : String(value),
+                )
+            "
+          />
+          <SearchSelect
+            v-else-if="field.type === 'select' && (field.search || field.multiple)"
+            :label="field.label"
+            :value="field.value"
+            :options="field.options"
+            :search="field.search"
+            :multiple="field.multiple"
+            :placeholder="field.placeholder"
+            :hint="field.hint"
+            :error="field.error"
+            :readonly="field.readonly"
+            @pick="(value: string) => emit('change', field.key, value)"
+          />
+          <Select
+            v-else-if="field.type === 'select'"
+            :value="field.value"
+            :disabled="field.readonly"
+            :label="field.label"
+            :options="field.options"
+            :placeholder="field.placeholder ?? '请选择'"
+            clearable
+            filterable
+            :status="field.error ? 'error' : 'default'"
+            :tips="field.error || field.hint || ''"
+            @change="(value: unknown) => emit('change', field.key, value ? String(value) : '')"
+          />
+          <TagPicker
+            v-else
+            :label="field.label"
+            :disabled="field.readonly"
+            :options="field.options"
+            :selected="field.value"
+            :text="field.text"
+            :error="field.error"
+            @pick="(value: string) => emit('change', field.key, value)"
+          />
+        </template>
+      </div>
     </div>
 
     <div class="tds-form-actions">

@@ -474,6 +474,13 @@ function normalize(spec) {
       if (typeof field.filterRange !== 'boolean')
         throw new Error(`字段 ${field.key} 的 filterRange 只能是 true / false`);
     }
+    // 分段：只是弹层里的一个小标题，一个词就够，太长会把表单挤窄
+    if (field.section !== undefined) {
+      if (typeof field.section !== 'string' || field.section.trim() === '')
+        throw new Error(`字段 ${field.key} 的 section 必须是非空字符串`);
+      if (field.section.length > 12)
+        throw new Error(`字段 ${field.key} 的 section 最多 12 个字：${field.section}`);
+    }
     if (field.type === 'relation') {
       if (!field.related) throw new Error(`关联字段 ${field.key} 没有解析到目标业务`);
       if (field.min !== undefined || field.max !== undefined)
@@ -6479,6 +6486,48 @@ ${inputType}
     .join('\n');
 }
 
+/** 弹层里有没有分段：spec 里至少一个字段写了 section 才算 */
+function hasFormSections(n) {
+  return n.fields.some((field) => field.section);
+}
+
+/** 段标题表：字段键 → 标题（spec 里写了 section 才有）；没写的字段不出现在这张表里 */
+function formSectionMap(n) {
+  const lines = n.fields
+    .filter((field) => field.section)
+    .map((field) => `  ${field.key}: ${q(field.section)},`);
+  return lines.length > 0
+    ? `/** 分段：spec 里每个字段声明的 section；没列在这里的字段落在无标题的那一段 */\nconst FORM_SECTION: Readonly<Record<string, string>> = {\n${lines.join('\n')}\n};\n`
+    : '';
+}
+
+/**
+ * 分段派生：按字段在表单里的顺序走，相邻同段的收进一组（顺序即首次出现顺序）。
+ * 两端只有外层容器不同：Vue 用 computed，React 用立即执行——循环体共用这几行。
+ */
+function formSectionBlock(n, { source, computed }) {
+  const loop = `  // 顺序＝字段第一次出现的顺序；没写 section 的落在无标题那一段
+  const groups: { title: string; fields: FormField[] }[] = [];
+  for (const field of ${source}) {
+    const title = FORM_SECTION[field.key] ?? '';
+    const found = groups.find((group) => group.title === title);
+    if (found) found.fields.push(field);
+    else groups.push({ title, fields: [field] });
+  }
+  return groups;`;
+  return computed
+    ? `\n// 分段：给 FormSection 的 sections，标题与顺序都由 spec 定
+const formSections = computed(() => {
+${loop}
+});
+`
+    : `\n// 分段：给 FormSection 的 sections，标题与顺序都由 spec 定
+const formSections = (() => {
+${loop}
+})();
+`;
+}
+
 /** 跨实体规则：弹层要先取回关联记录上那几列，才能判「客户是不是战略客户」这类条件 */
 function ruleRelationTable(n) {
   return (n.ruleRelations ?? [])
@@ -6738,7 +6787,7 @@ ${readGated.length > 0 ? `  invisible${entity}Fields,\n` : ''}  is${entity}Draft
   type ${entity}Item,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-${authImport}
+${authImport}${formSectionMap(n)}
 /*
  * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
  * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
@@ -6826,6 +6875,7 @@ ${dialogFieldLiterals(n, {
 })}
   ] as FormField[])${readGated.length > 0 ? `.filter((field) => !invisible.value.includes(field.key as keyof ${entity}Draft))` : ''},
 );
+${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields.value', computed: true }) : ''}
 
 function onFieldChange(key: string, value: string) {
   draft.value = { ...draft.value, [key]: value } as ${entity}Draft;
@@ -6876,7 +6926,7 @@ ${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondar
     @close="emit('cancel')"
   >
     <FormSection
-      :fields="formFields"
+      :fields="formFields"${hasFormSections(n) ? '\n      :sections="formSections"' : ''}
       :error="props.error"
       :submitting="props.submitting"
       :hint="props.hint"
@@ -7010,8 +7060,7 @@ ${readGated.length > 0 ? `  invisible${entity}Fields,\n` : ''}  is${entity}Draft
   type ${entity}Item,
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-${authImport}${cascadeTableDecl}
-export interface ${entity}FormDialogProps {
+${authImport}${cascadeTableDecl}${formSectionMap(n)}export interface ${entity}FormDialogProps {
   visible: boolean;
   /** 传了就按编辑回填，不传 / null 是新建 */
   item?: ${entity}Item | null;
@@ -7090,6 +7139,7 @@ ${dialogFieldLiterals(n, {
     ] as FormField[]
   )${readGated.length > 0 ? `.filter((field) => !invisible.includes(field.key as keyof ${entity}Draft))` : ''};
 
+${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: false }) : ''}
   const onFieldChange = (key: string, value: string) => {
     const next = { ...draft, [key]: value } as ${entity}Draft;
     setDraft(next);
@@ -7132,7 +7182,7 @@ ${dialogFieldLiterals(n, {
       onClose={onCancel}
     >
       <FormSection
-        fields={formFields}
+        fields={formFields}${hasFormSections(n) ? '\n        sections={formSections}' : ''}
         error={error}
         submitting={submitting}
         hint={hint}
