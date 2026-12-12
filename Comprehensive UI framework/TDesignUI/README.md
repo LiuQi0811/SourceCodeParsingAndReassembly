@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，594 个用例）
+npm test                          # 跑全部单测（三个 project，598 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -50,6 +50,7 @@ npm run format:check              # Prettier 只检查（CI 用）
 npm run gen:app -- <name>         # 生成一个空白应用（详见下一节）
 npm run gen:feature -- <spec>     # 一份 spec 生成领域 + 单测 + 双端页面 + 路由（详见「代码生成」）
 npm run mock:api                  # 本地假后端 → http://localhost:8099/api（GET/POST/PUT/DELETE 都支持）
+npm run smoke                     # 真浏览器跑两端主链路冒烟（需 8099 + 5180 + 5190 都在跑，详见「端到端冒烟」）
 npm run ls:vite                   # 查看每个 app 实际解析到的 vite 版本
 ```
 
@@ -1164,6 +1165,23 @@ Vue 侧用 `mount` + `findComponent(Switch).vm.$emit('change', true)` 模拟开�
 
 主题是全局单例，每个用例结束都 `themeStore.set('light')` 复位，避免用例之间串味。
 
+## 端到端冒烟：一条命令，两端各走一遍主链路
+
+单测只测 `packages`，页面里「点下去到底跳到哪」它测不到；每轮改完靠手点浏览器又慢又容易看走眼。所以补了一个真浏览器脚本：
+
+```bash
+npm run mock:api      # 一个终端：假后端 8099
+npm run dev:vue       # 另一个：5180
+npm run dev:react     # 再一个：5190
+npm run smoke         # 跑冒烟：默认两端都跑
+```
+
+`SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
+
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 10 项：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，外加 Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条）。
+
+它**不在五道门禁里**：要三个进程同时活着、要装浏览器，跑一次十几秒，不适合塞进 `npm test`。但它至少证明过一次自己会红——第一次跑时「客户列表 6 行」和「keyword=T-1 六条」双双失败，因为默认每页 5 条，只数 `tbody tr` 数不到第 6 行；改成带 `pageSize=20` 直接打开才对上。断言写得能被现实打脸，才算真在测。
+
 ## 应用外壳：`AppShell` 把壳收成组件，应用只剩「声明」
 
 在此之前，每个应用的 `App` 都要自己写导航栏、主题订阅、开关、徽标、错误边界、页脚——两端的壳各自 60 多行，模板抄一遍，新应用再抄一遍。现在这些都进了 `AppShell`：
@@ -1346,7 +1364,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 
 ## 待办
 
-- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n、e2e；字段级读权限已经从「列 / 排序 / 导出 / 表单 / 保存 / 筛选」一路贯通（见「看不见的字段」与「区间筛选」两节）；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序能上移/下移、能置顶（置顶段恒在最前、挪位不跨置顶线，不能拖拽），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
+- 列表页、表单页、详情页、批量操作、CRUD 生成、带领域包的应用脚手架、后端读写、服务端分页都已就位：`ListPage` / `FormSection` / `DetailPage` 收掉编排，`gen:feature` 用一份 spec 产出领域模块 + 单测 + `-api`（读一页 / 读一条 + `POST/PUT/DELETE`）/ `-store`（本地 / 远端双模式 + `writer`）+ 双端列表页（多选 + 批量删除 + 导出当前筛选全部 + 表头排序 + URL 状态）与只读详情页 + 路由登记，字段已经覆盖 `text` / `textarea` / `number` / `date` / `enum` / `relation` 六种（控件、校验、列表对齐、详情展示都从 spec 派生），`gen:app --shared` 让新应用从第一天就有自己的 `packages/<name>-domain`，`configureApi` + `VITE_API_BASE` 决定走样例还是走接口，`npm run mock:api` 提供多集合（`tickets` / `customers`）的假后端，列表、单条、筛选、分页、统计、写接口都是同一套代码。登录态（`shared/auth` 状态机 + 落盘 + `can`/`allows` 权限口径）、登录页、两端路由守卫、按钮级权限也已接上（见「登录、守卫与按钮级权限」），refresh token 与 401 静默续期这轮补齐（见「静默续期」），剩下没覆盖的是 i18n（端到端那条主链路已经能用 `npm run smoke` 在真浏览器里跑，见「端到端冒烟」）；字段级读权限已经从「列 / 排序 / 导出 / 表单 / 保存 / 筛选」一路贯通（见「看不见的字段」与「区间筛选」两节）；乐观更新与冲突处理、字段级读写在列表与详情里都已接上（见「保存先上屏，撞上别人的改动再回滚」与「字段级权限」）；列表侧多列排序、枚举筛选多选（`filterMultiple`，URL 与查询串都是逗号串）、列宽/显隐/顺序进 URL、列设置按账号同步都已补上，偏好目前只落在假后端的 `/me/preferences`，真后端要实现同路径才算真正跨设备；视图（把当前查询存一条、跟着账号走）也落在同一处，但名字默认按筛选拼、顺序能上移/下移、能置顶（置顶段恒在最前、挪位不跨置顶线，不能拖拽），远端写失败时不会退回本机存储、只在当前页面有效，最多存 20 条。
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要动六处（`<key>.ts`、`-api`、`-store`、`.test`、两端 `*Page`）加四行登记（domain `index.ts` / `routes.ts`、两端 router），`gen:feature` 不做反向删除。
 - **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。`columns` 的 key 与表头各自 URL 编码，列名里带逗号/冒号也不会错位；派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地，退回时工具栏会写明是哪一列、文件由本地拼出（见「导出协议收口」）。超大导出已转后台任务：同步出口按集合阈值回 413，前端建任务、轮询、取文件，页面拿到的仍是同一份文本；轮询时顺手把「已处理 / 总行数」写进提示，旁边给「取消」，取消会 `DELETE` 掉任务而不是退回本地拼（见「后台导出」）；还差的只是任务的持久化（进程重启即清空）。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选，`match` 再钉住目标表其它枚举的取值范围，落成领域层可单测的 `<字段>CascadeQuery`），但父字段仍只能是「另一个关联字段」、也只能按目标表的枚举筛，A→B→C 这种多级链还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧也接上了——门槛字段的区间块整块不渲染、链接参数会被清掉、假后端也整条忽略（见「区间筛选」一节）。假后端的删除也认 `relations`：被别的记录指着的先拦下，409 里写清「几个工单、哪个关联字段」，旁边那几个编号是可以点的，点进去就是那条记录的详情页（见「删除被引用的记录」与「引用旁边给出处」），级联删与「改关联字段把引用改断」都还没做；这一层是扫全表，真后端应换成外键或索引表。
 - 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期；跨标签页已有锁（见「多标签页续期锁」），但锁是 localStorage 的 best-effort、`sync()` 也只在续期那一刻触发；refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。

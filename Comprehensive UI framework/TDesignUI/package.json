@@ -23,6 +23,7 @@
     "gen:app": "node scripts/gen-app.mjs",
     "gen:feature": "node scripts/gen-feature.mjs",
     "mock:api": "node scripts/mock-api.mjs",
+    "smoke": "node scripts/smoke-e2e.mjs",
     "ls:vite": "npm ls vite --workspaces --depth 0"
   },
   "devDependencies": {
@@ -36,6 +37,7 @@
     "eslint-plugin-vue": "^10.12.1",
     "globals": "^17.14.0",
     "jsdom": "^31.0.1",
+    "playwright": "^1.66.0",
     "prettier": "^3.10.1",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
