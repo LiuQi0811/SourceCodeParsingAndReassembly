@@ -533,11 +533,19 @@ export type CustomerExportQuery = Omit<CustomerQuery, 'page' | 'pageSize'>;
 export type CustomerExportSource = (query: CustomerExportQuery) => Promise<CustomerItem[]>;
 /** 一列：key 是字段名，label 是屏幕上的中文表头 */
 export type CustomerCsvColumn = { key: string; label: string };
-/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null */
+/** 后台导出的进度：总行数与已经处理到第几条，页面拿它显示「正在导出 320 / 1400」 */
+export type CustomerExportProgress = { processed: number; total: number };
+/** 页面在导出这段时间里能听能停：进度回报、以及「取消」只在这一个任务的生命周期里有效 */
+export interface CustomerExportJobHooks {
+  onProgress?: (progress: CustomerExportProgress) => void;
+  shouldCancel?: () => boolean;
+}
+/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null（取消也是 null） */
 export type CustomerCsvSource = (
   query: CustomerExportQuery,
   columns: readonly CustomerCsvColumn[],
   ids: readonly string[],
+  hooks?: CustomerExportJobHooks,
 ) => Promise<string | null>;
 /** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */
 export type CustomerBatchPatch = Partial<Pick<CustomerInput, 'level' | 'status'>>;
@@ -644,11 +652,12 @@ export interface CustomerListStore {
   exportRows: () => Promise<CustomerItem[]>;
   /**
    * 服务端出 CSV：把「列与顺序」一起发给后端，拿回文件正文。
-   * 没配后端、后端不给文本、或者请求失败都返回 null —— 页面退回自己拼。
+   * 没配后端、后端不给文本、请求失败、或者人按了取消都返回 null —— 页面退回自己拼。
    */
   exportCsv: (
     columns: readonly CustomerCsvColumn[],
     ids?: readonly string[],
+    hooks?: CustomerExportJobHooks,
   ) => Promise<string | null>;
 }
 
@@ -1261,10 +1270,10 @@ export function createCustomerListStore(
       }
       return picked.slice(0, CUSTOMER_EXPORT_LIMIT);
     },
-    exportCsv: async (columns, ids = []) => {
+    exportCsv: async (columns, ids = [], hooks) => {
       if (!csvSource) return null;
       try {
-        return await csvSource({ ...filter, ...sortQuery() }, columns, ids);
+        return await csvSource({ ...filter, ...sortQuery() }, columns, ids, hooks);
       } catch {
         // 后端不给文件（404 / 旧版仍回 JSON / 网络抖动）都不算失败：页面会自己拼
         return null;

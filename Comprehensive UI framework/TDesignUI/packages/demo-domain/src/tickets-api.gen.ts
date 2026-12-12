@@ -19,6 +19,7 @@ import {
   type TicketQuery,
   type TicketExportQuery,
   type TicketCsvColumn,
+  type TicketExportJobHooks,
 } from './tickets.gen';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
@@ -105,12 +106,13 @@ export async function exportTickets(query: TicketExportQuery): Promise<TicketIte
 /**
  * 服务端出 CSV：列与顺序跟着页面走（`key:中文表头` 逗号串，两段各自 URL 编码），筛选与排序照旧。
  * 同步出口嫌数据太大（413）时自动转后台任务：轮询到完成再取文件，页面拿到的仍是同一份文本。
- * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON / 任务超时就返回 null，页面自己拼。
+ * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON / 任务超时 / 人按了取消都返回 null，页面自己拼。
  */
 export async function exportTicketsCsv(
   query: TicketExportQuery,
   columns: readonly TicketCsvColumn[],
   ids: readonly string[] = [],
+  hooks: TicketExportJobHooks = {},
 ): Promise<string | null> {
   const params: QueryParams = { ...toTicketQuery({ ...query, page: 1, pageSize: 1 }) };
   delete params.page;
@@ -132,7 +134,7 @@ export async function exportTicketsCsv(
   } catch (cause) {
     // 413 是「这份文件太大，同步出不来」，不是失败：换成任务再等一次
     if (cause instanceof HttpError && cause.status === 413) {
-      return exportTicketsCsvJob(params);
+      return exportTicketsCsvJob(params, hooks);
     }
     throw cause;
   }
@@ -149,27 +151,57 @@ function waitExportJobTick(ms: number): Promise<void> {
 
 /**
  * 后台任务协议：`POST /<集合>/export-jobs` 建任务（查询串与同步出口同一套）→
- * `GET /export-jobs/<id>` 轮 status → `GET /export-jobs/<id>/file` 取文本。
+ * `GET /export-jobs/<id>` 轮 status（顺带回总行数与已处理行数）→ `GET /export-jobs/<id>/file` 取文本。
+ * 页面按了取消就走 `DELETE /export-jobs/<id>`，不等文件了；取消失败只当任务还在后台跑完，不报错。
  */
-async function exportTicketsCsvJob(params: QueryParams): Promise<string | null> {
+async function exportTicketsCsvJob(
+  params: QueryParams,
+  hooks: TicketExportJobHooks,
+): Promise<string | null> {
   const created = await api.post<unknown>(`${TICKET_API_PATH}/export-jobs`, undefined, {
     query: params,
   });
   const id = String((created as { id?: unknown } | null)?.id ?? '');
   if (!id) return null;
+  const jobPath = `/export-jobs/${encodeURIComponent(id)}`;
   const deadline = Date.now() + TICKET_EXPORT_JOB_WAIT_MS;
   while (Date.now() < deadline) {
     await waitExportJobTick(TICKET_EXPORT_JOB_POLL_MS);
-    const job = await api.get<unknown>(`/export-jobs/${encodeURIComponent(id)}`);
+    // 先看人是不是按了取消：这一轮就不再问状态，也不去取文件
+    if (hooks.shouldCancel?.()) {
+      await cancelExportJob(jobPath);
+      return null;
+    }
+    const job = await api.get<unknown>(jobPath);
     const status = String((job as { status?: unknown } | null)?.status ?? '');
-    if (status === 'failed') return null;
+    if (status === 'failed' || status === 'cancelled') return null;
+    readExportJobProgress(job, hooks);
     if (status !== 'done') continue;
-    const file = await api.get<unknown>(`/export-jobs/${encodeURIComponent(id)}/file`, {
+    const file = await api.get<unknown>(`${jobPath}/file`, {
       headers: { Accept: 'text/csv' },
     });
     return typeof file === 'string' ? file : null;
   }
   return null;
+}
+
+/** 进度只是给人看的：服务端没给或者给得不整（老版本后端）就当这一步没有，不影响取文件 */
+function readExportJobProgress(job: unknown, hooks: TicketExportJobHooks): void {
+  if (!hooks.onProgress) return;
+  const record = job as { processed?: unknown; total?: unknown } | null;
+  const processed = Number(record?.processed);
+  const total = Number(record?.total);
+  if (!Number.isFinite(processed) || !Number.isFinite(total) || total <= 0) return;
+  hooks.onProgress({ processed: Math.max(0, Math.min(processed, total)), total });
+}
+
+/** 取消是尽力而为：服务端不认这个动词或者任务已经清掉，页面也不该因此多出一行报错 */
+async function cancelExportJob(jobPath: string): Promise<void> {
+  try {
+    await api.del<unknown>(jobPath);
+  } catch {
+    // 失败等同「任务还在后台跑完」，页面上已经不再等它了
+  }
 }
 
 function readTicketSummary(payload: unknown): TicketPage['summary'] {

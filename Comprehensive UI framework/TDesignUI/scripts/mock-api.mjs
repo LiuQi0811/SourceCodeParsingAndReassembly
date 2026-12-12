@@ -307,6 +307,17 @@ let exportJobSeq = 0;
 /** 任务多久就绪：假后端用一段固定延迟模拟「排队 + 生成」，够前端演示轮询 */
 const exportJobDelay = () => Number(process.env.MOCK_JOB_MS ?? 1500);
 const EXPORT_JOB_TTL = 10 * 60 * 1000;
+/**
+ * 进度按时间线性推进：真后端是「写了多少行」，这里没有真写盘的过程，
+ * 就按已过去的时间比例折算，页面看到的数字照样是从小到大、到点满格。
+ */
+const exportJobProcessed = (job, now) => {
+  if (job.cancelled) return 0;
+  if (now >= job.readyAt) return job.total;
+  const span = Math.max(1, job.readyAt - job.createdAt);
+  const ratio = Math.min(1, Math.max(0, (now - job.createdAt) / span));
+  return Math.min(job.total, Math.floor(job.total * ratio));
+};
 
 const json = (res, status, body) => {
   res.writeHead(status, {
@@ -637,14 +648,29 @@ const server = createServer(async (req, res) => {
     if (!user) return json(res, 401, { message: '请先登录' });
     const job = exportJobs.get(id);
     if (!job || job.userId !== user.id) return json(res, 404, { message: '没有这个导出任务' });
-    const ready = Date.now() >= job.readyAt;
+    const now = Date.now();
+    const ready = now >= job.readyAt;
     if (req.method === 'GET' && action === 'file') {
+      // 取消掉的任务不会再出文件：410 让前端知道是「没了」，而不是「还没好」
+      if (job.cancelled) return json(res, 410, { message: '任务已取消' });
       // 文件只在就绪后给：没生成完就取，拿到的是半份表
       if (!ready) return json(res, 409, { message: '任务还没生成完' });
       return sendCsv(res, job.text);
     }
+    // 取消是幂等的：已经停了的任务再删一次也回同样的状态，页面不用区分先后
+    if (req.method === 'DELETE') {
+      job.cancelled = true;
+      job.cancelledAt = now;
+      return json(res, 200, { id: job.id, status: 'cancelled', rows: job.rows });
+    }
     if (req.method === 'GET') {
-      return json(res, 200, { id: job.id, status: ready ? 'done' : 'pending', rows: job.rows });
+      return json(res, 200, {
+        id: job.id,
+        status: job.cancelled ? 'cancelled' : ready ? 'done' : 'pending',
+        rows: job.rows,
+        total: job.total,
+        processed: exportJobProcessed(job, now),
+      });
     }
     return json(res, 404, { message: `没有这个接口：${path}` });
   }
@@ -797,6 +823,8 @@ const server = createServer(async (req, res) => {
       resource,
       text: built.text,
       rows: built.rows,
+      total: built.rows,
+      cancelled: false,
       createdAt: now,
       readyAt: now + exportJobDelay(),
     });
@@ -804,7 +832,7 @@ const server = createServer(async (req, res) => {
     for (const [key, job] of exportJobs) {
       if (now - job.createdAt > EXPORT_JOB_TTL) exportJobs.delete(key);
     }
-    return json(res, 202, { id: jobId, status: 'pending' });
+    return json(res, 202, { id: jobId, status: 'pending', total: built.rows });
   }
 
   if (req.method === 'GET' && !id) {

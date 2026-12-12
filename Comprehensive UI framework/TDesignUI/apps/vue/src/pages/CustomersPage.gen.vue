@@ -604,8 +604,27 @@ async function applyBatchStatus() {
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
 const exportHint = ref('');
+// 后台任务慢，得让人看得见它在动、也能停下：这两个状态只在导出这段时间里有意义
+const exporting = ref(false);
+const exportCancelled = ref(false);
+
+function cancelExport() {
+  // 只是立个旗子：真正的 DELETE 由正在轮询的这次导出顺手发，页面不用两处都管任务 id
+  exportCancelled.value = true;
+  exportHint.value = '正在取消…';
+}
 
 async function exportCsv() {
+  exporting.value = true;
+  exportCancelled.value = false;
+  try {
+    await runExport();
+  } finally {
+    exporting.value = false;
+  }
+}
+
+async function runExport() {
   // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
   exportHint.value = '正在导出…';
   // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
@@ -616,10 +635,20 @@ async function exportCsv() {
   // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
   const allServerKnown = visibleColumns.value.every((column) => SPEC_COLUMN_KEYS.has(column.key));
   if (allServerKnown && hasApiBackend()) {
-    const text = await store.exportCsv(columns, [...selectedKeys.value]);
+    const text = await store.exportCsv(columns, [...selectedKeys.value], {
+      onProgress: (progress) => {
+        exportHint.value = `正在导出… ${progress.processed} / ${progress.total}`;
+      },
+      shouldCancel: () => exportCancelled.value,
+    });
     if (text) {
       exportHint.value = '';
       downloadCsv(`customers-${csvStamp()}.csv`, text);
+      return;
+    }
+    // 人按了取消，任务也让服务端停了：这时候悄悄退到本地拼一份，等于取消没生效
+    if (exportCancelled.value) {
+      exportHint.value = '已取消导出';
       return;
     }
   }
@@ -813,7 +842,8 @@ function saveAnyway(input: CustomerInput) {
   >
     <template #toolbar>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建客户</t-button>
-      <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
+      <t-button variant="outline" :loading="exporting" @click="exportCsv">导出 CSV</t-button>
+      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">取消</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
       <SavedViews
         :views="views"

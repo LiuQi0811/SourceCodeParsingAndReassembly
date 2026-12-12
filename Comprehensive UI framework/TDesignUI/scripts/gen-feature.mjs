@@ -1650,12 +1650,24 @@ function domainSource(n) {
   lines.push(`/** 一列：key 是字段名，label 是屏幕上的中文表头 */`);
   lines.push(`export type ${entity}CsvColumn = { key: string; label: string };`);
   lines.push(
-    `/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null */`,
+    `/** 后台导出的进度：总行数与已经处理到第几条，页面拿它显示「正在导出 320 / 1400」 */`,
+  );
+  lines.push(`export type ${entity}ExportProgress = { processed: number; total: number };`);
+  lines.push(
+    `/** 页面在导出这段时间里能听能停：进度回报、以及「取消」只在这一个任务的生命周期里有效 */`,
+  );
+  lines.push(`export interface ${entity}ExportJobHooks {`);
+  lines.push(`  onProgress?: (progress: ${entity}ExportProgress) => void;`);
+  lines.push(`  shouldCancel?: () => boolean;`);
+  lines.push(`}`);
+  lines.push(
+    `/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null（取消也是 null） */`,
   );
   lines.push(`export type ${entity}CsvSource = (`);
   lines.push(`  query: ${entity}ExportQuery,`);
   lines.push(`  columns: readonly ${entity}CsvColumn[],`);
   lines.push(`  ids: readonly string[],`);
+  lines.push(`  hooks?: ${entity}ExportJobHooks,`);
   lines.push(`) => Promise<string | null>;`);
   lines.push(`/** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */`);
   lines.push(
@@ -1775,10 +1787,12 @@ function domainSource(n) {
   lines.push(`  exportRows: () => Promise<${entity}Item[]>;`);
   lines.push('  /**');
   lines.push('   * 服务端出 CSV：把「列与顺序」一起发给后端，拿回文件正文。');
-  lines.push('   * 没配后端、后端不给文本、或者请求失败都返回 null —— 页面退回自己拼。');
+  lines.push(
+    '   * 没配后端、后端不给文本、请求失败、或者人按了取消都返回 null —— 页面退回自己拼。',
+  );
   lines.push('   */');
   lines.push(
-    `  exportCsv: (columns: readonly ${entity}CsvColumn[], ids?: readonly string[]) => Promise<string | null>;`,
+    `  exportCsv: (columns: readonly ${entity}CsvColumn[], ids?: readonly string[], hooks?: ${entity}ExportJobHooks) => Promise<string | null>;`,
   );
   lines.push('}');
 
@@ -2486,10 +2500,10 @@ function domainSource(n) {
   lines.push('      }');
   lines.push(`      return picked.slice(0, ${n.entity.toUpperCase()}_EXPORT_LIMIT);`);
   lines.push('    },');
-  lines.push('    exportCsv: async (columns, ids = []) => {');
+  lines.push('    exportCsv: async (columns, ids = [], hooks) => {');
   lines.push('      if (!csvSource) return null;');
   lines.push('      try {');
-  lines.push('        return await csvSource({ ...filter, ...sortQuery() }, columns, ids);');
+  lines.push('        return await csvSource({ ...filter, ...sortQuery() }, columns, ids, hooks);');
   lines.push('      } catch {');
   lines.push('        // 后端不给文件（404 / 旧版仍回 JSON / 网络抖动）都不算失败：页面会自己拼');
   lines.push('        return null;');
@@ -2785,6 +2799,7 @@ function apiSource(n) {
     `type ${entity}Query`,
     `type ${entity}ExportQuery`,
     `type ${entity}CsvColumn`,
+    `type ${entity}ExportJobHooks`,
   ];
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
@@ -2880,12 +2895,13 @@ export async function export${entity}s(query: ${entity}ExportQuery): Promise<${e
 /**
  * 服务端出 CSV：列与顺序跟着页面走（\`key:中文表头\` 逗号串，两段各自 URL 编码），筛选与排序照旧。
  * 同步出口嫌数据太大（413）时自动转后台任务：轮询到完成再取文件，页面拿到的仍是同一份文本。
- * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON / 任务超时就返回 null，页面自己拼。
+ * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON / 任务超时 / 人按了取消都返回 null，页面自己拼。
  */
 export async function export${entity}sCsv(
   query: ${entity}ExportQuery,
   columns: readonly ${entity}CsvColumn[],
   ids: readonly string[] = [],
+  hooks: ${entity}ExportJobHooks = {},
 ): Promise<string | null> {
   const params: QueryParams = { ...to${entity}Query({ ...query, page: 1, pageSize: 1 }) };
   delete params.page;
@@ -2907,7 +2923,7 @@ export async function export${entity}sCsv(
   } catch (cause) {
     // 413 是「这份文件太大，同步出不来」，不是失败：换成任务再等一次
     if (cause instanceof HttpError && cause.status === 413) {
-      return export${entity}sCsvJob(params);
+      return export${entity}sCsvJob(params, hooks);
     }
     throw cause;
   }
@@ -2924,27 +2940,57 @@ function waitExportJobTick(ms: number): Promise<void> {
 
 /**
  * 后台任务协议：\`POST /<集合>/export-jobs\` 建任务（查询串与同步出口同一套）→
- * \`GET /export-jobs/<id>\` 轮 status → \`GET /export-jobs/<id>/file\` 取文本。
+ * \`GET /export-jobs/<id>\` 轮 status（顺带回总行数与已处理行数）→ \`GET /export-jobs/<id>/file\` 取文本。
+ * 页面按了取消就走 \`DELETE /export-jobs/<id>\`，不等文件了；取消失败只当任务还在后台跑完，不报错。
  */
-async function export${entity}sCsvJob(params: QueryParams): Promise<string | null> {
+async function export${entity}sCsvJob(
+  params: QueryParams,
+  hooks: ${entity}ExportJobHooks,
+): Promise<string | null> {
   const created = await api.post<unknown>(\`\${${ENTITY}_API_PATH}/export-jobs\`, undefined, {
     query: params,
   });
   const id = String((created as { id?: unknown } | null)?.id ?? '');
   if (!id) return null;
+  const jobPath = \`/export-jobs/\${encodeURIComponent(id)}\`;
   const deadline = Date.now() + ${ENTITY}_EXPORT_JOB_WAIT_MS;
   while (Date.now() < deadline) {
     await waitExportJobTick(${ENTITY}_EXPORT_JOB_POLL_MS);
-    const job = await api.get<unknown>(\`/export-jobs/\${encodeURIComponent(id)}\`);
+    // 先看人是不是按了取消：这一轮就不再问状态，也不去取文件
+    if (hooks.shouldCancel?.()) {
+      await cancelExportJob(jobPath);
+      return null;
+    }
+    const job = await api.get<unknown>(jobPath);
     const status = String((job as { status?: unknown } | null)?.status ?? '');
-    if (status === 'failed') return null;
+    if (status === 'failed' || status === 'cancelled') return null;
+    readExportJobProgress(job, hooks);
     if (status !== 'done') continue;
-    const file = await api.get<unknown>(\`/export-jobs/\${encodeURIComponent(id)}/file\`, {
+    const file = await api.get<unknown>(\`\${jobPath}/file\`, {
       headers: { Accept: 'text/csv' },
     });
     return typeof file === 'string' ? file : null;
   }
   return null;
+}
+
+/** 进度只是给人看的：服务端没给或者给得不整（老版本后端）就当这一步没有，不影响取文件 */
+function readExportJobProgress(job: unknown, hooks: ${entity}ExportJobHooks): void {
+  if (!hooks.onProgress) return;
+  const record = job as { processed?: unknown; total?: unknown } | null;
+  const processed = Number(record?.processed);
+  const total = Number(record?.total);
+  if (!Number.isFinite(processed) || !Number.isFinite(total) || total <= 0) return;
+  hooks.onProgress({ processed: Math.max(0, Math.min(processed, total)), total });
+}
+
+/** 取消是尽力而为：服务端不认这个动词或者任务已经清掉，页面也不该因此多出一行报错 */
+async function cancelExportJob(jobPath: string): Promise<void> {
+  try {
+    await api.del<unknown>(jobPath);
+  } catch {
+    // 失败等同「任务还在后台跑完」，页面上已经不再等它了
+  }
 }
 
 function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {  const raw = (payload as { summary?: unknown } | null)?.summary;
@@ -3935,9 +3981,10 @@ ${enumFields
     configureApi({ baseUrl: '' });
   });
 
-  it('同步出口回 413：自动建后台任务，轮询到 done 再取文件', async () => {
+  it('同步出口回 413：自动建后台任务，轮询到 done 再取文件（顺带回进度）', async () => {
     vi.useFakeTimers();
     const calls: string[] = [];
+    const seen: string[] = [];
     configureApi({
       baseUrl: '/api',
       fetchImpl: async (input, init) => {
@@ -3956,11 +4003,15 @@ ${enumFields
             headers: { 'content-type': 'application/json' },
           });
         }
+        // 状态里带总行数与已处理行数：页面拿它显示 320 / 1400
         if (url.includes('/export-jobs/job-1')) {
-          return new Response(JSON.stringify({ id: 'job-1', status: 'done' }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
+          return new Response(
+            JSON.stringify({ id: 'job-1', status: 'done', processed: 14, total: 14 }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
         }
         // 同步出口：数据量大到出不了文件
         return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
@@ -3971,15 +4022,74 @@ ${enumFields
     });
 
     try {
-      const pending = export${entity}sCsv({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER }, [
-        { key: 'id', label: '编号' },
-      ]);
+      const pending = export${entity}sCsv(
+        { ...DEFAULT_${n.entity.toUpperCase()}_FILTER },
+        [{ key: 'id', label: '编号' }],
+        [],
+        { onProgress: (progress) => seen.push(\`\${progress.processed}/\${progress.total}\`) },
+      );
       await vi.advanceTimersByTimeAsync(2000);
       expect(await pending).toBe('编号\\r\\n');
       // 建任务仍是 POST，且带着跟同步出口同一套查询串（这里至少要有 columns）
       expect(calls.some((line) => line.startsWith('POST ') && line.includes('columns='))).toBe(true);
       // 轮询过任务状态，最后才取文件
       expect(calls.some((line) => line.includes('/export-jobs/job-1/file'))).toBe(true);
+      expect(seen).toEqual(['14/14']);
+    } finally {
+      vi.useRealTimers();
+      configureApi({ baseUrl: '' });
+    }
+  });
+
+  it('后台任务能取消：先 DELETE 让服务端停机，不取文件、也不报错', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        calls.push(\`\${method} \${url}\`);
+        if (method === 'DELETE') {
+          return new Response('{}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs?')) {
+          return new Response(JSON.stringify({ id: 'job-9', status: 'pending' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs/job-9')) {
+          return new Response(JSON.stringify({ id: 'job-9', status: 'pending', processed: 3, total: 14 }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    try {
+      const pending = export${entity}sCsv(
+        { ...DEFAULT_${n.entity.toUpperCase()}_FILTER },
+        [{ key: 'id', label: '编号' }],
+        [],
+        { shouldCancel: () => true },
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      // 取消是「没有文件」而不是失败：页面据此写「已取消导出」，不会退到本地拼
+      expect(await pending).toBeNull();
+      expect(calls.some((line) => line.startsWith('DELETE ') && line.includes('/export-jobs/job-9'))).toBe(
+        true,
+      );
+      // 停了就不该再取文件
+      expect(calls.some((line) => line.includes('/file'))).toBe(false);
     } finally {
       vi.useRealTimers();
       configureApi({ baseUrl: '' });
@@ -5158,8 +5268,27 @@ async function applyBatchStatus() {
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
 const exportHint = ref('');
+// 后台任务慢，得让人看得见它在动、也能停下：这两个状态只在导出这段时间里有意义
+const exporting = ref(false);
+const exportCancelled = ref(false);
+
+function cancelExport() {
+  // 只是立个旗子：真正的 DELETE 由正在轮询的这次导出顺手发，页面不用两处都管任务 id
+  exportCancelled.value = true;
+  exportHint.value = '正在取消…';
+}
 
 async function exportCsv() {
+  exporting.value = true;
+  exportCancelled.value = false;
+  try {
+    await runExport();
+  } finally {
+    exporting.value = false;
+  }
+}
+
+async function runExport() {
   // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
   exportHint.value = '正在导出…';
   // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
@@ -5170,10 +5299,20 @@ async function exportCsv() {
   // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
   const allServerKnown = visibleColumns.value.every((column) => SPEC_COLUMN_KEYS.has(column.key));
   if (allServerKnown && hasApiBackend()) {
-    const text = await store.exportCsv(columns, [...selectedKeys.value]);
+    const text = await store.exportCsv(columns, [...selectedKeys.value], {
+      onProgress: (progress) => {
+        exportHint.value = \`正在导出… \${progress.processed} / \${progress.total}\`;
+      },
+      shouldCancel: () => exportCancelled.value,
+    });
     if (text) {
       exportHint.value = '';
       downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, text);
+      return;
+    }
+    // 人按了取消，任务也让服务端停了：这时候悄悄退到本地拼一份，等于取消没生效
+    if (exportCancelled.value) {
+      exportHint.value = '已取消导出';
       return;
     }
   }
@@ -5373,7 +5512,8 @@ function saveAnyway(input: ${entity}Input) {
   >
     <template #toolbar>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">新建${entityLabel}</t-button>
-      <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
+      <t-button variant="outline" :loading="exporting" @click="exportCsv">导出 CSV</t-button>
+      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">取消</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
       <SavedViews
         :views="views"
@@ -6098,8 +6238,18 @@ ${
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
   const [exportHint, setExportHint] = useState('');
+  // 后台任务慢，得让人看得见它在动、也能停下
+  const [exporting, setExporting] = useState(false);
+  // 取消是轮询那一层要立刻读到的旗子：state 要等下一次 render，用 ref 才是按下就生效
+  const exportCancelled = useRef(false);
 
-  const exportCsv = async () => {
+  const cancelExport = () => {
+    // 真正的 DELETE 由正在轮询的这次导出顺手发，页面不用两处都管任务 id
+    exportCancelled.current = true;
+    setExportHint('正在取消…');
+  };
+
+  const runExport = async () => {
     // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
     setExportHint('正在导出…');
     // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
@@ -6107,10 +6257,20 @@ ${
     // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
     const allServerKnown = visibleColumns.every((column) => SPEC_COLUMN_KEYS.has(column.key));
     if (allServerKnown && hasApiBackend()) {
-      const text = await store.exportCsv(columns, selectedKeys);
+      const text = await store.exportCsv(columns, selectedKeys, {
+        onProgress: (progress) => {
+          setExportHint(\`正在导出… \${progress.processed} / \${progress.total}\`);
+        },
+        shouldCancel: () => exportCancelled.current,
+      });
       if (text) {
         setExportHint('');
         downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, text);
+        return;
+      }
+      // 人按了取消，任务也让服务端停了：这时候悄悄退到本地拼一份，等于取消没生效
+      if (exportCancelled.current) {
+        setExportHint('已取消导出');
         return;
       }
     }
@@ -6146,6 +6306,16 @@ ${
       ),
     );
     downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, toCsv([header, ...body]));
+  };
+
+  const exportCsv = async () => {
+    setExporting(true);
+    exportCancelled.current = false;
+    try {
+      await runExport();
+    } finally {
+      setExporting(false);
+    }
   };
 
   const [dialogVisible, setDialogVisible] = useState(false);
@@ -6305,9 +6475,14 @@ ${rangeFields
                 新建${entityLabel}
               </Button>
             ) : null}
-            <Button variant="outline" onClick={exportCsv}>
+            <Button variant="outline" loading={exporting} onClick={exportCsv}>
               导出 CSV
             </Button>
+            {exporting ? (
+              <Button variant="text" size="small" onClick={cancelExport}>
+                取消
+              </Button>
+            ) : null}
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
             <SavedViews
               views={views}

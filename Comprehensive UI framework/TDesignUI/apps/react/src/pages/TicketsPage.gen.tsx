@@ -622,8 +622,18 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
   const [exportHint, setExportHint] = useState('');
+  // 后台任务慢，得让人看得见它在动、也能停下
+  const [exporting, setExporting] = useState(false);
+  // 取消是轮询那一层要立刻读到的旗子：state 要等下一次 render，用 ref 才是按下就生效
+  const exportCancelled = useRef(false);
 
-  const exportCsv = async () => {
+  const cancelExport = () => {
+    // 真正的 DELETE 由正在轮询的这次导出顺手发，页面不用两处都管任务 id
+    exportCancelled.current = true;
+    setExportHint('正在取消…');
+  };
+
+  const runExport = async () => {
     // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
     setExportHint('正在导出…');
     // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
@@ -631,10 +641,20 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
     const allServerKnown = visibleColumns.every((column) => SPEC_COLUMN_KEYS.has(column.key));
     if (allServerKnown && hasApiBackend()) {
-      const text = await store.exportCsv(columns, selectedKeys);
+      const text = await store.exportCsv(columns, selectedKeys, {
+        onProgress: (progress) => {
+          setExportHint(`正在导出… ${progress.processed} / ${progress.total}`);
+        },
+        shouldCancel: () => exportCancelled.current,
+      });
       if (text) {
         setExportHint('');
         downloadCsv(`tickets-${csvStamp()}.csv`, text);
+        return;
+      }
+      // 人按了取消，任务也让服务端停了：这时候悄悄退到本地拼一份，等于取消没生效
+      if (exportCancelled.current) {
+        setExportHint('已取消导出');
         return;
       }
     }
@@ -672,6 +692,16 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       ),
     );
     downloadCsv(`tickets-${csvStamp()}.csv`, toCsv([header, ...body]));
+  };
+
+  const exportCsv = async () => {
+    setExporting(true);
+    exportCancelled.current = false;
+    try {
+      await runExport();
+    } finally {
+      setExporting(false);
+    }
   };
 
   const [dialogVisible, setDialogVisible] = useState(false);
@@ -821,9 +851,14 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
                 新建工单
               </Button>
             ) : null}
-            <Button variant="outline" onClick={exportCsv}>
+            <Button variant="outline" loading={exporting} onClick={exportCsv}>
               导出 CSV
             </Button>
+            {exporting ? (
+              <Button variant="text" size="small" onClick={cancelExport}>
+                取消
+              </Button>
+            ) : null}
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
             <SavedViews
               views={views}

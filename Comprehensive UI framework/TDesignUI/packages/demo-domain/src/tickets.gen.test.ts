@@ -813,9 +813,10 @@ describe('工单中心数据源：接口回包映射', () => {
     configureApi({ baseUrl: '' });
   });
 
-  it('同步出口回 413：自动建后台任务，轮询到 done 再取文件', async () => {
+  it('同步出口回 413：自动建后台任务，轮询到 done 再取文件（顺带回进度）', async () => {
     vi.useFakeTimers();
     const calls: string[] = [];
+    const seen: string[] = [];
     configureApi({
       baseUrl: '/api',
       fetchImpl: async (input, init) => {
@@ -834,11 +835,15 @@ describe('工单中心数据源：接口回包映射', () => {
             headers: { 'content-type': 'application/json' },
           });
         }
+        // 状态里带总行数与已处理行数：页面拿它显示 320 / 1400
         if (url.includes('/export-jobs/job-1')) {
-          return new Response(JSON.stringify({ id: 'job-1', status: 'done' }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
+          return new Response(
+            JSON.stringify({ id: 'job-1', status: 'done', processed: 14, total: 14 }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
         }
         // 同步出口：数据量大到出不了文件
         return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
@@ -849,9 +854,12 @@ describe('工单中心数据源：接口回包映射', () => {
     });
 
     try {
-      const pending = exportTicketsCsv({ ...DEFAULT_TICKET_FILTER }, [
-        { key: 'id', label: '编号' },
-      ]);
+      const pending = exportTicketsCsv(
+        { ...DEFAULT_TICKET_FILTER },
+        [{ key: 'id', label: '编号' }],
+        [],
+        { onProgress: (progress) => seen.push(`${progress.processed}/${progress.total}`) },
+      );
       await vi.advanceTimersByTimeAsync(2000);
       expect(await pending).toBe('编号\r\n');
       // 建任务仍是 POST，且带着跟同步出口同一套查询串（这里至少要有 columns）
@@ -860,6 +868,65 @@ describe('工单中心数据源：接口回包映射', () => {
       );
       // 轮询过任务状态，最后才取文件
       expect(calls.some((line) => line.includes('/export-jobs/job-1/file'))).toBe(true);
+      expect(seen).toEqual(['14/14']);
+    } finally {
+      vi.useRealTimers();
+      configureApi({ baseUrl: '' });
+    }
+  });
+
+  it('后台任务能取消：先 DELETE 让服务端停机，不取文件、也不报错', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        calls.push(`${method} ${url}`);
+        if (method === 'DELETE') {
+          return new Response('{}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs?')) {
+          return new Response(JSON.stringify({ id: 'job-9', status: 'pending' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs/job-9')) {
+          return new Response(
+            JSON.stringify({ id: 'job-9', status: 'pending', processed: 3, total: 14 }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
+        }
+        return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    try {
+      const pending = exportTicketsCsv(
+        { ...DEFAULT_TICKET_FILTER },
+        [{ key: 'id', label: '编号' }],
+        [],
+        { shouldCancel: () => true },
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      // 取消是「没有文件」而不是失败：页面据此写「已取消导出」，不会退到本地拼
+      expect(await pending).toBeNull();
+      expect(
+        calls.some((line) => line.startsWith('DELETE ') && line.includes('/export-jobs/job-9')),
+      ).toBe(true);
+      // 停了就不该再取文件
+      expect(calls.some((line) => line.includes('/file'))).toBe(false);
     } finally {
       vi.useRealTimers();
       configureApi({ baseUrl: '' });
