@@ -6259,6 +6259,52 @@ function detailFieldLiteral(row, indent = '    ') {
   return `${indent}{ ${bits.join(', ')} },`;
 }
 
+/** 详情页里有没有分段：spec 里至少一个字段写了 section 才算（与弹层同一份声明） */
+function detailSectionMap(n) {
+  const titled = n.fields.filter((field) => field.section);
+  if (titled.length === 0) return '';
+  const first = titled[0].section;
+  const last = titled[titled.length - 1].section;
+  const rows = [
+    `  id: ${q(first)},`,
+    ...titled.map((field) => `  ${field.key}: ${q(field.section)},`),
+    `  updatedAt: ${q(last)},`,
+  ];
+  return `/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+const DETAIL_SECTION: Readonly<Record<string, string>> = {
+${rows.join('\n')}
+};
+
+`;
+}
+
+/** 详情页分段的运行期分组：段标题顺序＝字段第一次出现的顺序，没写 section 的落在无标题那一段 */
+function detailSectionBlock({ source, computed }) {
+  const loop = `  const order: string[] = [];
+  const buckets = new Map<string, DetailField[]>();
+  for (const field of ${source}) {
+    const title = DETAIL_SECTION[field.key] ?? '';
+    const bucket = buckets.get(title);
+    if (bucket) bucket.push(field);
+    else {
+      buckets.set(title, [field]);
+      order.push(title);
+    }
+  }
+  return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));`;
+  return computed
+    ? `// 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+const detailSections = computed(() => {
+${loop}
+});
+`
+    : `// 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+const detailSections = (() => {
+${loop}
+})();
+`;
+}
+
 function vueDetailSource(n) {
   const { entity, entityLabel } = n;
   const relations = n.groups.relationFields;
@@ -6338,7 +6384,7 @@ ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${authImportLine}import { useRoute, useRouter } from 'vue-router';
 
-// 详情按路由参数取一条：配了后端走 GET /${n.fileBase}/:id，没配就从样例里找
+${detailSectionMap(n)}// 详情按路由参数取一条：配了后端走 GET /${n.fileBase}/:id，没配就从样例里找
 const route = useRoute();
 const router = useRouter();
 const item = ref<${entity}Item | null>(null);
@@ -6384,7 +6430,7 @@ ${detailFieldEntries(n, 'data', n.fields.some((field) => field.access?.read) ? '
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
-// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
+${n.fields.some((field) => field.section) ? detailSectionBlock({ source: 'allFields.value', computed: true }) : ''}// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/${n.fileBase}'));
 }
@@ -6490,7 +6536,7 @@ function saveAnyway(input: ${entity}Input) {
     subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
     back-label="返回列表"
     action-label="编辑${entityLabel}"
-    :fields="allFields"
+    :fields="allFields"${n.fields.some((field) => field.section) ? '\n    :sections="detailSections"' : ''}
     :status="status"
     :error="error"
     @back="back"
@@ -7371,7 +7417,7 @@ import {
   ${statusTheme},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
-${authImportLine}/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
+${authImportLine}${detailSectionMap(n)}/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
 export interface ${n.entity}DetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
   extraFields?: DetailField[];
@@ -7511,14 +7557,14 @@ ${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
   // 手写层扩展：追加字段排在生成字段之后
   const allFields = [...fields, ...extraFields];
 
-  return (
+${n.fields.some((field) => field.section) ? detailSectionBlock({ source: 'allFields', computed: false }) : ''}  return (
     <>
       <DetailPage
         title=${JSON.stringify(`${entityLabel}详情`)}
         subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
         backLabel="返回列表"
         actionLabel="编辑${entityLabel}"
-        fields={allFields}
+        fields={allFields}${n.fields.some((field) => field.section) ? '\n        sections={detailSections}' : ''}
         status={status}
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/${n.fileBase}'))}

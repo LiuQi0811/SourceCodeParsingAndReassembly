@@ -897,6 +897,26 @@
   }
 }
 
+/* 详情分段：每段一个标题 + 一张字段网格；段与段之间留 20px，不画分隔线 */
+.tds-detail-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.tds-detail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tds-detail-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tds-color-text);
+}
+
 .tds-table tbody tr:hover td {
   background: var(--tds-color-brand-surface);
 }

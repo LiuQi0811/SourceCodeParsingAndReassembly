@@ -1248,6 +1248,48 @@ describe('DetailPage', () => {
     fireEvent.click(screen.getByText('返回列表'));
     expect(backs).toHaveLength(1);
   });
+
+  it('给了 sections 就按段渲染：每段一个标题、段内字段归位，空段不画', () => {
+    const { container } = render(
+      <DetailPage
+        title="工单详情"
+        backLabel="返回列表"
+        fields={fields}
+        status="ready"
+        sections={[
+          { title: '基本信息', fields: [fields[0]!, fields[1]!] },
+          { title: '处理情况', fields: [fields[2]!] },
+          { title: '备注', fields: [] },
+        ]}
+        onBack={() => undefined}
+      />,
+    );
+    const groups = Array.from(container.querySelectorAll('.tds-detail-group'));
+    expect(groups).toHaveLength(2);
+    expect(
+      Array.from(container.querySelectorAll('.tds-detail-group-title')).map(
+        (node) => node.textContent,
+      ),
+    ).toEqual(['基本信息', '处理情况']);
+    expect(
+      Array.from(groups[0]!.querySelectorAll('.tds-detail-label')).map((node) => node.textContent),
+    ).toEqual(['编号', '工单标题']);
+    expect(
+      Array.from(groups[1]!.querySelectorAll('.tds-detail-label')).map((node) => node.textContent),
+    ).toEqual(['状态']);
+    // 不给 sections 时仍是一条路径：一张网格、没有小标题
+    const flat = render(
+      <DetailPage
+        title="工单详情"
+        backLabel="返回列表"
+        fields={fields}
+        status="ready"
+        onBack={() => undefined}
+      />,
+    );
+    expect(flat.container.querySelectorAll('.tds-detail-group-title')).toHaveLength(0);
+    expect(flat.container.querySelectorAll('.tds-detail-field')).toHaveLength(4);
+  });
 });
 
 describe('SavedViews', () => {

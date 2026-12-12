@@ -16,6 +16,19 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
+/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+const DETAIL_SECTION: Readonly<Record<string, string>> = {
+  id: '基本信息',
+  name: '基本信息',
+  owner: '基本信息',
+  level: '合作状态',
+  status: '合作状态',
+  creditLimit: '商业条款',
+  signedAt: '商业条款',
+  note: '备注',
+  updatedAt: '备注',
+};
+
 /** 客户详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getCustomer（后端或样例），404 落到「不存在」 */
 export interface CustomerDetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
@@ -167,6 +180,21 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   // 手写层扩展：追加字段排在生成字段之后
   const allFields = [...fields, ...extraFields];
 
+  // 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+  const detailSections = (() => {
+    const order: string[] = [];
+    const buckets = new Map<string, DetailField[]>();
+    for (const field of allFields) {
+      const title = DETAIL_SECTION[field.key] ?? '';
+      const bucket = buckets.get(title);
+      if (bucket) bucket.push(field);
+      else {
+        buckets.set(title, [field]);
+        order.push(title);
+      }
+    }
+    return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));
+  })();
   return (
     <>
       <DetailPage
@@ -175,6 +203,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         backLabel="返回列表"
         actionLabel="编辑客户"
         fields={allFields}
+        sections={detailSections}
         status={status}
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/customers'))}

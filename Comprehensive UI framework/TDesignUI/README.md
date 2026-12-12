@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，584 个用例）
+npm test                          # 跑全部单测（三个 project，586 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -216,11 +216,12 @@ spec 是纯数据（`scripts/features/tickets.spec.mjs` 是可直接改的样板
 - 契约只多两样：`FormSectionGroup = { title, fields }`，`FormSectionProps.sections?: readonly FormSectionGroup[]`。**不传 / 传空数组就是原来的平铺**——老页面一行都不用改；`title` 为空串的那段只当间距容器，不加小标题。
 - 组件保持一条渲染路径：`sections ?? [{ title: '', fields }]` 之后再 `v-for` / `map`。两端把原来那段「六种控件分支」收成一个字段渲染函数（React `renderField`、Vue 一层 `template v-for`），段容器只是外面多一层 `.tds-form-group`；标题样式在 `theme/src/layout.css`（13px / 600 字重）。
 - 生成器不用「相邻假设」：`FORM_SECTION`（字段键 → 标题）是模块常量，运行期按当前 `formFields` 的**渲染顺序**分组，所以缺读权限被滤掉的字段不会留下空标题——整段空了就自然消失。
-- 刻意留的边界：分段只做**弹层表单**（新建 / 编辑），详情页字段仍是平铺——详情页是「读」的版式，和输入不是同一个问题。
+- 详情页跟上同一份 `section`：`DetailPageProps.sections?: readonly DetailSectionGroup[]`（`DetailSectionGroup = { title, fields }`），不传仍是平铺、传了就一段一张网格。生成器另出一张 `DETAIL_SECTION` 常量，运行期按 `allFields` 的渲染顺序分组——编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段；手写层 `extraFields` 没有 `section`，落在无标题的一段。空段（`fields` 为空）不渲染。
 - 规格校验：`section` 必须是非空字符串、最多 12 个字，写错直接 `✗` 不生成。
-- 单测：`ui-kit` 两端各 +2（给 `sections` 时段标题按序出现、字段归位；不给时没有段标题、仍只有一个 `.tds-form-fields`），全量 576。分段是纯排版，生成物领域层没有新用例。
+- 单测：`ui-kit` 两端各 +2（表单：给 `sections` 时段标题按序出现、字段归位；不给时没有段标题、仍只有一个 `.tds-form-fields`），详情页两端各 +1（给 `sections` 时按段出小标题、段内字段归位、空段不画；不给时仍是一张网格）。全量 586。分段是纯排版，生成物领域层没有新用例。
 
 实测（2026-12-12）：Vue（管理员）`/customers` 新建客户弹层按 4 段渲染——基本信息（客户名称 / 负责人）、合作状态（客户等级 / 合作状态）、商业条款（授信额度 / 签约日期）、备注（合作备注）；打开 `C-1001` 回填值仍在各自段里，改负责人保存，`GET /api/customers/C-1001` 回 `owner: "张立（分段实测）"`、`updatedAt: 2026-12-12 09:01:16`。React 同一条再改一次回 `owner: "李雯React"`、`updatedAt: 2026-12-12 09:02:35`。工单弹层两端都是 4 段（基本信息 / 处理安排 / 关联客户 / 处理备注），级联抄送候选照旧只列「合作中」的客户。顺手撞到一条老规则：负责人上限 10 个字，填「李雯（React 分段）」保存被前端挡住、提示「负责人最多 10 个字」——分段没动校验，错误仍落在字段自己身上。
+实测（详情页分段，2026-12-12）：Vue 5180 打开 `/customers/C-1001` 是 4 段——基本信息（编号 / 客户名称 / 负责人）、合作状态（客户等级 / 合作状态）、商业条款（授信额度 / 签约日期）、备注（合作备注 / 更新时间），字段顺序与弹层那 4 段一致；React 5190 打开 `/tickets/T-1` 也是 4 段——基本信息（编号 / 工单标题 / 负责人）、处理安排（优先级 / 状态 / 预计工时 / 截止日期）、关联客户（客户 / 抄送客户）、处理备注（处理备注 / 更新时间）。两端的段标题都是 13px / 600 的小标题，段与段之间 20px，段内仍是原来那张两列网格；`extraFields` 手写扩展字段没有 section，落在末尾无标题那一段（当前两个详情页都没用到扩展点，所以看不到那一段）。
 
 #### 一个筛选不够用：一句 `filterMultiple` 变多选筛选
 
@@ -1071,7 +1072,7 @@ access token 是会过期的。过期就登出意味着用户正填到一半被�
 | `ErrorBoundary` | `title?` / `description?`（包住子树，Vue 用 `onErrorCaptured`、React 用类组件）                                                                                                                                                                                                                   | 两端 `App` 里包住 `router-view`                          |
 | `AppShell`      | `product` / `stackLabel?` / `hint?` + 导航插槽 + 内容插槽                                                                                                                                                                                                                                         | 应用外壳：导航、主题开关、页脚、边界                     |
 | `ListPage`      | `title` / `stats?` / `query?` / `columns` / `rows` / `rowKey` / `actions?` / `rowClickable?` / `selectable?` / `selectedKeys?` / `batchActions?` + 分页与状态 + 回调 + `#toolbar`                                                                                                                 | 列表页：概览、筛选、表格、多选、分页、空态错误态一次排好 |
-| `DetailPage`    | `title` / `subtitle?` / `backLabel` / `fields: DetailField[]` / `status`（`loading` / `ready` / `error` / `missing`）/ `error?` / `missingText?` + 返回回调                                                                                                                                       | 只读详情：标题、返回、字段网格、四态切换                 |
+| `DetailPage`    | `title` / `subtitle?` / `backLabel` / `fields: DetailField[]` / `sections?: DetailSectionGroup[]` / `status`（`loading` / `ready` / `error` / `missing`）/ `error?` / `missingText?` + 返回回调                                                                                                   | 只读详情：标题、返回、字段网格、四态切换                 |
 | `QueryBar`      | `fields: QueryField[]`（`input` / `tags` 两种字段）/ `resetLabel?` + 变更回调                                                                                                                                                                                                                     | 查询区，被 `ListPage` 复用，也可单独用在非列表页         |
 | `SavedViews`    | `views`（`id` / `name` / `pinned?`）/ `activeId?` / `defaultName?` / `hint?` / `saveLabel?` / `renameLabel?` / `pinLabel?` / `unpinLabel?` / `moveUpLabel?` / `moveDownLabel?` / `deleteLabel?` + `apply` / `save(name)` / `rename(id, name)` / `pin(id, pinned)` / `move(id, offset)` / `remove` | 列表工具栏：选一条存过的视图、存当前这屏、删掉它         |
 | `FormSection`   | `fields: FormField[]`（`input` 可带 `inputType: text/password/number/date/textarea`、`tags`）/ `hint?` / `error?` / `submitting?` / 提交取消文案 + 字段变更回调                                                                                                                                   | 新建 / 编辑表单：字段、错误回填、保存取消一次排好        |
@@ -1258,17 +1259,17 @@ onUnmounted(stop);
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences）                    | 1323 | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 3754 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3284 | props 契约单一来源，渲染各写一份 |
-| 单测（28 个 test 文件，584 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7566 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 925  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3361 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3382 | 同上                             |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3329 | props 契约单一来源，渲染各写一份 |
+| 单测（28 个 test 文件，586 个用例：领域 + 两端组件 + 生成物）                                                                                       | 7639 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                    | 942  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / 九个页面 + 生成的表单弹层）                                                                           | 3419 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / 九个页面 tsx + 生成的表单弹层）                                                                              | 3440 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7148 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9521 行 + 7566 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7224 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）9583 行 + 7639 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 144 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 140 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 146 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 140 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。）
 

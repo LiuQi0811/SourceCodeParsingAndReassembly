@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Loading, Tag } from 'tdesign-react';
-import type { DetailPageProps } from '../contract';
+import type { DetailField, DetailPageProps } from '../contract';
 import { PageHero } from './PageHero';
 import { EmptyState } from './EmptyState';
 import { ErrorState } from './ErrorState';
@@ -21,12 +21,36 @@ export function DetailPage({
   backLabel,
   actionLabel,
   fields,
+  sections,
   status,
   error,
   missingText = '这条记录不存在，可能已经被删除',
   onBack,
   onAction,
 }: DetailPageReactProps): ReactNode {
+  // 分段是可选的：没给 sections 就退化成「一整段、不写标题」，渲染路径只有一条
+  const groups =
+    sections && sections.length > 0
+      ? sections.filter((section) => section.fields.length > 0)
+      : [{ title: '', fields }];
+
+  function renderField(field: DetailField): ReactNode {
+    return (
+      <div key={field.key} className={`tds-detail-field${field.wide ? ' is-wide' : ''}`}>
+        <dt className="tds-detail-label">{field.label}</dt>
+        <dd className="tds-detail-value">
+          {field.tag ? (
+            <Tag theme={field.tag.theme ?? 'default'} variant={field.tag.variant ?? 'light'}>
+              {field.tag.text}
+            </Tag>
+          ) : (
+            <span>{field.value || '—'}</span>
+          )}
+        </dd>
+      </div>
+    );
+  }
+
   return (
     <section className="tds-detail">
       <div className="tds-detail-head">
@@ -58,22 +82,14 @@ export function DetailPage({
       ) : status === 'missing' ? (
         <EmptyState description={missingText} />
       ) : (
-        <dl className="tds-detail-grid">
-          {fields.map((field) => (
-            <div key={field.key} className={`tds-detail-field${field.wide ? ' is-wide' : ''}`}>
-              <dt className="tds-detail-label">{field.label}</dt>
-              <dd className="tds-detail-value">
-                {field.tag ? (
-                  <Tag theme={field.tag.theme ?? 'default'} variant={field.tag.variant ?? 'light'}>
-                    {field.tag.text}
-                  </Tag>
-                ) : (
-                  <span>{field.value || '—'}</span>
-                )}
-              </dd>
-            </div>
+        <div className="tds-detail-sections">
+          {groups.map((group, index) => (
+            <section key={group.title || index} className="tds-detail-group">
+              {group.title ? <h3 className="tds-detail-group-title">{group.title}</h3> : null}
+              <dl className="tds-detail-grid">{group.fields.map(renderField)}</dl>
+            </section>
           ))}
-        </dl>
+        </div>
       )}
     </section>
   );

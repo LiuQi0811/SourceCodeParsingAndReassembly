@@ -405,6 +405,15 @@ export interface DetailField {
 export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';
 
 /**
+ * 详情里的一段：标题 + 这一段的字段。
+ * 标题留空就是「不写小标题的那一段」，用于 spec 里没声明 section 的字段。
+ */
+export interface DetailSectionGroup {
+  title: string;
+  fields: readonly DetailField[];
+}
+
+/**
  * 只读详情页：标题区 + 字段网格 + 返回。
  * 加载、找不到、加载失败三种状态都由 status 表达，页面不写条件渲染。
  */
@@ -416,6 +425,11 @@ export interface DetailPageProps {
   /** 标题右侧的主操作文案（如「编辑工单」）；留空只显示返回 */
   actionLabel?: string;
   fields: readonly DetailField[];
+  /**
+   * 分段展示：给了就按段渲染（每段自带小标题），不给就把 fields 铺成一片。
+   * 段内顺序就是数组顺序，空段（fields 为空）不渲染。
+   */
+  sections?: readonly DetailSectionGroup[];
   status: DetailStatus;
   /** 仅 status === 'error' 时有值 */
   error?: string;

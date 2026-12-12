@@ -1111,6 +1111,39 @@ describe('DetailPage', () => {
     await wrapper.findAll('button')[0]?.trigger('click');
     expect(wrapper.emitted('back')).toHaveLength(1);
   });
+
+  it('给了 sections 就按段渲染：每段一个标题、段内字段归位，空段不画', () => {
+    const wrapper = mount(DetailPage, {
+      props: {
+        title: '工单详情',
+        backLabel: '返回列表',
+        fields,
+        status: 'ready',
+        sections: [
+          { title: '基本信息', fields: [fields[0]!, fields[1]!] },
+          { title: '处理情况', fields: [fields[2]!] },
+          { title: '备注', fields: [] },
+        ],
+      },
+    });
+    expect(wrapper.findAll('.tds-detail-group')).toHaveLength(2);
+    expect(wrapper.findAll('.tds-detail-group-title').map((node) => node.text())).toEqual([
+      '基本信息',
+      '处理情况',
+    ]);
+    const groups = wrapper.findAll('.tds-detail-group');
+    expect(groups[0]!.findAll('.tds-detail-label').map((node) => node.text())).toEqual([
+      '编号',
+      '工单标题',
+    ]);
+    expect(groups[1]!.findAll('.tds-detail-label').map((node) => node.text())).toEqual(['状态']);
+    // 不给 sections 时仍是一条路径：一张网格、没有小标题
+    const flat = mount(DetailPage, {
+      props: { title: '工单详情', backLabel: '返回列表', fields, status: 'ready' },
+    });
+    expect(flat.findAll('.tds-detail-group-title')).toHaveLength(0);
+    expect(flat.findAll('.tds-detail-field')).toHaveLength(4);
+  });
 });
 
 describe('SavedViews', () => {

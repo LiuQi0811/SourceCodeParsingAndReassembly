@@ -17,6 +17,19 @@ import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
+/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+const DETAIL_SECTION: Readonly<Record<string, string>> = {
+  id: '基本信息',
+  name: '基本信息',
+  owner: '基本信息',
+  level: '合作状态',
+  status: '合作状态',
+  creditLimit: '商业条款',
+  signedAt: '商业条款',
+  note: '备注',
+  updatedAt: '备注',
+};
+
 // 详情按路由参数取一条：配了后端走 GET /customers/:id，没配就从样例里找
 const route = useRoute();
 const router = useRouter();
@@ -79,6 +92,21 @@ const fields = computed<DetailField[]>(() => {
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
+// 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+const detailSections = computed(() => {
+  const order: string[] = [];
+  const buckets = new Map<string, DetailField[]>();
+  for (const field of allFields.value) {
+    const title = DETAIL_SECTION[field.key] ?? '';
+    const bucket = buckets.get(title);
+    if (bucket) bucket.push(field);
+    else {
+      buckets.set(title, [field]);
+      order.push(title);
+    }
+  }
+  return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));
+});
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/customers'));
@@ -184,6 +212,7 @@ function saveAnyway(input: CustomerInput) {
     back-label="返回列表"
     action-label="编辑客户"
     :fields="allFields"
+    :sections="detailSections"
     :status="status"
     :error="error"
     @back="back"
