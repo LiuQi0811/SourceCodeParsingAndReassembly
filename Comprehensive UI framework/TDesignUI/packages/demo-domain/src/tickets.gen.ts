@@ -577,6 +577,17 @@ export interface TicketSnapshot {
   fieldErrors: Record<string, string>;
 }
 
+/**
+ * 删不掉的 409：服务端带着 `code: "record_referenced"` 和一句「谁还在用」，这句话要原样给人看；
+ * 不是这种 409（版本撞车、别的冲突）就当没有，交给上层按「可以覆盖」处理。
+ */
+function readReferencedMessage(cause: unknown): string {
+  if (!(cause instanceof HttpError) || cause.status !== 409) return '';
+  const body = cause.body as { code?: unknown; message?: unknown } | null;
+  if (!body || body.code !== 'record_referenced') return '';
+  return typeof body.message === 'string' ? body.message : '';
+}
+
 export interface TicketListStore {
   get: () => TicketSnapshot;
   subscribe: (listener: (snapshot: TicketSnapshot) => void) => Unsubscribe;
@@ -830,8 +841,12 @@ export function createTicketListStore(
     // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上（改哪个字段就清哪个）
     fieldErrors =
       cause instanceof HttpError && cause.status === 422 ? readFieldErrors(cause.body) : {};
-    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话
-    if (cause instanceof HttpError && cause.status === 409) {
+    // 409 有两种：版本撞车（可以覆盖），和「这条还被别的记录引用」（覆盖不了，得先改引用方）
+    const referenced = readReferencedMessage(cause);
+    if (referenced) {
+      // 服务端已经说清是谁在用，原样交给用户；这时候弹「仍然保存我的」只会帮倒忙
+      error = referenced;
+    } else if (cause instanceof HttpError && cause.status === 409) {
       error = '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改';
     } else if (Object.keys(fieldErrors).length > 0) {
       // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址

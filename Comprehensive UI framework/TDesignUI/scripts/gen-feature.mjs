@@ -1731,6 +1731,19 @@ function domainSource(n) {
   lines.push('}');
 
   lines.push('');
+  lines.push('/**');
+  lines.push(
+    ' * 删不掉的 409：服务端带着 `code: "record_referenced"` 和一句「谁还在用」，这句话要原样给人看；',
+  );
+  lines.push(' * 不是这种 409（版本撞车、别的冲突）就当没有，交给上层按「可以覆盖」处理。');
+  lines.push(' */');
+  lines.push('function readReferencedMessage(cause: unknown): string {');
+  lines.push("  if (!(cause instanceof HttpError) || cause.status !== 409) return '';");
+  lines.push('  const body = cause.body as { code?: unknown; message?: unknown } | null;');
+  lines.push("  if (!body || body.code !== 'record_referenced') return '';");
+  lines.push("  return typeof body.message === 'string' ? body.message : '';");
+  lines.push('}');
+  lines.push('');
   lines.push(`export interface ${entity}ListStore {`);
   lines.push(`  get: () => ${entity}Snapshot;`);
   lines.push(`  subscribe: (listener: (snapshot: ${entity}Snapshot) => void) => Unsubscribe;`);
@@ -2057,9 +2070,13 @@ function domainSource(n) {
     '    fieldErrors = cause instanceof HttpError && cause.status === 422 ? readFieldErrors(cause.body) : {};',
   );
   lines.push(
-    '    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话',
+    '    // 409 有两种：版本撞车（可以覆盖），和「这条还被别的记录引用」（覆盖不了，得先改引用方）',
   );
-  lines.push('    if (cause instanceof HttpError && cause.status === 409) {');
+  lines.push('    const referenced = readReferencedMessage(cause);');
+  lines.push('    if (referenced) {');
+  lines.push('      // 服务端已经说清是谁在用，原样交给用户；这时候弹「仍然保存我的」只会帮倒忙');
+  lines.push('      error = referenced;');
+  lines.push('    } else if (cause instanceof HttpError && cause.status === 409) {');
   lines.push("      error = '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改';");
   lines.push('    } else if (Object.keys(fieldErrors).length > 0) {');
   lines.push('      // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址');
@@ -3718,6 +3735,34 @@ describe('${n.title}领域：列表状态机', () => {
     await fine.refresh();
     expect(await fine.update${entity}(first.id, draft)).not.toBeNull();
     expect(fine.get().conflict).toBeNull();
+  });
+
+  it('删被引用的记录：服务端说清「谁还在用」，这句话原样上屏、行不消失', async () => {
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
+      Promise.resolve({ rows: [first, later], total: 2 });
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () =>
+        Promise.reject(
+          new HttpError({
+            kind: 'http',
+            status: 409,
+            url: '/x',
+            message: 'HTTP 409',
+            body: {
+              code: 'record_referenced',
+              message: '徐州云仓 还被 2 个工单（客户） 用着，先改掉这些记录的关联字段再删',
+            },
+          }),
+        ),
+    });
+    await store.refresh();
+    expect(await store.remove${entity}(first.id)).toBe(false);
+    // 引用没解开，覆盖也没用：别套用「别人改过、可以覆盖」那句模板
+    expect(store.get().error).toContain('先改掉这些记录的关联字段再删');
+    expect(store.get().error).not.toContain('别人改过');
+    expect(store.get().result.rows).toHaveLength(2);
   });
 
   it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {

@@ -446,6 +446,34 @@ describe('客户中心领域：列表状态机', () => {
     expect(fine.get().conflict).toBeNull();
   });
 
+  it('删被引用的记录：服务端说清「谁还在用」，这句话原样上屏、行不消失', async () => {
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () =>
+      Promise.resolve({ rows: [first, later], total: 2 });
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () =>
+        Promise.reject(
+          new HttpError({
+            kind: 'http',
+            status: 409,
+            url: '/x',
+            message: 'HTTP 409',
+            body: {
+              code: 'record_referenced',
+              message: '徐州云仓 还被 2 个工单（客户） 用着，先改掉这些记录的关联字段再删',
+            },
+          }),
+        ),
+    });
+    await store.refresh();
+    expect(await store.removeCustomer(first.id)).toBe(false);
+    // 引用没解开，覆盖也没用：别套用「别人改过、可以覆盖」那句模板
+    expect(store.get().error).toContain('先改掉这些记录的关联字段再删');
+    expect(store.get().error).not.toContain('别人改过');
+    expect(store.get().result.rows).toHaveLength(2);
+  });
+
   it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {
     // 第二次取（冲突后的重取）给的是「别人改完」那份，行里该显示它
     let reads = 0;

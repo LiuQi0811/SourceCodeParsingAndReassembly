@@ -221,6 +221,9 @@ const customerSeed = [
 const collections = {
   tickets: {
     idPrefix: 'T-',
+    title: '工单',
+    // 报「哪条记录删不掉」时用它取人话名字：工单用 title，客户用 name
+    nameField: 'title',
     texts: ['title', 'owner', 'note', 'customerId', 'ccCustomerIds'],
     numbers: ['hours'],
     dates: ['dueAt'],
@@ -245,6 +248,8 @@ const collections = {
       customerId: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
       ccCustomerIds: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
     },
+    // 关系字段在「删不掉」的文案里要有个中文名：客户 / 抄送客户，别把 customerId 直接甩给用户
+    relationLabels: { customerId: '客户', ccCustomerIds: '抄送客户' },
     // 名称唯一由服务端兜底：前端那份名单可能是旧的，两边同时提交时要能给出字段级 422
     uniqueFields: ['title'],
     // 同步出口超过这么多行就回 413、改走后台任务：演示里 10 条就能看见两条分支
@@ -253,6 +258,9 @@ const collections = {
   },
   customers: {
     idPrefix: 'C-',
+    title: '客户',
+    // 报「哪条记录删不掉」时用它取人话名字：客户用 name，工单用 title
+    nameField: 'name',
     texts: ['name', 'owner', 'note'],
     numbers: ['creditLimit'],
     enums: [
@@ -293,11 +301,53 @@ const state = Object.fromEntries(
 );
 
 /**
+ * 关系反查：谁还在引用这条记录。
+ * spec 里写了「工单的 customerId 指向 customers」，删客户之前就得先按这张关系表倒着查一遍——
+ * 否则删掉之后，工单上的客户列只剩一个查不到的编号。
+ */
+const referencesOf = (resource, id) => {
+  const found = [];
+  for (const [key, config] of Object.entries(collections)) {
+    for (const [field, relation] of Object.entries(config.relations ?? {})) {
+      if (relation.collection !== resource) continue;
+      const hits = state[key].rows.filter((row) => {
+        const raw = String(row[field] ?? '');
+        if (raw === '') return false;
+        // 多选关联是逗号串：被抄送的客户同样算「有人在用」
+        return raw === id || raw.split(',').some((item) => item.trim() === id);
+      });
+      if (hits.length === 0) continue;
+      found.push({
+        resource: key,
+        resourceTitle: config.title ?? key,
+        // 字段中文名：别把 customerId 直接甩给用户看
+        fieldLabel: config.relationLabels?.[field] ?? config.labels?.[field] ?? field,
+        count: hits.length,
+        ids: hits.map((row) => String(row.id)),
+      });
+    }
+  }
+  return found;
+};
+
+/** 一条记录的人话名字：客户用 name，工单用 title，取不到就退回编号 */
+const displayNameOf = (resource, id) => {
+  const config = collections[resource];
+  const row = state[resource].rows.find((item) => String(item.id) === id);
+  if (!row || !config) return id;
+  const name = String(row[config.nameField ?? 'id'] ?? '').trim();
+  return name === '' ? id : name;
+};
+
+/** 把反查结果拼成一句：3 个工单在用（客户 / 抄送客户），先改掉它们再删 */
+const describeReferences = (parts) =>
+  parts.map((part) => `${part.count} 个${part.resourceTitle}（${part.fieldLabel}）`).join('、');
+
+/**
  * 账号偏好：按 userId 存一份 JSON（列设置这类「我的视角」）。
  * 重启即清空——演示环境不需要持久化，真后端换成一张 preferences 表即可。
  */
 const preferences = new Map();
-
 /**
  * 后台导出任务：同步出口嫌大的活转成任务，前端轮询到 done 再来取文件。
  * 表里只存算好的文本（真后端会落对象存储），重启即清空。
@@ -858,12 +908,30 @@ const server = createServer(async (req, res) => {
     });
   }
 
-  // 批量删除：DELETE /<集合> + body { ids }，一次删一批；不存在的编号只体现在 missing 里
+  // 批量删除：DELETE /<集合> + body { ids }，一次删一批；不存在的编号只体现在 missing 里。
+  // 只要有一条还被引用就整批不动：删一半留一半，用户还得再猜哪条成了
   if (req.method === 'DELETE' && !id) {
     const body = await readBody(req);
     const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item)) : [];
     if (ids.length === 0) return json(res, 400, { message: 'ids 不能为空' });
     const wanted = new Set(ids);
+    const blocked = ids
+      .map((item) => ({ id: item, references: referencesOf(resource, item) }))
+      .filter((entry) => entry.references.length > 0);
+    if (blocked.length > 0) {
+      const parts = blocked
+        .slice(0, 3)
+        .map(
+          (entry) =>
+            `${displayNameOf(resource, entry.id)} 被 ${describeReferences(entry.references)} 用着`,
+        );
+      const rest = blocked.length > 3 ? ` 等 ${blocked.length} 条` : '';
+      return json(res, 409, {
+        code: 'record_referenced',
+        message: `${parts.join('；')}${rest}，先改掉这些记录的关联字段再删`,
+        references: blocked,
+      });
+    }
     const before = store.rows.length;
     store.rows = store.rows.filter((row) => !wanted.has(row.id));
     const deleted = before - store.rows.length;
@@ -987,6 +1055,16 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'DELETE') {
+    // 还有别人指着这条：删了就是断链，说清谁在用，让前端把这句话原样显示
+    const target = String(store.rows[index].id);
+    const references = referencesOf(resource, target);
+    if (references.length > 0) {
+      return json(res, 409, {
+        code: 'record_referenced',
+        message: `${displayNameOf(resource, target)} 还被 ${describeReferences(references)} 用着，先改掉这些记录的关联字段再删`,
+        references,
+      });
+    }
     store.rows = store.rows.filter((_, i) => i !== index);
     return json(res, 204, undefined);
   }
