@@ -1,4 +1,4 @@
-/** 群待办截止文案解析：「今天 18:00 / 明天 12:00 / 周五 17:00」转成真实时间点 */
+/** 群待办截止文案解析：「今天 18:00 / 昨天 21:00 / 明天 12:00 / 周五 17:00」转成真实时间点 */
 export function dueDate(due: string): Date | null {
 	const text = (due || '').trim()
 	const now = new Date()
@@ -7,6 +7,7 @@ export function dueDate(due: string): Date | null {
 	const minute = hm ? Number(hm[2]) : 59
 	const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute)
 	if (text.startsWith('今天')) return target
+	if (text.startsWith('昨天')) return new Date(target.getTime() - 24 * 3600 * 1000)
 	if (text.startsWith('明天')) return new Date(target.getTime() + 24 * 3600 * 1000)
 	const week = text.match(/周([一二三四五六日天])/)
 	if (week) {

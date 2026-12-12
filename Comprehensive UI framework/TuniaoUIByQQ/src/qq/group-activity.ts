@@ -253,9 +253,9 @@ export const groupAlbums: QQGroupAlbum[] = [
 		creatorId: 'u_suwan',
 		createdAt: '11 月 08 日',
 		uploaders: ['u_suwan', 'u_zhengyinuo'],
-		due: '今天 23:00',
-		// 今晚截止的这本指给陈屿，和 ga1 一起演示「多本相册轮着催」
-		assigneeId: 'u_chenyu',
+		due: '昨天 21:00',
+		// 逾期、一次都没催过，又指给我：演示「已超时」档里先点名没催过的
+		assigneeId: 'me',
 	},
 	{
 		id: 'ga3',

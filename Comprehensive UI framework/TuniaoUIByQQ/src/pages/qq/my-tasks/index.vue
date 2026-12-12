@@ -389,6 +389,11 @@
 		groups.value.reduce((n, section) => n + section.rows.filter((row) => row.overdue).length, 0)
 	)
 
+	/** 「已超时」档里一次都没催过的那些：这档一打开就把它们顶到前面点名，别让催过的人占满视线 */
+	const lateUnnudged = computed(() =>
+		groups.value.flatMap((section) => section.rows).filter((row) => row.overdue && !row.nudged)
+	)
+
 	const shownGroups = computed(() => {
 		if (tab.value === 'all') return groups.value
 		const hit = (row: TaskRow) =>
@@ -521,6 +526,15 @@
 			>
 				<text class="tasks-tab__text">只差你 {{ onlyMeTotal }}</text>
 			</view>
+		</view>
+
+		<view
+			v-if="tab === 'late' && lateUnnudged.length"
+			class="tasks-notice"
+			@tap="nudgeRow(lateUnnudged[0])"
+		>
+			<text class="tasks-notice__text">{{ lateUnnudged.length }} 件超时还没催过</text>
+			<text class="tasks-notice__act">催第一条</text>
 		</view>
 
 		<view v-for="section in shownGroups" :key="section.key" class="tasks-group">
@@ -810,6 +824,30 @@
 
 	.tasks-row__nudge--late .tasks-row__nudge-text {
 		color: #fa5151;
+	}
+
+	.tasks-notice {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		height: 28px;
+		margin: 10px 12px 0;
+		padding: 0 10px;
+		border-radius: 9px;
+		background-color: rgba(18, 183, 245, 0.08);
+	}
+
+	.tasks-notice__text {
+		font-size: 10.5px;
+		line-height: 14px;
+		color: #12b7f5;
+	}
+
+	.tasks-notice__act {
+		font-size: 10.5px;
+		font-weight: 600;
+		line-height: 14px;
+		color: #12b7f5;
 	}
 
 	.tasks-group {
