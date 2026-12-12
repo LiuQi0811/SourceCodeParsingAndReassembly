@@ -462,6 +462,15 @@ describe('客户中心领域：列表状态机', () => {
             body: {
               code: 'record_referenced',
               message: '徐州云仓 还被 2 个工单（客户） 用着，先改掉这些记录的关联字段再删',
+              references: [
+                {
+                  resource: 'tickets',
+                  resourceTitle: '工单',
+                  fieldLabel: '客户',
+                  count: 2,
+                  ids: ['T-1', 'T-7'],
+                },
+              ],
             },
           }),
         ),
@@ -472,6 +481,46 @@ describe('客户中心领域：列表状态机', () => {
     expect(store.get().error).toContain('先改掉这些记录的关联字段再删');
     expect(store.get().error).not.toContain('别人改过');
     expect(store.get().result.rows).toHaveLength(2);
+    // 光说「2 个工单在用」还不够：两条都要能点过去
+    expect(store.get().errorLinks).toEqual([
+      { label: '工单 T-1', href: '/tickets/T-1' },
+      { label: '工单 T-7', href: '/tickets/T-7' },
+    ]);
+  });
+
+  it('删不掉之后把引用改掉再删：错误与去处一起清空，行才真的消失', async () => {
+    let attempts = 0;
+    let rows = [first, later];
+    const source: (query: CustomerQuery) => Promise<CustomerPage> = () =>
+      Promise.resolve({ rows, total: rows.length });
+    const store = createCustomerListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: async (id: string) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new HttpError({
+            kind: 'http',
+            status: 409,
+            url: '/x',
+            message: 'HTTP 409',
+            body: {
+              code: 'record_referenced',
+              message: '还有 1 个工单在用，先改掉再删',
+              references: [{ resource: 'tickets', resourceTitle: '工单', count: 1, ids: ['T-1'] }],
+            },
+          });
+        }
+        rows = rows.filter((row) => row.id !== id);
+      },
+    });
+    await store.refresh();
+    expect(await store.removeCustomer(first.id)).toBe(false);
+    expect(store.get().errorLinks).toHaveLength(1);
+    expect(await store.removeCustomer(first.id)).toBe(true);
+    expect(store.get().error).toBe('');
+    expect(store.get().errorLinks).toEqual([]);
+    expect(store.get().result.rows.map((row) => row.id)).toEqual([later.id]);
   });
 
   it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {

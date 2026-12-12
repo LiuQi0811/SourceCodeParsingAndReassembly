@@ -232,7 +232,8 @@ const collections = {
       { key: 'status', fallback: 'open', status: true, values: ['open', 'doing', 'done'] },
     ],
     filters: ['priority', 'status'],
-    searchKeys: ['title', 'owner', 'note'],
+    // 编号也进搜索：界面写着「搜索工单标题 / 编号 / 负责人」，链接带 ?keyword=T-1 才筛得出那一条
+    searchKeys: ['id', 'title', 'owner', 'note'],
     // 字段级写权限：改这几个字段要额外权限，光有 <集合>:write 不够
     // labels 只用于 403 文案，让报错能说出字段的中文名
     fieldPermissions: { note: 'tickets:note' },
@@ -276,7 +277,7 @@ const collections = {
       { key: 'creditLimit', type: 'number', permission: 'customers:credit' },
       { key: 'signedAt', type: 'date' },
     ],
-    searchKeys: ['name', 'owner', 'note'],
+    searchKeys: ['id', 'name', 'owner', 'note'],
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
     fieldReadPermissions: { creditLimit: 'customers:credit' },
     labels: { name: '客户名称' },

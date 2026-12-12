@@ -803,6 +803,8 @@ export default function CustomersPage({
         total={snapshot.result.total}
         status={snapshot.status}
         error={snapshot.error}
+        errorLinks={snapshot.errorLinks}
+        onErrorLink={(link) => navigate(link.href)}
         emptyText="没有匹配的客户，试试放宽筛选条件"
         rowClickable
         conflictKeys={snapshot.conflictIds}

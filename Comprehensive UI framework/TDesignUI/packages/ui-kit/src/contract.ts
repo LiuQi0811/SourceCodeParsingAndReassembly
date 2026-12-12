@@ -161,6 +161,15 @@ export interface ListBatchAction {
 }
 
 /**
+ * 错误旁边的去处：错误文案说「还有 3 个工单在用」，链接说「是哪 3 个」。
+ * href 是完整路径（含查询串），组件只渲染 <a>，不认路由实现。
+ */
+export interface ErrorLink {
+  label: string;
+  href: string;
+}
+
+/**
  * 列表页：标题区 + 概览条 + 查询区 + 表格 + 分页 + 空态/错误态 + 底部说明。
  * 页面只声明「有哪些列、哪些操作、哪些筛选」，排列组合归组件。
  */
@@ -186,6 +195,8 @@ export interface ListPageProps<T> {
   status?: ListStatus;
   /** 仅 status === 'error' 时有值 */
   error?: string;
+  /** 错误旁边的去处：被谁引用着就列出那几条；空数组（或不传）不渲染 */
+  errorLinks?: readonly ErrorLink[];
   emptyText?: string;
   note?: string;
   noteAction?: string;
@@ -220,6 +231,8 @@ export interface ListPageHandlers<T> {
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
   onRetry?: () => void;
+  /** 点了错误旁边的一条去处：href 交给页面用自家路由跳，组件不认路由实现 */
+  onErrorLink?: (link: ErrorLink) => void;
   onAction?: (key: string, row: T) => void;
   onNoteAction?: () => void;
   onRowClick?: (row: T) => void;

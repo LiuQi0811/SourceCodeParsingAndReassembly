@@ -89,6 +89,8 @@ const onSortChange = (key: string, additive?: boolean) =>
 // URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
 store.restore(readCustomerUrlState(route.query));
 watch(snapshot, (next) => {
+  // 已经不在本页就别往回写：否则会把刚跳过去那条路由的地址改成本页的
+  if (route.name !== 'customers') return;
   const nextState = urlStateOf(next);
   if (toCustomerUrlSearch(nextState) === toCustomerUrlSearch(readCustomerUrlState(route.query)))
     return;
@@ -98,6 +100,8 @@ watch(snapshot, (next) => {
 watch(
   () => route.query,
   (query) => {
+    // 同一页才认这个 query：切到别的页面时别拿它的参数去改本页 store
+    if (route.name !== 'customers') return;
     const next = readCustomerUrlState(query);
     if (toCustomerUrlSearch(next) !== toCustomerUrlSearch(urlStateOf(snapshot.value))) {
       store.restore(next);
@@ -811,6 +815,7 @@ function saveAnyway(input: CustomerInput) {
     :total="snapshot.result.total"
     :status="snapshot.status"
     :error="snapshot.error"
+    :error-links="snapshot.errorLinks"
     empty-text="没有匹配的客户，试试放宽筛选条件"
     row-clickable
     :conflict-keys="snapshot.conflictIds"
@@ -823,6 +828,7 @@ function saveAnyway(input: CustomerInput) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
     @column-move="moveColumn"

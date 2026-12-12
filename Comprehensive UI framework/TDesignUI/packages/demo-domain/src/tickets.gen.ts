@@ -567,6 +567,8 @@ export interface TicketSnapshot {
   status: TicketListStatus;
   /** 仅 status === 'error' 时有值，直接可展示 */
   error: string;
+  /** 错误旁边给去处：被谁引用着就列出那几条（「工单 T-1」→ 对面列表按编号筛），空数组就不显示 */
+  errorLinks: { label: string; href: string }[];
   /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */
   conflict: { id: string; message: string } | null;
   /** 冲突行：单条 409 是这一条，批量里被服务端拒掉的可能有几条；列表拿它给行加标记 */
@@ -586,6 +588,37 @@ function readReferencedMessage(cause: unknown): string {
   const body = cause.body as { code?: unknown; message?: unknown } | null;
   if (!body || body.code !== 'record_referenced') return '';
   return typeof body.message === 'string' ? body.message : '';
+}
+
+/**
+ * 同一个 409 里的 `references`：谁在用、各自哪几条。这里把它翻成「可点的去处」——
+ * 文案只告诉你「3 个工单在用」，点进去才知道是哪 3 个；链接按编号走对面列表的搜索参数。
+ * 只认结构完整的段（有 resource 与 ids），最多列 8 条，再多就靠那句总述。
+ */
+function readReferencedLinks(cause: unknown): { label: string; href: string }[] {
+  if (!(cause instanceof HttpError) || cause.status !== 409) return [];
+  const body = cause.body as {
+    code?: unknown;
+    references?: { resource?: unknown; resourceTitle?: unknown; ids?: unknown }[];
+  } | null;
+  if (!body || body.code !== 'record_referenced') return [];
+  if (!Array.isArray(body.references)) return [];
+  const links: { label: string; href: string }[] = [];
+  for (const part of body.references) {
+    if (!part || typeof part.resource !== 'string' || !Array.isArray(part.ids)) continue;
+    const title = typeof part.resourceTitle === 'string' ? part.resourceTitle : part.resource;
+    for (const raw of part.ids) {
+      if (typeof raw !== 'string' && typeof raw !== 'number') continue;
+      const id = String(raw);
+      links.push({
+        label: `${title} ${id}`,
+        // 直接进对面那条记录的详情：引用通常就写在这个页面的关联字段上，改完就能删
+        href: `/${part.resource}/${encodeURIComponent(id)}`,
+      });
+      if (links.length >= 8) return links;
+    }
+  }
+  return links;
 }
 
 export interface TicketListStore {
@@ -700,6 +733,8 @@ export function createTicketListStore(
   const sortQuery = () => (sort.length > 0 ? { sorts: toTicketSortsParam(sort) } : {});
   let status: TicketListStatus = source ? 'loading' : 'ready';
   let error = '';
+  // 错误旁边的去处：被引用的那几条记录的链接，只在「删不掉」时才有内容
+  let errorLinks: { label: string; href: string }[] = [];
   // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错
   let conflict: { id: string; message: string } | null = null;
   // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记
@@ -740,6 +775,7 @@ export function createTicketListStore(
         conflictIds: [...conflictIds],
         savingIds: [...savingIds],
         fieldErrors: { ...fieldErrors },
+        errorLinks: errorLinks.map((link) => ({ ...link })),
       };
     }
     const filtered = filterTickets(list, filter);
@@ -760,6 +796,7 @@ export function createTicketListStore(
       conflictIds: [...conflictIds],
       savingIds: [...savingIds],
       fieldErrors: { ...fieldErrors },
+      errorLinks: errorLinks.map((link) => ({ ...link })),
     };
   };
 
@@ -780,6 +817,7 @@ export function createTicketListStore(
     const current = ticket;
     status = 'loading';
     error = '';
+    errorLinks = [];
     emit();
     try {
       const next = await source({
@@ -803,6 +841,7 @@ export function createTicketListStore(
       if (current !== ticket) return false;
       status = 'error';
       error = cause instanceof Error ? cause.message : String(cause);
+      errorLinks = [];
       emit();
       return false;
     }
@@ -830,6 +869,7 @@ export function createTicketListStore(
   // 远端写成功：清掉上一次的失败提示与冲突标记，界面回到可用状态
   const okWrite = () => {
     error = '';
+    errorLinks = [];
     conflict = null;
     conflictIds = [];
     savingIds = [];
@@ -843,6 +883,7 @@ export function createTicketListStore(
       cause instanceof HttpError && cause.status === 422 ? readFieldErrors(cause.body) : {};
     // 409 有两种：版本撞车（可以覆盖），和「这条还被别的记录引用」（覆盖不了，得先改引用方）
     const referenced = readReferencedMessage(cause);
+    errorLinks = referenced ? readReferencedLinks(cause) : [];
     if (referenced) {
       // 服务端已经说清是谁在用，原样交给用户；这时候弹「仍然保存我的」只会帮倒忙
       error = referenced;

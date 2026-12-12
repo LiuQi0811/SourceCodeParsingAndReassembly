@@ -41,6 +41,7 @@ export function ListPage<T>({
   total = 0,
   status = 'ready',
   error,
+  errorLinks = [],
   emptyText = '暂无数据',
   note,
   noteAction,
@@ -61,6 +62,7 @@ export function ListPage<T>({
   onPageChange,
   onPageSizeChange,
   onRetry,
+  onErrorLink,
   onAction,
   onNoteAction,
   onRowClick,
@@ -193,6 +195,27 @@ export function ListPage<T>({
               <Button size="small" variant="outline" onClick={() => onRetry?.()}>
                 重试
               </Button>
+            </div>
+          ) : null}
+
+          {/* 错误说「还有几条在用」，这里给出是哪几条：点了去对面列表按编号筛 */}
+          {status === 'error' && errorLinks.length > 0 ? (
+            <div className="tds-alert-links">
+              <span className="tds-hint">在用这几条：</span>
+              {errorLinks.map((link) => (
+                <a
+                  key={link.href}
+                  className="tds-alert-link"
+                  href={link.href}
+                  onClick={(event) => {
+                    // 交给页面用自家路由跳：组件不认 react-router，锚点只是兜底（中键/无 JS）
+                    event.preventDefault();
+                    onErrorLink?.(link);
+                  }}
+                >
+                  {link.label}
+                </a>
+              ))}
             </div>
           ) : null}
 

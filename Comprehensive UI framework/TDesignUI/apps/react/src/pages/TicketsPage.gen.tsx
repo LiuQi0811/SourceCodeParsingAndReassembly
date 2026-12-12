@@ -818,6 +818,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         total={snapshot.result.total}
         status={snapshot.status}
         error={snapshot.error}
+        errorLinks={snapshot.errorLinks}
+        onErrorLink={(link) => navigate(link.href)}
         emptyText="没有匹配的工单，试试放宽筛选条件"
         rowClickable
         conflictKeys={snapshot.conflictIds}

@@ -26,6 +26,7 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   total: 0,
   status: 'ready',
   error: '',
+  errorLinks: () => [],
   emptyText: '暂无数据',
   note: '',
   noteAction: '',
@@ -48,6 +49,8 @@ const emit = defineEmits<{
   pageChange: [page: number];
   pageSizeChange: [pageSize: number];
   retry: [];
+  /** 点了错误旁边的一条去处：href 交给页面用自家路由跳，组件不认路由实现 */
+  errorLink: [link: { label: string; href: string }];
   action: [key: string, row: T];
   noteAction: [];
   rowClick: [row: T];
@@ -243,6 +246,20 @@ function visibleActions(row: T) {
         <div v-if="props.status === 'error'" class="tds-alert-row">
           <Alert theme="error" :message="props.error || '数据加载失败'" />
           <Button size="small" variant="outline" @click="emit('retry')">重试</Button>
+        </div>
+
+        <!-- 错误说「还有几条在用」，这里给出是哪几条：点了去对面列表按编号筛 -->
+        <div v-if="props.status === 'error' && props.errorLinks.length > 0" class="tds-alert-links">
+          <span class="tds-hint">在用这几条：</span>
+          <a
+            v-for="link in props.errorLinks"
+            :key="link.href"
+            class="tds-alert-link"
+            :href="link.href"
+            @click.prevent="emit('errorLink', link)"
+          >
+            {{ link.label }}
+          </a>
         </div>
 
         <!-- 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 -->

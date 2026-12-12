@@ -610,6 +610,26 @@
   margin-bottom: 12px;
 }
 
+/* 错误下面的「在哪」：一行小链接，跟着 Alert 走，紧贴不留大间距 */
+.tds-alert-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 12px;
+}
+
+.tds-alert-link {
+  color: var(--tds-color-brand);
+  font-size: 13px;
+  text-decoration: none;
+  border-bottom: 1px dashed currentcolor;
+}
+
+.tds-alert-link:hover {
+  border-bottom-style: solid;
+}
+
 /* 选中一条之后出现的批量栏：数字在左，按钮跟着，清空在最后 */
 .tds-batch-bar {
   display: flex;

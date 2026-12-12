@@ -473,6 +473,28 @@ describe('ListPage', () => {
     expect(wrapper.find('.tds-empty').exists()).toBe(false);
   });
 
+  it('给 errorLinks 时错误下面列出可点的记录，不给就不渲染那一行', async () => {
+    const links = [
+      { label: '工单 T-1', href: '/tickets/T-1' },
+      { label: '工单 T-7', href: '/tickets/T-7' },
+    ];
+    const wrapper = mount(ListPage, {
+      props: { ...baseProps, status: 'error', error: '还被 2 个工单用着', errorLinks: links },
+    });
+    const anchors = wrapper.findAll('.tds-alert-links a');
+    expect(anchors.map((a) => a.text())).toEqual(['工单 T-1', '工单 T-7']);
+    expect(anchors.map((a) => a.attributes('href'))).toEqual(['/tickets/T-1', '/tickets/T-7']);
+    // 文案与去处是两件事：一句总述 + 可点的明细
+    expect(wrapper.text()).toContain('还被 2 个工单用着');
+    expect(wrapper.text()).toContain('在用这几条');
+    // 组件自己不跳：只把 link 交出去，路由归页面
+    await anchors[0].trigger('click');
+    expect(wrapper.emitted('errorLink')?.[0]).toEqual([links[0]]);
+
+    const plain = mount(ListPage, { props: { ...baseProps, status: 'error', error: '接口 500' } });
+    expect(plain.find('.tds-alert-links').exists()).toBe(false);
+  });
+
   it('一页也留分页栏，每页条数的下拉才调得回去', () => {
     const single = mount(ListPage, { props: { ...baseProps, total: 2, pageSize: 10 } });
     expect(single.find('.tds-list-pager').exists()).toBe(true);

@@ -1717,6 +1717,10 @@ function domainSource(n) {
   lines.push("  /** 仅 status === 'error' 时有值，直接可展示 */");
   lines.push('  error: string;');
   lines.push(
+    '  /** 错误旁边给去处：被谁引用着就列出那几条（「工单 T-1」→ 对面列表按编号筛），空数组就不显示 */',
+  );
+  lines.push('  errorLinks: { label: string; href: string }[];');
+  lines.push(
     '  /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */',
   );
   lines.push('  conflict: { id: string; message: string } | null;');
@@ -1742,6 +1746,43 @@ function domainSource(n) {
   lines.push('  const body = cause.body as { code?: unknown; message?: unknown } | null;');
   lines.push("  if (!body || body.code !== 'record_referenced') return '';");
   lines.push("  return typeof body.message === 'string' ? body.message : '';");
+  lines.push('}');
+  lines.push('');
+  lines.push('/**');
+  lines.push(' * 同一个 409 里的 `references`：谁在用、各自哪几条。这里把它翻成「可点的去处」——');
+  lines.push(
+    ' * 文案只告诉你「3 个工单在用」，点进去才知道是哪 3 个；链接按编号走对面列表的搜索参数。',
+  );
+  lines.push(' * 只认结构完整的段（有 resource 与 ids），最多列 8 条，再多就靠那句总述。');
+  lines.push(' */');
+  lines.push('function readReferencedLinks(cause: unknown): { label: string; href: string }[] {');
+  lines.push('  if (!(cause instanceof HttpError) || cause.status !== 409) return [];');
+  lines.push('  const body = cause.body as {');
+  lines.push('    code?: unknown;');
+  lines.push('    references?: { resource?: unknown; resourceTitle?: unknown; ids?: unknown }[];');
+  lines.push('  } | null;');
+  lines.push("  if (!body || body.code !== 'record_referenced') return [];");
+  lines.push('  if (!Array.isArray(body.references)) return [];');
+  lines.push('  const links: { label: string; href: string }[] = [];');
+  lines.push('  for (const part of body.references) {');
+  lines.push(
+    "    if (!part || typeof part.resource !== 'string' || !Array.isArray(part.ids)) continue;",
+  );
+  lines.push(
+    "    const title = typeof part.resourceTitle === 'string' ? part.resourceTitle : part.resource;",
+  );
+  lines.push('    for (const raw of part.ids) {');
+  lines.push("      if (typeof raw !== 'string' && typeof raw !== 'number') continue;");
+  lines.push('      const id = String(raw);');
+  lines.push('      links.push({');
+  lines.push('        label: `${title} ${id}`,');
+  lines.push('        // 直接进对面那条记录的详情：引用通常就写在这个页面的关联字段上，改完就能删');
+  lines.push('        href: `/${part.resource}/${encodeURIComponent(id)}`,');
+  lines.push('      });');
+  lines.push('      if (links.length >= 8) return links;');
+  lines.push('    }');
+  lines.push('  }');
+  lines.push('  return links;');
   lines.push('}');
   lines.push('');
   lines.push(`export interface ${entity}ListStore {`);
@@ -1923,6 +1964,8 @@ function domainSource(n) {
   );
   lines.push(`  let status: ${entity}ListStatus = source ? 'loading' : 'ready';`);
   lines.push(`  let error = '';`);
+  lines.push('  // 错误旁边的去处：被引用的那几条记录的链接，只在「删不掉」时才有内容');
+  lines.push('  let errorLinks: { label: string; href: string }[] = [];');
   lines.push('  // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错');
   lines.push('  let conflict: { id: string; message: string } | null = null;');
   lines.push('  // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记');
@@ -1965,6 +2008,7 @@ function domainSource(n) {
   lines.push('        conflictIds: [...conflictIds],');
   lines.push('        savingIds: [...savingIds],');
   lines.push('        fieldErrors: { ...fieldErrors },');
+  lines.push('        errorLinks: errorLinks.map((link) => ({ ...link })),');
   lines.push('      };');
   lines.push('    }');
   lines.push(`    const filtered = filter${entity}s(list, filter);`);
@@ -1985,6 +2029,7 @@ function domainSource(n) {
   lines.push('      conflictIds: [...conflictIds],');
   lines.push('      savingIds: [...savingIds],');
   lines.push('      fieldErrors: { ...fieldErrors },');
+  lines.push('      errorLinks: errorLinks.map((link) => ({ ...link })),');
   lines.push('    };');
   lines.push('  };');
   lines.push('');
@@ -2005,6 +2050,7 @@ function domainSource(n) {
   lines.push('    const current = ticket;');
   lines.push(`    status = 'loading';`);
   lines.push(`    error = '';`);
+  lines.push('    errorLinks = [];');
   lines.push('    emit();');
   lines.push('    try {');
   lines.push(`      const next = await source({`);
@@ -2028,6 +2074,7 @@ function domainSource(n) {
   lines.push('      if (current !== ticket) return false;');
   lines.push(`      status = 'error';`);
   lines.push('      error = cause instanceof Error ? cause.message : String(cause);');
+  lines.push('      errorLinks = [];');
   lines.push('      emit();');
   lines.push('      return false;');
   lines.push('    }');
@@ -2055,6 +2102,7 @@ function domainSource(n) {
   lines.push('  // 远端写成功：清掉上一次的失败提示与冲突标记，界面回到可用状态');
   lines.push('  const okWrite = () => {');
   lines.push("    error = '';");
+  lines.push('    errorLinks = [];');
   lines.push('    conflict = null;');
   lines.push('    conflictIds = [];');
   lines.push('    savingIds = [];');
@@ -2073,6 +2121,7 @@ function domainSource(n) {
     '    // 409 有两种：版本撞车（可以覆盖），和「这条还被别的记录引用」（覆盖不了，得先改引用方）',
   );
   lines.push('    const referenced = readReferencedMessage(cause);');
+  lines.push('    errorLinks = referenced ? readReferencedLinks(cause) : [];');
   lines.push('    if (referenced) {');
   lines.push('      // 服务端已经说清是谁在用，原样交给用户；这时候弹「仍然保存我的」只会帮倒忙');
   lines.push('      error = referenced;');
@@ -3753,6 +3802,9 @@ describe('${n.title}领域：列表状态机', () => {
             body: {
               code: 'record_referenced',
               message: '徐州云仓 还被 2 个工单（客户） 用着，先改掉这些记录的关联字段再删',
+              references: [
+                { resource: 'tickets', resourceTitle: '工单', fieldLabel: '客户', count: 2, ids: ['T-1', 'T-7'] },
+              ],
             },
           }),
         ),
@@ -3763,6 +3815,46 @@ describe('${n.title}领域：列表状态机', () => {
     expect(store.get().error).toContain('先改掉这些记录的关联字段再删');
     expect(store.get().error).not.toContain('别人改过');
     expect(store.get().result.rows).toHaveLength(2);
+    // 光说「2 个工单在用」还不够：两条都要能点过去
+    expect(store.get().errorLinks).toEqual([
+      { label: '工单 T-1', href: '/tickets/T-1' },
+      { label: '工单 T-7', href: '/tickets/T-7' },
+    ]);
+  });
+
+  it('删不掉之后把引用改掉再删：错误与去处一起清空，行才真的消失', async () => {
+    let attempts = 0;
+    let rows = [first, later];
+    const source: (query: ${entity}Query) => Promise<${entity}Page> = () =>
+      Promise.resolve({ rows, total: rows.length });
+    const store = create${entity}ListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: async (id: string) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new HttpError({
+            kind: 'http',
+            status: 409,
+            url: '/x',
+            message: 'HTTP 409',
+            body: {
+              code: 'record_referenced',
+              message: '还有 1 个工单在用，先改掉再删',
+              references: [{ resource: 'tickets', resourceTitle: '工单', count: 1, ids: ['T-1'] }],
+            },
+          });
+        }
+        rows = rows.filter((row) => row.id !== id);
+      },
+    });
+    await store.refresh();
+    expect(await store.remove${entity}(first.id)).toBe(false);
+    expect(store.get().errorLinks).toHaveLength(1);
+    expect(await store.remove${entity}(first.id)).toBe(true);
+    expect(store.get().error).toBe('');
+    expect(store.get().errorLinks).toEqual([]);
+    expect(store.get().result.rows.map((row) => row.id)).toEqual([later.id]);
   });
 
   it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {
@@ -4815,6 +4907,8 @@ const onSortChange = (key: string, additive?: boolean) =>
 // URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
 store.restore(read${entity}UrlState(route.query));
 watch(snapshot, (next) => {
+  // 已经不在本页就别往回写：否则会把刚跳过去那条路由的地址改成本页的
+  if (route.name !== '${n.fileBase}') return;
   const nextState = urlStateOf(next);
   if (to${entity}UrlSearch(nextState) === to${entity}UrlSearch(read${entity}UrlState(route.query)))
     return;
@@ -4824,6 +4918,8 @@ watch(snapshot, (next) => {
 watch(
   () => route.query,
   (query) => {
+    // 同一页才认这个 query：切到别的页面时别拿它的参数去改本页 store
+    if (route.name !== '${n.fileBase}') return;
     const next = read${entity}UrlState(query);
     if (to${entity}UrlSearch(next) !== to${entity}UrlSearch(urlStateOf(snapshot.value))) {
       store.restore(next);
@@ -5528,6 +5624,7 @@ function saveAnyway(input: ${entity}Input) {
     :total="snapshot.result.total"
     :status="snapshot.status"
     :error="snapshot.error"
+    :error-links="snapshot.errorLinks"
     empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
     row-clickable
     :conflict-keys="snapshot.conflictIds"
@@ -5540,6 +5637,7 @@ function saveAnyway(input: ${entity}Input) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
     @column-move="moveColumn"
@@ -6487,6 +6585,8 @@ ${rangeFields
         total={snapshot.result.total}
         status={snapshot.status}
         error={snapshot.error}
+        errorLinks={snapshot.errorLinks}
+        onErrorLink={(link) => navigate(link.href)}
         emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
         rowClickable
         conflictKeys={snapshot.conflictIds}
