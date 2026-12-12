@@ -330,8 +330,17 @@ const toCsvText = (rows) =>
 
 /**
  * 列定义协议：`key:表头` 逗号分隔，顺序就是文件里的顺序。
- * 表头可以带中文与括号，但不能再含逗号（前端拼串时用，页面列名里没有逗号）。
+ * key 与表头都是 encodeURIComponent 之后的，所以表头里带逗号、冒号、引号都不会散；
+ * 解不开的（老客户端直接拼中文）就按原样用，别把请求判成坏的。
  */
+const decodePart = (part) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+
 const parseCsvColumns = (raw) =>
   String(raw ?? '')
     .split(',')
@@ -340,8 +349,8 @@ const parseCsvColumns = (raw) =>
     .map((part) => {
       const at = part.indexOf(':');
       return at < 0
-        ? { key: part, label: part }
-        : { key: part.slice(0, at), label: part.slice(at + 1) };
+        ? { key: decodePart(part), label: decodePart(part) }
+        : { key: decodePart(part.slice(0, at)), label: decodePart(part.slice(at + 1)) };
     });
 
 const readBody = (req) =>

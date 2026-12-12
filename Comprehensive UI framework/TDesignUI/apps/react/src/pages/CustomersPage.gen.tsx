@@ -627,6 +627,13 @@ export default function CustomersPage({
     if (!hasApiBackend() && rows.length >= CUSTOMER_EXPORT_LIMIT) {
       setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
     }
+    // 派生列（手写层加的「工时档」这种）服务端不认识，文件只能在本地拼：得说清楚是谁出的
+    const localOnly = visibleColumns.filter((column) => !SPEC_COLUMN_KEYS.has(column.key));
+    if (hasApiBackend() && localOnly.length > 0) {
+      setExportHint(
+        `「${localOnly.map((column) => column.label).join('、')}」服务端算不了，这份文件由本地拼出`,
+      );
+    }
     const picked =
       selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
     // 导出只按「看得见的列」走：藏起来又出现在文件里，用户会以为导错了表

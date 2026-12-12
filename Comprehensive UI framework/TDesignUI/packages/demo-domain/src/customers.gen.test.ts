@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError, configureApi } from '@tdesignui/shared';
-import { fetchCustomers, getCustomer } from './customers-api.gen';
+import { fetchCustomers, getCustomer, exportCustomersCsv } from './customers-api.gen';
 import {
   DEFAULT_CUSTOMER_FILTER,
   CUSTOMER_ALL,
@@ -712,6 +712,35 @@ describe('客户中心数据源：接口回包映射', () => {
     expect(urls[0]).toContain('level=strategic');
     // 「全部」是界面占位，不该出现在请求里
     expect(urls[0]).not.toContain(encodeURIComponent(CUSTOMER_ALL));
+
+    configureApi({ baseUrl: '' });
+  });
+
+  it('服务端出 CSV：表头带逗号冒号也不散，每一格各自编码过去', async () => {
+    const urls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        return new Response('编号\r\n', {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        });
+      },
+    });
+
+    const text = await exportCustomersCsv({ ...DEFAULT_CUSTOMER_FILTER }, [
+      { key: 'id', label: '编号,主键' },
+      { key: 'creditLimit', label: '备注:含冒号' },
+    ]);
+
+    expect(text).toBe('编号\r\n');
+    const raw = new URL(urls[0], 'http://localhost').searchParams.get('columns') ?? '';
+    // 逗号是列与列的分隔符、冒号是 key 与表头的分隔符：内容里的这两位都得编码
+    expect(raw.split(',').map((part) => part.split(':').map(decodeURIComponent))).toEqual([
+      ['id', '编号,主键'],
+      ['creditLimit', '备注:含冒号'],
+    ]);
 
     configureApi({ baseUrl: '' });
   });

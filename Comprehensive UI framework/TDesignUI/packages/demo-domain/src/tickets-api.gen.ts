@@ -103,7 +103,7 @@ export async function exportTickets(query: TicketExportQuery): Promise<TicketIte
 }
 
 /**
- * 服务端出 CSV：列与顺序跟着页面走（`key:中文表头` 逗号串），筛选与排序照旧。
+ * 服务端出 CSV：列与顺序跟着页面走（`key:中文表头` 逗号串，两段各自 URL 编码），筛选与排序照旧。
  * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON 就返回 null，页面自己拼。
  */
 export async function exportTicketsCsv(
@@ -115,7 +115,10 @@ export async function exportTicketsCsv(
   delete params.page;
   delete params.pageSize;
   if (columns.length > 0) {
-    params.columns = columns.map((column) => `${column.key}:${column.label}`).join(',');
+    // 表头是用户看得见的字，可能带逗号、冒号：每一格各自编码，分隔符才不会被当成内容
+    params.columns = columns
+      .map((column) => `${encodeURIComponent(column.key)}:${encodeURIComponent(column.label)}`)
+      .join(',');
   }
   // 只导勾选的那几条：id 也交给后端筛，页面不用先把全量拉下来
   if (ids.length > 0) params.ids = ids.join(',');

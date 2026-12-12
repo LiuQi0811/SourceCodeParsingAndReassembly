@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError, configureApi } from '@tdesignui/shared';
-import { fetchTickets, getTicket } from './tickets-api.gen';
+import { fetchTickets, getTicket, exportTicketsCsv } from './tickets-api.gen';
 import {
   DEFAULT_TICKET_FILTER,
   TICKET_ALL,
@@ -780,6 +780,35 @@ describe('工单中心数据源：接口回包映射', () => {
     expect(urls[0]).toContain('priority=p0');
     // 「全部」是界面占位，不该出现在请求里
     expect(urls[0]).not.toContain(encodeURIComponent(TICKET_ALL));
+
+    configureApi({ baseUrl: '' });
+  });
+
+  it('服务端出 CSV：表头带逗号冒号也不散，每一格各自编码过去', async () => {
+    const urls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        return new Response('编号\r\n', {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        });
+      },
+    });
+
+    const text = await exportTicketsCsv({ ...DEFAULT_TICKET_FILTER }, [
+      { key: 'id', label: '编号,主键' },
+      { key: 'hours', label: '备注:含冒号' },
+    ]);
+
+    expect(text).toBe('编号\r\n');
+    const raw = new URL(urls[0], 'http://localhost').searchParams.get('columns') ?? '';
+    // 逗号是列与列的分隔符、冒号是 key 与表头的分隔符：内容里的这两位都得编码
+    expect(raw.split(',').map((part) => part.split(':').map(decodeURIComponent))).toEqual([
+      ['id', '编号,主键'],
+      ['hours', '备注:含冒号'],
+    ]);
 
     configureApi({ baseUrl: '' });
   });

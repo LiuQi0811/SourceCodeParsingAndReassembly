@@ -2878,7 +2878,7 @@ export async function export${entity}s(query: ${entity}ExportQuery): Promise<${e
 }
 
 /**
- * 服务端出 CSV：列与顺序跟着页面走（\`key:中文表头\` 逗号串），筛选与排序照旧。
+ * 服务端出 CSV：列与顺序跟着页面走（\`key:中文表头\` 逗号串，两段各自 URL 编码），筛选与排序照旧。
  * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON 就返回 null，页面自己拼。
  */
 export async function export${entity}sCsv(
@@ -2890,7 +2890,10 @@ export async function export${entity}sCsv(
   delete params.page;
   delete params.pageSize;
   if (columns.length > 0) {
-    params.columns = columns.map((column) => \`\${column.key}:\${column.label}\`).join(',');
+    // 表头是用户看得见的字，可能带逗号、冒号：每一格各自编码，分隔符才不会被当成内容
+    params.columns = columns
+      .map((column) => \`\${encodeURIComponent(column.key)}:\${encodeURIComponent(column.label)}\`)
+      .join(',');
   }
   // 只导勾选的那几条：id 也交给后端筛，页面不用先把全量拉下来
   if (ids.length > 0) params.ids = ids.join(',');
@@ -3237,7 +3240,7 @@ ${rangeFields
 
   return `import { describe, expect, it, vi } from 'vitest';
 import { HttpError, configureApi } from '@tdesignui/shared';
-import { fetch${entity}s, get${entity} } from './${n.fileBase}-api.gen';
+import { fetch${entity}s, get${entity}, export${entity}sCsv } from './${n.fileBase}-api.gen';
 import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
   ${n.entity.toUpperCase()}_ALL,
@@ -3856,6 +3859,35 @@ ${enumFields
     expect(urls[0]).toContain(${q(`${firstEnum.key}=${firstEnum.options[0].value}`)});
     // 「全部」是界面占位，不该出现在请求里
     expect(urls[0]).not.toContain(encodeURIComponent(${n.entity.toUpperCase()}_ALL));
+
+    configureApi({ baseUrl: '' });
+  });
+
+  it('服务端出 CSV：表头带逗号冒号也不散，每一格各自编码过去', async () => {
+    const urls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        return new Response('编号\\r\\n', {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        });
+      },
+    });
+
+    const text = await export${entity}sCsv({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER }, [
+      { key: 'id', label: '编号,主键' },
+      { key: '${sortSample}', label: '备注:含冒号' },
+    ]);
+
+    expect(text).toBe('编号\\r\\n');
+    const raw = new URL(urls[0], 'http://localhost').searchParams.get('columns') ?? '';
+    // 逗号是列与列的分隔符、冒号是 key 与表头的分隔符：内容里的这两位都得编码
+    expect(raw.split(',').map((part) => part.split(':').map(decodeURIComponent))).toEqual([
+      ['id', '编号,主键'],
+      ['${sortSample}', '备注:含冒号'],
+    ]);
 
     configureApi({ baseUrl: '' });
   });
@@ -5060,6 +5092,11 @@ async function exportCsv() {
   if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
     exportHint.value = \`超过 2000 条，只导出了前 2000 条，请缩小筛选范围\`;
   }
+  // 派生列（手写层加的「工时档」这种）服务端不认识，文件只能在本地拼：得说清楚是谁出的
+  const localOnly = visibleColumns.value.filter((column) => !SPEC_COLUMN_KEYS.has(column.key));
+  if (hasApiBackend() && localOnly.length > 0) {
+    exportHint.value = \`「\${localOnly.map((column) => column.label).join('、')}」服务端算不了，这份文件由本地拼出\`;
+  }
   const picked = selectedKeys.value.length > 0
     ? rows.filter((row) => selectedKeys.value.includes(row.id))
     : rows;
@@ -5987,6 +6024,11 @@ ${
     // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
     if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
       setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');
+    }
+    // 派生列（手写层加的「工时档」这种）服务端不认识，文件只能在本地拼：得说清楚是谁出的
+    const localOnly = visibleColumns.filter((column) => !SPEC_COLUMN_KEYS.has(column.key));
+    if (hasApiBackend() && localOnly.length > 0) {
+      setExportHint(\`「\${localOnly.map((column) => column.label).join('、')}」服务端算不了，这份文件由本地拼出\`);
     }
     const picked =
       selectedKeys.length > 0 ? rows.filter((row) => selectedKeys.includes(row.id)) : rows;
