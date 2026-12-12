@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { Switch, Checkbox, Popconfirm, Pagination, Select } from 'tdesign-vue-next';
+import { Switch, Checkbox, Popconfirm, Pagination, Select, DatePicker } from 'tdesign-vue-next';
 import { themeStore } from '@tdesignui/shared';
 import PageHero from './PageHero.vue';
 import StatBar from './StatBar.vue';
@@ -819,6 +819,26 @@ describe('FormSection', () => {
 
     await wrapper.find('textarea').setValue('先复现再修，补一条回归');
     expect(wrapper.emitted('change')?.[0]).toEqual(['note', '先复现再修，补一条回归']);
+  });
+
+  it('date 字段的占位是「请选择日期」，空串也算没给（两端同一句）', () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [
+          {
+            key: 'dueAt',
+            type: 'input',
+            label: '截止日期',
+            value: '',
+            placeholder: '',
+            inputType: 'date',
+          },
+        ],
+      },
+    });
+    // TDesign 自己把 '' 当「没给」，会回落到它内部的默认值；这里断言我们传下去的就是那句，
+    // 免得哪天换控件时这行悄悄变成空输入框
+    expect(wrapper.findComponent(DatePicker).props('placeholder')).toBe('请选择日期');
   });
 
   it('select 字段渲染下拉框，候选项来自调用方', () => {

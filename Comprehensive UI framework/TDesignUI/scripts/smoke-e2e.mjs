@@ -7,6 +7,9 @@
  */
 import { chromium } from 'playwright';
 
+/* page.evaluate 的入参会被序列化到浏览器里执行：这几个名字在那边是全局 */
+/* global document, getComputedStyle, innerWidth, innerHeight */
+
 const VUE = process.env.SMOKE_VUE_URL ?? 'http://localhost:5180';
 const REACT = process.env.SMOKE_REACT_URL ?? 'http://localhost:5190';
 const API = process.env.SMOKE_API_URL ?? 'http://localhost:8099/api';
@@ -64,6 +67,52 @@ async function readErrorLinks(page) {
   return links;
 }
 
+/** 日期面板：弹层里点开日期框，看面板在不在视口内、点一格有没有写回输入框 */
+async function datePanelChecks(page, label, base) {
+  await page.goto(`${base}/tickets?pageSize=20`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: '新建工单' }).click();
+  await page.waitForTimeout(500);
+
+  const input = page.locator('.t-dialog .t-date-picker input').first();
+  const placeholder = await input.getAttribute('placeholder');
+  check(`${label} 日期框有占位文案`, placeholder === '请选择日期', String(placeholder));
+
+  await input.scrollIntoViewIfNeeded();
+  await input.click();
+  await page.waitForTimeout(500);
+
+  const panel = await page.evaluate(() => {
+    const node = [...document.querySelectorAll('[class*="date-picker__panel"]')].find(
+      (n) => n.getBoundingClientRect().height > 0,
+    );
+    if (!node) return null;
+    const rect = node.getBoundingClientRect();
+    return {
+      y: Math.round(rect.y),
+      bottom: Math.round(rect.bottom),
+      right: Math.round(rect.right),
+      opacity: getComputedStyle(node).opacity,
+      vw: innerWidth,
+      vh: innerHeight,
+    };
+  });
+  check(
+    `${label} 日期面板在视口内、不是透明壳`,
+    Boolean(panel) &&
+      panel.opacity === '1' &&
+      panel.y >= 0 &&
+      panel.bottom <= panel.vh &&
+      panel.right <= panel.vw,
+    JSON.stringify(panel),
+  );
+
+  await page.locator('.t-date-picker__cell', { hasText: /^15$/ }).first().click();
+  await page.waitForTimeout(400);
+  const value = await input.inputValue();
+  check(`${label} 点日期格写回输入框`, /-15$/.test(value), value);
+  await page.keyboard.press('Escape');
+}
+
 async function runVue(browser) {
   const page = await browser.newPage();
   const loggedIn = await login(page, VUE);
@@ -87,6 +136,8 @@ async function runVue(browser) {
   await page.goto(`${VUE}/tickets?keyword=T-1&pageSize=20`, { waitUntil: 'networkidle' });
   const hits = await page.locator('tbody tr').count();
   check('Vue 编号进搜索：keyword=T-1', hits === 6, `${hits} 条`);
+
+  await datePanelChecks(page, 'Vue', VUE);
   await page.close();
 }
 
@@ -104,6 +155,8 @@ async function runReact(browser) {
   await page.waitForTimeout(900);
   check('React 点去处落到工单详情', page.url().endsWith('/tickets/T-1'), page.url());
   check('React 详情页渲染', (await page.locator('h1').first().innerText()) === '工单详情');
+
+  await datePanelChecks(page, 'React', REACT);
   await page.close();
 }
 

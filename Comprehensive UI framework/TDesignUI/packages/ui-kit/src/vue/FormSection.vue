@@ -89,7 +89,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
             :value="field.value"
             :disabled="field.readonly"
             :label="field.label"
-            :placeholder="field.placeholder ?? '选择日期'"
+            :placeholder="field.placeholder || '请选择日期'"
             clearable
             :status="field.error ? 'error' : 'default'"
             :tips="field.error || field.hint || ''"

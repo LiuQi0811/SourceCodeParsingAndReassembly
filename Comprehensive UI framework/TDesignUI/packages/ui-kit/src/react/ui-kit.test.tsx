@@ -943,6 +943,25 @@ describe('FormSection', () => {
     expect(changes).toEqual([['note', '先复现再修，补一条回归']]);
   });
 
+  it('date 字段的占位是「请选择日期」，空串也算没给（两端同一句）', () => {
+    render(
+      <FormSection
+        fields={[
+          {
+            key: 'dueAt',
+            type: 'input',
+            label: '截止日期',
+            value: '',
+            placeholder: '',
+            inputType: 'date',
+          },
+        ]}
+      />,
+    );
+    // 这里换成 `??` 就会漏：生成物给的是空串，React 的 DatePicker 不像 Vue 那样把 '' 当没给
+    expect(screen.getByPlaceholderText('请选择日期')).toBeTruthy();
+  });
+
   it('select 字段渲染下拉框，候选项来自调用方', () => {
     const { container } = render(
       <FormSection
