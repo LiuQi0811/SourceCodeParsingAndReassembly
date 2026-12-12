@@ -376,8 +376,11 @@
 	/** 顶部压力筛选：全部 / 待我催办 / 已超时 / 今天到期，有对应件时才出这一档 */
 	const tab = ref<'all' | 'late' | 'today' | 'nudge' | 'onlyme'>('all')
 
-	/** 该催还没催的件：行内能催（待办、相册）、到点（过点或今天），但一次都没催过 */
-	const canNudgeNow = (row: TaskRow) => row.canNudge && !row.nudged
+	/**
+	 * 还能接着催的件：`canNudge` 已经把「全员做完、还剩的人都在冷却里」算成 false，
+	 * 所以不用再附加「一次都没催过」——催过 5 人还剩 88 人的，照样待办。
+	 */
+	const canNudgeNow = (row: TaskRow) => row.canNudge
 	const nudgeTotal = computed(() =>
 		groups.value.reduce((n, section) => n + section.rows.filter(canNudgeNow).length, 0)
 	)
