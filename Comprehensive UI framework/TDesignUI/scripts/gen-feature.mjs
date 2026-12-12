@@ -2879,7 +2879,8 @@ export async function export${entity}s(query: ${entity}ExportQuery): Promise<${e
 
 /**
  * 服务端出 CSV：列与顺序跟着页面走（\`key:中文表头\` 逗号串，两段各自 URL 编码），筛选与排序照旧。
- * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON 就返回 null，页面自己拼。
+ * 同步出口嫌数据太大（413）时自动转后台任务：轮询到完成再取文件，页面拿到的仍是同一份文本。
+ * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON / 任务超时就返回 null，页面自己拼。
  */
 export async function export${entity}sCsv(
   query: ${entity}ExportQuery,
@@ -2897,11 +2898,53 @@ export async function export${entity}sCsv(
   }
   // 只导勾选的那几条：id 也交给后端筛，页面不用先把全量拉下来
   if (ids.length > 0) params.ids = ids.join(',');
-  const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/export\`, {
-    query: params,
-    headers: { Accept: 'text/csv' },
-  });
+  let payload: unknown;
+  try {
+    payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/export\`, {
+      query: params,
+      headers: { Accept: 'text/csv' },
+    });
+  } catch (cause) {
+    // 413 是「这份文件太大，同步出不来」，不是失败：换成任务再等一次
+    if (cause instanceof HttpError && cause.status === 413) {
+      return export${entity}sCsvJob(params);
+    }
+    throw cause;
+  }
   return typeof payload === 'string' ? payload : null;
+}
+
+/** 后台导出的轮询节奏：400ms 一问，最多等 15 秒；超时就当服务端没出文件，页面退回本地拼 */
+const ${ENTITY}_EXPORT_JOB_POLL_MS = 400;
+const ${ENTITY}_EXPORT_JOB_WAIT_MS = 15000;
+
+function waitExportJobTick(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * 后台任务协议：\`POST /<集合>/export-jobs\` 建任务（查询串与同步出口同一套）→
+ * \`GET /export-jobs/<id>\` 轮 status → \`GET /export-jobs/<id>/file\` 取文本。
+ */
+async function export${entity}sCsvJob(params: QueryParams): Promise<string | null> {
+  const created = await api.post<unknown>(\`\${${ENTITY}_API_PATH}/export-jobs\`, undefined, {
+    query: params,
+  });
+  const id = String((created as { id?: unknown } | null)?.id ?? '');
+  if (!id) return null;
+  const deadline = Date.now() + ${ENTITY}_EXPORT_JOB_WAIT_MS;
+  while (Date.now() < deadline) {
+    await waitExportJobTick(${ENTITY}_EXPORT_JOB_POLL_MS);
+    const job = await api.get<unknown>(\`/export-jobs/\${encodeURIComponent(id)}\`);
+    const status = String((job as { status?: unknown } | null)?.status ?? '');
+    if (status === 'failed') return null;
+    if (status !== 'done') continue;
+    const file = await api.get<unknown>(\`/export-jobs/\${encodeURIComponent(id)}/file\`, {
+      headers: { Accept: 'text/csv' },
+    });
+    return typeof file === 'string' ? file : null;
+  }
+  return null;
 }
 
 function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {  const raw = (payload as { summary?: unknown } | null)?.summary;
@@ -3890,6 +3933,57 @@ ${enumFields
     ]);
 
     configureApi({ baseUrl: '' });
+  });
+
+  it('同步出口回 413：自动建后台任务，轮询到 done 再取文件', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        calls.push(\`\${init?.method ?? 'GET'} \${url}\`);
+        if (url.includes('/export-jobs/job-1/file')) {
+          return new Response('编号\\r\\n', {
+            status: 200,
+            headers: { 'content-type': 'text/csv' },
+          });
+        }
+        // 建任务：POST /<集合>/export-jobs + 同一套查询串
+        if (url.includes('/export-jobs?')) {
+          return new Response(JSON.stringify({ id: 'job-1', status: 'pending' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs/job-1')) {
+          return new Response(JSON.stringify({ id: 'job-1', status: 'done' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        // 同步出口：数据量大到出不了文件
+        return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    try {
+      const pending = export${entity}sCsv({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER }, [
+        { key: 'id', label: '编号' },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await pending).toBe('编号\\r\\n');
+      // 建任务仍是 POST，且带着跟同步出口同一套查询串（这里至少要有 columns）
+      expect(calls.some((line) => line.startsWith('POST ') && line.includes('columns='))).toBe(true);
+      // 轮询过任务状态，最后才取文件
+      expect(calls.some((line) => line.includes('/export-jobs/job-1/file'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      configureApi({ baseUrl: '' });
+    }
   });
 
   it('按编号取单条：样例里能命中，找不到返回 null', async () => {
@@ -5066,7 +5160,8 @@ async function applyBatchStatus() {
 const exportHint = ref('');
 
 async function exportCsv() {
-  exportHint.value = '';
+  // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
+  exportHint.value = '正在导出…';
   // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
   const columns = visibleColumns.value.map((column) => ({
     key: column.key,
@@ -5077,6 +5172,7 @@ async function exportCsv() {
   if (allServerKnown && hasApiBackend()) {
     const text = await store.exportCsv(columns, [...selectedKeys.value]);
     if (text) {
+      exportHint.value = '';
       downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, text);
       return;
     }
@@ -5088,6 +5184,8 @@ async function exportCsv() {
     exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
     return;
   }
+  // 本地这条路没在等后台，先把「正在导出」收掉，后面的提示按实际情况写
+  exportHint.value = '';
   // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
   if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
     exportHint.value = \`超过 2000 条，只导出了前 2000 条，请缩小筛选范围\`;
@@ -6002,7 +6100,8 @@ ${
   const [exportHint, setExportHint] = useState('');
 
   const exportCsv = async () => {
-    setExportHint('');
+    // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
+    setExportHint('正在导出…');
     // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
     const columns = visibleColumns.map((column) => ({ key: column.key, label: column.label }));
     // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
@@ -6010,6 +6109,7 @@ ${
     if (allServerKnown && hasApiBackend()) {
       const text = await store.exportCsv(columns, selectedKeys);
       if (text) {
+        setExportHint('');
         downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, text);
         return;
       }
@@ -6021,6 +6121,8 @@ ${
       setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
       return;
     }
+    // 本地这条路没在等后台，先把「正在导出」收掉，后面的提示按实际情况写
+    setExportHint('');
     // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
     if (!hasApiBackend() && rows.length >= ${n.entity.toUpperCase()}_EXPORT_LIMIT) {
       setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');

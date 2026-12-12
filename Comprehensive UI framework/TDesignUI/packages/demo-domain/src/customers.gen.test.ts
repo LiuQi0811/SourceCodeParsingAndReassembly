@@ -745,6 +745,59 @@ describe('客户中心数据源：接口回包映射', () => {
     configureApi({ baseUrl: '' });
   });
 
+  it('同步出口回 413：自动建后台任务，轮询到 done 再取文件', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        calls.push(`${init?.method ?? 'GET'} ${url}`);
+        if (url.includes('/export-jobs/job-1/file')) {
+          return new Response('编号\r\n', {
+            status: 200,
+            headers: { 'content-type': 'text/csv' },
+          });
+        }
+        // 建任务：POST /<集合>/export-jobs + 同一套查询串
+        if (url.includes('/export-jobs?')) {
+          return new Response(JSON.stringify({ id: 'job-1', status: 'pending' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs/job-1')) {
+          return new Response(JSON.stringify({ id: 'job-1', status: 'done' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        // 同步出口：数据量大到出不了文件
+        return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    try {
+      const pending = exportCustomersCsv({ ...DEFAULT_CUSTOMER_FILTER }, [
+        { key: 'id', label: '编号' },
+      ]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await pending).toBe('编号\r\n');
+      // 建任务仍是 POST，且带着跟同步出口同一套查询串（这里至少要有 columns）
+      expect(calls.some((line) => line.startsWith('POST ') && line.includes('columns='))).toBe(
+        true,
+      );
+      // 轮询过任务状态，最后才取文件
+      expect(calls.some((line) => line.includes('/export-jobs/job-1/file'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      configureApi({ baseUrl: '' });
+    }
+  });
+
   it('按编号取单条：样例里能命中，找不到返回 null', async () => {
     configureApi({ baseUrl: '' });
     const hit = await getCustomer(first.id);

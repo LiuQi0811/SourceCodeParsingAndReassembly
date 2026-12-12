@@ -606,7 +606,8 @@ async function applyBatchStatus() {
 const exportHint = ref('');
 
 async function exportCsv() {
-  exportHint.value = '';
+  // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
+  exportHint.value = '正在导出…';
   // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
   const columns = visibleColumns.value.map((column) => ({
     key: column.key,
@@ -617,6 +618,7 @@ async function exportCsv() {
   if (allServerKnown && hasApiBackend()) {
     const text = await store.exportCsv(columns, [...selectedKeys.value]);
     if (text) {
+      exportHint.value = '';
       downloadCsv(`customers-${csvStamp()}.csv`, text);
       return;
     }
@@ -628,6 +630,8 @@ async function exportCsv() {
     exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
     return;
   }
+  // 本地这条路没在等后台，先把「正在导出」收掉，后面的提示按实际情况写
+  exportHint.value = '';
   // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
   if (!hasApiBackend() && rows.length >= CUSTOMER_EXPORT_LIMIT) {
     exportHint.value = `超过 2000 条，只导出了前 2000 条，请缩小筛选范围`;

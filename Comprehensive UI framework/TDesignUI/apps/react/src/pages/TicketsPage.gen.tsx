@@ -624,7 +624,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   const [exportHint, setExportHint] = useState('');
 
   const exportCsv = async () => {
-    setExportHint('');
+    // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
+    setExportHint('正在导出…');
     // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
     const columns = visibleColumns.map((column) => ({ key: column.key, label: column.label }));
     // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
@@ -632,6 +633,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     if (allServerKnown && hasApiBackend()) {
       const text = await store.exportCsv(columns, selectedKeys);
       if (text) {
+        setExportHint('');
         downloadCsv(`tickets-${csvStamp()}.csv`, text);
         return;
       }
@@ -643,6 +645,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       setExportHint(cause instanceof Error ? cause.message : '导出失败，请稍后重试');
       return;
     }
+    // 本地这条路没在等后台，先把「正在导出」收掉，后面的提示按实际情况写
+    setExportHint('');
     // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
     if (!hasApiBackend() && rows.length >= TICKET_EXPORT_LIMIT) {
       setExportHint('超过 2000 条，只导出了前 2000 条，请缩小筛选范围');

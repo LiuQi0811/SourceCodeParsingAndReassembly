@@ -107,7 +107,8 @@ export async function exportCustomers(query: CustomerExportQuery): Promise<Custo
 
 /**
  * 服务端出 CSV：列与顺序跟着页面走（`key:中文表头` 逗号串，两段各自 URL 编码），筛选与排序照旧。
- * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON 就返回 null，页面自己拼。
+ * 同步出口嫌数据太大（413）时自动转后台任务：轮询到完成再取文件，页面拿到的仍是同一份文本。
+ * 返回文件正文（不含 BOM，由下载那一层加）；后端还是回 JSON / 任务超时就返回 null，页面自己拼。
  */
 export async function exportCustomersCsv(
   query: CustomerExportQuery,
@@ -125,11 +126,53 @@ export async function exportCustomersCsv(
   }
   // 只导勾选的那几条：id 也交给后端筛，页面不用先把全量拉下来
   if (ids.length > 0) params.ids = ids.join(',');
-  const payload = await api.get<unknown>(`${CUSTOMER_API_PATH}/export`, {
-    query: params,
-    headers: { Accept: 'text/csv' },
-  });
+  let payload: unknown;
+  try {
+    payload = await api.get<unknown>(`${CUSTOMER_API_PATH}/export`, {
+      query: params,
+      headers: { Accept: 'text/csv' },
+    });
+  } catch (cause) {
+    // 413 是「这份文件太大，同步出不来」，不是失败：换成任务再等一次
+    if (cause instanceof HttpError && cause.status === 413) {
+      return exportCustomersCsvJob(params);
+    }
+    throw cause;
+  }
   return typeof payload === 'string' ? payload : null;
+}
+
+/** 后台导出的轮询节奏：400ms 一问，最多等 15 秒；超时就当服务端没出文件，页面退回本地拼 */
+const CUSTOMER_EXPORT_JOB_POLL_MS = 400;
+const CUSTOMER_EXPORT_JOB_WAIT_MS = 15000;
+
+function waitExportJobTick(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * 后台任务协议：`POST /<集合>/export-jobs` 建任务（查询串与同步出口同一套）→
+ * `GET /export-jobs/<id>` 轮 status → `GET /export-jobs/<id>/file` 取文本。
+ */
+async function exportCustomersCsvJob(params: QueryParams): Promise<string | null> {
+  const created = await api.post<unknown>(`${CUSTOMER_API_PATH}/export-jobs`, undefined, {
+    query: params,
+  });
+  const id = String((created as { id?: unknown } | null)?.id ?? '');
+  if (!id) return null;
+  const deadline = Date.now() + CUSTOMER_EXPORT_JOB_WAIT_MS;
+  while (Date.now() < deadline) {
+    await waitExportJobTick(CUSTOMER_EXPORT_JOB_POLL_MS);
+    const job = await api.get<unknown>(`/export-jobs/${encodeURIComponent(id)}`);
+    const status = String((job as { status?: unknown } | null)?.status ?? '');
+    if (status === 'failed') return null;
+    if (status !== 'done') continue;
+    const file = await api.get<unknown>(`/export-jobs/${encodeURIComponent(id)}/file`, {
+      headers: { Accept: 'text/csv' },
+    });
+    return typeof file === 'string' ? file : null;
+  }
+  return null;
 }
 
 function readCustomerSummary(payload: unknown): CustomerPage['summary'] {

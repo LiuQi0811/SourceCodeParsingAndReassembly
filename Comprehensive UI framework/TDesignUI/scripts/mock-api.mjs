@@ -247,6 +247,8 @@ const collections = {
     },
     // 名称唯一由服务端兜底：前端那份名单可能是旧的，两边同时提交时要能给出字段级 422
     uniqueFields: ['title'],
+    // 同步出口超过这么多行就回 413、改走后台任务：演示里 10 条就能看见两条分支
+    asyncExportAbove: 10,
     seed: ticketSeed,
   },
   customers: {
@@ -295,6 +297,16 @@ const state = Object.fromEntries(
  * 重启即清空——演示环境不需要持久化，真后端换成一张 preferences 表即可。
  */
 const preferences = new Map();
+
+/**
+ * 后台导出任务：同步出口嫌大的活转成任务，前端轮询到 done 再来取文件。
+ * 表里只存算好的文本（真后端会落对象存储），重启即清空。
+ */
+const exportJobs = new Map();
+let exportJobSeq = 0;
+/** 任务多久就绪：假后端用一段固定延迟模拟「排队 + 生成」，够前端演示轮询 */
+const exportJobDelay = () => Number(process.env.MOCK_JOB_MS ?? 1500);
+const EXPORT_JOB_TTL = 10 * 60 * 1000;
 
 const json = (res, status, body) => {
   res.writeHead(status, {
@@ -517,7 +529,7 @@ const pick = (config, body, base = {}) => {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${port}`);
   const path = url.pathname.replace(/^\/api/, '');
-  const [, resource, id] = path.split('/');
+  const [, resource, id, action] = path.split('/');
 
   if (req.method === 'OPTIONS') return json(res, 204, undefined);
 
@@ -619,6 +631,24 @@ const server = createServer(async (req, res) => {
     return json(res, 404, { message: `没有这个接口：${path}` });
   }
 
+  // 后台导出任务不属于任何集合的 CRUD：状态与文件按任务 id 统一回，认登录也认人
+  if (resource === 'export-jobs') {
+    const user = currentUser(req);
+    if (!user) return json(res, 401, { message: '请先登录' });
+    const job = exportJobs.get(id);
+    if (!job || job.userId !== user.id) return json(res, 404, { message: '没有这个导出任务' });
+    const ready = Date.now() >= job.readyAt;
+    if (req.method === 'GET' && action === 'file') {
+      // 文件只在就绪后给：没生成完就取，拿到的是半份表
+      if (!ready) return json(res, 409, { message: '任务还没生成完' });
+      return sendCsv(res, job.text);
+    }
+    if (req.method === 'GET') {
+      return json(res, 200, { id: job.id, status: ready ? 'done' : 'pending', rows: job.rows });
+    }
+    return json(res, 404, { message: `没有这个接口：${path}` });
+  }
+
   const config = collections[resource];
   if (!config) return json(res, 404, { message: `没有这个接口：${path}` });
   const store = state[resource];
@@ -628,7 +658,8 @@ const server = createServer(async (req, res) => {
   if (!user) return json(res, 401, { message: '请先登录' });
 
   // 写操作看权限：viewer 只能读，按钮在前端已经藏了，这里再兜一层
-  const needWrite = req.method !== 'GET';
+  // 建导出任务本质是读（有读权限就能导），不该被写权限挡住
+  const needWrite = req.method !== 'GET' && !(req.method === 'POST' && id === 'export-jobs');
   if (needWrite && !user.permissions.includes(`${resource}:write`)) {
     return json(res, 403, { message: `没有 ${resource}:write 权限` });
   }
@@ -680,22 +711,18 @@ const server = createServer(async (req, res) => {
     return copy;
   };
 
-  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
-  // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
-  if (req.method === 'GET' && id === 'export') {
+  // CSV 正文的拼法只有一份：同步出口与后台任务都走它，两份文件逐格一致
+  const buildExportCsv = (searchParams) => {
+    const columns = parseCsvColumns(searchParams.get('columns'));
     const filtered = filterByRanges(
       config,
-      filterRows(config, store.rows, url.searchParams),
-      url.searchParams,
+      filterRows(config, store.rows, searchParams),
+      searchParams,
       hiddenReadFields,
     );
     const sorted = sortRows(filtered, sortableParams());
-    const columns = parseCsvColumns(url.searchParams.get('columns'));
-    if (columns.length === 0) {
-      return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
-    }
     // 只导勾选的那几条：id 也由服务端筛，页面不用先把全量拉下来
-    const ids = (url.searchParams.get('ids') ?? '')
+    const ids = (searchParams.get('ids') ?? '')
       .split(',')
       .map((item) => item.trim())
       .filter((item) => item !== '');
@@ -710,12 +737,12 @@ const server = createServer(async (req, res) => {
     // 关联列按对方记录的名字出（和界面上的列一致），多选用「、」连起来
     const relationCell = (column, row) => {
       const relation = config.relations[column.key];
-      const ids = String(row[column.key] ?? '')
+      const targetIds = String(row[column.key] ?? '')
         .split(',')
         .map((item) => item.trim())
         .filter((item) => item !== '');
-      if (ids.length === 0) return '—';
-      return ids
+      if (targetIds.length === 0) return '—';
+      return targetIds
         .map((targetId) => {
           const hit = state[relation.collection].rows.find((item) => String(item.id) === targetId);
           return hit ? String(hit[relation.labelField] ?? targetId) : targetId;
@@ -731,7 +758,53 @@ const server = createServer(async (req, res) => {
         return labels && labels[String(raw)] !== undefined ? labels[String(raw)] : raw;
       }),
     );
-    return sendCsv(res, toCsvText([header, ...body]));
+    return { text: toCsvText([header, ...body]), rows: sorted.length, columns };
+  };
+
+  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
+  // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
+  if (req.method === 'GET' && id === 'export') {
+    const built = buildExportCsv(url.searchParams);
+    if (built.columns.length === 0) {
+      const filtered = filterByRanges(
+        config,
+        filterRows(config, store.rows, url.searchParams),
+        url.searchParams,
+        hiddenReadFields,
+      );
+      const sorted = sortRows(filtered, sortableParams());
+      return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
+    }
+    // 数据量过了这道线就不再同步出文件：网关会超时，改走后台任务（413 + code 让前端认得出）
+    const asyncAbove = config.asyncExportAbove ?? Number.POSITIVE_INFINITY;
+    if (built.rows > asyncAbove) {
+      return json(res, 413, {
+        code: 'export_too_large',
+        message: `${built.rows} 条超出同步导出的上限（${asyncAbove} 条），请改用后台导出`,
+      });
+    }
+    return sendCsv(res, built.text);
+  }
+
+  // 建后台任务：查询串与同步出口同一套，任务里存的是算好的文本
+  if (req.method === 'POST' && id === 'export-jobs') {
+    const built = buildExportCsv(url.searchParams);
+    const jobId = `job-${++exportJobSeq}`;
+    const now = Date.now();
+    exportJobs.set(jobId, {
+      id: jobId,
+      userId: user.id,
+      resource,
+      text: built.text,
+      rows: built.rows,
+      createdAt: now,
+      readyAt: now + exportJobDelay(),
+    });
+    // 顺手清掉过期任务：演示环境没人做清理线程
+    for (const [key, job] of exportJobs) {
+      if (now - job.createdAt > EXPORT_JOB_TTL) exportJobs.delete(key);
+    }
+    return json(res, 202, { id: jobId, status: 'pending' });
   }
 
   if (req.method === 'GET' && !id) {
