@@ -1685,6 +1685,16 @@ export function shareGroupCheckin(convId: string) {
 	return true
 }
 
+/** 今天还没签到、又不在 10 分钟冷却里的成员数：决定「催一下」还点不点得动 */
+export function remindCheckinPendingCount(convId: string) {
+	const state = groupCheckinOf(convId)
+	const checked = new Set(state.board.map((entry) => entry.userId))
+	const topic = 'checkin:' + new Date().toDateString()
+	return groupRosterOf(convId).filter(
+		(user) => user.id !== 'me' && !checked.has(user.id) && !isRemindCooling(convId, user.id, topic)
+	).length
+}
+
 /** 在群里 @ 今天还没签到的成员（一次最多 5 人） */
 export function remindCheckinMembers(convId: string) {
 	const state = groupCheckinOf(convId)

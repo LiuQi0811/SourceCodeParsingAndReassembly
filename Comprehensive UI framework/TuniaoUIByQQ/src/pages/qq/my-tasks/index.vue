@@ -22,6 +22,8 @@
 		voteWaitsOnlyMe,
 		remindAlbumUploaders,
 		remindTodoMembers,
+		remindCheckinMembers,
+		remindCheckinPendingCount,
 		remindTodoPendingCount,
 	} from '@/qq/store'
 	import { useGroupPageGuard } from '@/qq/group-page-guard'
@@ -295,8 +297,9 @@
 						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap, 'checkin', undefined, groupCheckinOf(convId.value).remindTimes),
 						cool: { convId: convId.value, kind: 'checkin' },
 						left: '',
-						canNudge: false,
-						pending: 0,
+						// 签到不看指派之后的冷却：只要还有没签、又没被催过的人，这一行就能催
+						canNudge: remindCheckinPendingCount(convId.value) > 0,
+						pending: remindCheckinPendingCount(convId.value),
 						// 只差我时缺口就是 1 个人，别用可能被模拟计数带偏的人数相减
 						rest: checkinOnlyMe ? 1 : restOf(baseOfConv.value, groupCheckinTodayCount(convId.value)),
 						go: () => openPage('group-checkin', '&open=pending'),
@@ -323,6 +326,14 @@
 			const count = remindAlbumUploaders(convId.value, row.key)
 			uni.showToast({
 				title: count ? `已在群里 @${count} 位还没交图的成员` : '这些成员 10 分钟内都催过了',
+				icon: 'none',
+			})
+			return
+		}
+		if (row.tag === '签到') {
+			const count = remindCheckinMembers(convId.value)
+			uni.showToast({
+				title: count ? `已在群里 @${count} 位未签到成员` : '这些成员 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -359,6 +370,14 @@
 			const count = remindAlbumUploaders(convId.value, row.key)
 			uni.showToast({
 				title: count ? `又催了 ${count} 位还没交图的成员` : '这些成员 10 分钟内都催过了',
+				icon: 'none',
+			})
+			return
+		}
+		if (row.tag === '签到') {
+			const count = remindCheckinMembers(convId.value)
+			uni.showToast({
+				title: count ? `又催了 ${count} 位没签到的成员` : '这些成员 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return

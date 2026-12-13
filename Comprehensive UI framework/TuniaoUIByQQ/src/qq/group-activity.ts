@@ -343,6 +343,8 @@ export function initialCheckin(convId: string): QQGroupCheckin {
 		checked: false,
 		streak: 6,
 		total: 23,
+		// c3 今天由我来盯签到：我的任务里才有「今日签到」这一行，能直接催没签的人
+		assigneeId: convId === 'c3' ? 'me' : undefined,
 		todayCount: 37,
 		week: thisWeekChecked(6),
 		board: [
