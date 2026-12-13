@@ -45,6 +45,14 @@
 	/** 名单里最多被催过几轮：标题和行尾胶囊说同一个数 */
 	const maxTimes = computed(() => rows.value.reduce((n, entry) => Math.max(n, entry.times || 1), 1))
 
+	/** 标题跟行尾同一套说法：只有一个人时不写「1 人」，催过两轮以上就说「已催 2 次」 */
+	const headTitle = computed(() => {
+		if (rows.value.length === 1) {
+			return maxTimes.value > 1 ? `已催 ${maxTimes.value} 次` : '已提醒 1 人'
+		}
+		return `已催 ${rows.value.length} 人${maxTimes.value > 1 ? ` · ${maxTimes.value} 轮` : ''}`
+	})
+
 	const emit = defineEmits<{
 		(e: 'close'): void
 		(e: 'act'): void
@@ -55,9 +63,7 @@
 	<view class="nudge-mask" @tap="emit('close')">
 		<view class="nudge-sheet" @tap.stop>
 			<view class="nudge-sheet__head">
-				<text class="nudge-sheet__title"
-					>已催 {{ rows.length }} 人{{ maxTimes > 1 ? ` · ${maxTimes} 轮` : '' }}</text
-				>
+				<text class="nudge-sheet__title">{{ headTitle }}</text>
 				<text class="nudge-sheet__sub">{{ props.sub }}</text>
 			</view>
 			<scroll-view scroll-y class="nudge-sheet__body">

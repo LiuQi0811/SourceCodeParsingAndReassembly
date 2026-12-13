@@ -331,9 +331,11 @@ export function initialCheckin(convId: string): QQGroupCheckin {
 				// 统计卡写「今日已签 4」，榜单就得真站四个人，不然下面只列得下三个名字
 				{ userId: 'u_gunanzhou', time: '09:48', streak: 2 },
 			],
-			// 上午催过两个还没签的人：卡片一打开就有「已催 2 人」可点，不用先手动催一次才看得见台账
-			remindMap: { u_linjiahe: '今天 08:56', u_lizhixia: '今天 08:58' },
-			remindTimes: { u_linjiahe: 1, u_lizhixia: 1 },
+			// 今日签到交给严思远盯；上午把他本人催了两轮（08:40 一次、08:52 一次，正好隔过一次冷却），
+			// 群信息行尾走「只有一个人」的口径，报「已催 2 次」而不是「已催 1 人」
+			assigneeId: 'u_yansiyuan',
+			remindMap: { u_yansiyuan: '今天 08:52' },
+			remindTimes: { u_yansiyuan: 2 },
 		}
 	}
 	return {

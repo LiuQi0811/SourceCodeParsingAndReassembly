@@ -601,6 +601,8 @@
 					? {
 							map: groupCheckinOf(convId.value).remindMap,
 							title: '今日签到',
+							// 签到是「一个人可以被催好几轮」的典型：轮次不传，台账就说不出「第 2 轮」
+							times: groupCheckinOf(convId.value).remindTimes,
 							cool: { kind: 'checkin' },
 						}
 					: undefined,
@@ -1725,7 +1727,8 @@
 	.group-cell {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		/* 7px 而不是 8px：375 上「郑一诺、严思远 负责」+「已催 2 人 · 2 轮」只差 1px 放不下 */
+		gap: 7px;
 		min-height: 46px;
 		border-bottom: 1px solid var(--qq-line);
 	}
@@ -1734,14 +1737,22 @@
 		border-bottom: none;
 	}
 
+	/* 行名不许被挤断：「群待办」在 375 上曾被挤成两行，是名字让位而不是标题让位 */
 	.group-cell__label {
-		flex: 1;
-		min-width: 0;
+		flex: 0 0 auto;
+		white-space: nowrap;
 		font-size: 13px;
 		color: var(--qq-text);
 	}
 
+	/* 负责人姓名是这行里最长的变量，空间不够时由它出省略号 */
 	.group-cell__value {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		text-align: right;
 		font-size: 12px;
 		color: var(--qq-text-3);
 	}
@@ -1779,6 +1790,7 @@
 
 	.group-cell__nudged {
 		flex-shrink: 0;
+		white-space: nowrap;
 		font-size: 10px;
 		color: var(--qq-text-3);
 	}
