@@ -23,6 +23,8 @@
 		remindAlbumUploaders,
 		remindTodoMembers,
 		remindCheckinMembers,
+		noticeUnreadMemberIds,
+		remindNoticeMembers,
 		remindCheckinPendingCount,
 		remindTodoPendingCount,
 	} from '@/qq/store'
@@ -74,6 +76,8 @@
 		remindMap?: Record<string, string>
 		/** 同一批人最多被催过几轮：行尾「已催 5 人 · 2 轮」用它，跟台账里每人「已催 N 次」对齐 */
 		rounds?: number
+		/** 台账副标题：默认「标签 · 标题」，公告这种标题本身很长的改成只写「群公告」 */
+		sheetSub?: string
 		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
 		left: string
 		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
@@ -104,7 +108,7 @@
 	/** remindMap（id → 催的时间）翻成台账行：最近催的排前面，还在 10 分钟冷却里的带上剩余分钟 */
 	function nudgesOf(
 		map: Record<string, string> | undefined,
-		kind: 'todo' | 'vote' | 'album' | 'checkin',
+		kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice',
 		itemId?: string,
 		times?: Record<string, number>
 	) {
@@ -271,6 +275,46 @@
 			})
 		}
 
+		// 我发的公告：还有没确认已读的人，就得我盯着催
+		const noticeText = conv.value?.notice || ''
+		if (noticeText && conv.value?.noticeOwner === 'me') {
+			const noticeTotal = conv.value?.members || baseOfConv.value
+			const noticeRead = (conv.value?.noticeReadIds || []).length
+			const noticeUnread = Math.max(0, noticeTotal - noticeRead)
+			// 我不在已读里时，「还差的人」里有一个是我自己，催不动也不该催
+			const noticeOthers = Math.max(0, noticeUnread - ((conv.value?.noticeReadIds || []).includes('me') ? 0 : 1))
+			const noticeMap = conv.value?.noticeRemindMap
+			sections.push({
+				key: 'notice',
+				label: '群公告',
+				tone: 'blue',
+				rows: [
+					{
+						key: 'notice',
+						title: noticeText,
+						// 副标题要跟「今天 09:30」挤在同一行：375 上「还有 31 人没确认」会被省略号砍掉一半
+						sub: `已读 ${noticeRead}/${noticeTotal} · ${noticeOthers ? `${noticeOthers} 人未确认` : '其他人都确认了'}`,
+						tag: '公告',
+						tone: 'blue' as const,
+						overdue: false,
+						soon: null,
+						nudged: Object.keys(noticeMap || {}).length,
+						nudges: nudgesOf(noticeMap, 'notice', undefined, conv.value?.noticeRemindTimes),
+						// 面板副标题只说「群公告」：正文太长，塞进去只会被省略号吃掉
+						sheetSub: '群公告',
+						cool: { convId: convId.value, kind: 'notice' },
+						remindMap: noticeMap,
+						rounds: maxRounds(conv.value?.noticeRemindTimes),
+						left: conv.value?.noticeUpdatedAt || '',
+						canNudge: noticeUnreadMemberIds(convId.value).length > 0,
+						pending: noticeUnreadMemberIds(convId.value).length,
+						rest: noticeOthers,
+						go: () => openPage('notice'),
+					},
+				],
+			})
+		}
+
 		if (groupCheckinOf(convId.value).assigneeId === 'me') {
 			const checkinOnlyMe = checkinWaitsOnlyMe(convId.value)
 			sections.push({
@@ -338,6 +382,14 @@
 			})
 			return
 		}
+		if (row.tag === '公告') {
+			const count = remindNoticeMembers(convId.value, noticeUnreadMemberIds(convId.value))
+			uni.showToast({
+				title: count ? `已在群里 @${count} 位还没确认公告的人` : '这些人 10 分钟内都催过了',
+				icon: 'none',
+			})
+			return
+		}
 		if (row.tag !== '待办') return
 		const count = remindTodoMembers(convId.value, row.key)
 		uni.showToast({
@@ -378,6 +430,14 @@
 			const count = remindCheckinMembers(convId.value)
 			uni.showToast({
 				title: count ? `又催了 ${count} 位没签到的成员` : '这些成员 10 分钟内都催过了',
+				icon: 'none',
+			})
+			return
+		}
+		if (row.tag === '公告') {
+			const count = remindNoticeMembers(convId.value, noticeUnreadMemberIds(convId.value))
+			uni.showToast({
+				title: count ? `又催了 ${count} 位没确认公告的人` : '这些人 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -704,7 +764,7 @@
 
 		<qq-nudge-sheet
 			v-if="panelRow"
-			:sub="`${panelRow.tag} · ${panelRow.title}`"
+			:sub="panelRow.sheetSub || `${panelRow.tag} · ${panelRow.title}`"
 			:entries="panelRow.nudges"
 			:cool="panelRow.cool"
 			:act-text="

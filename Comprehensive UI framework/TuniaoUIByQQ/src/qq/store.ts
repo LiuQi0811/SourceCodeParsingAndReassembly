@@ -718,6 +718,17 @@ export function markNoticeReminded(convId: string, userId: string) {
 	return true
 }
 
+/** 公告里还没确认已读、又不在 10 分钟冷却里的成员：「我发的公告」那一行靠它决定催谁 */
+export function noticeUnreadMemberIds(convId: string) {
+	const conv = findConversation(convId)
+	if (!conv || conv.type !== 'group') return []
+	const read = new Set(conv.noticeReadIds || [])
+	return groupRosterOf(convId)
+		.filter((user) => user.id !== 'me' && !read.has(user.id))
+		.filter((user) => !isRemindCooling(convId, user.id, 'notice'))
+		.map((user) => user.id)
+}
+
 /** 在群里 @ 指定成员，催他们看群公告 */
 export function remindNoticeMembers(convId: string, userIds: string[]) {
 	const conv = findConversation(convId)

@@ -304,6 +304,10 @@ export const conversations: QQConversation[] = [
 		noticeRemindTimes: {
 			[virtualIds('c3', 128)[89]]: 2,
 		},
+		// 这版公告是我发的：128 人里还有 40 人没确认，「我负责的事」里就该有这一行
+		noticeOwner: 'me',
+		noticeUpdatedAt: '今天 09:30',
+		noticeVersion: 1,
 		notice: '本周需求评审改到周五下午三点，地点 3F 会议室；请各组提前把原型和接口文档发到群文件。',
 	},
 	{
