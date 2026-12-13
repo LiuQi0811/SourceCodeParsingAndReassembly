@@ -123,6 +123,16 @@
 	const noticeReminded = computed(
 		() => conv.value?.noticeRemindVersion === noticeVersion.value && !!conv.value?.noticeRemindAt
 	)
+	/** 只催过一部分人（在公告行或「我负责的事」里一次 @ 几个）：卡片不能一直说「尚未提醒全体」 */
+	const noticePartReminded = computed(() => Object.keys(conv.value?.noticeRemindMap || {}).length)
+	/** 催过的人里最近那次时刻，卡片直接报「最近 HH:mm」：比的是真实时刻，不是字符串 */
+	const noticePartAt = computed(() => {
+		const map = conv.value?.noticeRemindMap || {}
+		const latest = Object.entries(map)
+			.map(([id, at]) => ({ id, at }))
+			.sort(byTrailTime)[0]
+		return latest?.at || ''
+	})
 
 	const files = computed(() => groupFilesOf(convId.value).slice(0, 3))
 
@@ -983,6 +993,9 @@
 						<tn-icon v-if="noticeUnreadCount" name="right" size="9px" color="#FF9F1C" />
 					</view>
 					<text v-if="noticeReminded" class="group-notice__remind">已于 {{ conv?.noticeRemindAt }} 提醒全体</text>
+					<text v-else-if="noticePartReminded" class="group-notice__hint"
+						>已提醒 {{ noticePartReminded }} 人{{ noticePartAt ? ` · 最近 ${noticePartAt}` : '' }}</text
+					>
 					<text v-else class="group-notice__hint">尚未提醒全体</text>
 				</view>
 			</view>
