@@ -123,7 +123,7 @@
 		uni.navigateTo({ url: `/pages/qq/${path}/index?id=${convId.value}${extra}` })
 	}
 
-	/** 四条线里自己负责的项，按待办 → 投票 → 相册 → 签到排 */
+	/** 五类里自己负责的项，按待办 → 投票 → 相册 → 公告 → 签到排 */
 	const groups = computed(() => {
 		// 同一滴 tick：冷却一过期，「再催一轮 · 还有 N 人」要自己冒出来
 		void remindTick.value
@@ -759,7 +759,7 @@
 			v-if="!total"
 			icon="check"
 			title="暂时没有你负责的事"
-			sub="在待办、投票、相册、签到里指派给自己，就会出现在这里"
+			sub="待办、投票、相册、公告、签到，指派给自己就会出现"
 		/>
 
 		<qq-nudge-sheet

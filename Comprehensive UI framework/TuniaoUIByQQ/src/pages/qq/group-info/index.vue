@@ -743,14 +743,16 @@
 		return todos + albums
 	})
 
-	/** 四条线里自己负责了几项，卡片右上角直接报数 */
+	/** 五类里自己负责了几项，卡片右上角直接报数：报的数要和「我负责的事」里的事数对得上 */
 	const myOwnerCount = computed(() => {
 		const count = (list: { assigneeId?: string }[]) => list.filter((item) => item.assigneeId === 'me').length
 		return (
 			count(groupTodosOf(convId.value).filter((t) => !t.joined)) +
 			count(groupVotesOf(convId.value).filter((v) => !v.closed)) +
 			count(groupAlbumsOf(convId.value)) +
-			(groupCheckinOf(convId.value).assigneeId === 'me' ? 1 : 0)
+			(groupCheckinOf(convId.value).assigneeId === 'me' ? 1 : 0) +
+			// 自己发的公告还有别人没确认，才算我手上的一件事
+			(conv.value?.notice && conv.value?.noticeOwner === 'me' && noticeUnreadOthers.value > 0 ? 1 : 0)
 		)
 	})
 

@@ -397,7 +397,7 @@
 
 	const remindMeta = computed(() => remindSummary(state.value.remindMap, state.value.remindTimes))
 
-	/** 「已催 N 人」点开的台账：与待办、投票、相册共用 qq-nudge-sheet */
+	/** 「已催 N 人」点开的台账：与待办、投票、相册、公告共用 qq-nudge-sheet */
 	const nudgeSheet = ref<{
 		sub: string
 		entries: { id: string; name: string; at: string; cooling?: number }[]
