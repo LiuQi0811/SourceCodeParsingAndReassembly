@@ -18,6 +18,8 @@
 		groupVotesOf,
 		leaveGroup,
 		markReminded,
+		noticeUnreadMemberIds,
+		remindNoticeMembers,
 		nudgeTrailEntries,
 		nudgeCooldownLeft,
 		byTrailTime,
@@ -341,10 +343,14 @@
 			map?: Record<string, string>
 			title: string
 			/** 这件事的活动类型与 id：台账行内据此查 10 分钟冷却 */
-			cool?: { kind: 'todo' | 'vote' | 'album' | 'checkin'; itemId?: string }
+			cool?: { kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
 			/** 每人被催过几次：台账行内点「第 N 轮」，和「我负责的事」行尾「· N 轮」对齐 */
 			times?: Record<string, number>
 		}
+		/** 这行不是「催某个人」而是「催所有还没确认的人」：公告走这条 */
+		noticeNudge?: boolean
+		/** 行尾按钮的文案：没有单一负责人时也得说清点下去会发生什么 */
+		nudgeText?: string
 		/** 只有一件事、已过截止、又还没催过：行首点个红点并置顶 */
 		urgent?: boolean
 		/** 没人逾期，但有今天到点的事：橙点，比红点轻一档 */
@@ -568,6 +574,33 @@
 				trail: albumTrail,
 			})
 		}
+		// 我发的公告也算一条线：卡头「你负责 N 项」已经把它数进去，列表里不能少这一行
+		const noticeMap = conv.value?.noticeRemindMap
+		const noticeTimes = conv.value?.noticeRemindTimes
+		const noticeMine = !!conv.value?.notice && conv.value?.noticeOwner === 'me'
+		const noticePending = noticeMine ? noticeUnreadMemberIds(convId.value).length : 0
+		const noticeNudgedCount = noticeMap ? Object.keys(noticeMap).length : 0
+		if (noticeMine && (noticePending > 0 || noticeNudgedCount > 0)) {
+			rows.push({
+				key: 'notice',
+				label: '群公告',
+				names: '我 负责',
+				mine: true,
+				go: () => goNotice(convId.value),
+				noticeNudge: noticePending > 0,
+				nudgeText: '催一下',
+				nudgedCount: noticeNudgedCount || undefined,
+				trail:
+					noticeNudgedCount > 0
+						? {
+								map: noticeMap,
+								title: '群公告',
+								times: noticeTimes,
+								cool: { kind: 'notice' },
+							}
+						: undefined,
+			})
+		}
 		const checkinOwner = groupCheckinOf(convId.value).assigneeId
 		if (checkinOwner) {
 			// 签到按自然日换 topic，今天催过的人明天自然又能催
@@ -672,6 +705,21 @@
 		}
 		markReminded(n.remind.kind, n.markId, n.userId)
 		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
+	}
+
+	/** 公告行尾的「催一下」：一次 @ 最多 5 个还没确认、又不在 10 分钟冷却里的人 */
+	function nudgeNoticeOnce() {
+		const ids = noticeUnreadMemberIds(convId.value)
+		if (!ids.length) {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		const n = remindNoticeMembers(convId.value, ids)
+		if (!n) {
+			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `已在群里 @${n} 人看公告`, icon: 'none' })
 	}
 
 	/** 指派了别人、这一轮还没催过的线，卡头顺手报个数 */
@@ -1116,8 +1164,12 @@
 				<text v-if="row.nudgedAt || (row.nudgedCount || 0) > 1" class="group-cell__nudged" @tap.stop="openTrail(row)"
 					>{{ nudgedLabel(row) }}</text
 				>
-				<view v-if="row.nudge" class="group-cell__nudge" @tap.stop="nudgeOwner(row)">
-					<text class="group-cell__nudge-text">{{ row.nudge.short || '催他' }}</text>
+				<view
+					v-if="row.nudge || row.noticeNudge"
+					class="group-cell__nudge"
+					@tap.stop="row.noticeNudge ? nudgeNoticeOnce() : nudgeOwner(row)"
+				>
+					<text class="group-cell__nudge-text">{{ row.nudge?.short || row.nudgeText || '催他' }}</text>
 				</view>
 				<tn-icon name="right" size="13px" color="#C9CDD4" />
 			</view>
