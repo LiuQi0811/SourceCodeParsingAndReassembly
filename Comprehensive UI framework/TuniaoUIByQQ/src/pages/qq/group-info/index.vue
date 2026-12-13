@@ -445,7 +445,7 @@
 			const todoSoon = !todoUrgent && todos.some((t) => !isOverdue(t.due) && dueToday(t.due))
 			// 多件待办也把台账合成一条，行尾只报人数；只有一件时照旧带 cooldown 那块
 			const todoTrail = mergeTrailOf(
-				todos.map((t) => ({ id: t.id, title: t.title, remindMap: t.remindMap })),
+				todos.map((t) => ({ id: t.id, title: t.title, remindMap: t.remindMap, remindTimes: t.remindTimes })),
 				'todo'
 			)
 			// 刚催完急件后按钮会消失，但行尾的「已催 HH:MM」要留着，否则催没催过就看不出来了
@@ -528,7 +528,12 @@
 			const names = [...new Set(albums.map((a) => nameOf(a.assigneeId!)))]
 			const single = albums.length === 1 ? albums[0] : null
 			const albumTrail = mergeTrailOf(
-				albums.map((a) => ({ id: a.id, title: a.name, remindMap: a.remindMap })),
+				albums.map((a) => ({
+					id: a.id,
+					title: a.name,
+					remindMap: a.remindMap,
+					remindTimes: a.remindTimes,
+				})),
 				'album'
 			)
 			// 多本相册也按「截止最近的先催」轮着来，一本都没得催才整段换成冷却提示
@@ -630,13 +635,22 @@
 		}
 	}
 
-	/** 行尾回显：催过两次以上报次数，只催过一次报时刻——与五处名单行内同一套口径 */
+	/**
+	 * 行尾回显，和「我负责的事」同一套说法：催过几个人 + 最多催了几轮。
+	 * 只有一个人时别写「1 人」——那是负责人自己，说「已催 2 次」更像人话；只催过一次就只报时刻。
+	 */
 	function nudgedLabel(row: OwnerRow) {
-		const times = row.nudgedTimes || 1
-		const count = row.nudgedCount || 0
-		// 催的人不止一个、且负责人自己只被催过一次：报人数，别把「整条线催过谁」藏起来
-		if (count > 1 && count > times) return `已催 ${count} 人`
-		return times > 1 ? `已催 ${times} 次` : `已提醒 ${row.nudgedAt}`
+		const people = row.nudgedCount || 0
+		let rounds = row.nudgedTimes || 1
+		const times = row.trail?.times
+		if (times) {
+			Object.keys(times).forEach((id) => {
+				if (times[id] > rounds) rounds = times[id]
+			})
+		}
+		if (!people) return `已提醒 ${row.nudgedAt}`
+		if (people === 1) return rounds > 1 ? `已催 ${rounds} 次` : `已提醒 ${row.nudgedAt}`
+		return rounds > 1 ? `已催 ${people} 人 · ${rounds} 轮` : `已催 ${people} 人`
 	}
 
 	/** 卡片行尾的「催他」：只催这一行的负责人，冷却与各详情页共用同一套 topic */
