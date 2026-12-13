@@ -27,6 +27,8 @@
 		remindOneMember,
 		remindTodoPendingCount,
 		remindAlbumPendingCount,
+		remindCheckinPendingCount,
+		remindCheckinMembers,
 		albumAllUploaded,
 		albumWaitsOnlyMe,
 		todoWaitsOnlyMe,
@@ -349,6 +351,10 @@
 		}
 		/** 这行不是「催某个人」而是「催所有还没确认的人」：公告走这条 */
 		noticeNudge?: boolean
+		/** 同理，签到这行催的是「今天还没打卡的那批人」 */
+		checkinNudge?: boolean
+		/** 行尾一句灰字：签到这种没有单一负责人的线，报「还差 N 人」比报名字有用 */
+		extra?: string
 		/** 行尾按钮的文案：没有单一负责人时也得说清点下去会发生什么 */
 		nudgeText?: string
 		/** 只有一件事、已过截止、又还没催过：行首点个红点并置顶 */
@@ -606,6 +612,8 @@
 			// 签到按自然日换 topic，今天催过的人明天自然又能催
 			const checkinReady =
 				checkinOwner !== 'me' && nudgeCooldownLeft(convId.value, 'checkin', undefined, checkinOwner) === 0
+			// 我盯签到的时候没有「某个负责人」可催，催的是今天还没打卡的那批人
+			const checkinPending = checkinOwner === 'me' ? remindCheckinPendingCount(convId.value) : 0
 			rows.push({
 				key: 'checkin',
 				label: '今日签到',
@@ -625,6 +633,9 @@
 							}
 						: undefined,
 				ownerId: checkinOwner,
+				checkinNudge: checkinPending > 0,
+				nudgeText: checkinOwner === 'me' ? '催一下' : undefined,
+				extra: checkinOwner === 'me' ? (checkinPending > 0 ? `还差 ${checkinPending} 人` : '今天全员签到了') : '',
 				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
 				nudgedTimes: (groupCheckinOf(convId.value).remindTimes || {})[checkinOwner],
 				nudgedCount: groupCheckinOf(convId.value).remindMap
@@ -720,6 +731,16 @@
 			return
 		}
 		uni.showToast({ title: `已在群里 @${n} 人看公告`, icon: 'none' })
+	}
+
+	/** 签到行尾的「催一下」：我自己盯签到的时候，催的是今天还没打卡的那批人 */
+	function nudgeCheckinOnce() {
+		const n = remindCheckinMembers(convId.value)
+		if (!n) {
+			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+			return
+		}
+		uni.showToast({ title: `已在群里 @${n} 人打卡`, icon: 'none' })
 	}
 
 	/** 指派了别人、这一轮还没催过的线，卡头顺手报个数 */
@@ -1161,13 +1182,14 @@
 				>
 					{{ row.names }}
 				</text>
+				<text v-if="row.extra" class="group-cell__extra">{{ row.extra }}</text>
 				<text v-if="row.nudgedAt || (row.nudgedCount || 0) > 1" class="group-cell__nudged" @tap.stop="openTrail(row)"
 					>{{ nudgedLabel(row) }}</text
 				>
 				<view
-					v-if="row.nudge || row.noticeNudge"
+					v-if="row.nudge || row.noticeNudge || row.checkinNudge"
 					class="group-cell__nudge"
-					@tap.stop="row.noticeNudge ? nudgeNoticeOnce() : nudgeOwner(row)"
+					@tap.stop="row.noticeNudge ? nudgeNoticeOnce() : row.checkinNudge ? nudgeCheckinOnce() : nudgeOwner(row)"
 				>
 					<text class="group-cell__nudge-text">{{ row.nudge?.short || row.nudgeText || '催他' }}</text>
 				</view>
@@ -1840,6 +1862,13 @@
 		padding: 0 7px;
 		border-radius: 8px;
 		background-color: rgba(18, 183, 245, 0.12);
+	}
+
+	.group-cell__extra {
+		flex-shrink: 0;
+		white-space: nowrap;
+		font-size: 12px;
+		color: var(--qq-text-3);
 	}
 
 	.group-cell__nudged {
