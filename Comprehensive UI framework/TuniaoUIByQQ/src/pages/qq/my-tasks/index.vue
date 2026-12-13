@@ -70,6 +70,8 @@
 		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
 		/** 这件的催办记录（id → 催的时间），说明条算「还要等几分钟」时要用 */
 		remindMap?: Record<string, string>
+		/** 同一批人最多被催过几轮：行尾「已催 5 人 · 2 轮」用它，跟台账里每人「已催 N 次」对齐 */
+		rounds?: number
 		/** 到点倒计时（「还剩 3 小时 28 分」/「已超时」），算不出来就是空串 */
 		left: string
 		/** 超时 / 今天到期的待办，行尾给一枚「催一下」，一键 @ 还没完成的成员 */
@@ -87,14 +89,25 @@
 		go: () => void
 	}
 
+	/** 一件事被催过几轮：取被催过的成员里最多的次数 */
+	function maxRounds(times?: Record<string, number>) {
+		let n = 0
+		Object.keys(times || {}).forEach((id) => {
+			const v = times?.[id] || 0
+			if (v > n) n = v
+		})
+		return n
+	}
+
 	/** remindMap（id → 催的时间）翻成台账行：最近催的排前面，还在 10 分钟冷却里的带上剩余分钟 */
 	function nudgesOf(
 		map: Record<string, string> | undefined,
 		kind: 'todo' | 'vote' | 'album' | 'checkin',
-		itemId?: string
+		itemId?: string,
+		times?: Record<string, number>
 	) {
 		void remindTick.value
-		return nudgeTrailEntries(map, groupRosterOf(convId.value)).map((entry) => ({
+		return nudgeTrailEntries(map, groupRosterOf(convId.value), times).map((entry) => ({
 			...entry,
 			cooling: nudgeCooldownLeft(convId.value, kind, itemId, entry.id),
 		}))
@@ -146,9 +159,10 @@
 						// 只差我时缺口就是 1 个人，别用可能超填的 doneCount 相减
 						rest: todoWaitsOnlyMe(t) ? 1 : restOf(t.memberBase || conv.value?.members || 0, t.doneCount),
 						nudged: Object.keys(t.remindMap || {}).length,
-						nudges: nudgesOf(t.remindMap, 'todo', t.id),
+						nudges: nudgesOf(t.remindMap, 'todo', t.id, t.remindTimes),
 						cool: { convId: convId.value, kind: 'todo', itemId: t.id },
 						remindMap: t.remindMap,
+						rounds: maxRounds(t.remindTimes),
 						left: todoAllDone(t) ? '' : remainingText(t.due),
 						// 和相册同一个口径：还有没做完的人就能催，不再等「过点或今天到点」
 						// 全员做完 / 都在 10 分钟冷却里时依旧是 0，按钮点了只会回一句没人可催
@@ -192,9 +206,10 @@
 											? 'tomorrow'
 											: null,
 							nudged: Object.keys(v.remindMap || {}).length,
-							nudges: nudgesOf(v.remindMap, 'vote', v.id),
+							nudges: nudgesOf(v.remindMap, 'vote', v.id, v.remindTimes),
 							cool: { convId: convId.value, kind: 'vote', itemId: v.id },
 							remindMap: v.remindMap,
+							rounds: maxRounds(v.remindTimes),
 							// 全员投完了就没什么可倒计时的了，再挂「已超时」会和副标题打架
 							left: restOf(baseOfConv.value, total) === 0 ? '' : remainingText(v.deadline),
 							canNudge: false,
@@ -239,9 +254,10 @@
 										: null,
 							done: albumAllUploaded(a),
 							nudged: Object.keys(a.remindMap || {}).length,
-							nudges: nudgesOf(a.remindMap, 'album', a.id),
+							nudges: nudgesOf(a.remindMap, 'album', a.id, a.remindTimes),
 							cool: { convId: convId.value, kind: 'album', itemId: a.id },
 							remindMap: a.remindMap,
+							rounds: maxRounds(a.remindTimes),
 							left: albumAllUploaded(a) || !due ? '' : remainingText(due),
 							// 不再等「过点或今天到点」：只要这本相册还有没传的人，负责的人就能再催一轮
 							canNudge: remindAlbumPendingCount(convId.value, a.id) > 0,
@@ -276,7 +292,7 @@
 						onlyMe: checkinOnlyMe,
 						soon: null,
 						nudged: Object.keys(groupCheckinOf(convId.value).remindMap || {}).length,
-						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap, 'checkin'),
+						nudges: nudgesOf(groupCheckinOf(convId.value).remindMap, 'checkin', undefined, groupCheckinOf(convId.value).remindTimes),
 						cool: { convId: convId.value, kind: 'checkin' },
 						left: '',
 						canNudge: false,
@@ -626,7 +642,7 @@
 						<text v-if="row.done" class="tasks-row__soon tasks-row__soon--done">{{ row.doneText || '已收齐' }}</text>
 						<text v-else-if="row.overdue" class="tasks-row__overdue">{{ row.nudged ? '已超时' : '超时未催' }}</text>
 						<text v-if="row.nudged" class="tasks-row__nudged" @tap.stop="openNudges(row)"
-							>已催 {{ row.nudged }} 人</text
+							>已催 {{ row.nudged }} 人{{ row.rounds && row.rounds > 1 ? ` · ${row.rounds} 轮` : '' }}</text
 						>
 						<text v-if="row.soon" class="tasks-row__soon" :class="`tasks-row__soon--${row.soon}`">
 							{{ row.soon === 'today' ? '今天截止' : '明天截止' }}

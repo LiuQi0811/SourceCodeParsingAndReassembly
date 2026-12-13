@@ -9,6 +9,8 @@
 		at: string
 		/** 还在 10 分钟冷却里时剩几分钟；不传或 0 就不显示 */
 		cooling?: number
+		/** 这个人累计被催过几次：大于 1 才在名字后面点一下 */
+		times?: number
 	}
 
 	const props = defineProps<{
@@ -40,6 +42,9 @@
 		}))
 	})
 
+	/** 名单里最多被催过几轮：标题和行尾胶囊说同一个数 */
+	const maxTimes = computed(() => rows.value.reduce((n, entry) => Math.max(n, entry.times || 1), 1))
+
 	const emit = defineEmits<{
 		(e: 'close'): void
 		(e: 'act'): void
@@ -50,12 +55,15 @@
 	<view class="nudge-mask" @tap="emit('close')">
 		<view class="nudge-sheet" @tap.stop>
 			<view class="nudge-sheet__head">
-				<text class="nudge-sheet__title">已催 {{ rows.length }} 人</text>
+				<text class="nudge-sheet__title"
+					>已催 {{ rows.length }} 人{{ maxTimes > 1 ? ` · ${maxTimes} 轮` : '' }}</text
+				>
 				<text class="nudge-sheet__sub">{{ props.sub }}</text>
 			</view>
 			<scroll-view scroll-y class="nudge-sheet__body">
 				<view v-for="entry in rows" :key="entry.id" class="nudge-sheet__row">
 					<text class="nudge-sheet__name">{{ entry.name }}</text>
+					<text v-if="entry.times && entry.times > 1" class="nudge-sheet__times">第 {{ entry.times }} 轮</text>
 					<text v-if="entry.cooling" class="nudge-sheet__cool">· {{ entry.cooling }} 分钟后可再催</text>
 					<text class="nudge-sheet__at">{{ entry.at }}</text>
 				</view>
@@ -131,6 +139,13 @@
 	.nudge-sheet__name {
 		font-size: 12.5px;
 		color: var(--qq-text);
+	}
+
+	.nudge-sheet__times {
+		margin-left: 6px;
+		font-size: 9.5px;
+		line-height: 14px;
+		color: #ff8d1a;
 	}
 
 	.nudge-sheet__cool {

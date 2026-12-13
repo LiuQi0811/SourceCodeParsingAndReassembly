@@ -630,13 +630,16 @@ export function remindSummary(map?: Record<string, string>, times?: Record<strin
 /** 催办台账的面板行：谁 · 几点催的，按时间新到旧；名字先查名册（大群补位成员也在里面） */
 export function nudgeTrailEntries(
 	map: Record<string, string> | undefined,
-	roster: { id: string; name: string }[]
-): { id: string; name: string; at: string }[] {
+	roster: { id: string; name: string }[],
+	times?: Record<string, number>
+): { id: string; name: string; at: string; times: number }[] {
 	return Object.entries(map || {})
 		.map(([id, at]) => ({
 			id,
 			name: id === 'me' ? '我' : roster.find((user) => user.id === id)?.name || '群成员',
 			at,
+			// 同一个人被催过几轮：行尾「已催 5 人 · 2 轮」点开台账，每个人后面也得对得上
+			times: Math.max(1, times?.[id] || 1),
 		}))
 		.sort(byTrailTime)
 }

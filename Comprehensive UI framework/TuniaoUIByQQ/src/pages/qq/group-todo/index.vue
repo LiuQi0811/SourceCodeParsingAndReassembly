@@ -249,7 +249,7 @@
 	function openDetailTrail() {
 		const todo = detail.value
 		if (!todo) return
-		const entries = nudgeTrailEntries(todo.remindMap, roster.value).map((entry) => ({
+		const entries = nudgeTrailEntries(todo.remindMap, roster.value, todo.remindTimes).map((entry) => ({
 			...entry,
 			cooling: nudgeCooldownLeft(convId.value, 'todo', todo.id, entry.id),
 		}))

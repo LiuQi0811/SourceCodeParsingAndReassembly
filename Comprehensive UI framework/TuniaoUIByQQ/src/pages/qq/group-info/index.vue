@@ -342,6 +342,8 @@
 			title: string
 			/** 这件事的活动类型与 id：台账行内据此查 10 分钟冷却 */
 			cool?: { kind: 'todo' | 'vote' | 'album' | 'checkin'; itemId?: string }
+			/** 每人被催过几次：台账行内点「第 N 轮」，和「我负责的事」行尾「· N 轮」对齐 */
+			times?: Record<string, number>
 		}
 		/** 只有一件事、已过截止、又还没催过：行首点个红点并置顶 */
 		urgent?: boolean
@@ -388,22 +390,34 @@
 	 * 只有一件事时仍按单件事走，蓝标照旧按「这件事 + 这个人」查冷却。
 	 */
 	function mergeTrailOf(
-		rows: { id: string; title: string; remindMap?: Record<string, string> }[],
+		rows: { id: string; title: string; remindMap?: Record<string, string>; remindTimes?: Record<string, number> }[],
 		kind: 'todo' | 'vote' | 'album'
 	): OwnerRow['trail'] {
 		const withMap = rows.filter((r) => r.remindMap && Object.keys(r.remindMap).length)
 		if (!withMap.length) return undefined
 		if (rows.length === 1) {
 			const one = withMap[0]
-			return { map: one.remindMap!, title: one.title, cool: { kind, itemId: one.id } }
+			return {
+				map: one.remindMap!,
+				title: one.title,
+				cool: { kind, itemId: one.id },
+				times: one.remindTimes,
+			}
 		}
 		const entries = withMap.flatMap((r) => Object.entries(r.remindMap!).map(([id, at]) => ({ id, at })))
 		entries.sort(byTrailTime)
 		const map: Record<string, string> = {}
 		for (const e of entries) if (!map[e.id]) map[e.id] = e.at
+		// 合成一条时人的轮次取各件事里的最大值：台账「第 N 轮」说的是这个人被催得最狠的那一次
+		const times: Record<string, number> = {}
+		withMap.forEach((r) => {
+			Object.entries(r.remindTimes || {}).forEach(([id, n]) => {
+				if (n > (times[id] || 0)) times[id] = n
+			})
+		})
 		// 量词跟着线走：待办论「条」、相册论「本」、投票论「场」
 		const unit = kind === 'todo' ? '条' : kind === 'album' ? '本' : '场'
-		return { map, title: `共 ${rows.length} ${unit}` }
+		return { map, times, title: `共 ${rows.length} ${unit}` }
 	}
 
 	/** 四条活动线里各自指派了谁：给群信息页一张汇总卡 */
@@ -602,7 +616,7 @@
 		if (!row.trail) return
 		const cool = row.trail.cool
 		// 和时间回显同一套口径：名字查名册（大群补位成员在册），冷却按活动类型查同一张冷却表
-		const entries = nudgeTrailEntries(row.trail.map, groupRosterOf(convId.value)).map((entry) => ({
+		const entries = nudgeTrailEntries(row.trail.map, groupRosterOf(convId.value), row.trail.times).map((entry) => ({
 			...entry,
 			cooling: cool ? nudgeCooldownLeft(convId.value, cool.kind, cool.itemId, entry.id) : 0,
 		}))

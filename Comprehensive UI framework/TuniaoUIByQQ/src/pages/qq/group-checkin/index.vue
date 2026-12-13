@@ -408,7 +408,7 @@
 	function openTrail() {
 		const s = state.value
 		if (!s) return
-		const entries = nudgeTrailEntries(s.remindMap, roster.value).map((entry) => ({
+		const entries = nudgeTrailEntries(s.remindMap, roster.value, s.remindTimes).map((entry) => ({
 			...entry,
 			cooling: nudgeCooldownLeft(convId.value, 'checkin', undefined, entry.id),
 		}))
