@@ -823,8 +823,10 @@ function saveAnyway(input: TicketInput) {
     :title="t('tickets.title')"
     :subtitle="t('tickets.subtitle')"
     :stats="stats"
+    :stats-title="t('tickets.ui.overview')"
     :query="filters"
-    filter-reset-label="重置条件"
+    :query-title="t('tickets.ui.filters')"
+    :filter-reset-label="t('tickets.ui.resetFilters')"
     :list-title="t('tickets.listTitle')"
     :columns="allColumns"
     :rows="snapshot.result.rows"
@@ -868,14 +870,28 @@ function saveAnyway(input: TicketInput) {
     @action="onAction"
   >
     <template #toolbar>
-      <t-button v-if="canWrite" theme="primary" @click="openCreate">新建工单</t-button>
-      <t-button variant="outline" :loading="exporting" @click="exportCsv">导出 CSV</t-button>
-      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">取消</t-button>
+      <t-button v-if="canWrite" theme="primary" @click="openCreate">{{
+        t('tickets.ui.create')
+      }}</t-button>
+      <t-button variant="outline" :loading="exporting" @click="exportCsv">{{
+        t('tickets.ui.export')
+      }}</t-button>
+      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{
+        t('tickets.ui.cancelExport')
+      }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"
         :default-name="defaultViewName"
+        :placeholder="t('tickets.ui.viewPlaceholder')"
+        :save-label="t('tickets.ui.saveView')"
+        :rename-label="t('tickets.ui.renameView')"
+        :pin-label="t('tickets.ui.pinView')"
+        :unpin-label="t('tickets.ui.unpinView')"
+        :move-up-label="t('tickets.ui.moveUp')"
+        :move-down-label="t('tickets.ui.moveDown')"
+        :delete-label="t('tickets.ui.deleteView')"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"

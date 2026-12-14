@@ -809,8 +809,10 @@ function saveAnyway(input: CustomerInput) {
     :title="t('customers.title')"
     :subtitle="t('customers.subtitle')"
     :stats="stats"
+    :stats-title="t('customers.ui.overview')"
     :query="filters"
-    filter-reset-label="重置条件"
+    :query-title="t('customers.ui.filters')"
+    :filter-reset-label="t('customers.ui.resetFilters')"
     :list-title="t('customers.listTitle')"
     :columns="allColumns"
     :rows="snapshot.result.rows"
@@ -854,14 +856,28 @@ function saveAnyway(input: CustomerInput) {
     @action="onAction"
   >
     <template #toolbar>
-      <t-button v-if="canWrite" theme="primary" @click="openCreate">新建客户</t-button>
-      <t-button variant="outline" :loading="exporting" @click="exportCsv">导出 CSV</t-button>
-      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">取消</t-button>
+      <t-button v-if="canWrite" theme="primary" @click="openCreate">{{
+        t('customers.ui.create')
+      }}</t-button>
+      <t-button variant="outline" :loading="exporting" @click="exportCsv">{{
+        t('customers.ui.export')
+      }}</t-button>
+      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{
+        t('customers.ui.cancelExport')
+      }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"
         :default-name="defaultViewName"
+        :placeholder="t('customers.ui.viewPlaceholder')"
+        :save-label="t('customers.ui.saveView')"
+        :rename-label="t('customers.ui.renameView')"
+        :pin-label="t('customers.ui.pinView')"
+        :unpin-label="t('customers.ui.unpinView')"
+        :move-up-label="t('customers.ui.moveUp')"
+        :move-down-label="t('customers.ui.moveDown')"
+        :delete-label="t('customers.ui.deleteView')"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"

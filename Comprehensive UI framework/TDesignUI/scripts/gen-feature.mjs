@@ -4801,6 +4801,21 @@ function messagesSource(n) {
     ['ui.batchHeader', '批量改{label}'],
     ['ui.batchConfirm', '确定修改'],
     ['ui.batchHint', '选中的 {count} 条一起改，更新日期刷新为今天。'],
+    // 列表页的编排文案：区块标题、工具栏、视图条
+    ['ui.overview', '概览'],
+    ['ui.filters', '筛选'],
+    ['ui.resetFilters', '重置条件'],
+    ['ui.create', `新建${n.entityLabel}`],
+    ['ui.export', '导出 CSV'],
+    ['ui.cancelExport', '取消'],
+    ['ui.viewPlaceholder', '选择视图'],
+    ['ui.saveView', '存为视图'],
+    ['ui.renameView', '重命名'],
+    ['ui.pinView', '置顶'],
+    ['ui.unpinView', '取消置顶'],
+    ['ui.moveUp', '上移'],
+    ['ui.moveDown', '下移'],
+    ['ui.deleteView', '删除视图'],
     // 字段名与枚举标签
     ...n.fields.map((field) => [`field.${field.key}`, field.label]),
     ...n.fields.flatMap((field) =>
@@ -4824,6 +4839,20 @@ function messagesSource(n) {
     ['ui.batchHeader', 'batchHeader'],
     ['ui.batchConfirm', 'batchConfirm'],
     ['ui.batchHint', 'batchHint'],
+    ['ui.overview', 'overview'],
+    ['ui.filters', 'filters'],
+    ['ui.resetFilters', 'resetFilters'],
+    ['ui.create', 'create'],
+    ['ui.export', 'export'],
+    ['ui.cancelExport', 'cancelExport'],
+    ['ui.viewPlaceholder', 'viewPlaceholder'],
+    ['ui.saveView', 'saveView'],
+    ['ui.renameView', 'renameView'],
+    ['ui.pinView', 'pinView'],
+    ['ui.unpinView', 'unpinView'],
+    ['ui.moveUp', 'moveUp'],
+    ['ui.moveDown', 'moveDown'],
+    ['ui.deleteView', 'deleteView'],
   ];
   const english = [
     ...[
@@ -4870,7 +4899,7 @@ ${rows(zh)}
 }
 
 function vuePageSource(n) {
-  const { entity, fields, statusField, entityLabel } = n;
+  const { entity, fields, statusField } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
@@ -5728,8 +5757,10 @@ function saveAnyway(input: ${entity}Input) {
     :title="t('${n.fileBase}.title')"
     :subtitle="t('${n.fileBase}.subtitle')"
     :stats="stats"
+    :stats-title="t('${n.fileBase}.ui.overview')"
     :query="filters"
-    filter-reset-label="重置条件"
+    :query-title="t('${n.fileBase}.ui.filters')"
+    :filter-reset-label="t('${n.fileBase}.ui.resetFilters')"
     :list-title="t('${n.fileBase}.listTitle')"
     :columns="allColumns"
     :rows="snapshot.result.rows"
@@ -5771,14 +5802,22 @@ function saveAnyway(input: ${entity}Input) {
     @action="onAction"
   >
     <template #toolbar>
-      <t-button v-if="canWrite" theme="primary" @click="openCreate">新建${entityLabel}</t-button>
-      <t-button variant="outline" :loading="exporting" @click="exportCsv">导出 CSV</t-button>
-      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">取消</t-button>
+      <t-button v-if="canWrite" theme="primary" @click="openCreate">{{ t('${n.fileBase}.ui.create') }}</t-button>
+      <t-button variant="outline" :loading="exporting" @click="exportCsv">{{ t('${n.fileBase}.ui.export') }}</t-button>
+      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{ t('${n.fileBase}.ui.cancelExport') }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"
         :default-name="defaultViewName"
+        :placeholder="t('${n.fileBase}.ui.viewPlaceholder')"
+        :save-label="t('${n.fileBase}.ui.saveView')"
+        :rename-label="t('${n.fileBase}.ui.renameView')"
+        :pin-label="t('${n.fileBase}.ui.pinView')"
+        :unpin-label="t('${n.fileBase}.ui.unpinView')"
+        :move-up-label="t('${n.fileBase}.ui.moveUp')"
+        :move-down-label="t('${n.fileBase}.ui.moveDown')"
+        :delete-label="t('${n.fileBase}.ui.deleteView')"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"
@@ -5827,7 +5866,7 @@ function saveAnyway(input: ${entity}Input) {
 }
 
 function reactPageSource(n) {
-  const { entity, fields, statusField, entityLabel } = n;
+  const { entity, fields, statusField } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
@@ -6693,8 +6732,10 @@ ${rangeFields
         title={t('${n.fileBase}.title')}
         subtitle={t('${n.fileBase}.subtitle')}
         stats={stats}
+        statsTitle={t('${n.fileBase}.ui.overview')}
         query={filters}
-        filterResetLabel="重置条件"
+        queryTitle={t('${n.fileBase}.ui.filters')}
+        filterResetLabel={t('${n.fileBase}.ui.resetFilters')}
         listTitle={t('${n.fileBase}.listTitle')}
         columns={allColumns}
         rows={snapshot.result.rows}
@@ -6738,15 +6779,15 @@ ${rangeFields
           <>
             {canWrite ? (
               <Button theme="primary" onClick={openCreate}>
-                新建${entityLabel}
+                {t('${n.fileBase}.ui.create')}
               </Button>
             ) : null}
             <Button variant="outline" loading={exporting} onClick={exportCsv}>
-              导出 CSV
+              {t('${n.fileBase}.ui.export')}
             </Button>
             {exporting ? (
               <Button variant="text" size="small" onClick={cancelExport}>
-                取消
+                {t('${n.fileBase}.ui.cancelExport')}
               </Button>
             ) : null}
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
@@ -6754,6 +6795,14 @@ ${rangeFields
               views={views}
               activeId={activeView?.id ?? ''}
               defaultName={defaultViewName}
+              placeholder={t('${n.fileBase}.ui.viewPlaceholder')}
+              saveLabel={t('${n.fileBase}.ui.saveView')}
+              renameLabel={t('${n.fileBase}.ui.renameView')}
+              pinLabel={t('${n.fileBase}.ui.pinView')}
+              unpinLabel={t('${n.fileBase}.ui.unpinView')}
+              moveUpLabel={t('${n.fileBase}.ui.moveUp')}
+              moveDownLabel={t('${n.fileBase}.ui.moveDown')}
+              deleteLabel={t('${n.fileBase}.ui.deleteView')}
               hint={viewHint}
               onApply={applyView}
               onSave={saveView}

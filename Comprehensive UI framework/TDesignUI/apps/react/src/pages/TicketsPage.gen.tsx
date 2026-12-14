@@ -830,8 +830,10 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         title={t('tickets.title')}
         subtitle={t('tickets.subtitle')}
         stats={stats}
+        statsTitle={t('tickets.ui.overview')}
         query={filters}
-        filterResetLabel="重置条件"
+        queryTitle={t('tickets.ui.filters')}
+        filterResetLabel={t('tickets.ui.resetFilters')}
         listTitle={t('tickets.listTitle')}
         columns={allColumns}
         rows={snapshot.result.rows}
@@ -875,15 +877,15 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
           <>
             {canWrite ? (
               <Button theme="primary" onClick={openCreate}>
-                新建工单
+                {t('tickets.ui.create')}
               </Button>
             ) : null}
             <Button variant="outline" loading={exporting} onClick={exportCsv}>
-              导出 CSV
+              {t('tickets.ui.export')}
             </Button>
             {exporting ? (
               <Button variant="text" size="small" onClick={cancelExport}>
-                取消
+                {t('tickets.ui.cancelExport')}
               </Button>
             ) : null}
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
@@ -891,6 +893,14 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
               views={views}
               activeId={activeView?.id ?? ''}
               defaultName={defaultViewName}
+              placeholder={t('tickets.ui.viewPlaceholder')}
+              saveLabel={t('tickets.ui.saveView')}
+              renameLabel={t('tickets.ui.renameView')}
+              pinLabel={t('tickets.ui.pinView')}
+              unpinLabel={t('tickets.ui.unpinView')}
+              moveUpLabel={t('tickets.ui.moveUp')}
+              moveDownLabel={t('tickets.ui.moveDown')}
+              deleteLabel={t('tickets.ui.deleteView')}
               hint={viewHint}
               onApply={applyView}
               onSave={saveView}

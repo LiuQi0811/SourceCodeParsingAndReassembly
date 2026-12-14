@@ -803,8 +803,10 @@ export default function CustomersPage({
         title={t('customers.title')}
         subtitle={t('customers.subtitle')}
         stats={stats}
+        statsTitle={t('customers.ui.overview')}
         query={filters}
-        filterResetLabel="重置条件"
+        queryTitle={t('customers.ui.filters')}
+        filterResetLabel={t('customers.ui.resetFilters')}
         listTitle={t('customers.listTitle')}
         columns={allColumns}
         rows={snapshot.result.rows}
@@ -848,15 +850,15 @@ export default function CustomersPage({
           <>
             {canWrite ? (
               <Button theme="primary" onClick={openCreate}>
-                新建客户
+                {t('customers.ui.create')}
               </Button>
             ) : null}
             <Button variant="outline" loading={exporting} onClick={exportCsv}>
-              导出 CSV
+              {t('customers.ui.export')}
             </Button>
             {exporting ? (
               <Button variant="text" size="small" onClick={cancelExport}>
-                取消
+                {t('customers.ui.cancelExport')}
               </Button>
             ) : null}
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
@@ -864,6 +866,14 @@ export default function CustomersPage({
               views={views}
               activeId={activeView?.id ?? ''}
               defaultName={defaultViewName}
+              placeholder={t('customers.ui.viewPlaceholder')}
+              saveLabel={t('customers.ui.saveView')}
+              renameLabel={t('customers.ui.renameView')}
+              pinLabel={t('customers.ui.pinView')}
+              unpinLabel={t('customers.ui.unpinView')}
+              moveUpLabel={t('customers.ui.moveUp')}
+              moveDownLabel={t('customers.ui.moveDown')}
+              deleteLabel={t('customers.ui.deleteView')}
               hint={viewHint}
               onApply={applyView}
               onSave={saveView}
