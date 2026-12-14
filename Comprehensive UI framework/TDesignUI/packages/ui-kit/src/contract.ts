@@ -470,12 +470,25 @@ export interface AppShellProps {
   refreshLabel?: string;
   /** 刷新进行中：按钮置灰并显示「刷新中…」，防连点 */
   refreshing?: boolean;
+  /** 刷新进行中的按钮文案；不传就用默认中文 */
+  refreshingLabel?: string;
   /** 刷新结果的一行小字（成功或失败都写这儿）；留空则不显示 */
   refreshNote?: string;
+  /**
+   * 语言按钮上写的名字（用那门语言自己写，如「中文」/「English」）。
+   * 传了才有这个按钮；点了只回传意图，切到哪种语言由调用方决定。
+   */
+  localeLabel?: string;
+  /** 当前主题名（「浅色」/「深色」）；不传就用默认中文，接了 i18n 的应用传自己那份 */
+  themeLabel?: string;
+  /** 页脚那句主题说明的整句（如「当前主题：深色」）；不传就内部拼默认中文 */
+  footerTheme?: string;
 }
 
-/** 壳的交互回调：Vue 端 emit 名为 logout / refresh */
+/** 壳的交互回调：Vue 端 emit 名为 logout / refresh / toggle-locale */
 export interface AppShellHandlers {
   onLogout?: () => void;
   onRefresh?: () => void;
+  /** 点了语言按钮：只表示「要换一种语言」，换成哪种由调用方按自己的顺序决定 */
+  onToggleLocale?: () => void;
 }

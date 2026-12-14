@@ -122,6 +122,51 @@ async function datePanelChecks(page, label, base) {
   await page.keyboard.press('Escape');
 }
 
+/**
+ * 语言开关：壳上的「中文 / English」按钮。
+ * 起始语言跟着 `navigator.language` 走（playwright 的 Edge 多半是 en-US），
+ * 所以先把 localStorage 定死成 zh-CN 再 reload，从同一个起点看它怎么变。
+ */
+async function localeChecks(page, label, base) {
+  await openPage(page, `${base}/customers?pageSize=20`);
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+
+  const zhSwitch = await page.getByRole('button', { name: '中文' }).count();
+  const zhLogout = await page.getByRole('button', { name: '退出登录' }).count();
+  check(
+    `${label} 壳上有语言开关、中文文案是默认`,
+    zhSwitch === 1 && zhLogout === 1,
+    `语言 ${zhSwitch} / 退出 ${zhLogout}`,
+  );
+
+  await page.getByRole('button', { name: '中文' }).click();
+  await page.waitForTimeout(400);
+  const enSwitch = await page.getByRole('button', { name: 'English' }).count();
+  const enLogout = await page.getByRole('button', { name: 'Log out' }).count();
+  check(
+    `${label} 切到英文：语言按钮与壳文案一起换`,
+    enSwitch === 1 && enLogout === 1,
+    `语言 ${enSwitch} / 退出 ${enLogout}`,
+  );
+
+  const stored = await page.evaluate(() => localStorage.getItem('tds-locale'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  const stillEn = await page.getByRole('button', { name: 'Log out' }).count();
+  check(
+    `${label} 刷新后还是英文（落盘生效）`,
+    stored === 'en-US' && stillEn === 1,
+    `${stored} / 退出 ${stillEn}`,
+  );
+
+  // 收尾：切回中文并清掉键，别把状态留给后面的断言
+  await page.getByRole('button', { name: 'English' }).click();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => localStorage.removeItem('tds-locale'));
+}
+
 async function runVue(browser) {
   const page = await browser.newPage();
   const loggedIn = await login(page, VUE);
@@ -147,6 +192,7 @@ async function runVue(browser) {
   check('Vue 编号进搜索：keyword=T-1', hits === 6, `${hits} 条`);
 
   await datePanelChecks(page, 'Vue', VUE);
+  await localeChecks(page, 'Vue', VUE);
   await page.close();
 }
 
@@ -166,6 +212,7 @@ async function runReact(browser) {
   check('React 详情页渲染', (await page.locator('h1').first().innerText()) === '工单详情');
 
   await datePanelChecks(page, 'React', REACT);
+  await localeChecks(page, 'React', REACT);
   await page.close();
 }
 

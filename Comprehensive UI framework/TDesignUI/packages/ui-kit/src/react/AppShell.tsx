@@ -18,9 +18,14 @@ export function AppShell({
   logoutLabel = '退出登录',
   refreshLabel = '刷新权限',
   refreshing = false,
+  refreshingLabel = '',
   refreshNote = '',
+  localeLabel = '',
+  themeLabel: themeName,
+  footerTheme,
   onLogout,
   onRefresh,
+  onToggleLocale,
   nav,
   children,
 }: AppShellReactProps): ReactNode {
@@ -34,11 +39,17 @@ export function AppShell({
       <header className="tds-nav">
         <div className="tds-brand">{product}</div>
         <nav className="tds-links">{nav}</nav>
-        <span className="tds-theme-label">{themeLabel(theme)}</span>
+        <span className="tds-theme-label">{themeName || themeLabel(theme)}</span>
         <Switch
           value={theme === 'dark'}
           onChange={(value) => themeStore.set(value ? 'dark' : 'light')}
         />
+        {/* 语言按钮：壳只回传「要换语言」，切成哪种归调用方 */}
+        {localeLabel ? (
+          <Button theme="default" variant="text" size="small" onClick={() => onToggleLocale?.()}>
+            {localeLabel}
+          </Button>
+        ) : null}
         {stackLabel ? <span className="tds-badge">{stackLabel}</span> : null}
         {user ? (
           <>
@@ -51,7 +62,7 @@ export function AppShell({
               disabled={refreshing}
               onClick={() => onRefresh?.()}
             >
-              {refreshing ? '刷新中…' : refreshLabel}
+              {refreshing ? refreshingLabel || '刷新中…' : refreshLabel}
             </Button>
             {refreshNote ? <span className="tds-note">{refreshNote}</span> : null}
             <Button theme="default" variant="text" size="small" onClick={() => onLogout?.()}>
@@ -69,7 +80,7 @@ export function AppShell({
       {hint ? (
         <footer className="tds-footer">
           <span className="tds-hint">
-            当前主题：{themeLabel(theme)} · {hint}
+            {footerTheme ?? `当前主题：${themeLabel(theme)}`} · {hint}
           </span>
         </footer>
       ) : null}

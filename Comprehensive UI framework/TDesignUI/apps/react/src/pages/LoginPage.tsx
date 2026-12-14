@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isHttpError, signIn } from '@tdesignui/shared';
 import { FormSection, PageHero, type FormField } from '@tdesignui/ui-kit/react';
 import { authStore } from '../api';
+import { useI18n } from '../i18n';
 import { useAuth } from '../useAuth';
 
 /**
@@ -13,27 +14,30 @@ export default function LoginPage(): ReactNode {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const snapshot = useAuth();
+  const { t } = useI18n();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // 存的是「当前语言下的这句话」：切了语言之后已经显示出来的旧错误不会跟着换，
+  // 下一次校验 / 提交会用新语言重写它
   const [error, setError] = useState('');
 
   const fields: FormField[] = [
     {
       key: 'username',
       type: 'input',
-      label: '账号',
+      label: t('login.username'),
       value: username,
       placeholder: 'admin',
-      hint: '演示账号：admin / admin（可写）、editor / editor（可写工单、不能改处理备注）、clerk / clerk（能改客户、看不见授信额度）、viewer / viewer（只读）',
+      hint: t('login.demoHint'),
     },
     {
       key: 'password',
       type: 'input',
-      label: '密码',
+      label: t('login.password'),
       value: password,
-      placeholder: '请输入密码',
+      placeholder: t('login.passwordPlaceholder'),
       inputType: 'password',
     },
   ];
@@ -47,7 +51,7 @@ export default function LoginPage(): ReactNode {
   async function submit() {
     if (submitting) return;
     if (!username.trim() || !password.trim()) {
-      setError('账号和密码都要填');
+      setError(t('login.missing'));
       return;
     }
     setSubmitting(true);
@@ -59,7 +63,7 @@ export default function LoginPage(): ReactNode {
     } catch (cause) {
       setError(
         isHttpError(cause) && cause.status === 401
-          ? '账号或密码不对'
+          ? t('login.rejected')
           : cause instanceof Error
             ? cause.message
             : String(cause),
@@ -77,18 +81,15 @@ export default function LoginPage(): ReactNode {
 
   return (
     <div className="tds-login">
-      <PageHero
-        title="登录"
-        subtitle="登录后才能进入业务页面；会话存在本地，刷新不用重新输密码。"
-      />
+      <PageHero title={t('login.title')} subtitle={t('login.subtitle')} />
       <div className="tds-login-card">
         {snapshot.reason ? <p className="tds-login-notice">{snapshot.reason}</p> : null}
         <form onSubmit={onSubmit}>
           <FormSection
             fields={fields}
-            submitLabel="登录"
+            submitLabel={t('login.submit')}
             cancelLabel=""
-            hint="账号密码只发给 /auth/login，token 存 localStorage"
+            hint={t('login.hint')}
             error={error}
             submitting={submitting}
             onChange={onChange}

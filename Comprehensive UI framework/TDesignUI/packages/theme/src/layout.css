@@ -1004,6 +1004,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* 里面有一句长说明（英文的演示账号提示比中文长得多）：不让它把卡片撑破 */
+  min-width: 0;
 }
 
 .tds-form-label {
@@ -1015,6 +1017,20 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--tds-color-text-secondary);
+  /* 说明里有 `/` 连写的长串，按词换行换不动，允许就地断 */
+  overflow-wrap: anywhere;
+}
+
+/*
+ * TDesign 把输入框说明做成绝对定位、宽度按内容撑开（实测父容器 370px、
+ * 这一层 825px），一句长文案就把登录卡片戳穿 —— 英文的演示账号提示比中文长一倍。
+ * 收回文档流，宽度跟着输入框走，长了就地断词。
+ */
+.t-input__tips,
+.t-textarea__tips {
+  position: static;
+  width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .tds-form-tips.is-error {

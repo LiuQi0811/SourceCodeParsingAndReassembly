@@ -263,6 +263,32 @@ describe('AppShell', () => {
     expect(container.querySelector('.tds-note')?.textContent).toBe('权限已更新 · 4 项');
   });
 
+  it('传了 localeLabel 才有语言按钮，点了只回传意图', () => {
+    const onToggleLocale = vi.fn();
+    const { rerender } = render(<AppShell product="语言">内容</AppShell>);
+    expect(screen.queryByText('中文')).toBeNull();
+
+    rerender(
+      <AppShell product="语言" localeLabel="中文" onToggleLocale={onToggleLocale}>
+        内容
+      </AppShell>,
+    );
+    fireEvent.click(screen.getByText('中文'));
+    expect(onToggleLocale).toHaveBeenCalledTimes(1);
+  });
+
+  it('themeLabel 与 footerTheme 换掉默认的中文', () => {
+    const { container } = render(
+      <AppShell product="Shell" hint="scaffold" themeLabel="Light" footerTheme="Theme: Light">
+        内容
+      </AppShell>,
+    );
+    expect(container.querySelector('.tds-theme-label')?.textContent).toBe('Light');
+    expect(container.querySelector('.tds-hint')?.textContent).toBe('Theme: Light · scaffold');
+    // 壳上这一圈不该再冒出中文
+    expect(container.querySelector('header')?.textContent).not.toMatch(/[\u4e00-\u9fa5]/);
+  });
+
   it('主题单例一变，文案与 html 属性一起变', () => {
     render(<AppShell product="主题">内容</AppShell>);
     act(() => themeStore.set('dark'));

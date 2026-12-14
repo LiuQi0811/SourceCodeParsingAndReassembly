@@ -1,0 +1,160 @@
+// 界面语言：纯数据 + 一个共享单例，和 theme.ts 同一个套路。
+// 两端不共享框架状态，共享的是「当前语言是哪个」这件事与一份字典。
+//
+// 边界（这一版）：只到壳与登录页。业务文案（列名、字段名、枚举标签、按钮文案）是
+// 生成物的一部分，等生成器把 spec 里的文案外化成 { zh, en } 再并进来，见 README。
+
+import type { Unsubscribe } from './subscribe';
+import { enUS, zhCN, type Messages } from './messages';
+
+export type LocaleCode = 'zh-CN' | 'en-US';
+export const LOCALES: readonly LocaleCode[] = ['zh-CN', 'en-US'];
+export const DEFAULT_LOCALE: LocaleCode = 'zh-CN';
+export const LOCALE_STORAGE_KEY = 'tds-locale';
+
+/** 整套字典：语言 → 文案表。应用层可以把自己的业务表并进来再传给 translate */
+export type Catalog = Readonly<Record<LocaleCode, Messages>>;
+
+export const catalog: Catalog = { 'zh-CN': zhCN, 'en-US': enUS };
+
+export function isLocaleCode(value: string): value is LocaleCode {
+  return (LOCALES as readonly string[]).includes(value);
+}
+
+/** 语言选择器上显示的名字：用这门语言自己写，切换前也认得出 */
+export function localeLabel(locale: LocaleCode): string {
+  return locale === 'en-US' ? 'English' : '中文';
+}
+
+/** 只有一个开关：中文 → English → 中文 */
+export function nextLocale(locale: LocaleCode): LocaleCode {
+  return locale === 'en-US' ? 'zh-CN' : 'en-US';
+}
+
+/**
+ * 把 {name} 这样的占位换成 params 里的值。
+ * 缺这个 key 就原样留着占位 —— 界面上看得见「{count}」比看见 undefined 好排查。
+ */
+export function interpolate(template: string, params?: Record<string, string | number>): string {
+  if (!params) return template;
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) => {
+    const value = params[name];
+    return value === undefined ? whole : String(value);
+  });
+}
+
+/**
+ * 查一条文案：
+ * 1) 当前语言有就用它；
+ * 2) 没有就退回中文（宁可中文，也不要空着）；
+ * 3) 中文也没有就把 key 原样返回 —— 界面上一串 `shell.xxx` 一眼就知道漏了哪条。
+ */
+export function translate(
+  catalogToUse: Catalog,
+  locale: LocaleCode,
+  key: string,
+  params?: Record<string, string | number>,
+): string {
+  const text = catalogToUse[locale]?.[key] ?? catalogToUse[DEFAULT_LOCALE]?.[key] ?? key;
+  return interpolate(text, params);
+}
+
+/**
+ * 绑好字典与「当前语言从哪读」的翻译函数。每次调用都现读 locale，
+ * 所以两端只要在语言变化时重渲染，文案就跟着变，不需要重建函数。
+ */
+export function createTranslator(
+  catalogToUse: Catalog,
+  getLocale: () => LocaleCode,
+): (key: string, params?: Record<string, string | number>) => string {
+  return (key, params) => translate(catalogToUse, getLocale(), key, params);
+}
+
+/** 最小存储接口：与 theme 共用同一个结构，测试里传假对象就能验 */
+export interface LocaleStorage {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+}
+
+export function resolveLocaleStorage(): LocaleStorage | null {
+  const storage = (globalThis as { localStorage?: LocaleStorage }).localStorage;
+  return storage ?? null;
+}
+
+export function readStoredLocale(
+  storage: LocaleStorage | null = resolveLocaleStorage(),
+): LocaleCode | null {
+  if (!storage) return null;
+  try {
+    const value = storage.getItem(LOCALE_STORAGE_KEY);
+    return value !== null && isLocaleCode(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function persistLocale(
+  locale: LocaleCode,
+  storage: LocaleStorage | null = resolveLocaleStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // 隐私模式或配额满：不影响本次切换
+  }
+}
+
+/**
+ * 初始语言：存过就用存的；没存过看浏览器偏好（`navigator.language` 以 en 开头就是英文），
+ * 再不行落中文。不读 `navigator.languages` 是因为这里只支持两种语言，第一位足够。
+ */
+export function resolveInitialLocale(
+  storage: LocaleStorage | null = resolveLocaleStorage(),
+  navigatorLanguage: string | undefined = (globalThis as { navigator?: { language?: string } })
+    .navigator?.language,
+): LocaleCode {
+  const stored = readStoredLocale(storage);
+  if (stored) return stored;
+  return navigatorLanguage?.toLowerCase().startsWith('en') ? 'en-US' : DEFAULT_LOCALE;
+}
+
+export interface LocaleStore {
+  get: () => LocaleCode;
+  subscribe: (listener: (locale: LocaleCode) => void) => Unsubscribe;
+  set: (locale: LocaleCode) => void;
+  toggle: () => void;
+}
+
+export function createLocaleStore(
+  initial: LocaleCode = DEFAULT_LOCALE,
+  storage: LocaleStorage | null = resolveLocaleStorage(),
+): LocaleStore {
+  let current = initial;
+  const listeners = new Set<(locale: LocaleCode) => void>();
+  const emit = () => listeners.forEach((listener) => listener(current));
+
+  return {
+    get: () => current,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (locale) => {
+      if (!isLocaleCode(locale) || locale === current) return;
+      current = locale;
+      persistLocale(current, storage);
+      emit();
+    },
+    toggle: () => {
+      current = nextLocale(current);
+      persistLocale(current, storage);
+      emit();
+    },
+  };
+}
+
+/** 应用级共享单例：壳里切一次，所有订阅了语言的界面同步更新；初始值优先读上次的选择 */
+export const localeStore = createLocaleStore(resolveInitialLocale());

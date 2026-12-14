@@ -237,6 +237,31 @@ describe('AppShell', () => {
     expect(wrapper.emitted('logout')).toHaveLength(1);
   });
 
+  it('传了 localeLabel 才有语言按钮，点了只 emit 意图', async () => {
+    const plain = mount(AppShell, { props: { product: '语言' } });
+    expect(plain.text()).not.toContain('中文');
+
+    const wrapper = mount(AppShell, { props: { product: '语言', localeLabel: '中文' } });
+    const button = wrapper.findAll('button').find((item) => item.text() === '中文');
+    expect(button).toBeTruthy();
+    await button!.trigger('click');
+    expect(wrapper.emitted('toggle-locale')).toHaveLength(1);
+  });
+
+  it('themeLabel 与 footerTheme 换掉默认的中文', () => {
+    const wrapper = mount(AppShell, {
+      props: {
+        product: 'Shell',
+        hint: 'scaffold',
+        themeLabel: 'Light',
+        footerTheme: 'Theme: Light',
+      },
+    });
+    expect(wrapper.find('.tds-theme-label').text()).toBe('Light');
+    expect(wrapper.find('.tds-hint').text()).toBe('Theme: Light · scaffold');
+    expect(wrapper.find('header').text()).not.toMatch(/[\u4e00-\u9fa5]/);
+  });
+
   it('刷新权限按钮点了 emit refresh，刷新中换成「刷新中…」', async () => {
     const wrapper = mount(AppShell, { props: { product: '登录态', user: '工单编辑' } });
     const refresh = wrapper.findAll('button').find((button) => button.text() === '刷新权限')!;

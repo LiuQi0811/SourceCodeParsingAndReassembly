@@ -8,11 +8,12 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import type { ComponentType, ReactNode } from 'react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { AppShell } from '@tdesignui/ui-kit/react';
-import { hasApiBackend, refreshSession, signOut } from '@tdesignui/shared';
+import { hasApiBackend, refreshSession, signOut, themeStore } from '@tdesignui/shared';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
 import { authStore } from './api';
+import { useI18n } from './i18n';
 import { useAuth } from './useAuth';
 import HomePage from './pages/HomePage';
 import AppsPage from './pages/AppsPage';
@@ -62,6 +63,9 @@ function GuestOnly({ children }: { children: ReactNode }): ReactNode {
 function ShellLayout(): ReactNode {
   const navigate = useNavigate();
   const snapshot = useAuth();
+  const { t, localeName, toggleLocale } = useI18n();
+  // 壳顶部那句主题名也得跟着语言走：壳自己不认字典，由这里算好传下去
+  const theme = useSyncExternalStore(themeStore.subscribe, themeStore.get, themeStore.get);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState('');
 
@@ -77,23 +81,31 @@ function ShellLayout(): ReactNode {
     setRefreshNote('');
     try {
       const user = await refreshSession(authStore);
-      setRefreshNote(`权限已更新 · ${user.permissions.length} 项`);
-    } catch (cause) {
-      setRefreshNote(cause instanceof Error ? cause.message : '刷新权限失败');
+      setRefreshNote(t('shell.refreshDone', { count: user.permissions.length }));
+    } catch {
+      setRefreshNote(t('shell.refreshFailed'));
     } finally {
       setRefreshing(false);
     }
   }
 
+  const themeName = t(theme === 'dark' ? 'shell.theme.dark' : 'shell.theme.light');
+
   return (
     <AppShell
       product={APP_SPEC.product}
-      stackLabel="React 版"
+      stackLabel={t('shell.stackLabel', { stack: 'React' })}
       user={snapshot.user?.name ?? ''}
+      logoutLabel={t('shell.logout')}
+      refreshLabel={t('shell.refresh')}
+      refreshingLabel={t('shell.refreshing')}
       refreshing={refreshing}
       refreshNote={refreshNote}
+      localeLabel={localeName}
+      themeLabel={themeName}
       onRefresh={() => void refresh()}
       onLogout={() => void logout()}
+      onToggleLocale={toggleLocale}
       nav={
         <>
           {ROUTES.map((route) => (
