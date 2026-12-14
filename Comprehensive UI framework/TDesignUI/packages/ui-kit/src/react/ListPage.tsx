@@ -1,8 +1,9 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useState } from 'react';
 import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
-import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN } from '@tdesignui/shared';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
+import { mergeListPageTexts } from '../texts';
 import { EmptyState } from './EmptyState';
 import { PageHero } from './PageHero';
 import { QueryBar } from './QueryBar';
@@ -56,6 +57,7 @@ export function ListPage<T>({
   columnOrder = [],
   columnWidths = {},
   columnHint,
+  texts,
   toolbar,
   onFilterChange,
   onFilterReset,
@@ -75,6 +77,11 @@ export function ListPage<T>({
   onColumnReset,
 }: ListPageReactProps<T>): ReactNode {
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
+  // 自带文案：页面给了就用页面那套（切语言时整包换掉），没给就是中文默认
+  const copy = mergeListPageTexts(texts);
+  // 占位填值：{n} / {visible} / {total} / {page} / {pages}；翻译里多写的占位原样留着
+  const selectedText = interpolate(copy.selectedCount, { n: selectedKeys.length });
+  const pagerText = interpolate(copy.pager, { page, pages: totalPages, total });
   // 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
   const showPager = total > 0 && pageSize > 0;
   const showLoading = status === 'loading' && rows.length === 0;
@@ -87,6 +94,11 @@ export function ListPage<T>({
   const visibleColumns = [...columns.filter((column) => !hiddenColumns.includes(column.key))].sort(
     (a, b) => rank(a.key) - rank(b.key),
   );
+  /** 列设置摘要要在 visibleColumns 之后算：先算就会撞上 const 的暂时性死区 */
+  const columnSettingsText = interpolate(copy.columnSettings, {
+    visible: visibleColumns.length,
+    total: columns.length,
+  });
   /** 排序列表里找这一列：-1 就是没参与排序 */
   const sortIndexOf = (key: string) => sorts.findIndex((entry) => entry.key === key);
   /** aria-sort 只挂在第一排序列上：次要排序列有箭头和序号，但语义上不是「当前列」 */
@@ -186,14 +198,14 @@ export function ListPage<T>({
         ) : null}
 
         <Card bordered title={listTitle} actions={toolbar}>
-          {showLoading ? <Alert theme="info" message="正在加载数据…" /> : null}
+          {showLoading ? <Alert theme="info" message={copy.loading} /> : null}
 
           {/* 失败不清空：错误提示与上次的数据同时存在，重试就地重拉 */}
           {status === 'error' ? (
             <div className="tds-alert-row">
-              <Alert theme="error" message={error || '数据加载失败'} />
+              <Alert theme="error" message={error || copy.loadFailed} />
               <Button size="small" variant="outline" onClick={() => onRetry?.()}>
-                重试
+                {copy.retry}
               </Button>
             </div>
           ) : null}
@@ -201,7 +213,7 @@ export function ListPage<T>({
           {/* 错误说「还有几条在用」，这里给出是哪几条：点了去对面列表按编号筛 */}
           {status === 'error' && errorLinks.length > 0 ? (
             <div className="tds-alert-links">
-              <span className="tds-hint">在用这几条：</span>
+              <span className="tds-hint">{copy.usedByPrefix}</span>
               {errorLinks.map((link) => (
                 <a
                   key={link.href}
@@ -224,9 +236,7 @@ export function ListPage<T>({
           {/* 列设置：原生 details，不弹层；勾选与调序都只回传意图 */}
           {columns.length > 1 ? (
             <details className="tds-column-settings">
-              <summary>
-                列设置 · {visibleColumns.length}/{columns.length}
-              </summary>
+              <summary>{columnSettingsText}</summary>
               <div className="tds-column-menu">
                 {panelColumns.map((column) => {
                   const index = visibleColumns.findIndex((item) => item.key === column.key);
@@ -245,7 +255,7 @@ export function ListPage<T>({
                         <Button
                           variant="text"
                           size="small"
-                          title="上移"
+                          title={copy.moveUp}
                           disabled={!movable || index === 0}
                           onClick={() => onColumnMove?.(column.key, -1)}
                         >
@@ -254,7 +264,7 @@ export function ListPage<T>({
                         <Button
                           variant="text"
                           size="small"
-                          title="下移"
+                          title={copy.moveDown}
                           disabled={!movable || index === visibleColumns.length - 1}
                           onClick={() => onColumnMove?.(column.key, 1)}
                         >
@@ -267,7 +277,7 @@ export function ListPage<T>({
                 {/* 底部：恢复默认 + 同步状态（不传 columnHint 就只显示按钮） */}
                 <div className="tds-column-footer">
                   <Button variant="text" size="small" onClick={() => onColumnReset?.()}>
-                    恢复默认
+                    {copy.columnReset}
                   </Button>
                   {columnHint ? <span className="tds-column-hint">{columnHint}</span> : null}
                 </div>
@@ -278,7 +288,7 @@ export function ListPage<T>({
           {/* 选中之后才出现的批量栏；按钮都是声明，点了回传 key、本页选中行与全量选中主键 */}
           {selectable && selectedKeys.length > 0 ? (
             <div className="tds-batch-bar">
-              <span className="tds-hint">已选 {selectedKeys.length} 条</span>
+              <span className="tds-hint">{selectedText}</span>
               {batchActions.map((action) =>
                 action.confirm ? (
                   <Popconfirm
@@ -308,7 +318,7 @@ export function ListPage<T>({
                 ),
               )}
               <Button variant="text" size="small" onClick={() => emitSelection([])}>
-                清空选择
+                {copy.clearSelection}
               </Button>
             </div>
           ) : null}
@@ -369,12 +379,14 @@ export function ListPage<T>({
                         )}
                         <span
                           className="tds-col-resizer"
-                          title="拖动调整列宽"
+                          title={copy.columnResize}
                           onPointerDown={(event) => startResize(event, column)}
                         />
                       </th>
                     ))}
-                    {actions.length > 0 ? <th className="tds-table-actions-head">操作</th> : null}
+                    {actions.length > 0 ? (
+                      <th className="tds-table-actions-head">{copy.operations}</th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -424,14 +436,11 @@ export function ListPage<T>({
                         >
                           <div className="tds-row-actions">
                             {savingKeys.includes(rowKey(row)) ? (
-                              <span className="tds-row-saving">保存中…</span>
+                              <span className="tds-row-saving">{copy.saving}</span>
                             ) : null}
                             {conflictKeys.includes(rowKey(row)) ? (
-                              <span
-                                className="tds-row-flag"
-                                title="服务端说这条已被别人改过，列表已刷新成最新"
-                              >
-                                已被别人改过
+                              <span className="tds-row-flag" title={copy.conflictTitle}>
+                                {copy.conflict}
                               </span>
                             ) : null}
                             {actions
@@ -476,9 +485,7 @@ export function ListPage<T>({
 
           {showPager ? (
             <div className="tds-list-pager">
-              <span className="tds-hint">
-                第 {page} / {totalPages} 页，共 {total} 条
-              </span>
+              <span className="tds-hint">{pagerText}</span>
               <Pagination
                 current={page}
                 total={total}

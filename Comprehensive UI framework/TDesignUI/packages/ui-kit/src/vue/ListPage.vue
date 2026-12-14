@@ -1,8 +1,9 @@
 <script setup lang="ts" generic="T">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
-import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN } from '@tdesignui/shared';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
 import type { ListColumn, ListPageProps, ListSort } from '../contract';
+import { mergeListPageTexts } from '../texts';
 import EmptyState from './EmptyState.vue';
 import PageHero from './PageHero.vue';
 import QueryBar from './QueryBar.vue';
@@ -202,6 +203,23 @@ function togglePage() {
 const totalPages = computed(() =>
   props.pageSize > 0 ? Math.max(1, Math.ceil(props.total / props.pageSize)) : 1,
 );
+
+/** 自带文案：页面给了就用页面那套（切语言时跟着变），没给就是中文默认 */
+const copy = computed(() => mergeListPageTexts(props.texts));
+
+/** 占位填值：{n} / {visible} / {total} / {page} / {pages}；翻译里多写的占位原样留着 */
+const selectedText = computed(() =>
+  interpolate(copy.value.selectedCount, { n: props.selectedKeys.length }),
+);
+const columnSettingsText = computed(() =>
+  interpolate(copy.value.columnSettings, {
+    visible: visibleColumns.value.length,
+    total: props.columns.length,
+  }),
+);
+const pagerText = computed(() =>
+  interpolate(copy.value.pager, { page: props.page, pages: totalPages.value, total: props.total }),
+);
 // 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
 const showPager = computed(() => props.total > 0 && props.pageSize > 0);
 const showLoading = computed(() => props.status === 'loading' && props.rows.length === 0);
@@ -240,17 +258,17 @@ function visibleActions(row: T) {
         <template v-if="$slots.toolbar" #actions>
           <slot name="toolbar" />
         </template>
-        <Alert v-if="showLoading" theme="info" message="正在加载数据…" />
+        <Alert v-if="showLoading" theme="info" :message="copy.loading" />
 
         <!-- 失败不清空：错误提示与上次的数据同时存在，重试就地重拉 -->
         <div v-if="props.status === 'error'" class="tds-alert-row">
-          <Alert theme="error" :message="props.error || '数据加载失败'" />
-          <Button size="small" variant="outline" @click="emit('retry')">重试</Button>
+          <Alert theme="error" :message="props.error || copy.loadFailed" />
+          <Button size="small" variant="outline" @click="emit('retry')">{{ copy.retry }}</Button>
         </div>
 
         <!-- 错误说「还有几条在用」，这里给出是哪几条：点了去对面列表按编号筛 -->
         <div v-if="props.status === 'error' && props.errorLinks.length > 0" class="tds-alert-links">
-          <span class="tds-hint">在用这几条：</span>
+          <span class="tds-hint">{{ copy.usedByPrefix }}</span>
           <a
             v-for="link in props.errorLinks"
             :key="link.href"
@@ -264,7 +282,7 @@ function visibleActions(row: T) {
 
         <!-- 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 -->
         <div v-if="props.selectable && props.selectedKeys.length > 0" class="tds-batch-bar">
-          <span class="tds-hint">已选 {{ props.selectedKeys.length }} 条</span>
+          <span class="tds-hint">{{ selectedText }}</span>
           <template v-for="action in props.batchActions" :key="action.key">
             <Popconfirm
               v-if="action.confirm"
@@ -290,7 +308,9 @@ function visibleActions(row: T) {
               {{ action.label }}
             </Button>
           </template>
-          <Button variant="text" size="small" @click="emitSelection([])">清空选择</Button>
+          <Button variant="text" size="small" @click="emitSelection([])">{{
+            copy.clearSelection
+          }}</Button>
         </div>
 
         <EmptyState
@@ -300,7 +320,7 @@ function visibleActions(row: T) {
 
         <!-- 列设置：原生的 details，不弹层、不进 portal；勾选与调序都只回传意图 -->
         <details v-if="props.columns.length > 1" class="tds-column-settings">
-          <summary>列设置 · {{ visibleColumns.length }}/{{ props.columns.length }}</summary>
+          <summary>{{ columnSettingsText }}</summary>
           <div class="tds-column-menu">
             <div v-for="column in panelColumns" :key="column.key" class="tds-column-row">
               <Checkbox
@@ -314,7 +334,7 @@ function visibleActions(row: T) {
                 <Button
                   variant="text"
                   size="small"
-                  title="上移"
+                  :title="copy.moveUp"
                   :disabled="!canMove(column, -1)"
                   @click="emit('columnMove', column.key, -1)"
                 >
@@ -323,7 +343,7 @@ function visibleActions(row: T) {
                 <Button
                   variant="text"
                   size="small"
-                  title="下移"
+                  :title="copy.moveDown"
                   :disabled="!canMove(column, 1)"
                   @click="emit('columnMove', column.key, 1)"
                 >
@@ -333,7 +353,9 @@ function visibleActions(row: T) {
             </div>
             <!-- 底部：恢复默认 + 同步状态（页面不传 hint 就只显示按钮） -->
             <div class="tds-column-footer">
-              <Button variant="text" size="small" @click="emit('columnReset')">恢复默认</Button>
+              <Button variant="text" size="small" @click="emit('columnReset')">{{
+                copy.columnReset
+              }}</Button>
               <span v-if="props.columnHint" class="tds-column-hint">{{ props.columnHint }}</span>
             </div>
           </div>
@@ -389,11 +411,13 @@ function visibleActions(row: T) {
                   <template v-else>{{ column.label }}</template>
                   <span
                     class="tds-col-resizer"
-                    title="拖动调整列宽"
+                    :title="copy.columnResize"
                     @pointerdown="(event) => startResize(event, column)"
                   />
                 </th>
-                <th v-if="props.actions.length > 0" class="tds-table-actions-head">操作</th>
+                <th v-if="props.actions.length > 0" class="tds-table-actions-head">
+                  {{ copy.operations }}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -426,14 +450,16 @@ function visibleActions(row: T) {
                 </td>
                 <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
                   <div class="tds-row-actions">
-                    <span v-if="props.savingKeys.includes(props.rowKey(row))" class="tds-row-saving"
-                      >保存中…</span
+                    <span
+                      v-if="props.savingKeys.includes(props.rowKey(row))"
+                      class="tds-row-saving"
+                      >{{ copy.saving }}</span
                     >
                     <span
                       v-if="props.conflictKeys.includes(props.rowKey(row))"
                       class="tds-row-flag"
-                      title="服务端说这条已被别人改过，列表已刷新成最新"
-                      >已被别人改过</span
+                      :title="copy.conflictTitle"
+                      >{{ copy.conflict }}</span
                     >
                     <template v-for="action in visibleActions(row)" :key="action.key">
                       <Popconfirm
@@ -469,7 +495,7 @@ function visibleActions(row: T) {
 
         <div v-if="showPager" class="tds-list-pager">
           <span class="tds-hint">
-            第 {{ props.page }} / {{ totalPages }} 页，共 {{ props.total }} 条
+            {{ pagerText }}
           </span>
           <Pagination
             :current="props.page"

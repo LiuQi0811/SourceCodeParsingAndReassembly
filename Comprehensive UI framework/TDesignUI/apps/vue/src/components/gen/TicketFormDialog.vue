@@ -47,6 +47,11 @@ const FORM_SECTION: Readonly<Record<string, string>> = {
  */
 // 弹层内部的文案也走字典：t 每次现读语言，computed 里用它就跟着换
 const { t } = useI18n();
+// 控件自带的空占位也走字典：字段没写 placeholder 时，日期框、下拉框用的是这两句
+const formTexts = computed(() => ({
+  datePlaceholder: t('tickets.ui.datePlaceholder'),
+  selectPlaceholder: t('tickets.ui.selectPlaceholder'),
+}));
 const auth = useAuth();
 
 const props = withDefaults(
@@ -384,6 +389,7 @@ async function submitSecondary() {
       :submitting="props.submitting"
       :hint="props.hint"
       :secondary="props.secondary"
+      :texts="formTexts"
       @change="onFieldChange"
       @submit="submit"
       @secondary="submitSecondary"

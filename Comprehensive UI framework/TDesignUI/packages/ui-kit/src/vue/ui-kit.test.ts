@@ -429,6 +429,38 @@ describe('ListPage', () => {
     expect(cells[2]!.find('.t-tag').text()).toBe('已收');
   });
 
+  it('自带文案可以整包换掉：计数、分页、操作列都按传进来的串填占位', () => {
+    const wrapper = mount(ListPage, {
+      props: {
+        ...baseProps,
+        actions: [{ key: 'markPaid', label: 'Mark paid' }],
+        total: 24,
+        page: 2,
+        selectable: true,
+        selectedKeys: ['B-1'],
+        batchActions: [{ key: 'remove', label: 'Delete' }],
+        texts: {
+          selectedCount: '{n} selected',
+          clearSelection: 'Clear',
+          columnSettings: 'Columns · {visible}/{total}',
+          moveUp: 'Up',
+          moveDown: 'Down',
+          columnReset: 'Reset',
+          operations: 'Actions',
+          pager: 'Page {page} / {pages} · {total} rows',
+          conflict: 'Changed elsewhere',
+        },
+      },
+    });
+
+    expect(wrapper.find('summary').text()).toBe('Columns · 3/3');
+    expect(wrapper.find('.tds-batch-bar .tds-hint').text()).toBe('1 selected');
+    expect(wrapper.find('.tds-list-pager .tds-hint').text()).toBe('Page 2 / 3 · 24 rows');
+    expect(wrapper.findAll('th').at(-1)!.text()).toBe('Actions');
+    // 没传的键不跟着飞：列宽手柄还是原来那句
+    expect(wrapper.find('.tds-col-resizer').attributes('title')).toBe('拖动调整列宽');
+  });
+
   it('when 不满足的行不渲染按钮，点了 emit action 并带上整行', async () => {
     const actions: ListAction<Row>[] = [
       { key: 'markPaid', label: '标记已收', when: (row) => row.status !== 'paid' },
@@ -864,6 +896,16 @@ describe('FormSection', () => {
     // TDesign 自己把 '' 当「没给」，会回落到它内部的默认值；这里断言我们传下去的就是那句，
     // 免得哪天换控件时这行悄悄变成空输入框
     expect(wrapper.findComponent(DatePicker).props('placeholder')).toBe('请选择日期');
+  });
+
+  it('texts 能换掉日期占位：只传要改的那条，别的仍走中文默认', () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        fields: [{ key: 'dueAt', type: 'input', label: '截止日期', value: '', inputType: 'date' }],
+        texts: { datePlaceholder: 'Pick a date' },
+      },
+    });
+    expect(wrapper.findComponent(DatePicker).props('placeholder')).toBe('Pick a date');
   });
 
   it('select 字段渲染下拉框，候选项来自调用方', () => {

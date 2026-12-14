@@ -561,13 +561,20 @@ const batchActions = computed<ListBatchAction[]>(() =>
     ? [
         {
           key: 'delete',
-          label: '批量删除',
+          label: t('customers.ui.batchDelete'),
           theme: 'danger',
           variant: 'outline',
-          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+          confirm: (count) => t('customers.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        { key: 'batch-status', label: '批量改合作状态', variant: 'outline' },
+        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
+        {
+          key: 'batch-status',
+          label: t('customers.ui.batchHeader', {
+            label: t('customers.field.status'),
+          }),
+          variant: 'outline',
+        },
       ]
     : [],
 );
@@ -749,6 +756,25 @@ const FORCE_ACTION = computed(() => ({
   note: t('customers.ui.forceSaveNote'),
 }));
 const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
+// 列表页自带的零碎文案：整包交给组件，切语言时 computed 跟着 t 重算
+const listTexts = computed(() => ({
+  loading: t('customers.ui.loading'),
+  loadFailed: t('customers.ui.loadFailed'),
+  retry: t('customers.ui.retry'),
+  usedByPrefix: t('customers.ui.usedByPrefix'),
+  selectedCount: t('customers.ui.selectedCount'),
+  clearSelection: t('customers.ui.clearSelection'),
+  columnSettings: t('customers.ui.columnSettings'),
+  moveUp: t('customers.ui.moveUp'),
+  moveDown: t('customers.ui.moveDown'),
+  columnReset: t('customers.ui.columnReset'),
+  columnResize: t('customers.ui.columnResize'),
+  operations: t('customers.ui.operations'),
+  pager: t('customers.ui.pager'),
+  saving: t('customers.ui.saving'),
+  conflict: t('customers.ui.conflict'),
+  conflictTitle: t('customers.ui.conflictTitle'),
+}));
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -841,6 +867,7 @@ function saveAnyway(input: CustomerInput) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    :texts="listTexts"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"

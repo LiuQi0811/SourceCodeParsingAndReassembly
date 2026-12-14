@@ -434,6 +434,41 @@ describe('ListPage', () => {
     rowKey: (row: Row) => row.id,
   };
 
+  it('自带文案可以整包换掉：计数、分页、操作列都按传进来的串填占位', () => {
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        actions={[{ key: 'markPaid', label: 'Mark paid' }]}
+        total={24}
+        page={2}
+        selectable
+        selectedKeys={['B-1']}
+        batchActions={[{ key: 'remove', label: 'Delete' }]}
+        texts={{
+          selectedCount: '{n} selected',
+          clearSelection: 'Clear',
+          columnSettings: 'Columns · {visible}/{total}',
+          moveUp: 'Up',
+          moveDown: 'Down',
+          columnReset: 'Reset',
+          operations: 'Actions',
+          pager: 'Page {page} / {pages} · {total} rows',
+          conflict: 'Changed elsewhere',
+        }}
+      />,
+    );
+
+    expect(container.querySelector('summary')!.textContent).toBe('Columns · 3/3');
+    expect(container.querySelector('.tds-batch-bar .tds-hint')!.textContent).toBe('1 selected');
+    expect(container.querySelector('.tds-list-pager .tds-hint')!.textContent).toBe(
+      'Page 2 / 3 · 24 rows',
+    );
+    const heads = Array.from(container.querySelectorAll('th')).map((th) => th.textContent);
+    expect(heads.at(-1)).toBe('Actions');
+    // 没传的键不跟着飞：列宽手柄还是原来那句
+    expect(container.querySelector('.tds-col-resizer')!.getAttribute('title')).toBe('拖动调整列宽');
+  });
+
   it('表头、单元格文案、标签与对齐都来自列定义', () => {
     const { container } = render(<ListPage {...baseProps} />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('账单中心');
@@ -986,6 +1021,16 @@ describe('FormSection', () => {
     );
     // 这里换成 `??` 就会漏：生成物给的是空串，React 的 DatePicker 不像 Vue 那样把 '' 当没给
     expect(screen.getByPlaceholderText('请选择日期')).toBeTruthy();
+  });
+
+  it('texts 能换掉日期占位：只传要改的那条，别的仍走中文默认', () => {
+    render(
+      <FormSection
+        fields={[{ key: 'dueAt', type: 'input', label: '截止日期', value: '', inputType: 'date' }]}
+        texts={{ datePlaceholder: 'Pick a date' }}
+      />,
+    );
+    expect(screen.getByPlaceholderText('Pick a date')).toBeTruthy();
   });
 
   it('select 字段渲染下拉框，候选项来自调用方', () => {

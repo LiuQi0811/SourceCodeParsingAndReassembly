@@ -7,6 +7,7 @@ import type {
   FormSectionHandlers,
   FormSectionProps,
 } from '../contract';
+import { mergeFormSectionTexts } from '../texts';
 import { TagPicker } from './TagPicker';
 import { SearchSelect } from './SearchSelect';
 
@@ -42,11 +43,14 @@ export function FormSection({
   error,
   submitting = false,
   secondary,
+  texts,
   onChange,
   onSubmit,
   onCancel,
   onSecondary,
 }: FormSectionProps & FormSectionHandlers): ReactNode {
+  /** 自带文案：字段没写 placeholder 时用，页面切语言就跟着换 */
+  const copy = mergeFormSectionTexts(texts);
   /** 没给分段就退回一段无标题的「整段」——渲染路径只有一条，不写两套 JSX */
   const groups: readonly FormSectionGroup[] =
     sections && sections.length > 0 ? sections : [{ title: '', fields }];
@@ -79,7 +83,7 @@ export function FormSection({
           value={field.value}
           disabled={field.readonly}
           label={field.label}
-          placeholder={field.placeholder || '请选择日期'}
+          placeholder={field.placeholder || copy.datePlaceholder}
           clearable
           status={field.error ? 'error' : 'default'}
           tips={field.error || field.hint || ''}
@@ -124,7 +128,7 @@ export function FormSection({
         disabled={field.readonly}
         value={field.value}
         options={field.options.map((option) => ({ ...option }))}
-        placeholder={field.placeholder ?? '请选择'}
+        placeholder={field.placeholder ?? copy.selectPlaceholder}
         clearable
         filterable
         status={field.error ? 'error' : 'default'}

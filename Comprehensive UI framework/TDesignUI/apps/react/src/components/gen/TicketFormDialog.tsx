@@ -87,6 +87,11 @@ export function TicketFormDialog({
 }: TicketFormDialogProps) {
   // 弹层内部的文案也走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里
   const { t } = useI18n();
+  // 控件自带的空占位也走字典：字段没写 placeholder 时，日期框、下拉框用的是这两句
+  const formTexts = {
+    datePlaceholder: t('tickets.ui.datePlaceholder'),
+    selectPlaceholder: t('tickets.ui.selectPlaceholder'),
+  };
   const auth = useAuth();
   const [draft, setDraft] = useState<TicketDraft>(createEmptyTicketDraft);
   const [errors, setErrors] = useState<TicketDraftErrors>({});
@@ -370,6 +375,7 @@ export function TicketFormDialog({
         submitting={submitting}
         hint={hint}
         secondary={secondary}
+        texts={formTexts}
         onChange={onFieldChange}
         onSubmit={submit}
         onSecondary={submitSecondary}

@@ -130,6 +130,26 @@ export default function CustomersPage({
   // 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：语言一变组件重渲染，t 跟着换
   const { t } = useI18n();
 
+  // 列表页自带的零碎文案：整包交给组件，切语言时组件重渲染就换掉（不 memo，代价就一个对象）
+  const listTexts = {
+    loading: t('customers.ui.loading'),
+    loadFailed: t('customers.ui.loadFailed'),
+    retry: t('customers.ui.retry'),
+    usedByPrefix: t('customers.ui.usedByPrefix'),
+    selectedCount: t('customers.ui.selectedCount'),
+    clearSelection: t('customers.ui.clearSelection'),
+    columnSettings: t('customers.ui.columnSettings'),
+    moveUp: t('customers.ui.moveUp'),
+    moveDown: t('customers.ui.moveDown'),
+    columnReset: t('customers.ui.columnReset'),
+    columnResize: t('customers.ui.columnResize'),
+    operations: t('customers.ui.operations'),
+    pager: t('customers.ui.pager'),
+    saving: t('customers.ui.saving'),
+    conflict: t('customers.ui.conflict'),
+    conflictTitle: t('customers.ui.conflictTitle'),
+  };
+
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, CUSTOMER_PERMISSION_WRITE);
@@ -562,13 +582,20 @@ export default function CustomersPage({
     ? [
         {
           key: 'delete',
-          label: '批量删除',
+          label: t('customers.ui.batchDelete'),
           theme: 'danger',
           variant: 'outline',
-          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+          confirm: (count) => t('customers.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        { key: 'batch-status', label: '批量改合作状态', variant: 'outline' },
+        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
+        {
+          key: 'batch-status',
+          label: t('customers.ui.batchHeader', {
+            label: t('customers.field.status'),
+          }),
+          variant: 'outline',
+        },
       ]
     : [];
 
@@ -833,6 +860,7 @@ export default function CustomersPage({
         columnOrder={columnOrder}
         columnWidths={columnWidths}
         columnHint={columnHint}
+        texts={listTexts}
         onSortChange={(key, additive) => store.setSort(key as CustomerSortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}

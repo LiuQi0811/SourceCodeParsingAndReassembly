@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Alert, Button, DatePicker, Input, Select, Textarea } from 'tdesign-vue-next';
-import type { FormField, FormInputField, FormSectionGroup, FormSecondaryAction } from '../contract';
+import type {
+  FormField,
+  FormInputField,
+  FormSectionGroup,
+  FormSectionTexts,
+  FormSecondaryAction,
+} from '../contract';
+import { mergeFormSectionTexts } from '../texts';
 import TagPicker from './TagPicker.vue';
 import SearchSelect from './SearchSelect.vue';
 
@@ -21,6 +28,8 @@ const props = withDefaults(
     error?: string;
     submitting?: boolean;
     secondary?: FormSecondaryAction;
+    /** 组件自带的占位文案；不传就是中文默认 */
+    texts?: Partial<FormSectionTexts>;
   }>(),
   {
     sections: undefined,
@@ -30,8 +39,12 @@ const props = withDefaults(
     error: '',
     submitting: false,
     secondary: undefined,
+    texts: undefined,
   },
 );
+
+/** 自带文案：字段没写 placeholder 时用，页面切语言就跟着换 */
+const copy = computed(() => mergeFormSectionTexts(props.texts));
 
 const emit = defineEmits<{
   change: [key: string, value: string];
@@ -89,7 +102,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
             :value="field.value"
             :disabled="field.readonly"
             :label="field.label"
-            :placeholder="field.placeholder || '请选择日期'"
+            :placeholder="field.placeholder || copy.datePlaceholder"
             clearable
             :status="field.error ? 'error' : 'default'"
             :tips="field.error || field.hint || ''"
@@ -133,7 +146,7 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
             :disabled="field.readonly"
             :label="field.label"
             :options="field.options"
-            :placeholder="field.placeholder ?? '请选择'"
+            :placeholder="field.placeholder ?? copy.selectPlaceholder"
             clearable
             filterable
             :status="field.error ? 'error' : 'default'"

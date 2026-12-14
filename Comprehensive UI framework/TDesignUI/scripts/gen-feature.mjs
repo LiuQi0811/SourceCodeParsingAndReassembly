@@ -4866,6 +4866,25 @@ function messagesSource(n) {
     ['ui.notAllowed', '无权查看'],
     ['ui.emptyCell', '—'],
     ['ui.updatedAtFull', '更新时间'],
+    // ui-kit 自己那几句：加载中、重试、已选、列设置计数、分页脚注、行内标语
+    ['ui.loading', '正在加载数据…'],
+    ['ui.retry', '重试'],
+    ['ui.usedByPrefix', '在用这几条：'],
+    ['ui.selectedCount', '已选 {n} 条'],
+    ['ui.clearSelection', '清空选择'],
+    ['ui.columnSettings', '列设置 · {visible}/{total}'],
+    ['ui.columnReset', '恢复默认'],
+    ['ui.columnResize', '拖动调整列宽'],
+    ['ui.operations', '操作'],
+    ['ui.pager', '第 {page} / {pages} 页，共 {total} 条'],
+    ['ui.saving', '保存中…'],
+    ['ui.conflict', '已被别人改过'],
+    ['ui.conflictTitle', '服务端说这条已被别人改过，列表已刷新成最新'],
+    // 控件自己的空占位：字段没写 placeholder 时用
+    ['ui.datePlaceholder', '请选择日期'],
+    ['ui.selectPlaceholder', '请选择'],
+    ['ui.batchDelete', '批量删除'],
+    ['ui.batchDeleteConfirm', '删除后不可恢复，确定删除选中的 {count} 条？'],
     // 字段名与枚举标签
     ...n.fields.map((field) => [`field.${field.key}`, field.label]),
     ...n.fields.flatMap((field) =>
@@ -4921,6 +4940,23 @@ function messagesSource(n) {
     ['ui.notAllowed', 'notAllowed'],
     ['ui.emptyCell', 'emptyCell'],
     ['ui.updatedAtFull', 'updatedAtFull'],
+    ['ui.loading', 'loading'],
+    ['ui.retry', 'retry'],
+    ['ui.usedByPrefix', 'usedByPrefix'],
+    ['ui.selectedCount', 'selectedCount'],
+    ['ui.clearSelection', 'clearSelection'],
+    ['ui.columnSettings', 'columnSettings'],
+    ['ui.columnReset', 'columnReset'],
+    ['ui.columnResize', 'columnResize'],
+    ['ui.operations', 'operations'],
+    ['ui.pager', 'pager'],
+    ['ui.saving', 'saving'],
+    ['ui.conflict', 'conflict'],
+    ['ui.conflictTitle', 'conflictTitle'],
+    ['ui.datePlaceholder', 'datePlaceholder'],
+    ['ui.selectPlaceholder', 'selectPlaceholder'],
+    ['ui.batchDelete', 'batchDelete'],
+    ['ui.batchDeleteConfirm', 'batchDeleteConfirm'],
   ];
   // 表单字段的英文：spec.i18n.enUS.form.<字段> 里放 placeholder / hint / searchPlaceholder / searchEmpty
   const formEnglish = n.fields.flatMap((field) => {
@@ -5581,13 +5617,20 @@ const batchActions = computed<ListBatchAction[]>(() =>
     ? [
         {
           key: 'delete',
-          label: '批量删除',
+          label: t('${n.fileBase}.ui.batchDelete'),
           theme: 'danger',
           variant: 'outline',
-          confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
+          confirm: (count) => t('${n.fileBase}.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        { key: 'batch-status', label: ${q(`批量改${statusFieldMeta.label}`)}, variant: 'outline' },
+        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
+        {
+          key: 'batch-status',
+          label: t('${n.fileBase}.ui.batchHeader', {
+            label: t('${n.fileBase}.field.${n.statusField}'),
+          }),
+          variant: 'outline',
+        },
       ]
     : [],
 );
@@ -5777,6 +5820,25 @@ const FORCE_ACTION = computed(() => ({
   note: t(${q(`${n.fileBase}.ui.forceSaveNote`)}),
 }));
 const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
+// 列表页自带的零碎文案：整包交给组件，切语言时 computed 跟着 t 重算
+const listTexts = computed(() => ({
+  loading: t('${n.fileBase}.ui.loading'),
+  loadFailed: t('${n.fileBase}.ui.loadFailed'),
+  retry: t('${n.fileBase}.ui.retry'),
+  usedByPrefix: t('${n.fileBase}.ui.usedByPrefix'),
+  selectedCount: t('${n.fileBase}.ui.selectedCount'),
+  clearSelection: t('${n.fileBase}.ui.clearSelection'),
+  columnSettings: t('${n.fileBase}.ui.columnSettings'),
+  moveUp: t('${n.fileBase}.ui.moveUp'),
+  moveDown: t('${n.fileBase}.ui.moveDown'),
+  columnReset: t('${n.fileBase}.ui.columnReset'),
+  columnResize: t('${n.fileBase}.ui.columnResize'),
+  operations: t('${n.fileBase}.ui.operations'),
+  pager: t('${n.fileBase}.ui.pager'),
+  saving: t('${n.fileBase}.ui.saving'),
+  conflict: t('${n.fileBase}.ui.conflict'),
+  conflictTitle: t('${n.fileBase}.ui.conflictTitle'),
+}));
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -5868,6 +5930,7 @@ function saveAnyway(input: ${entity}Input) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    :texts="listTexts"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
@@ -6149,6 +6212,26 @@ export default function ${n.pageComponent}({
 
   // 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：语言一变组件重渲染，t 跟着换
   const { t } = useI18n();
+
+  // 列表页自带的零碎文案：整包交给组件，切语言时组件重渲染就换掉（不 memo，代价就一个对象）
+  const listTexts = {
+    loading: t('${n.fileBase}.ui.loading'),
+    loadFailed: t('${n.fileBase}.ui.loadFailed'),
+    retry: t('${n.fileBase}.ui.retry'),
+    usedByPrefix: t('${n.fileBase}.ui.usedByPrefix'),
+    selectedCount: t('${n.fileBase}.ui.selectedCount'),
+    clearSelection: t('${n.fileBase}.ui.clearSelection'),
+    columnSettings: t('${n.fileBase}.ui.columnSettings'),
+    moveUp: t('${n.fileBase}.ui.moveUp'),
+    moveDown: t('${n.fileBase}.ui.moveDown'),
+    columnReset: t('${n.fileBase}.ui.columnReset'),
+    columnResize: t('${n.fileBase}.ui.columnResize'),
+    operations: t('${n.fileBase}.ui.operations'),
+    pager: t('${n.fileBase}.ui.pager'),
+    saving: t('${n.fileBase}.ui.saving'),
+    conflict: t('${n.fileBase}.ui.conflict'),
+    conflictTitle: t('${n.fileBase}.ui.conflictTitle'),
+  };
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
@@ -6569,13 +6652,20 @@ ${
     ? [
         {
           key: 'delete',
-          label: '批量删除',
+          label: t('${n.fileBase}.ui.batchDelete'),
           theme: 'danger',
           variant: 'outline',
-          confirm: (count) => \`删除后不可恢复，确定删除选中的 \${count} 条？\`,
+          confirm: (count) => t('${n.fileBase}.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        { key: 'batch-status', label: ${q(`批量改${statusFieldMeta.label}`)}, variant: 'outline' },
+        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
+        {
+          key: 'batch-status',
+          label: t('${n.fileBase}.ui.batchHeader', {
+            label: t('${n.fileBase}.field.${n.statusField}'),
+          }),
+          variant: 'outline',
+        },
       ]
     : [];
 
@@ -6844,6 +6934,7 @@ ${rangeFields
         columnOrder={columnOrder}
         columnWidths={columnWidths}
         columnHint={columnHint}
+    texts={listTexts}
         onSortChange={(key, additive) => store.setSort(key as ${entity}SortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
@@ -7686,6 +7777,11 @@ ${formSectionMap(n)}
  */
 // 弹层内部的文案也走字典：t 每次现读语言，computed 里用它就跟着换
 const { t } = useI18n();
+// 控件自带的空占位也走字典：字段没写 placeholder 时，日期框、下拉框用的是这两句
+const formTexts = computed(() => ({
+  datePlaceholder: t('${n.fileBase}.ui.datePlaceholder'),
+  selectPlaceholder: t('${n.fileBase}.ui.selectPlaceholder'),
+}));
 ${authHook}
 const props = withDefaults(
   defineProps<{
@@ -7826,6 +7922,7 @@ ${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondar
       :submitting="props.submitting"
       :hint="props.hint"
       :secondary="props.secondary"
+      :texts="formTexts"
       @change="onFieldChange"
       @submit="submit"
       @secondary="submitSecondary"
@@ -7993,6 +8090,11 @@ ${relationDestructure}${searchDestructure}${cascadeDestructure}  submitting = fa
 }: ${entity}FormDialogProps) {
   // 弹层内部的文案也走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里
   const { t } = useI18n();
+  // 控件自带的空占位也走字典：字段没写 placeholder 时，日期框、下拉框用的是这两句
+  const formTexts = {
+    datePlaceholder: t('${n.fileBase}.ui.datePlaceholder'),
+    selectPlaceholder: t('${n.fileBase}.ui.selectPlaceholder'),
+  };
 ${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${entity}Draft);
   const [errors, setErrors] = useState<${entity}DraftErrors>({});
   const [attempted, setAttempted] = useState(false);
@@ -8083,6 +8185,7 @@ ${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: fal
         submitting={submitting}
         hint={hint}
         secondary={secondary}
+        texts={formTexts}
         onChange={onFieldChange}
         onSubmit={submit}
         onSecondary={submitSecondary}

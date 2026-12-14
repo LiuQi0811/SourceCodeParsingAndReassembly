@@ -170,6 +170,41 @@ export interface ErrorLink {
 }
 
 /**
+ * 列表页自带的零碎文案：加载中、重试、已选几条、列设置计数、分页脚注这些。
+ * 打包成一个对象而不是十几个 prop，是因为它们总是一起换语言；
+ * 页面只传要改的那几条，没传的用默认（见 texts.ts，默认中文）。
+ * 带 {占位} 的串由组件填值，翻译里多写一个占位不会被吞掉，原样留在页面上。
+ */
+export interface ListPageTexts {
+  /** 首次加载的提示条 */
+  loading: string;
+  /** 请求失败、页面又没给具体错误时的兜底 */
+  loadFailed: string;
+  retry: string;
+  /** 错误里说「还有几条在用」，这里引出具体编号 */
+  usedByPrefix: string;
+  /** 批量栏：已选 N 条，占位 n */
+  selectedCount: string;
+  clearSelection: string;
+  /** 列设置摘要：占位 visible / total */
+  columnSettings: string;
+  moveUp: string;
+  moveDown: string;
+  columnReset: string;
+  /** 列宽手柄的悬停提示 */
+  columnResize: string;
+  /** 操作列的表头 */
+  operations: string;
+  /** 分页脚注：占位 page / pages / total */
+  pager: string;
+  /** 行内保存中 */
+  saving: string;
+  /** 行内冲突标记与它的悬停说明 */
+  conflict: string;
+  conflictTitle: string;
+}
+
+/**
  * 列表页：标题区 + 概览条 + 查询区 + 表格 + 分页 + 空态/错误态 + 底部说明。
  * 页面只声明「有哪些列、哪些操作、哪些筛选」，排列组合归组件。
  */
@@ -222,6 +257,8 @@ export interface ListPageProps<T> {
   columnWidths?: Readonly<Record<string, number>>;
   /** 列设置面板底部的状态说明（「已同步到账号」/「仅保存在本机」）；不传就不显示 */
   columnHint?: string;
+  /** 组件自带的零碎文案；不传就是中文默认，页面按当前语言整包覆盖 */
+  texts?: Partial<ListPageTexts>;
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -360,6 +397,12 @@ export interface FormSelectCascade {
 
 export type FormField = FormInputField | FormTagsField | FormSelectField;
 
+/** 表单区自带的占位文案：字段没声明 placeholder 时用它，不传就是中文默认 */
+export interface FormSectionTexts {
+  datePlaceholder: string;
+  selectPlaceholder: string;
+}
+
 /** 表单区：字段列表 + 保存/取消 + 一句说明；弹层与页面共用 */
 export interface FormSectionProps {
   fields: readonly FormField[];
@@ -377,6 +420,8 @@ export interface FormSectionProps {
   submitting?: boolean;
   /** 备用动作：只在需要时出现（如 409 之后「仍然保存我的」），不传就不渲染 */
   secondary?: FormSecondaryAction;
+  /** 组件自带的占位文案；不传就是中文默认 */
+  texts?: Partial<FormSectionTexts>;
 }
 
 /** 表单的一段：标题 + 这一段里的字段（渲染顺序与数组一致） */

@@ -43,4 +43,17 @@ describe('业务文案表', () => {
     expect(customersMessages['zh-CN']['customers.ui.listSeparator']).toBe('、');
     expect(customersMessages['en-US']['customers.ui.listSeparator']).toBe(', ');
   });
+
+  it('ui-kit 自带的那几句也在表里，三个占位各有各的槽', () => {
+    expect(ticketsMessages['zh-CN']['tickets.ui.loading']).toBe('正在加载数据…');
+    expect(ticketsMessages['zh-CN']['tickets.ui.selectedCount']).toContain('{n}');
+    expect(ticketsMessages['zh-CN']['tickets.ui.columnSettings']).toContain('{visible}');
+    expect(ticketsMessages['zh-CN']['tickets.ui.columnSettings']).toContain('{total}');
+    expect(ticketsMessages['zh-CN']['tickets.ui.pager']).toContain('{pages}');
+    // 两套业务各拿一份：切到英文后分页脚注是英文，占位一个不少
+    expect(customersMessages['en-US']['customers.ui.pager']).toBe(
+      'Page {page} / {pages} · {total} rows',
+    );
+    expect(customersMessages['en-US']['customers.ui.datePlaceholder']).toBe('Pick a date');
+  });
 });

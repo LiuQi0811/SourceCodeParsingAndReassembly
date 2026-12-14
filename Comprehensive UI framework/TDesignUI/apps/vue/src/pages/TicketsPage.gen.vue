@@ -581,13 +581,20 @@ const batchActions = computed<ListBatchAction[]>(() =>
     ? [
         {
           key: 'delete',
-          label: '批量删除',
+          label: t('tickets.ui.batchDelete'),
           theme: 'danger',
           variant: 'outline',
-          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+          confirm: (count) => t('tickets.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        { key: 'batch-status', label: '批量改状态', variant: 'outline' },
+        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
+        {
+          key: 'batch-status',
+          label: t('tickets.ui.batchHeader', {
+            label: t('tickets.field.status'),
+          }),
+          variant: 'outline',
+        },
       ]
     : [],
 );
@@ -764,6 +771,25 @@ const FORCE_ACTION = computed(() => ({
   note: t('tickets.ui.forceSaveNote'),
 }));
 const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
+// 列表页自带的零碎文案：整包交给组件，切语言时 computed 跟着 t 重算
+const listTexts = computed(() => ({
+  loading: t('tickets.ui.loading'),
+  loadFailed: t('tickets.ui.loadFailed'),
+  retry: t('tickets.ui.retry'),
+  usedByPrefix: t('tickets.ui.usedByPrefix'),
+  selectedCount: t('tickets.ui.selectedCount'),
+  clearSelection: t('tickets.ui.clearSelection'),
+  columnSettings: t('tickets.ui.columnSettings'),
+  moveUp: t('tickets.ui.moveUp'),
+  moveDown: t('tickets.ui.moveDown'),
+  columnReset: t('tickets.ui.columnReset'),
+  columnResize: t('tickets.ui.columnResize'),
+  operations: t('tickets.ui.operations'),
+  pager: t('tickets.ui.pager'),
+  saving: t('tickets.ui.saving'),
+  conflict: t('tickets.ui.conflict'),
+  conflictTitle: t('tickets.ui.conflictTitle'),
+}));
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -855,6 +881,7 @@ function saveAnyway(input: TicketInput) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    :texts="listTexts"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"

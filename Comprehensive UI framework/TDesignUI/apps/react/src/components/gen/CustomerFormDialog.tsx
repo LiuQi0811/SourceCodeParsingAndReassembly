@@ -68,6 +68,11 @@ export function CustomerFormDialog({
 }: CustomerFormDialogProps) {
   // 弹层内部的文案也走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里
   const { t } = useI18n();
+  // 控件自带的空占位也走字典：字段没写 placeholder 时，日期框、下拉框用的是这两句
+  const formTexts = {
+    datePlaceholder: t('customers.ui.datePlaceholder'),
+    selectPlaceholder: t('customers.ui.selectPlaceholder'),
+  };
   const auth = useAuth();
   const [draft, setDraft] = useState<CustomerDraft>(createEmptyCustomerDraft);
   const [errors, setErrors] = useState<CustomerDraftErrors>({});
@@ -230,6 +235,7 @@ export function CustomerFormDialog({
         submitting={submitting}
         hint={hint}
         secondary={secondary}
+        texts={formTexts}
         onChange={onFieldChange}
         onSubmit={submit}
         onSecondary={submitSecondary}
