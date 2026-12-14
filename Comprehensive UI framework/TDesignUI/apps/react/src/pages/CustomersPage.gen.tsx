@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
+import { useI18n } from '../i18n';
 import type {
   ListAction,
   ListBatchAction,
@@ -129,6 +130,9 @@ export default function CustomersPage({
     return query === '' ? '' : `?from=${encodeURIComponent(path + '?' + query)}`;
   };
 
+  // 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：语言一变组件重渲染，t 跟着换
+  const { t } = useI18n();
+
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, CUSTOMER_PERMISSION_WRITE);
@@ -178,7 +182,7 @@ export default function CustomersPage({
       key: 'keyword',
       type: 'input',
       value: snapshot.filter.keyword,
-      placeholder: '搜索客户名称 / 负责人 / 备注',
+      placeholder: t('customers.keywordHint'),
     },
     {
       key: 'level',
@@ -787,12 +791,12 @@ export default function CustomersPage({
   return (
     <>
       <ListPage
-        title="客户中心"
-        subtitle="客户档案：等级、授信与签约信息，规则全在 customers.ts，两端只声明展示"
+        title={t('customers.title')}
+        subtitle={t('customers.subtitle')}
         stats={stats}
         query={filters}
         filterResetLabel="重置条件"
-        listTitle="客户列表"
+        listTitle={t('customers.listTitle')}
         columns={allColumns}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
@@ -805,7 +809,7 @@ export default function CustomersPage({
         error={snapshot.error}
         errorLinks={snapshot.errorLinks}
         onErrorLink={(link) => navigate(link.href)}
-        emptyText="没有匹配的客户，试试放宽筛选条件"
+        emptyText={t('customers.emptyText')}
         rowClickable
         conflictKeys={snapshot.conflictIds}
         savingKeys={snapshot.savingIds}

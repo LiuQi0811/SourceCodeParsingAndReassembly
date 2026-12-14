@@ -12,6 +12,7 @@ import {
   nextLocale,
   persistLocale,
   readStoredLocale,
+  registerMessages,
   resolveInitialLocale,
   translate,
 } from './';
@@ -213,5 +214,45 @@ describe('createLocaleStore', () => {
     stop();
     store.toggle();
     expect(calls).toBe(0);
+  });
+});
+
+describe('业务消息注册', () => {
+  // 每个用例自己一份表：注册是写操作，共用会把用例之间串起来
+  const makeSheet = () => ({ 'zh-CN': { ...zhCN }, 'en-US': { ...enUS } });
+
+  it('注册之后中英都能查到', () => {
+    const sheet = makeSheet();
+    registerMessages(
+      { 'zh-CN': { 'tickets.title': '工单中心' }, 'en-US': { 'tickets.title': 'Ticket center' } },
+      sheet,
+    );
+    expect(translate(sheet, 'zh-CN', 'tickets.title')).toBe('工单中心');
+    expect(translate(sheet, 'en-US', 'tickets.title')).toBe('Ticket center');
+  });
+
+  it('英文缺这一条就退回中文，不会露出键名', () => {
+    const sheet = makeSheet();
+    registerMessages({ 'zh-CN': { 'tickets.empty': '没有匹配的工单' } }, sheet);
+    expect(translate(sheet, 'en-US', 'tickets.empty')).toBe('没有匹配的工单');
+  });
+
+  it('同键以后注册的为准', () => {
+    const sheet = makeSheet();
+    registerMessages({ 'zh-CN': { 'tickets.title': '第一版' } }, sheet);
+    registerMessages({ 'zh-CN': { 'tickets.title': '第二版' } }, sheet);
+    expect(translate(sheet, 'zh-CN', 'tickets.title')).toBe('第二版');
+  });
+
+  it('不传表就并进全局字典，且不碰原有键', () => {
+    registerMessages({ 'zh-CN': { 'probe.only': '探针' } });
+    expect(translate(catalog, 'zh-CN', 'probe.only')).toBe('探针');
+    expect(translate(catalog, 'zh-CN', 'shell.logout')).toBe(zhCN['shell.logout']);
+  });
+
+  it('占位符在业务消息里一样能填', () => {
+    const sheet = makeSheet();
+    registerMessages({ 'zh-CN': { 'tickets.total': '共 {count} 个工单' } }, sheet);
+    expect(translate(sheet, 'zh-CN', 'tickets.total', { count: 14 })).toBe('共 14 个工单');
   });
 });

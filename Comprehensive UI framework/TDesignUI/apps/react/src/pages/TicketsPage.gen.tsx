@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
+import { useI18n } from '../i18n';
 import type {
   FormSelectOption,
   FormSelectSearch,
@@ -133,6 +134,9 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     return query === '' ? '' : `?from=${encodeURIComponent(path + '?' + query)}`;
   };
 
+  // 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：语言一变组件重渲染，t 跟着换
+  const { t } = useI18n();
+
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, TICKET_PERMISSION_WRITE);
@@ -250,7 +254,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       key: 'keyword',
       type: 'input',
       value: snapshot.filter.keyword,
-      placeholder: '搜索工单标题 / 编号 / 负责人',
+      placeholder: t('tickets.keywordHint'),
     },
     {
       key: 'priority',
@@ -802,12 +806,12 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   return (
     <>
       <ListPage
-        title="工单中心"
-        subtitle="由 gen:feature 从同一份 spec 生成，Vue 与 React 两端共用这套领域规则"
+        title={t('tickets.title')}
+        subtitle={t('tickets.subtitle')}
         stats={stats}
         query={filters}
         filterResetLabel="重置条件"
-        listTitle="工单列表"
+        listTitle={t('tickets.listTitle')}
         columns={allColumns}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
@@ -820,7 +824,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         error={snapshot.error}
         errorLinks={snapshot.errorLinks}
         onErrorLink={(link) => navigate(link.href)}
-        emptyText="没有匹配的工单，试试放宽筛选条件"
+        emptyText={t('tickets.emptyText')}
         rowClickable
         conflictKeys={snapshot.conflictIds}
         savingKeys={snapshot.savingIds}

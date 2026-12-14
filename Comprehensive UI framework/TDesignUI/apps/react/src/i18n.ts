@@ -1,5 +1,18 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { catalog, localeLabel, localeStore, translate, type LocaleCode } from '@tdesignui/shared';
+import {
+  catalog,
+  localeLabel,
+  localeStore,
+  registerMessages,
+  translate,
+  type LocaleCode,
+} from '@tdesignui/shared';
+import { customersMessages, ticketsMessages } from '@tdesignui/demo-domain';
+
+// 业务文案表由 gen:feature 从 spec 生成：这里各登记一次，页面里的 t('<key>.title') 才查得到。
+// 新增业务要补一行 —— gen:feature 跑完会把这句提示打出来。
+registerMessages(ticketsMessages);
+registerMessages(customersMessages);
 
 /**
  * 语言状态住在 shared 的单例里（和主题同一个套路）。

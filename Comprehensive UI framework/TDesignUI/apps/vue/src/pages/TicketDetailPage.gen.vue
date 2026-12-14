@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { DetailPage } from '@tdesignui/ui-kit/vue';
 import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
+import { useI18n } from '../i18n';
 import type {
   DetailField,
   FormSelectOption,
@@ -45,6 +46,8 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
 // 详情按路由参数取一条：配了后端走 GET /tickets/:id，没配就从样例里找
 const route = useRoute();
 const router = useRouter();
+// 详情页的标题与按钮文案也走字典，切语言时跟着换
+const { t } = useI18n();
 const item = ref<TicketItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
@@ -291,10 +294,10 @@ function saveAnyway(input: TicketInput) {
 
 <template>
   <DetailPage
-    title="工单详情"
-    subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
-    back-label="返回列表"
-    action-label="编辑工单"
+    :title="t('tickets.detailTitle')"
+    :subtitle="t('tickets.detailSubtitle')"
+    :back-label="t('tickets.backLabel')"
+    :action-label="t('tickets.editLabel')"
     :fields="allFields"
     :sections="detailSections"
     :status="status"

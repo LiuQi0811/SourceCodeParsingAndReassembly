@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
 import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
+import { useI18n } from '../i18n';
 import type {
   FormSelectOption,
   FormSelectSearch,
@@ -80,6 +81,8 @@ const store = ticketListStore;
 const snapshot = ref(store.get());
 const router = useRouter();
 const route = useRoute();
+// 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：切语言时模板里的 t 会重算
+const { t } = useI18n();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 
 const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
@@ -225,7 +228,7 @@ const statusText = (value: string) =>
 const filters = computed<QueryField[]>(() => {
   const { keyword } = snapshot.value.filter;
   return [
-    { key: 'keyword', type: 'input', value: keyword, placeholder: '搜索工单标题 / 编号 / 负责人' },
+    { key: 'keyword', type: 'input', value: keyword, placeholder: t('tickets.keywordHint') },
     {
       key: 'priority',
       type: 'tags',
@@ -784,12 +787,12 @@ function saveAnyway(input: TicketInput) {
 
 <template>
   <ListPage
-    title="工单中心"
-    subtitle="由 gen:feature 从同一份 spec 生成，Vue 与 React 两端共用这套领域规则"
+    :title="t('tickets.title')"
+    :subtitle="t('tickets.subtitle')"
     :stats="stats"
     :query="filters"
     filter-reset-label="重置条件"
-    list-title="工单列表"
+    :list-title="t('tickets.listTitle')"
     :columns="allColumns"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
@@ -801,7 +804,7 @@ function saveAnyway(input: TicketInput) {
     :status="snapshot.status"
     :error="snapshot.error"
     :error-links="snapshot.errorLinks"
-    empty-text="没有匹配的工单，试试放宽筛选条件"
+    :empty-text="t('tickets.emptyText')"
     row-clickable
     :conflict-keys="snapshot.conflictIds"
     :saving-keys="snapshot.savingIds"

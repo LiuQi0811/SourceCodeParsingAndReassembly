@@ -15,6 +15,9 @@
  *   idPrefix/idStart  编号规则，如 T- / 3001
  *   pageSize       每页条数
  *   keywordHint    搜索框 placeholder
+ *   i18n           { enUS: { title?, subtitle?, listTitle?, emptyText?, keywordHint?,
+ *                            detailTitle?, detailSubtitle?, backLabel?, editLabel? } }
+ *                  英文文案；中文永远取上面那些字段。缺哪条就在英文界面退回中文
  *   nameField      作为「名称」的文本字段（重名校验、删除确认、统计都用它）
  *   ownerField     负责人字段（可省略）
  *   fields         [{ key, label, type: 'text'|'textarea'|'number'|'date'|'enum',
@@ -4758,8 +4761,48 @@ ${cascadeTests}`;
 
 /* ---------------------------------- 页面 ---------------------------------- */
 
+/**
+ * 业务文案表：页面与详情页里「随 spec 变」的那几句。
+ * 键固定为 `<key>.<用途>`，中文取 spec，英文取 spec.i18n.enUS（可缺）。
+ * 字段名、枚举标签、按钮文案这些还没外化，见 README「语言切换」的边界。
+ */
+function messagesSource(n) {
+  const en = n.i18n?.enUS ?? {};
+  const entries = [
+    ['title', n.title],
+    ['subtitle', n.subtitle ?? ''],
+    ['listTitle', `${n.entityLabel}列表`],
+    ['emptyText', `没有匹配的${n.entityLabel}，试试放宽筛选条件`],
+    ['keywordHint', n.keywordHint],
+    ['detailTitle', `${n.entityLabel}详情`],
+    ['detailSubtitle', '由 gen:feature 生成；编辑用的是与列表页同一个弹层'],
+    ['backLabel', '返回列表'],
+    ['editLabel', `编辑${n.entityLabel}`],
+  ];
+  const rows = (list) =>
+    list.map(([key, text]) => `    '${n.fileBase}.${key}': ${JSON.stringify(text)},`).join('\n');
+  const english = entries
+    .filter(([key]) => typeof en[key] === 'string' && en[key] !== '')
+    .map(([key]) => [key, en[key]]);
+
+  return `/**
+ * 业务文案：由 gen:feature 从 spec 生成，勿手改。
+ * 键是 \`<key>.<用途>\`，页面与详情页的标题、空态、搜索提示都从这里取；
+ * 中文表是全量，英文表只写 spec.i18n.enUS 给了的 —— 缺的键由 translate 退回中文。
+ */
+import type { MessagePack } from '@tdesignui/shared';
+
+export const ${n.fileBase}Messages: MessagePack = {
+  'zh-CN': {
+${rows(entries)}
+  },
+  'en-US': ${english.length > 0 ? `{\n${rows(english)}\n  }` : '{}'},
+};
+`;
+}
+
 function vuePageSource(n) {
-  const { entity, fields, statusField, entityLabel, title, unit } = n;
+  const { entity, fields, statusField, entityLabel, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
@@ -4821,6 +4864,7 @@ ${relationLoad}
   return `<script lang="ts" setup>
 import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
 import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
+import { useI18n } from '../i18n';
 import type {
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
   ListBatchAction,
@@ -4891,6 +4935,8 @@ const store = ${n.storeName};
 const snapshot = ref(store.get());
 const router = useRouter();
 const route = useRoute();
+// 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：切语言时模板里的 t 会重算
+const { t } = useI18n();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 
 const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
@@ -4986,7 +5032,7 @@ const withoutHiddenRanges = (items: QueryField[]): QueryField[] =>
 }const filters = computed<QueryField[]>(() => {
   const { keyword } = snapshot.value.filter;
   return ${gatedRangeFields.length > 0 ? 'withoutHiddenRanges(' : ''}[
-    { key: 'keyword', type: 'input', value: keyword, placeholder: ${q(n.keywordHint)} },
+    { key: 'keyword', type: 'input', value: keyword, placeholder: t('${n.fileBase}.keywordHint') },
 ${enumFields
   .map(
     (field) => `    {
@@ -5608,12 +5654,12 @@ function saveAnyway(input: ${entity}Input) {
 
 <template>
   <ListPage
-    title=${JSON.stringify(title)}
-    subtitle=${JSON.stringify(n.subtitle)}
+    :title="t('${n.fileBase}.title')"
+    :subtitle="t('${n.fileBase}.subtitle')"
     :stats="stats"
     :query="filters"
     filter-reset-label="重置条件"
-    list-title=${JSON.stringify(`${entityLabel}列表`)}
+    :list-title="t('${n.fileBase}.listTitle')"
     :columns="allColumns"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
@@ -5625,7 +5671,7 @@ function saveAnyway(input: ${entity}Input) {
     :status="snapshot.status"
     :error="snapshot.error"
     :error-links="snapshot.errorLinks"
-    empty-text=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+    :empty-text="t('${n.fileBase}.emptyText')"
     row-clickable
     :conflict-keys="snapshot.conflictIds"
     :saving-keys="snapshot.savingIds"
@@ -5710,7 +5756,7 @@ function saveAnyway(input: ${entity}Input) {
 }
 
 function reactPageSource(n) {
-  const { entity, fields, statusField, entityLabel, title, unit } = n;
+  const { entity, fields, statusField, entityLabel, unit } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
@@ -5783,6 +5829,7 @@ ${relationLoad}
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
+import { useI18n } from '../i18n';
 import type {
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
   ListBatchAction,
@@ -5848,7 +5895,7 @@ ${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
 
-/** ${title}：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
+/** ${n.title}：数据、筛选、分页、校验全部来自领域包，这里只声明「有哪些列、哪些字段」 */
 export interface ${n.pageComponent}Props {
   /** 手写层扩展点：追加到生成列之后，导出 CSV 也一起带上 */
   extraColumns?: ListColumn<${entity}Item>[];
@@ -5908,6 +5955,9 @@ export default function ${n.pageComponent}({
     return query === '' ? '' : \`?from=\${encodeURIComponent(path + '?' + query)}\`;
   };
 
+  // 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：语言一变组件重渲染，t 跟着换
+  const { t } = useI18n();
+
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
   const canWrite = allows(auth, ${n.entity.toUpperCase()}_PERMISSION_WRITE);
@@ -5952,7 +6002,7 @@ ${
 `
     : ''
 }  const ${gatedRangeFields.length > 0 ? 'filterFields' : 'filters'}: QueryField[] = [
-    { key: 'keyword', type: 'input', value: snapshot.filter.keyword, placeholder: ${q(n.keywordHint)} },
+    { key: 'keyword', type: 'input', value: snapshot.filter.keyword, placeholder: t('${n.fileBase}.keywordHint') },
 ${enumFields
   .map(
     (field) => `    {
@@ -6569,12 +6619,12 @@ ${rangeFields
   return (
     <>
       <ListPage
-        title=${JSON.stringify(title)}
-        subtitle=${JSON.stringify(n.subtitle)}
+        title={t('${n.fileBase}.title')}
+        subtitle={t('${n.fileBase}.subtitle')}
         stats={stats}
         query={filters}
         filterResetLabel="重置条件"
-        listTitle=${JSON.stringify(`${entityLabel}列表`)}
+        listTitle={t('${n.fileBase}.listTitle')}
         columns={allColumns}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
@@ -6587,7 +6637,7 @@ ${rangeFields
         error={snapshot.error}
         errorLinks={snapshot.errorLinks}
         onErrorLink={(link) => navigate(link.href)}
-        emptyText=${JSON.stringify(`没有匹配的${entityLabel}，试试放宽筛选条件`)}
+        emptyText={t('${n.fileBase}.emptyText')}
         rowClickable
         conflictKeys={snapshot.conflictIds}
         savingKeys={snapshot.savingIds}
@@ -6770,7 +6820,7 @@ ${loop}
 }
 
 function vueDetailSource(n) {
-  const { entity, entityLabel } = n;
+  const { entity } = n;
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
@@ -6833,6 +6883,7 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
   return `<script lang="ts" setup>
 import { DetailPage } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
+import { useI18n } from '../i18n';
 import type {
   DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
 } from '@tdesignui/ui-kit/contract';
@@ -6851,6 +6902,8 @@ ${authImportLine}import { useRoute, useRouter } from 'vue-router';
 ${detailSectionMap(n)}// 详情按路由参数取一条：配了后端走 GET /${n.fileBase}/:id，没配就从样例里找
 const route = useRoute();
 const router = useRouter();
+// 详情页的标题与按钮文案也走字典，切语言时跟着换
+const { t } = useI18n();
 const item = ref<${entity}Item | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
@@ -6996,10 +7049,10 @@ function saveAnyway(input: ${entity}Input) {
 
 <template>
   <DetailPage
-    title=${JSON.stringify(`${entityLabel}详情`)}
-    subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
-    back-label="返回列表"
-    action-label="编辑${entityLabel}"
+    :title="t('${n.fileBase}.detailTitle')"
+    :subtitle="t('${n.fileBase}.detailSubtitle')"
+    :back-label="t('${n.fileBase}.backLabel')"
+    :action-label="t('${n.fileBase}.editLabel')"
     :fields="allFields"${n.fields.some((field) => field.section) ? '\n    :sections="detailSections"' : ''}
     :status="status"
     :error="error"
@@ -7867,6 +7920,7 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
+import { useI18n } from '../i18n';
 import type {
   DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
   DetailStatus,
@@ -7890,6 +7944,8 @@ export interface ${n.entity}DetailPageProps {
 export default function ${n.entity}DetailPage({
   extraFields = [],
 }: ${n.entity}DetailPageProps) {
+  // 详情页的标题与按钮文案也走字典，切语言时跟着换
+  const { t } = useI18n();
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -8024,10 +8080,10 @@ ${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
 ${n.fields.some((field) => field.section) ? detailSectionBlock({ source: 'allFields', computed: false }) : ''}  return (
     <>
       <DetailPage
-        title=${JSON.stringify(`${entityLabel}详情`)}
-        subtitle=${JSON.stringify(`由 gen:feature 生成；编辑用的是与列表页同一个弹层`)}
-        backLabel="返回列表"
-        actionLabel="编辑${entityLabel}"
+        title={t('${n.fileBase}.detailTitle')}
+        subtitle={t('${n.fileBase}.detailSubtitle')}
+        backLabel={t('${n.fileBase}.backLabel')}
+        actionLabel={t('${n.fileBase}.editLabel')}
         fields={allFields}${n.fields.some((field) => field.section) ? '\n        sections={detailSections}' : ''}
         status={status}
         error={error}
@@ -8187,6 +8243,10 @@ async function main() {
     file: path.join(domainDir, `${n.fileBase}.gen.test.ts`),
     source: domainTestSource(n),
   });
+  genTargets.push({
+    file: path.join(domainDir, `${n.fileBase}.messages.gen.ts`),
+    source: messagesSource(n),
+  });
   if (stack !== 'react') {
     genTargets.push({
       file: path.join(rootDir, 'apps/vue/src/pages', `${n.pageComponent}.gen.vue`),
@@ -8243,6 +8303,13 @@ async function main() {
       file: path.join(domainDir, 'index.ts'),
       marker: 'gen:feature exports',
       snippet: `export * from './${n.fileBase}';\nexport * from './${n.fileBase}-api';\nexport * from './${n.fileBase}-store';`,
+    },
+    {
+      // 文案表单独一行：不并进上面那段，老仓库（已注册过三行）也能补上而不重复
+      file: path.join(domainDir, 'index.ts'),
+      marker: `export * from './${n.fileBase}';`,
+      snippet: `export * from './${n.fileBase}.messages.gen';`,
+      once: `'./${n.fileBase}.messages.gen'`,
     },
     {
       file: path.join(domainDir, 'routes.ts'),
@@ -8312,7 +8379,12 @@ async function main() {
 
   console.log(`
 下一步：
-  npm run typecheck && npm test && npm run lint && npm run build:all`);
+  npm run typecheck && npm test && npm run lint && npm run build:all
+
+新业务的文案表还差一步手工登记（生成器不碰手写层）：
+  在 apps/vue/src/i18n.ts 与 apps/react/src/i18n.ts 里
+    import { ${n.fileBase}Messages } from '@tdesignui/demo-domain';
+    registerMessages(${n.fileBase}Messages);`);
 }
 
 main().catch((error) => {

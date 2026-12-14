@@ -1,8 +1,9 @@
 // 界面语言：纯数据 + 一个共享单例，和 theme.ts 同一个套路。
 // 两端不共享框架状态，共享的是「当前语言是哪个」这件事与一份字典。
 //
-// 边界（这一版）：只到壳与登录页。业务文案（列名、字段名、枚举标签、按钮文案）是
-// 生成物的一部分，等生成器把 spec 里的文案外化成 { zh, en } 再并进来，见 README。
+// 字典分两层：壳与登录页的文案内置在 messages.ts（谁都要用），业务文案由生成物
+// 注册进来（`registerMessages`）—— 一份 spec 产出的页面标题、空态文案就落在这里。
+// 边界（这一版）：字段名、枚举标签、按钮文案仍是生成物里的字面量，见 README。
 
 import type { Unsubscribe } from './subscribe';
 import { enUS, zhCN, type Messages } from './messages';
@@ -15,7 +16,34 @@ export const LOCALE_STORAGE_KEY = 'tds-locale';
 /** 整套字典：语言 → 文案表。应用层可以把自己的业务表并进来再传给 translate */
 export type Catalog = Readonly<Record<LocaleCode, Messages>>;
 
-export const catalog: Catalog = { 'zh-CN': zhCN, 'en-US': enUS };
+/**
+ * 内置文案的可扩展副本。引用保持不变、内容可以增 —— 已经拿着 `catalog` 的 translator
+ * 不用重新绑定，注册完立刻查得到新键。
+ */
+const sheet: Record<LocaleCode, Record<string, string>> = {
+  'zh-CN': { ...zhCN },
+  'en-US': { ...enUS },
+};
+
+export const catalog: Catalog = sheet;
+
+/** 一份业务消息包：通常来自生成物；中文必给，英文可以缺（缺键会退回中文） */
+export type MessagePack = Partial<Record<LocaleCode, Messages>>;
+
+/**
+ * 把业务消息并进字典。同键以后注册的为准 —— 这样应用能覆盖内置措辞，
+ * 但正常用法是各业务各占自己的 `<key>.` 前缀，互不干扰。
+ * 第二个参数给测试用：传自己的表就不污染全局单例。
+ */
+export function registerMessages(
+  pack: MessagePack,
+  target: Record<LocaleCode, Record<string, string>> = sheet,
+): void {
+  LOCALES.forEach((locale) => {
+    const messages = pack[locale];
+    if (messages) Object.assign(target[locale], messages);
+  });
+}
 
 export function isLocaleCode(value: string): value is LocaleCode {
   return (LOCALES as readonly string[]).includes(value);

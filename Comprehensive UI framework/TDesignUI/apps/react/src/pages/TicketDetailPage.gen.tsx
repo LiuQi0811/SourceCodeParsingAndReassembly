@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
+import { useI18n } from '../i18n';
 import type {
   DetailField,
   FormSelectOption,
@@ -49,6 +50,8 @@ export interface TicketDetailPageProps {
 }
 
 export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageProps) {
+  // 详情页的标题与按钮文案也走字典，切语言时跟着换
+  const { t } = useI18n();
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -289,10 +292,10 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   return (
     <>
       <DetailPage
-        title="工单详情"
-        subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
-        backLabel="返回列表"
-        actionLabel="编辑工单"
+        title={t('tickets.detailTitle')}
+        subtitle={t('tickets.detailSubtitle')}
+        backLabel={t('tickets.backLabel')}
+        actionLabel={t('tickets.editLabel')}
         fields={allFields}
         sections={detailSections}
         status={status}

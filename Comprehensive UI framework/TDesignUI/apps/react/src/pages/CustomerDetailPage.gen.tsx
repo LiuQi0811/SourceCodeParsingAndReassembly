@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
+import { useI18n } from '../i18n';
 import type { DetailField, DetailStatus } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
@@ -36,6 +37,8 @@ export interface CustomerDetailPageProps {
 }
 
 export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailPageProps) {
+  // 详情页的标题与按钮文案也走字典，切语言时跟着换
+  const { t } = useI18n();
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -198,10 +201,10 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   return (
     <>
       <DetailPage
-        title="客户详情"
-        subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
-        backLabel="返回列表"
-        actionLabel="编辑客户"
+        title={t('customers.detailTitle')}
+        subtitle={t('customers.detailSubtitle')}
+        backLabel={t('customers.backLabel')}
+        actionLabel={t('customers.editLabel')}
         fields={allFields}
         sections={detailSections}
         status={status}

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
 import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
+import { useI18n } from '../i18n';
 import type {
   ListAction,
   ListBatchAction,
@@ -73,6 +74,8 @@ const store = customerListStore;
 const snapshot = ref(store.get());
 const router = useRouter();
 const route = useRoute();
+// 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：切语言时模板里的 t 会重算
+const { t } = useI18n();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 
 const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
@@ -171,7 +174,7 @@ const withoutHiddenRanges = (items: QueryField[]): QueryField[] =>
 const filters = computed<QueryField[]>(() => {
   const { keyword } = snapshot.value.filter;
   return withoutHiddenRanges([
-    { key: 'keyword', type: 'input', value: keyword, placeholder: '搜索客户名称 / 负责人 / 备注' },
+    { key: 'keyword', type: 'input', value: keyword, placeholder: t('customers.keywordHint') },
     {
       key: 'level',
       type: 'tags',
@@ -799,12 +802,12 @@ function saveAnyway(input: CustomerInput) {
 
 <template>
   <ListPage
-    title="客户中心"
-    subtitle="客户档案：等级、授信与签约信息，规则全在 customers.ts，两端只声明展示"
+    :title="t('customers.title')"
+    :subtitle="t('customers.subtitle')"
     :stats="stats"
     :query="filters"
     filter-reset-label="重置条件"
-    list-title="客户列表"
+    :list-title="t('customers.listTitle')"
     :columns="allColumns"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
@@ -816,7 +819,7 @@ function saveAnyway(input: CustomerInput) {
     :status="snapshot.status"
     :error="snapshot.error"
     :error-links="snapshot.errorLinks"
-    empty-text="没有匹配的客户，试试放宽筛选条件"
+    :empty-text="t('customers.emptyText')"
     row-clickable
     :conflict-keys="snapshot.conflictIds"
     :saving-keys="snapshot.savingIds"
