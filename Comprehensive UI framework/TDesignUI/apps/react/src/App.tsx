@@ -9,6 +9,9 @@ import {
 } from 'react-router-dom';
 import type { ComponentType, ReactNode } from 'react';
 import { useState, useSyncExternalStore } from 'react';
+import { ConfigProvider } from 'tdesign-react';
+import enUS from 'tdesign-react/es/locale/en_US';
+import zhCN from 'tdesign-react/es/locale/zh_CN';
 import { AppShell } from '@tdesignui/ui-kit/react';
 import { hasApiBackend, refreshSession, signOut, themeStore } from '@tdesignui/shared';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
@@ -127,32 +130,40 @@ function ShellLayout(): ReactNode {
 }
 
 export default function App() {
+  const { locale } = useI18n();
+  // TDesign 自己的文案（分页「共 N 条」、日期面板的星期与月份、Popconfirm 的按钮、空状态）
+  // 不在我们的字典里，由 ConfigProvider 一并换掉 —— 语言只有一个来源，别两套状态各走各的。
+  // 它收的是「扁平」的全局配置：语言包整个传进来；写成 { locale: 语言包 } 会被静默忽略。
+  const tdsConfig = locale === 'en-US' ? enUS : zhCN;
+
   return (
-    <Routes>
-      <Route
-        path="/login"
-        element={
-          <GuestOnly>
-            <LoginPage />
-          </GuestOnly>
-        }
-      />
-      <Route
-        element={
-          <RequireAuth>
-            <ShellLayout />
-          </RequireAuth>
-        }
-      >
-        {ROUTES.map((route) => {
-          const Page = pages[route.key];
-          return <Route key={route.key} path={route.path} element={<Page />} />;
-        })}
-        {/* gen:feature detail routes —— 详情页路由会插在这行下面 */}
-        <Route path="/customers/:id" element={<CustomerDetailPage />} />
-        <Route path="/tickets/:id" element={<TicketDetailPage />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+    <ConfigProvider globalConfig={tdsConfig}>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <GuestOnly>
+              <LoginPage />
+            </GuestOnly>
+          }
+        />
+        <Route
+          element={
+            <RequireAuth>
+              <ShellLayout />
+            </RequireAuth>
+          }
+        >
+          {ROUTES.map((route) => {
+            const Page = pages[route.key];
+            return <Route key={route.key} path={route.path} element={<Page />} />;
+          })}
+          {/* gen:feature detail routes —— 详情页路由会插在这行下面 */}
+          <Route path="/customers/:id" element={<CustomerDetailPage />} />
+          <Route path="/tickets/:id" element={<TicketDetailPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </ConfigProvider>
   );
 }

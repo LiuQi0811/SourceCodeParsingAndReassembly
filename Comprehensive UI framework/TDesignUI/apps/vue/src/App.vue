@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { ConfigProvider } from 'tdesign-vue-next';
+import enUS from 'tdesign-vue-next/es/locale/en_US';
+import zhCN from 'tdesign-vue-next/es/locale/zh_CN';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
 import { refreshSession, signOut, themeStore } from '@tdesignui/shared';
 import { AppShell } from '@tdesignui/ui-kit/vue';
@@ -13,7 +16,13 @@ import { useAuth } from './useAuth';
 const route = useRoute();
 const router = useRouter();
 const snapshot = useAuth();
-const { t, localeName, toggleLocale } = useI18n();
+const { t, locale, localeName, toggleLocale } = useI18n();
+
+// TDesign 自己的文案（分页「共 N 条」、日期面板的星期与月份、Popconfirm 的按钮、空状态）
+// 不在我们的字典里，由 ConfigProvider 一并换掉 —— 语言只有一个来源，别两套状态各走各的。
+// 它收的是「扁平」的全局配置（classPrefix、pagination、datePicker…都在顶层）：语言包整个传进来。
+// 写成 { locale: 语言包 } 不会报错，但会被静默忽略，分页照旧中文 —— 这个坑值得记一笔。
+const tdsConfig = computed(() => (locale.value === 'en-US' ? enUS : zhCN));
 
 // 登录页自己不套壳：没登录时壳里的导航点了也只会被守卫弹回来
 const bare = computed(() => route.path === '/login');
@@ -54,37 +63,39 @@ async function refresh() {
 </script>
 
 <template>
-  <div v-if="bare">
-    <router-view />
-  </div>
-  <AppShell
-    v-else
-    :product="APP_SPEC.product"
-    :stack-label="t('shell.stackLabel', { stack: 'Vue' })"
-    :user="userName"
-    :logout-label="t('shell.logout')"
-    :refresh-label="t('shell.refresh')"
-    :refreshing-label="t('shell.refreshing')"
-    :refreshing="refreshing"
-    :refresh-note="refreshNote"
-    :locale-label="localeName"
-    :theme-label="themeName"
-    @refresh="refresh"
-    @logout="logout"
-    @toggle-locale="toggleLocale"
-  >
-    <template #nav>
-      <router-link
-        v-for="item in ROUTES"
-        :key="item.key"
-        :to="item.path"
-        class="tds-link"
-        active-class="tds-link--active"
-      >
-        {{ item.navLabel }}
-      </router-link>
-    </template>
+  <ConfigProvider :global-config="tdsConfig">
+    <div v-if="bare">
+      <router-view />
+    </div>
+    <AppShell
+      v-else
+      :product="APP_SPEC.product"
+      :stack-label="t('shell.stackLabel', { stack: 'Vue' })"
+      :user="userName"
+      :logout-label="t('shell.logout')"
+      :refresh-label="t('shell.refresh')"
+      :refreshing-label="t('shell.refreshing')"
+      :refreshing="refreshing"
+      :refresh-note="refreshNote"
+      :locale-label="localeName"
+      :theme-label="themeName"
+      @refresh="refresh"
+      @logout="logout"
+      @toggle-locale="toggleLocale"
+    >
+      <template #nav>
+        <router-link
+          v-for="item in ROUTES"
+          :key="item.key"
+          :to="item.path"
+          class="tds-link"
+          active-class="tds-link--active"
+        >
+          {{ item.navLabel }}
+        </router-link>
+      </template>
 
-    <router-view />
-  </AppShell>
+      <router-view />
+    </AppShell>
+  </ConfigProvider>
 </template>
