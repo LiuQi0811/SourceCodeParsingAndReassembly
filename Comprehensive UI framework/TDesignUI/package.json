@@ -24,6 +24,9 @@
     "gen:feature": "node scripts/gen-feature.mjs",
     "mock:api": "node scripts/mock-api.mjs",
     "smoke": "node scripts/smoke-e2e.mjs",
+    "verify": "npm run typecheck && npm test && npm run lint && npm run format:check && npm run build:all",
+    "verify:fast": "npm run typecheck && npm test && npm run lint && npm run format:check",
+    "hooks:install": "node scripts/install-hooks.mjs",
     "ls:vite": "npm ls vite --workspaces --depth 0"
   },
   "devDependencies": {

@@ -11,7 +11,7 @@ TDesignUI/
 ├── vitest.config.ts        三个 project：domain（node）/ ui-vue / ui-react（jsdom）
 ├── eslint.config.js        一份 flat config 管 Vue / React / TS 三类代码
 ├── .prettierrc.json        格式规范（printWidth 100 / 单引号 / 尾逗号）
-├── .github/workflows/      CI：lint → test → typecheck → build
+├── .github/workflows/      CI：typecheck → test → lint → format:check → build（真正生效的在父仓根，见「门禁靠什么守住」）
 ├── scripts/gen-app.mjs     脚手架：从 templates 生成空白应用（自动分配端口，`--shared` 附带领域包）
 ├── scripts/gen-feature.mjs 代码生成：一份 spec → 领域模块 + 单测 + 双端页面 + 路由登记
 ├── scripts/features/       spec 样板（tickets.spec.mjs，可直接改）
@@ -51,6 +51,9 @@ npm run gen:app -- <name>         # 生成一个空白应用（详见下一节�
 npm run gen:feature -- <spec>     # 一份 spec 生成领域 + 单测 + 双端页面 + 路由（详见「代码生成」）
 npm run mock:api                  # 本地假后端 → http://localhost:8099/api（GET/POST/PUT/DELETE 都支持）
 npm run smoke                     # 真浏览器跑两端主链路冒烟（需 8099 + 5180 + 5190 都在跑，详见「端到端冒烟」）
+npm run verify                    # 五道门禁一条命令跑完（typecheck → test → lint → format:check → build:all）
+npm run verify:fast               # 同上但跳过 build:all，约 40 秒（pre-commit 钩子用这个）
+npm run hooks:install             # 装 pre-commit 钩子：动到 TDesignUI 的提交先过 verify:fast
 npm run ls:vite                   # 查看每个 app 实际解析到的 vite 版本
 ```
 
@@ -1358,13 +1361,28 @@ onUnmounted(stop);
 
 `eslint-config-prettier` 放在最后，关掉所有与 Prettier 冲突的格式规则 —— 格式只由 Prettier 负责，ESLint 只管代码问题。`auto-imports.d.ts` / `components.d.ts` 是插件生成的，已在 ignore 列表里。
 
-CI 在 `.github/workflows/ci.yml`，五步：
+### 门禁靠什么守住
 
-```
-npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
+五道门禁一条命令：
+
+```bash
+npm run verify        # typecheck → test → lint → format:check → build:all，约 2 分钟（冷 135 秒 / 热 115 秒）
+npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用这个）
 ```
 
-注意：当前目录是上游仓库 `D:\SourceCodeParsingAndReassembly` 的子目录，这份 workflow 若要真正跑起来，需移到仓库根的 `.github/workflows/`，并给 `run` 步骤加 `working-directory: Comprehensive UI framework/TDesignUI`、给 setup-node 加 `cache-dependency-path`。文件里已写明这点。
+之前这五道全靠人记得敲，机器不管。现在有两道保险：
+
+**GitHub Actions**：真正生效的是**仓库根**的 `.github/workflows/tdesignui.yml`（本目录是 `D:\SourceCodeParsingAndReassembly` 的子目录，GitHub 只认仓库根的 `.github/workflows/`，放在这里不会被读到）。它按路径过滤，只有 `Comprehensive UI framework/TDesignUI/**` 有改动才跑；`working-directory` 指到本目录，`cache-dependency-path` 指向 `package-lock.json`，使得 `npm ci` 在 monorepo 里也能命中缓存。五道拆成五个 step，红了哪道一眼看得见。`npm run smoke` 不进 CI —— 它要 playwright 的浏览器、三个进程、还要在编译时注入 `VITE_API_BASE`，脆，留手动。
+
+本目录还有一份 `.github/workflows/ci.yml`，是「这个目录自己当仓库根」时的版本，现在不会被执行；留它是为了将来拆成独立仓库能直接用。**两份的步骤、Node 版本、命令顺序必须一致**，改一边就得同步另一边，否则拆仓那天等于换了一套规则。这是已知的重复，接受它的原因是 GitHub 的 reusable workflow 只能放在仓库根的 `.github/workflows/` 里，引用不到子目录。
+
+**pre-commit 钩子**（opt-in）：`npm run hooks:install` 往 `<父仓>/.git/hooks/pre-commit` 写一个脚本。它先看暂存区里有没有本子目录的改动，没有就直接放行 —— 父仓还管着别的项目，提交那边不该等两分钟前端门禁。有改动才跑 `verify:fast`，不过就 `exit 1` 拦下提交，并提示 `git commit --no-verify` 可以硬闯。不装不影响任何东西，卸掉就是删掉那个文件。
+
+这两个钩子行为都在本机实测过：拿一个故意没格式化的 `__hook_probe.ts` 提交，`format:check` 报告后提交被拦、`HEAD` 没动；再用 `git commit --allow-empty` 提交一个不碰本目录的空提交，钩子直接放行、提交成功（随后 `git reset --soft` 回退）。
+
+**踩到的坑记一笔**：Windows 上 `E:\Programs\nodejs\npm` 是个 `#!/usr/bin/env bash` 的脚本，从 Git 的 sh 里跑报 `No such file or directory`，钩子会把每次提交都拦住。所以钩子里先试 `npm --version`，不行就退回 `node <node目录>/node_modules/npm/bin/npm-cli.js` —— node.exe 是原生程序，不经过 shebang。两道都找不到时只警告并放行，不能因为环境缺东西把提交全锁死。
+
+老实说清边界：本地能证明的只是「CI 里那串命令在本机确实全绿」；runner 上的差异（干净的 `npm ci`、Linux 路径、Node 22 的具体小版本）在这儿验不了，得等第一次真推上去看 Actions 的结果。
 
 ## 待办
 
@@ -1380,6 +1398,7 @@ npm ci → npm run lint → npm test → npm run typecheck → npm run build:all
 - 删掉生成的应用（尤其带 `--shared` 的）要清三处，直接删目录 `npm install` 清不掉：① lock 里 `apps/<name>` 与 `packages/<name>-domain` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。顺序是删目录 → 删软链接 → `npm install --package-lock-only` → `npm ls --workspaces --depth 0` 确认没有 `extraneous`（这次 `--shared` 冒烟就是按这个顺序收的尾）。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
+- **CI 只在本机自证过**：`npm run verify` 在这台 Windows 上全绿，但 Actions 的首次真跑还没发生；真红了先看 `npm ci` 和平台相关的可选依赖，别先怀疑代码。`npm run smoke` 仍不在 CI 里（要 playwright 的浏览器 + 三个进程 + 编译时注入 `VITE_API_BASE`）。webhook 之外还有一道空白：没有任何东西强制「先跑过 verify 再推」，pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
 ## 依赖版本隔离

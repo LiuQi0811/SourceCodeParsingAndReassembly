@@ -1,0 +1,63 @@
+name: TDesignUI 门禁
+
+# 这个仓库还放着别的项目，所以按路径过滤：只有动到 TDesignUI 才跑。
+# 注意工作流文件本身必须放在仓库根的 .github/workflows/，GitHub 不认子目录里的。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Comprehensive UI framework/TDesignUI/**"
+      - ".github/workflows/tdesignui.yml"
+  pull_request:
+    paths:
+      - "Comprehensive UI framework/TDesignUI/**"
+      - ".github/workflows/tdesignui.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: tdesignui-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: "Comprehensive UI framework/TDesignUI"
+
+env:
+  CI: "true"
+
+jobs:
+  gates:
+    name: 五道门禁
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: "Comprehensive UI framework/TDesignUI/package-lock.json"
+
+      # 用 npm ci 而不是 npm install：lock 里有确切的树，装出来的就是本地验过的那套
+      - name: 安装依赖
+        run: npm ci
+
+      # 五道分开，GitHub 上哪道红了直接看得出来，不用翻日志
+      - name: typecheck
+        run: npm run typecheck
+
+      - name: test
+        run: npm test
+
+      - name: lint
+        run: npm run lint
+
+      - name: format
+        run: npm run format:check
+
+      - name: build
+        run: npm run build:all
