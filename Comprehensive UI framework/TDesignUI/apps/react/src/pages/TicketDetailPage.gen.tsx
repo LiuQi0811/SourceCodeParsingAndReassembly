@@ -16,9 +16,9 @@ import {
   getTicket,
   updateTicket,
   type TicketInput,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   ticketStatusTheme,
+  type TicketPriority,
+  type TicketStatus,
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
@@ -52,6 +52,9 @@ export interface TicketDetailPageProps {
 export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageProps) {
   // 详情页的标题与按钮文案也走字典，切语言时跟着换
   const { t } = useI18n();
+  // 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+  const priorityText = (value: TicketPriority) => t(`tickets.enum.priority.${value}`);
+  const statusText = (value: TicketStatus) => t(`tickets.enum.status.${value}`);
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -65,15 +68,16 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   const auth = useAuth();
   const [customerIdOptions, setCustomerIdOptions] = useState<FormSelectOption[]>([]);
   const customerIdLabel = (id: string) =>
-    customerIdOptions.find((option) => option.value === id)?.label ?? (id || '—');
+    customerIdOptions.find((option) => option.value === id)?.label ??
+    (id || t('tickets.ui.emptyCell'));
   const [ccCustomerIdsOptions, setCcCustomerIdsOptions] = useState<FormSelectOption[]>([]);
   const ccCustomerIdsLabel = (ids: string) =>
     ids === ''
-      ? '—'
+      ? t('tickets.ui.emptyCell')
       : ids
           .split(',')
           .map((id) => ccCustomerIdsOptions.find((option) => option.value === id)?.label ?? id)
-          .join('、');
+          .join(t('tickets.ui.listSeparator'));
   const canReadCustomerId = allows(auth, CUSTOMER_PERMISSION_READ);
   const canReadCcCustomerIds = allows(auth, CUSTOMER_PERMISSION_READ);
   useEffect(() => {
@@ -110,8 +114,8 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，如「苏州」',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.customerId.searchPlaceholder'),
+      emptyHint: t('tickets.form.customerId.searchEmpty'),
     };
   }
   if (allows(auth, CUSTOMER_PERMISSION_READ)) {
@@ -125,8 +129,8 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，可多选',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.ccCustomerIds.searchPlaceholder'),
+      emptyHint: t('tickets.form.ccCustomerIds.searchEmpty'),
     };
   }
 
@@ -156,12 +160,14 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       })
       .catch((err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : '加载失败');
+        setError(err instanceof Error ? err.message : t('tickets.ui.loadFailed'));
         setStatus('error');
       });
     return () => {
       alive = false;
     };
+    // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken]);
 
   /*
@@ -216,7 +222,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         force,
       );
       if (!updated) {
-        setSaveError('保存失败，请稍后重试');
+        setSaveError(t('tickets.ui.saveFailed'));
         return;
       }
       closeDialog();
@@ -225,7 +231,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
       if (isHttpError(err) && err.status === 409 && !force) {
         setPendingInput(input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t('tickets.ui.conflictHint'));
         setReloadToken((token) => token + 1);
         return;
       }
@@ -238,7 +244,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           ? ''
           : err instanceof Error
             ? err.message
-            : '保存失败，请稍后重试',
+            : t('tickets.ui.saveFailed'),
       );
     } finally {
       setSaving(false);
@@ -252,22 +258,34 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
 
   const fields: DetailField[] = item
     ? [
-        { key: 'id', label: '编号', value: item.id },
-        { key: 'title', label: '工单标题', value: item.title },
-        { key: 'owner', label: '负责人', value: item.owner },
-        { key: 'priority', label: '优先级', value: ticketPriorityLabel(item.priority) },
+        { key: 'id', label: t('tickets.col.id'), value: item.id },
+        { key: 'title', label: t('tickets.field.title'), value: item.title },
+        { key: 'owner', label: t('tickets.field.owner'), value: item.owner },
+        { key: 'priority', label: t('tickets.field.priority'), value: priorityText(item.priority) },
         {
           key: 'status',
-          label: '状态',
-          value: ticketStatusLabel(item.status),
-          tag: { text: ticketStatusLabel(item.status), theme: ticketStatusTheme(item.status) },
+          label: t('tickets.field.status'),
+          value: statusText(item.status),
+          tag: { text: statusText(item.status), theme: ticketStatusTheme(item.status) },
         },
-        { key: 'hours', label: '预计工时（小时）', value: item.hours.toLocaleString('zh-CN') },
-        { key: 'dueAt', label: '截止日期', value: item.dueAt },
-        { key: 'customerId', label: '客户', value: customerIdLabel(item.customerId) },
-        { key: 'ccCustomerIds', label: '抄送客户', value: ccCustomerIdsLabel(item.ccCustomerIds) },
-        { key: 'note', label: '处理备注', value: item.note, wide: true },
-        { key: 'updatedAt', label: '更新时间', value: item.updatedAt },
+        {
+          key: 'hours',
+          label: t('tickets.field.hours'),
+          value: item.hours.toLocaleString('zh-CN'),
+        },
+        { key: 'dueAt', label: t('tickets.field.dueAt'), value: item.dueAt },
+        {
+          key: 'customerId',
+          label: t('tickets.field.customerId'),
+          value: customerIdLabel(item.customerId),
+        },
+        {
+          key: 'ccCustomerIds',
+          label: t('tickets.field.ccCustomerIds'),
+          value: ccCustomerIdsLabel(item.ccCustomerIds),
+        },
+        { key: 'note', label: t('tickets.field.note'), value: item.note, wide: true },
+        { key: 'updatedAt', label: t('tickets.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
 
@@ -287,7 +305,11 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         order.push(title);
       }
     }
-    return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));
+    // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+    return order.map((title) => ({
+      title: title === '' ? '' : t(`tickets.section.${title}`),
+      fields: buckets.get(title) ?? [],
+    }));
   })();
   return (
     <>
@@ -315,9 +337,11 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         error={saveError}
         fieldErrors={saveFieldErrors}
         secondary={
-          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+          pendingInput
+            ? { label: t('tickets.ui.forceSave'), note: t('tickets.ui.forceSaveNote') }
+            : undefined
         }
-        hint="保存后会重新读取这一条"
+        hint={t('tickets.ui.reloadHint')}
         onSubmit={save}
         onSecondary={saveAnyway}
         onCancel={closeDialog}

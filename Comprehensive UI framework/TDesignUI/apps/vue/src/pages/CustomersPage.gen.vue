@@ -744,8 +744,11 @@ const saving = ref(false);
 const saveError = ref('');
 // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
 const pendingInput = ref<CustomerInput | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t('customers.ui.forceSave'),
+  note: t('customers.ui.forceSaveNote'),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -786,13 +789,14 @@ async function save(input: CustomerInput, force = false) {
     const conflict = store.get().conflict;
     if (target && conflict && conflict.id === target.id) {
       pendingInput.value = force ? (pendingInput.value ?? input) : input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t('customers.ui.conflictHint');
       return;
     }
     // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
     const state = store.get();
     saveError.value =
-      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
+      state.error ||
+      (Object.keys(state.fieldErrors).length > 0 ? '' : t('customers.ui.saveFailed'));
     return;
   }
   closeDialog();

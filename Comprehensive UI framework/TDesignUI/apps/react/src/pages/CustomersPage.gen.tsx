@@ -779,13 +779,14 @@ export default function CustomersPage({
       const conflict = store.get().conflict;
       if (target && conflict && conflict.id === target.id) {
         setPendingInput(force ? (pendingInput ?? input) : input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t('customers.ui.conflictHint'));
         return;
       }
       // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
       const state = store.get();
       setSaveError(
-        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试'),
+        state.error ||
+          (Object.keys(state.fieldErrors).length > 0 ? '' : t('customers.ui.saveFailed')),
       );
       return;
     }
@@ -895,7 +896,9 @@ export default function CustomersPage({
         error={saveError}
         fieldErrors={snapshot.fieldErrors}
         secondary={
-          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+          pendingInput
+            ? { label: t('customers.ui.forceSave'), note: t('customers.ui.forceSaveNote') }
+            : undefined
         }
         hint="编号与列表顺序不变，保存后更新日期刷新为今天"
         onSubmit={save}

@@ -9,9 +9,9 @@ import {
   getCustomer,
   updateCustomer,
   type CustomerInput,
-  customerLevelLabel,
-  customerStatusLabel,
   customerStatusTheme,
+  type CustomerLevel,
+  type CustomerStatus,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
@@ -36,6 +36,9 @@ const route = useRoute();
 const router = useRouter();
 // 详情页的标题与按钮文案也走字典，切语言时跟着换
 const { t } = useI18n();
+// 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+const levelText = (value: CustomerLevel) => t(`customers.enum.level.${value}`);
+const statusText = (value: CustomerStatus) => t(`customers.enum.status.${value}`);
 const item = ref<CustomerItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
@@ -47,7 +50,7 @@ async function load() {
     item.value = await getCustomer(String(route.params.id ?? ''));
     status.value = item.value ? 'ready' : 'missing';
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('customers.ui.loadFailed');
     status.value = 'error';
   }
 }
@@ -65,27 +68,27 @@ const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
-    { key: 'id', label: '编号', value: data.id },
-    { key: 'name', label: '客户名称', value: data.name },
-    { key: 'owner', label: '负责人', value: data.owner },
-    { key: 'level', label: '客户等级', value: customerLevelLabel(data.level) },
+    { key: 'id', label: t('customers.col.id'), value: data.id },
+    { key: 'name', label: t('customers.field.name'), value: data.name },
+    { key: 'owner', label: t('customers.field.owner'), value: data.owner },
+    { key: 'level', label: t('customers.field.level'), value: levelText(data.level) },
     {
       key: 'status',
-      label: '合作状态',
-      value: customerStatusLabel(data.status),
-      tag: { text: customerStatusLabel(data.status), theme: customerStatusTheme(data.status) },
+      label: t('customers.field.status'),
+      value: statusText(data.status),
+      tag: { text: statusText(data.status), theme: customerStatusTheme(data.status) },
     },
     {
       key: 'creditLimit',
-      label: '授信额度（元）',
+      label: t('customers.field.creditLimit'),
       value:
         auth.value && allows(auth.value, 'customers:credit')
           ? data.creditLimit.toLocaleString('zh-CN')
-          : '无权查看',
+          : t('customers.ui.notAllowed'),
     },
-    { key: 'signedAt', label: '签约日期', value: data.signedAt },
-    { key: 'note', label: '合作备注', value: data.note, wide: true },
-    { key: 'updatedAt', label: '更新时间', value: data.updatedAt },
+    { key: 'signedAt', label: t('customers.field.signedAt'), value: data.signedAt },
+    { key: 'note', label: t('customers.field.note'), value: data.note, wide: true },
+    { key: 'updatedAt', label: t('customers.ui.updatedAtFull'), value: data.updatedAt },
   ];
 });
 
@@ -108,7 +111,11 @@ const detailSections = computed(() => {
       order.push(title);
     }
   }
-  return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+  return order.map((title) => ({
+    title: title === '' ? '' : t(`customers.section.${title}`),
+    fields: buckets.get(title) ?? [],
+  }));
 });
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
@@ -128,8 +135,11 @@ const saveFieldErrors = ref<Record<string, string>>({});
 const pendingInput = ref<CustomerInput | null>(null);
 // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
 const editBase = ref<CustomerItem | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t('customers.ui.forceSave'),
+  note: t('customers.ui.forceSaveNote'),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
 const dialogNames = ref<readonly string[]>([]);
 
@@ -175,7 +185,7 @@ async function save(input: CustomerInput, force = false) {
       force,
     );
     if (!updated) {
-      saveError.value = '保存失败，请稍后重试';
+      saveError.value = t('customers.ui.saveFailed');
       return;
     }
     closeDialog();
@@ -184,7 +194,7 @@ async function save(input: CustomerInput, force = false) {
     // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
     if (isHttpError(err) && err.status === 409 && !force) {
       pendingInput.value = input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t('customers.ui.conflictHint');
       await load();
       return;
     }
@@ -196,7 +206,7 @@ async function save(input: CustomerInput, force = false) {
         ? ''
         : err instanceof Error
           ? err.message
-          : '保存失败，请稍后重试';
+          : t('customers.ui.saveFailed');
   } finally {
     saving.value = false;
   }
@@ -230,7 +240,7 @@ function saveAnyway(input: CustomerInput) {
     :error="saveError"
     :field-errors="saveFieldErrors"
     :secondary="forceAction"
-    hint="保存后会重新读取这一条"
+    :hint="t('customers.ui.reloadHint')"
     @submit="save"
     @secondary="saveAnyway"
     @cancel="closeDialog"

@@ -141,15 +141,16 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   // 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
   const [customerIdOptions, setCustomerIdOptions] = useState<FormSelectOption[]>([]);
   const customerIdLabel = (id: string) =>
-    customerIdOptions.find((option) => option.value === id)?.label ?? (id || '—');
+    customerIdOptions.find((option) => option.value === id)?.label ??
+    (id || t('tickets.ui.emptyCell'));
   const [ccCustomerIdsOptions, setCcCustomerIdsOptions] = useState<FormSelectOption[]>([]);
   const ccCustomerIdsLabel = (ids: string) =>
     ids === ''
-      ? '—'
+      ? t('tickets.ui.emptyCell')
       : ids
           .split(',')
           .map((id) => ccCustomerIdsOptions.find((option) => option.value === id)?.label ?? id)
-          .join('、');
+          .join(t('tickets.ui.listSeparator'));
   const canReadCustomerId = allows(auth, CUSTOMER_PERMISSION_READ);
   const canReadCcCustomerIds = allows(auth, CUSTOMER_PERMISSION_READ);
   useEffect(() => {
@@ -180,8 +181,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，如「苏州」',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.customerId.searchPlaceholder'),
+      emptyHint: t('tickets.form.customerId.searchEmpty'),
     };
   }
   if (allows(auth, CUSTOMER_PERMISSION_READ)) {
@@ -195,8 +196,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，可多选',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.ccCustomerIds.searchPlaceholder'),
+      emptyHint: t('tickets.form.ccCustomerIds.searchEmpty'),
     };
   }
 
@@ -806,13 +807,14 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       const conflict = store.get().conflict;
       if (target && conflict && conflict.id === target.id) {
         setPendingInput(force ? (pendingInput ?? input) : input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t('tickets.ui.conflictHint'));
         return;
       }
       // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
       const state = store.get();
       setSaveError(
-        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试'),
+        state.error ||
+          (Object.keys(state.fieldErrors).length > 0 ? '' : t('tickets.ui.saveFailed')),
       );
       return;
     }
@@ -924,7 +926,9 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         error={saveError}
         fieldErrors={snapshot.fieldErrors}
         secondary={
-          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+          pendingInput
+            ? { label: t('tickets.ui.forceSave'), note: t('tickets.ui.forceSaveNote') }
+            : undefined
         }
         hint="编号与列表顺序不变，保存后更新日期刷新为今天"
         onSubmit={save}

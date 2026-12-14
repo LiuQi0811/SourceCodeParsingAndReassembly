@@ -14,9 +14,9 @@ import {
   getTicket,
   updateTicket,
   type TicketInput,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   ticketStatusTheme,
+  type TicketPriority,
+  type TicketStatus,
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
@@ -48,6 +48,9 @@ const route = useRoute();
 const router = useRouter();
 // 详情页的标题与按钮文案也走字典，切语言时跟着换
 const { t } = useI18n();
+// 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+const priorityText = (value: TicketPriority) => t(`tickets.enum.priority.${value}`);
+const statusText = (value: TicketStatus) => t(`tickets.enum.status.${value}`);
 const item = ref<TicketItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
@@ -59,7 +62,7 @@ async function load() {
     item.value = await getTicket(String(route.params.id ?? ''));
     status.value = item.value ? 'ready' : 'missing';
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('tickets.ui.loadFailed');
     status.value = 'error';
   }
 }
@@ -69,16 +72,17 @@ onMounted(load);
 // 关联字段的名称：与列表页同一套降级策略，没有读权限就显示编号
 const customerIdOptions = ref<FormSelectOption[]>([]);
 const customerIdLabel = (id: string) =>
-  customerIdOptions.value.find((option) => option.value === id)?.label ?? (id || '—');
+  customerIdOptions.value.find((option) => option.value === id)?.label ??
+  (id || t('tickets.ui.emptyCell'));
 
 const ccCustomerIdsOptions = ref<FormSelectOption[]>([]);
 const ccCustomerIdsLabel = (ids: string) =>
   ids === ''
-    ? '—'
+    ? t('tickets.ui.emptyCell')
     : ids
         .split(',')
         .map((id) => ccCustomerIdsOptions.value.find((option) => option.value === id)?.label ?? id)
-        .join('、');
+        .join(t('tickets.ui.listSeparator'));
 
 const auth = useAuth();
 onMounted(async () => {
@@ -109,8 +113,8 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，如「苏州」',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.customerId.searchPlaceholder'),
+      emptyHint: t('tickets.form.customerId.searchEmpty'),
     };
   }
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
@@ -124,8 +128,8 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，可多选',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.ccCustomerIds.searchPlaceholder'),
+      emptyHint: t('tickets.form.ccCustomerIds.searchEmpty'),
     };
   }
   return searches;
@@ -154,22 +158,30 @@ const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
-    { key: 'id', label: '编号', value: data.id },
-    { key: 'title', label: '工单标题', value: data.title },
-    { key: 'owner', label: '负责人', value: data.owner },
-    { key: 'priority', label: '优先级', value: ticketPriorityLabel(data.priority) },
+    { key: 'id', label: t('tickets.col.id'), value: data.id },
+    { key: 'title', label: t('tickets.field.title'), value: data.title },
+    { key: 'owner', label: t('tickets.field.owner'), value: data.owner },
+    { key: 'priority', label: t('tickets.field.priority'), value: priorityText(data.priority) },
     {
       key: 'status',
-      label: '状态',
-      value: ticketStatusLabel(data.status),
-      tag: { text: ticketStatusLabel(data.status), theme: ticketStatusTheme(data.status) },
+      label: t('tickets.field.status'),
+      value: statusText(data.status),
+      tag: { text: statusText(data.status), theme: ticketStatusTheme(data.status) },
     },
-    { key: 'hours', label: '预计工时（小时）', value: data.hours.toLocaleString('zh-CN') },
-    { key: 'dueAt', label: '截止日期', value: data.dueAt },
-    { key: 'customerId', label: '客户', value: customerIdLabel(data.customerId) },
-    { key: 'ccCustomerIds', label: '抄送客户', value: ccCustomerIdsLabel(data.ccCustomerIds) },
-    { key: 'note', label: '处理备注', value: data.note, wide: true },
-    { key: 'updatedAt', label: '更新时间', value: data.updatedAt },
+    { key: 'hours', label: t('tickets.field.hours'), value: data.hours.toLocaleString('zh-CN') },
+    { key: 'dueAt', label: t('tickets.field.dueAt'), value: data.dueAt },
+    {
+      key: 'customerId',
+      label: t('tickets.field.customerId'),
+      value: customerIdLabel(data.customerId),
+    },
+    {
+      key: 'ccCustomerIds',
+      label: t('tickets.field.ccCustomerIds'),
+      value: ccCustomerIdsLabel(data.ccCustomerIds),
+    },
+    { key: 'note', label: t('tickets.field.note'), value: data.note, wide: true },
+    { key: 'updatedAt', label: t('tickets.ui.updatedAtFull'), value: data.updatedAt },
   ];
 });
 
@@ -192,7 +204,11 @@ const detailSections = computed(() => {
       order.push(title);
     }
   }
-  return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+  return order.map((title) => ({
+    title: title === '' ? '' : t(`tickets.section.${title}`),
+    fields: buckets.get(title) ?? [],
+  }));
 });
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
@@ -212,8 +228,11 @@ const saveFieldErrors = ref<Record<string, string>>({});
 const pendingInput = ref<TicketInput | null>(null);
 // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
 const editBase = ref<TicketItem | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t('tickets.ui.forceSave'),
+  note: t('tickets.ui.forceSaveNote'),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
 const dialogNames = ref<readonly string[]>([]);
 
@@ -259,7 +278,7 @@ async function save(input: TicketInput, force = false) {
       force,
     );
     if (!updated) {
-      saveError.value = '保存失败，请稍后重试';
+      saveError.value = t('tickets.ui.saveFailed');
       return;
     }
     closeDialog();
@@ -268,7 +287,7 @@ async function save(input: TicketInput, force = false) {
     // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
     if (isHttpError(err) && err.status === 409 && !force) {
       pendingInput.value = input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t('tickets.ui.conflictHint');
       await load();
       return;
     }
@@ -280,7 +299,7 @@ async function save(input: TicketInput, force = false) {
         ? ''
         : err instanceof Error
           ? err.message
-          : '保存失败，请稍后重试';
+          : t('tickets.ui.saveFailed');
   } finally {
     saving.value = false;
   }
@@ -317,7 +336,7 @@ function saveAnyway(input: TicketInput) {
     :error="saveError"
     :field-errors="saveFieldErrors"
     :secondary="forceAction"
-    hint="保存后会重新读取这一条"
+    :hint="t('tickets.ui.reloadHint')"
     @submit="save"
     @secondary="saveAnyway"
     @cancel="closeDialog"

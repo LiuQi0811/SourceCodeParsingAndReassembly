@@ -125,16 +125,17 @@ const canWrite = computed(() => allows(auth.value, TICKET_PERMISSION_WRITE));
 // 关联字段的候选项：没有目标表的读权限就不请求，列表与表单只显示编号
 const customerIdOptions = ref<FormSelectOption[]>([]);
 const customerIdLabel = (id: string) =>
-  customerIdOptions.value.find((option) => option.value === id)?.label ?? (id || '—');
+  customerIdOptions.value.find((option) => option.value === id)?.label ??
+  (id || t('tickets.ui.emptyCell'));
 
 const ccCustomerIdsOptions = ref<FormSelectOption[]>([]);
 const ccCustomerIdsLabel = (ids: string) =>
   ids === ''
-    ? '—'
+    ? t('tickets.ui.emptyCell')
     : ids
         .split(',')
         .map((id) => ccCustomerIdsOptions.value.find((option) => option.value === id)?.label ?? id)
-        .join('、');
+        .join(t('tickets.ui.listSeparator'));
 
 onMounted(async () => {
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
@@ -158,8 +159,8 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，如「苏州」',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.customerId.searchPlaceholder'),
+      emptyHint: t('tickets.form.customerId.searchEmpty'),
     };
   }
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
@@ -173,8 +174,8 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，可多选',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.ccCustomerIds.searchPlaceholder'),
+      emptyHint: t('tickets.form.ccCustomerIds.searchEmpty'),
     };
   }
   return searches;
@@ -758,8 +759,11 @@ const saving = ref(false);
 const saveError = ref('');
 // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
 const pendingInput = ref<TicketInput | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t('tickets.ui.forceSave'),
+  note: t('tickets.ui.forceSaveNote'),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -800,13 +804,13 @@ async function save(input: TicketInput, force = false) {
     const conflict = store.get().conflict;
     if (target && conflict && conflict.id === target.id) {
       pendingInput.value = force ? (pendingInput.value ?? input) : input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t('tickets.ui.conflictHint');
       return;
     }
     // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
     const state = store.get();
     saveError.value =
-      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
+      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : t('tickets.ui.saveFailed'));
     return;
   }
   closeDialog();

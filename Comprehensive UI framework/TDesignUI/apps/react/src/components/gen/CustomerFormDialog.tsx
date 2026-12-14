@@ -11,17 +11,14 @@ import {
   toCustomerDraft,
   toCustomerInput,
   validateCustomerDraft,
-  customerLevelLabel,
-  customerStatusLabel,
   type CustomerDraft,
   type CustomerDraftErrors,
   type CustomerInput,
   type CustomerItem,
-  type CustomerLevel,
-  type CustomerStatus,
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
+import { useI18n } from '../../i18n';
 /** 分段：spec 里每个字段声明的 section；没列在这里的字段落在无标题的那一段 */
 const FORM_SECTION: Readonly<Record<string, string>> = {
   name: '基本信息',
@@ -69,6 +66,8 @@ export function CustomerFormDialog({
   onCancel,
   onSecondary,
 }: CustomerFormDialogProps) {
+  // 弹层内部的文案也走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里
+  const { t } = useI18n();
   const auth = useAuth();
   const [draft, setDraft] = useState<CustomerDraft>(createEmptyCustomerDraft);
   const [errors, setErrors] = useState<CustomerDraftErrors>({});
@@ -100,68 +99,68 @@ export function CustomerFormDialog({
         key: 'name',
         type: 'input',
 
-        label: '客户名称',
+        label: t('customers.field.name'),
         value: draft.name,
-        placeholder: '公司全称，2-30 个字',
-        hint: '客户名称必填，不能与已有客户重名',
+        placeholder: t('customers.form.name.placeholder'),
+        hint: t('customers.form.name.hint'),
         error: shown.name,
       },
       {
         key: 'owner',
         type: 'input',
 
-        label: '负责人',
+        label: t('customers.field.owner'),
         value: draft.owner,
-        placeholder: '最多 10 个字',
-        hint: '商务对接人，可不填',
+        placeholder: t('customers.form.owner.placeholder'),
+        hint: t('customers.form.owner.hint'),
         error: shown.owner,
       },
       {
         key: 'level',
         type: 'tags',
-        label: '客户等级',
+        label: t('customers.field.level'),
         options: CUSTOMER_LEVEL_OPTIONS.map((option) => option.value),
         value: draft.level,
-        text: (value) => customerLevelLabel(value as CustomerLevel),
+        text: (value) => t(`customers.enum.level.${value}`),
         error: shown.level,
       },
       {
         key: 'status',
         type: 'tags',
-        label: '合作状态',
+        label: t('customers.field.status'),
         options: CUSTOMER_STATUS_OPTIONS.map((option) => option.value),
         value: draft.status,
-        text: (value) => customerStatusLabel(value as CustomerStatus),
+        text: (value) => t(`customers.enum.status.${value}`),
         error: shown.status,
       },
       {
         key: 'creditLimit',
         type: 'input',
         inputType: 'number',
-        label: '授信额度（元）',
+        label: t('customers.field.creditLimit'),
         value: draft.creditLimit,
-        placeholder: '0-5000000 之间，按元填',
-        hint: '含税授信上限，超出需走审批',
+        placeholder: t('customers.form.creditLimit.placeholder'),
+        hint: t('customers.form.creditLimit.hint'),
         error: shown.creditLimit,
       },
       {
         key: 'signedAt',
         type: 'input',
         inputType: 'date',
-        label: '签约日期',
+        label: t('customers.field.signedAt'),
         value: draft.signedAt,
         placeholder: '',
-        hint: '合同首次签署日期',
+        hint: t('customers.form.signedAt.hint'),
         error: shown.signedAt,
       },
       {
         key: 'note',
         type: 'input',
         inputType: 'textarea',
-        label: '合作备注',
+        label: t('customers.field.note'),
         value: draft.note,
-        placeholder: '合作背景、付款习惯，最多 200 个字',
-        hint: '多行文本，可不填',
+        placeholder: t('customers.form.note.placeholder'),
+        hint: t('customers.form.note.hint'),
         error: shown.note,
       },
     ] as FormField[]
@@ -177,7 +176,11 @@ export function CustomerFormDialog({
       if (found) found.fields.push(field);
       else groups.push({ title, fields: [field] });
     }
-    return groups;
+    // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+    return groups.map((group) => ({
+      title: group.title === '' ? '' : t(`customers.section.${group.title}`),
+      fields: group.fields,
+    }));
   })();
 
   const onFieldChange = (key: string, value: string) => {
@@ -215,7 +218,7 @@ export function CustomerFormDialog({
   return (
     <Dialog
       visible
-      header={item ? '编辑客户 · ' + item.id : '新建客户'}
+      header={item ? t('customers.ui.editTitle', { id: item.id }) : t('customers.ui.create')}
       footer={false}
       width="520px"
       onClose={onCancel}

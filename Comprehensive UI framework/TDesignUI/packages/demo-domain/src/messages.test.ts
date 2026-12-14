@@ -24,4 +24,23 @@ describe('业务文案表', () => {
     expect(ticketsMessages['en-US']['tickets.action.deleteConfirm']).toContain('{name}');
     expect(customersMessages['en-US']['customers.ui.batchHint']).toContain('{count}');
   });
+
+  it('表单弹层的占位与说明按字段灌进来，段标题也在表里', () => {
+    expect(ticketsMessages['zh-CN']['tickets.form.title.placeholder']).toBe(
+      '一句话说清问题，2-30 个字',
+    );
+    expect(ticketsMessages['en-US']['tickets.form.owner.hint']).toBe('Who actually works on it');
+    expect(ticketsMessages['zh-CN']['tickets.section.基本信息']).toBe('基本信息');
+    expect(ticketsMessages['en-US']['tickets.section.处理安排']).toBe('Scheduling');
+    // 没写 placeholder 的日期字段不该凭空多出一条空串
+    expect(ticketsMessages['zh-CN']['tickets.form.dueAt.placeholder']).toBeUndefined();
+  });
+
+  it('详情页与保存流程的固定文案带占位符，英文侧不缺关键句', () => {
+    expect(ticketsMessages['zh-CN']['tickets.ui.editTitle']).toContain('{id}');
+    expect(ticketsMessages['zh-CN']['tickets.ui.relationPick']).toContain('{label}');
+    expect(ticketsMessages['en-US']['tickets.ui.conflictHint']).toContain('Save mine anyway');
+    expect(customersMessages['zh-CN']['customers.ui.listSeparator']).toBe('、');
+    expect(customersMessages['en-US']['customers.ui.listSeparator']).toBe(', ');
+  });
 });

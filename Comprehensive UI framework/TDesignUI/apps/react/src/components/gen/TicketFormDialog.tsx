@@ -16,19 +16,16 @@ import {
   toTicketDraft,
   toTicketInput,
   validateTicketDraft,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   getCustomer,
   type TicketRelatedFacts,
   type TicketDraft,
   type TicketDraftErrors,
   type TicketInput,
   type TicketItem,
-  type TicketPriority,
-  type TicketStatus,
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
+import { useI18n } from '../../i18n';
 /** 声明了 dependsOn 的字段：主字段变了按这个清单重算候选 */
 const CASCADED_FIELDS = [{ key: 'ccCustomerIds', multiple: true }] as const;
 
@@ -88,6 +85,8 @@ export function TicketFormDialog({
   onCancel,
   onSecondary,
 }: TicketFormDialogProps) {
+  // 弹层内部的文案也走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里
+  const { t } = useI18n();
   const auth = useAuth();
   const [draft, setDraft] = useState<TicketDraft>(createEmptyTicketDraft);
   const [errors, setErrors] = useState<TicketDraftErrors>({});
@@ -217,91 +216,91 @@ export function TicketFormDialog({
       key: 'title',
       type: 'input',
 
-      label: '工单标题',
+      label: t('tickets.field.title'),
       value: draft.title,
-      placeholder: '一句话说清问题，2-30 个字',
-      hint: '工单标题必填，2-30 个字，不能与已有工单重名',
+      placeholder: t('tickets.form.title.placeholder'),
+      hint: t('tickets.form.title.hint'),
       error: shown.title,
     },
     {
       key: 'owner',
       type: 'input',
 
-      label: '负责人',
+      label: t('tickets.field.owner'),
       value: draft.owner,
-      placeholder: '最多 10 个字',
-      hint: '填写实际处理人',
+      placeholder: t('tickets.form.owner.placeholder'),
+      hint: t('tickets.form.owner.hint'),
       error: shown.owner,
     },
     {
       key: 'priority',
       type: 'tags',
-      label: '优先级',
+      label: t('tickets.field.priority'),
       options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
       value: draft.priority,
-      text: (value) => ticketPriorityLabel(value as TicketPriority),
+      text: (value) => t(`tickets.enum.priority.${value}`),
       error: shown.priority,
     },
     {
       key: 'status',
       type: 'tags',
-      label: '状态',
+      label: t('tickets.field.status'),
       options: TICKET_STATUS_OPTIONS.map((option) => option.value),
       value: draft.status,
-      text: (value) => ticketStatusLabel(value as TicketStatus),
+      text: (value) => t(`tickets.enum.status.${value}`),
       error: shown.status,
     },
     {
       key: 'hours',
       type: 'input',
       inputType: 'number',
-      label: '预计工时（小时）',
+      label: t('tickets.field.hours'),
       value: draft.hours,
-      placeholder: '0.5-999 之间',
-      hint: '按小时估，支持小数',
+      placeholder: t('tickets.form.hours.placeholder'),
+      hint: t('tickets.form.hours.hint'),
       error: shown.hours,
     },
     {
       key: 'dueAt',
       type: 'input',
       inputType: 'date',
-      label: '截止日期',
+      label: t('tickets.field.dueAt'),
       value: draft.dueAt,
       placeholder: '',
-      hint: '日期选择器，存成 2026-12-01',
+      hint: t('tickets.form.dueAt.hint'),
       error: shown.dueAt,
     },
     {
       key: 'customerId',
       type: 'select',
-      label: '客户',
+      label: t('tickets.field.customerId'),
       value: draft.customerId,
       options: relationOptions.customerId ?? [],
       search: relationSearches.customerId,
-      placeholder: '选择客户档案',
-      hint: '下拉来自 customers 业务，可不填',
+      placeholder: t('tickets.form.customerId.placeholder'),
+      hint: t('tickets.form.customerId.hint'),
       error: shown.customerId,
     },
     {
       key: 'ccCustomerIds',
       type: 'select',
-      label: '抄送客户',
+      label: t('tickets.field.ccCustomerIds'),
       value: draft.ccCustomerIds,
       options: cascadeOptions.ccCustomerIds ?? relationOptions.ccCustomerIds ?? [],
       search: relationSearches.ccCustomerIds,
       multiple: true,
-      placeholder: '搜索客户名称，可多选',
-      hint: '保存时通知这些客户，可不填',
+      placeholder: t('tickets.form.ccCustomerIds.placeholder'),
+      hint: t('tickets.form.ccCustomerIds.hint'),
       error: shown.ccCustomerIds,
     },
     {
       key: 'note',
       type: 'input',
       inputType: 'textarea',
-      label: '处理备注',
+      label: t('tickets.field.note'),
       value: draft.note,
-      placeholder: '排查过程、影响范围，最多 200 个字',
-      hint: '多行文本，可不填',
+      placeholder: t('tickets.form.note.placeholder'),
+      hint: t('tickets.form.note.hint'),
       readonly: !allows(auth, 'tickets:note'),
       error: shown.note,
     },
@@ -317,7 +316,11 @@ export function TicketFormDialog({
       if (found) found.fields.push(field);
       else groups.push({ title, fields: [field] });
     }
-    return groups;
+    // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+    return groups.map((group) => ({
+      title: group.title === '' ? '' : t(`tickets.section.${group.title}`),
+      fields: group.fields,
+    }));
   })();
 
   const onFieldChange = (key: string, value: string) => {
@@ -355,7 +358,7 @@ export function TicketFormDialog({
   return (
     <Dialog
       visible
-      header={item ? '编辑工单 · ' + item.id : '新建工单'}
+      header={item ? t('tickets.ui.editTitle', { id: item.id }) : t('tickets.ui.create')}
       footer={false}
       width="520px"
       onClose={onCancel}

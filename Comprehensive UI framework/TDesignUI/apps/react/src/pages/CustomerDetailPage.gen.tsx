@@ -10,9 +10,9 @@ import {
   getCustomer,
   updateCustomer,
   type CustomerInput,
-  customerLevelLabel,
-  customerStatusLabel,
   customerStatusTheme,
+  type CustomerLevel,
+  type CustomerStatus,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
@@ -39,6 +39,9 @@ export interface CustomerDetailPageProps {
 export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailPageProps) {
   // 详情页的标题与按钮文案也走字典，切语言时跟着换
   const { t } = useI18n();
+  // 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+  const levelText = (value: CustomerLevel) => t(`customers.enum.level.${value}`);
+  const statusText = (value: CustomerStatus) => t(`customers.enum.status.${value}`);
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -60,12 +63,14 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
       })
       .catch((err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : '加载失败');
+        setError(err instanceof Error ? err.message : t('customers.ui.loadFailed'));
         setStatus('error');
       });
     return () => {
       alive = false;
     };
+    // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken, permissionSig]);
 
   /*
@@ -120,7 +125,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         force,
       );
       if (!updated) {
-        setSaveError('保存失败，请稍后重试');
+        setSaveError(t('customers.ui.saveFailed'));
         return;
       }
       closeDialog();
@@ -129,7 +134,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
       // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
       if (isHttpError(err) && err.status === 409 && !force) {
         setPendingInput(input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t('customers.ui.conflictHint'));
         setReloadToken((token) => token + 1);
         return;
       }
@@ -142,7 +147,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
           ? ''
           : err instanceof Error
             ? err.message
-            : '保存失败，请稍后重试',
+            : t('customers.ui.saveFailed'),
       );
     } finally {
       setSaving(false);
@@ -156,27 +161,27 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
 
   const fields: DetailField[] = item
     ? [
-        { key: 'id', label: '编号', value: item.id },
-        { key: 'name', label: '客户名称', value: item.name },
-        { key: 'owner', label: '负责人', value: item.owner },
-        { key: 'level', label: '客户等级', value: customerLevelLabel(item.level) },
+        { key: 'id', label: t('customers.col.id'), value: item.id },
+        { key: 'name', label: t('customers.field.name'), value: item.name },
+        { key: 'owner', label: t('customers.field.owner'), value: item.owner },
+        { key: 'level', label: t('customers.field.level'), value: levelText(item.level) },
         {
           key: 'status',
-          label: '合作状态',
-          value: customerStatusLabel(item.status),
-          tag: { text: customerStatusLabel(item.status), theme: customerStatusTheme(item.status) },
+          label: t('customers.field.status'),
+          value: statusText(item.status),
+          tag: { text: statusText(item.status), theme: customerStatusTheme(item.status) },
         },
         {
           key: 'creditLimit',
-          label: '授信额度（元）',
+          label: t('customers.field.creditLimit'),
           value:
             auth && allows(auth, 'customers:credit')
               ? item.creditLimit.toLocaleString('zh-CN')
-              : '无权查看',
+              : t('customers.ui.notAllowed'),
         },
-        { key: 'signedAt', label: '签约日期', value: item.signedAt },
-        { key: 'note', label: '合作备注', value: item.note, wide: true },
-        { key: 'updatedAt', label: '更新时间', value: item.updatedAt },
+        { key: 'signedAt', label: t('customers.field.signedAt'), value: item.signedAt },
+        { key: 'note', label: t('customers.field.note'), value: item.note, wide: true },
+        { key: 'updatedAt', label: t('customers.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
 
@@ -196,7 +201,11 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         order.push(title);
       }
     }
-    return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));
+    // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+    return order.map((title) => ({
+      title: title === '' ? '' : t(`customers.section.${title}`),
+      fields: buckets.get(title) ?? [],
+    }));
   })();
   return (
     <>
@@ -221,9 +230,11 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         error={saveError}
         fieldErrors={saveFieldErrors}
         secondary={
-          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+          pendingInput
+            ? { label: t('customers.ui.forceSave'), note: t('customers.ui.forceSaveNote') }
+            : undefined
         }
-        hint="保存后会重新读取这一条"
+        hint={t('customers.ui.reloadHint')}
         onSubmit={save}
         onSecondary={saveAnyway}
         onCancel={closeDialog}

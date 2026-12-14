@@ -16,19 +16,16 @@ import {
   toTicketDraft,
   toTicketInput,
   validateTicketDraft,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   getCustomer,
   type TicketRelatedFacts,
   type TicketDraft,
   type TicketDraftErrors,
   type TicketInput,
   type TicketItem,
-  type TicketPriority,
-  type TicketStatus,
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
+import { useI18n } from '../../i18n';
 /** 分段：spec 里每个字段声明的 section；没列在这里的字段落在无标题的那一段 */
 const FORM_SECTION: Readonly<Record<string, string>> = {
   title: '基本信息',
@@ -46,7 +43,10 @@ const FORM_SECTION: Readonly<Record<string, string>> = {
  * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
  * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
  * 字段级写权限在这里判：没权限的字段照常显示，但控件禁用。
+ * 文案全部走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里。
  */
+// 弹层内部的文案也走字典：t 每次现读语言，computed 里用它就跟着换
+const { t } = useI18n();
 const auth = useAuth();
 
 const props = withDefaults(
@@ -219,7 +219,9 @@ async function revalidate() {
   errors.value = validateTicketDraft(draft.value, props.names, facts);
 }
 
-const headerText = computed(() => (props.item ? '编辑工单 · ' + props.item.id : '新建工单'));
+const headerText = computed(() =>
+  props.item ? t('tickets.ui.editTitle', { id: props.item.id }) : t('tickets.ui.create'),
+);
 
 const formFields = computed<FormField[]>(
   () =>
@@ -228,91 +230,91 @@ const formFields = computed<FormField[]>(
         key: 'title',
         type: 'input',
 
-        label: '工单标题',
+        label: t('tickets.field.title'),
         value: draft.value.title,
-        placeholder: '一句话说清问题，2-30 个字',
-        hint: '工单标题必填，2-30 个字，不能与已有工单重名',
+        placeholder: t('tickets.form.title.placeholder'),
+        hint: t('tickets.form.title.hint'),
         error: shown.value.title,
       },
       {
         key: 'owner',
         type: 'input',
 
-        label: '负责人',
+        label: t('tickets.field.owner'),
         value: draft.value.owner,
-        placeholder: '最多 10 个字',
-        hint: '填写实际处理人',
+        placeholder: t('tickets.form.owner.placeholder'),
+        hint: t('tickets.form.owner.hint'),
         error: shown.value.owner,
       },
       {
         key: 'priority',
         type: 'tags',
-        label: '优先级',
+        label: t('tickets.field.priority'),
         options: TICKET_PRIORITY_OPTIONS.map((option) => option.value),
         value: draft.value.priority,
-        text: (value) => ticketPriorityLabel(value as TicketPriority),
+        text: (value) => t(`tickets.enum.priority.${value}`),
         error: shown.value.priority,
       },
       {
         key: 'status',
         type: 'tags',
-        label: '状态',
+        label: t('tickets.field.status'),
         options: TICKET_STATUS_OPTIONS.map((option) => option.value),
         value: draft.value.status,
-        text: (value) => ticketStatusLabel(value as TicketStatus),
+        text: (value) => t(`tickets.enum.status.${value}`),
         error: shown.value.status,
       },
       {
         key: 'hours',
         type: 'input',
         inputType: 'number',
-        label: '预计工时（小时）',
+        label: t('tickets.field.hours'),
         value: draft.value.hours,
-        placeholder: '0.5-999 之间',
-        hint: '按小时估，支持小数',
+        placeholder: t('tickets.form.hours.placeholder'),
+        hint: t('tickets.form.hours.hint'),
         error: shown.value.hours,
       },
       {
         key: 'dueAt',
         type: 'input',
         inputType: 'date',
-        label: '截止日期',
+        label: t('tickets.field.dueAt'),
         value: draft.value.dueAt,
         placeholder: '',
-        hint: '日期选择器，存成 2026-12-01',
+        hint: t('tickets.form.dueAt.hint'),
         error: shown.value.dueAt,
       },
       {
         key: 'customerId',
         type: 'select',
-        label: '客户',
+        label: t('tickets.field.customerId'),
         value: draft.value.customerId,
         options: props.relationOptions.customerId ?? [],
         search: props.relationSearches.customerId,
-        placeholder: '选择客户档案',
-        hint: '下拉来自 customers 业务，可不填',
+        placeholder: t('tickets.form.customerId.placeholder'),
+        hint: t('tickets.form.customerId.hint'),
         error: shown.value.customerId,
       },
       {
         key: 'ccCustomerIds',
         type: 'select',
-        label: '抄送客户',
+        label: t('tickets.field.ccCustomerIds'),
         value: draft.value.ccCustomerIds,
         options: cascadeOptions.value.ccCustomerIds ?? props.relationOptions.ccCustomerIds ?? [],
         search: props.relationSearches.ccCustomerIds,
         multiple: true,
-        placeholder: '搜索客户名称，可多选',
-        hint: '保存时通知这些客户，可不填',
+        placeholder: t('tickets.form.ccCustomerIds.placeholder'),
+        hint: t('tickets.form.ccCustomerIds.hint'),
         error: shown.value.ccCustomerIds,
       },
       {
         key: 'note',
         type: 'input',
         inputType: 'textarea',
-        label: '处理备注',
+        label: t('tickets.field.note'),
         value: draft.value.note,
-        placeholder: '排查过程、影响范围，最多 200 个字',
-        hint: '多行文本，可不填',
+        placeholder: t('tickets.form.note.placeholder'),
+        hint: t('tickets.form.note.hint'),
         readonly: !allows(auth.value, 'tickets:note'),
         error: shown.value.note,
       },
@@ -329,7 +331,11 @@ const formSections = computed(() => {
     if (found) found.fields.push(field);
     else groups.push({ title, fields: [field] });
   }
-  return groups;
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+  return groups.map((group) => ({
+    title: group.title === '' ? '' : t(`tickets.section.${group.title}`),
+    fields: group.fields,
+  }));
 });
 
 function onFieldChange(key: string, value: string) {

@@ -127,11 +127,16 @@ ${indent}  return page.rows.map((row) => ({ value: row.id, label: row.${field.re
 ${indent}},`;
 }
 
-/** 搜索框与空结果两句话：spec 没写就按目标业务给默认 */
-function relationSearchCopy(field, indent) {
-  const placeholder = field.search.placeholder ?? `输入${field.related.label}名称搜索`;
-  const emptyHint = field.search.emptyHint ?? `没搜到${field.related.label}`;
-  return `${indent}placeholder: ${q(placeholder)},\n${indent}emptyHint: ${q(emptyHint)},`;
+/** 搜索框与空结果两句话：spec 写了就按字段进字典，没写就用通用两句（也带字段名占位） */
+function relationSearchCopy(field, indent, n) {
+  const labelExpr = `t(${q(`${n.fileBase}.field.${field.key}`)})`;
+  const placeholderExpr = field.search.placeholder
+    ? `t(${q(`${n.fileBase}.form.${field.key}.searchPlaceholder`)})`
+    : `t(${q(`${n.fileBase}.ui.relationSearch`)}, { label: ${labelExpr} })`;
+  const emptyExpr = field.search.emptyHint
+    ? `t(${q(`${n.fileBase}.form.${field.key}.searchEmpty`)})`
+    : `t(${q(`${n.fileBase}.ui.relationSearchEmpty`)}, { label: ${labelExpr} })`;
+  return `${indent}placeholder: ${placeholderExpr},\n${indent}emptyHint: ${emptyExpr},`;
 }
 
 /**
@@ -171,31 +176,32 @@ function relationImportLines(relations, fields = []) {
  * 关联字段把编号换成名称：单选查一次；多选是逗号分隔的一串，逐个换再拼回「、」。
  * optionsExpr 是两端各自的写法（Vue 的 ref 要带 .value），格式交给 prettier。
  */
-function relationLabelLines(field, optionsExpr, indent = '') {
+function relationLabelLines(field, optionsExpr, indent = '', n) {
   const lookup = (idVar) => `${optionsExpr}.find((option) => option.value === ${idVar})?.label`;
+  const sep = `t(${q(`${n.fileBase}.ui.listSeparator`)})`;
   if (!field.multiple) {
     return `const ${field.key}Label = (id: string) =>
-${indent}  ${lookup('id')} ?? (id || '—');`;
+${indent}  ${lookup('id')} ?? (id || t(${q(`${n.fileBase}.ui.emptyCell`)}));`;
   }
   return `const ${field.key}Label = (ids: string) =>
 ${indent}  ids === ''
-${indent}    ? '—'
+${indent}    ? t(${q(`${n.fileBase}.ui.emptyCell`)})
 ${indent}    : ids
 ${indent}        .split(',')
 ${indent}        .map((id) => ${lookup('id')} ?? id)
-${indent}        .join('、');`;
+${indent}        .join(${sep});`;
 }
 
 /** Vue 页 / 详情：权限刷新后表要跟着变，所以装成 computed */
-function vueRelationSearchBlock(fields) {
-  const list = searchableRelations(fields);
+function vueRelationSearchBlock(n) {
+  const list = searchableRelations(n.fields);
   if (list.length === 0) return '';
   const body = list
     .map(
       (field) => `  if (allows(auth.value, ${field.related.readPermission})) {
     searches.${field.key} = {
 ${relationSearchRun(field, '      ')}
-${relationSearchCopy(field, '      ')}
+${relationSearchCopy(field, '      ', n)}
     };
   }`,
     )
@@ -211,15 +217,15 @@ ${body}
 }
 
 /** React 页 / 详情：每次渲染重算，普通对象就够 */
-function reactRelationSearchBlock(fields) {
-  const list = searchableRelations(fields);
+function reactRelationSearchBlock(n) {
+  const list = searchableRelations(n.fields);
   if (list.length === 0) return '';
   const body = list
     .map(
       (field) => `  if (allows(auth, ${field.related.readPermission})) {
     relationSearches.${field.key} = {
 ${relationSearchRun(field, '      ')}
-${relationSearchCopy(field, '      ')}
+${relationSearchCopy(field, '      ', n)}
     };
   }`,
     )
@@ -4773,8 +4779,36 @@ function messagesSource(n) {
   const enFields = en.fields ?? {};
   const enEnums = en.enums ?? {};
   const enUi = en.ui ?? {};
+  const enForm = en.form ?? {};
+  const enSections = en.sections ?? {};
   const rows = (list) =>
     list.map(([key, text]) => `    '${n.fileBase}.${key}': ${JSON.stringify(text)},`).join('\n');
+  // 段标题去重：spec 里同一个 section 写了很多次，字典里只留一条
+  const sectionNames = [...new Set(n.fields.map((field) => field.section).filter(Boolean))];
+  // 表单字段的 placeholder / hint：有没有写都记一条，没写的是「按目标业务拼」的默认句
+  const formRows = (field) => {
+    const isRelation = field.type === 'relation';
+    const placeholder = isRelation
+      ? (field.placeholder ?? `选择${field.related.label}档案`)
+      : (field.placeholder ?? '');
+    const hint = isRelation
+      ? (field.hint ?? `关联${field.related.label}档案，可不填`)
+      : (field.hint ?? '');
+    const list = [];
+    if (placeholder !== '') list.push([`form.${field.key}.placeholder`, placeholder]);
+    if (hint !== '') list.push([`form.${field.key}.hint`, hint]);
+    if (field.search) {
+      list.push([
+        `form.${field.key}.searchPlaceholder`,
+        field.search.placeholder ?? `输入${field.related.label}名称搜索`,
+      ]);
+      list.push([
+        `form.${field.key}.searchEmpty`,
+        field.search.emptyHint ?? `没搜到${field.related.label}`,
+      ]);
+    }
+    return list;
+  };
 
   const zh = [
     ['title', n.title],
@@ -4816,11 +4850,30 @@ function messagesSource(n) {
     ['ui.moveUp', '上移'],
     ['ui.moveDown', '下移'],
     ['ui.deleteView', '删除视图'],
+    // 表单弹层与详情页
+    ['ui.editTitle', `编辑${n.entityLabel} · {id}`],
+    ['ui.loadFailed', '加载失败'],
+    ['ui.saveFailed', '保存失败，请稍后重试'],
+    ['ui.conflictHint', '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」'],
+    ['ui.forceSave', '仍然保存我的'],
+    ['ui.forceSaveNote', '会覆盖对方先提交的改动'],
+    ['ui.reloadHint', '保存后会重新读取这一条'],
+    ['ui.relationPick', '选择{label}档案'],
+    ['ui.relationHint', '关联{label}档案，可不填'],
+    ['ui.relationSearch', '输入{label}名称搜索'],
+    ['ui.relationSearchEmpty', '没搜到{label}'],
+    ['ui.listSeparator', '、'],
+    ['ui.notAllowed', '无权查看'],
+    ['ui.emptyCell', '—'],
+    ['ui.updatedAtFull', '更新时间'],
     // 字段名与枚举标签
     ...n.fields.map((field) => [`field.${field.key}`, field.label]),
     ...n.fields.flatMap((field) =>
       (field.options ?? []).map((option) => [`enum.${field.key}.${option.value}`, option.label]),
     ),
+    // 表单弹层的占位与说明、段标题
+    ...n.fields.flatMap(formRows),
+    ...sectionNames.map((name) => [`section.${name}`, name]),
   ];
 
   // 英文侧：页面级键同名；固定用途在 spec 里只写 id / total / edit 这种短名，这里补全前缀
@@ -4853,7 +4906,32 @@ function messagesSource(n) {
     ['ui.moveUp', 'moveUp'],
     ['ui.moveDown', 'moveDown'],
     ['ui.deleteView', 'deleteView'],
+    ['ui.editTitle', 'editTitle'],
+    ['ui.loadFailed', 'loadFailed'],
+    ['ui.saveFailed', 'saveFailed'],
+    ['ui.conflictHint', 'conflictHint'],
+    ['ui.forceSave', 'forceSave'],
+    ['ui.forceSaveNote', 'forceSaveNote'],
+    ['ui.reloadHint', 'reloadHint'],
+    ['ui.relationPick', 'relationPick'],
+    ['ui.relationHint', 'relationHint'],
+    ['ui.relationSearch', 'relationSearch'],
+    ['ui.relationSearchEmpty', 'relationSearchEmpty'],
+    ['ui.listSeparator', 'listSeparator'],
+    ['ui.notAllowed', 'notAllowed'],
+    ['ui.emptyCell', 'emptyCell'],
+    ['ui.updatedAtFull', 'updatedAtFull'],
   ];
+  // 表单字段的英文：spec.i18n.enUS.form.<字段> 里放 placeholder / hint / searchPlaceholder / searchEmpty
+  const formEnglish = n.fields.flatMap((field) => {
+    const pack = enForm[field.key] ?? {};
+    return ['placeholder', 'hint', 'searchPlaceholder', 'searchEmpty']
+      .filter((slot) => typeof pack[slot] === 'string' && pack[slot] !== '')
+      .map((slot) => [`form.${field.key}.${slot}`, pack[slot]]);
+  });
+  const sectionEnglish = sectionNames
+    .filter((name) => typeof enSections[name] === 'string' && enSections[name] !== '')
+    .map((name) => [`section.${name}`, enSections[name]]);
   const english = [
     ...[
       'title',
@@ -4879,6 +4957,8 @@ function messagesSource(n) {
         .filter((option) => typeof enEnums[field.key]?.[option.value] === 'string')
         .map((option) => [`enum.${field.key}.${option.value}`, enEnums[field.key][option.value]]),
     ),
+    ...formEnglish,
+    ...sectionEnglish,
   ];
 
   return `/**
@@ -4927,7 +5007,7 @@ const readableColumns = computed(() =>
   const relationState = relations
     .map(
       (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
-${relationLabelLines(field, `${field.key}Options.value`)}`,
+${relationLabelLines(field, `${field.key}Options.value`, '', n)}`,
     )
     .join('\n\n');
   const relationLoad = relationGroups(relations)
@@ -4955,7 +5035,7 @@ ${relationLoad}
 });
 `
       : '';
-  const relationSearchBlock = vueRelationSearchBlock(fields);
+  const relationSearchBlock = vueRelationSearchBlock(n);
   const relationCascadeBlock = vueRelationCascadeBlock(fields);
 
   return `<script lang="ts" setup>
@@ -5692,8 +5772,11 @@ const saving = ref(false);
 const saveError = ref('');
 // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
 const pendingInput = ref<${entity}Input | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t(${q(`${n.fileBase}.ui.forceSave`)}),
+  note: t(${q(`${n.fileBase}.ui.forceSaveNote`)}),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -5734,13 +5817,13 @@ async function save(input: ${entity}Input, force = false) {
     const conflict = store.get().conflict;
     if (target && conflict && conflict.id === target.id) {
       pendingInput.value = force ? (pendingInput.value ?? input) : input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t(${q(`${n.fileBase}.ui.conflictHint`)});
       return;
     }
     // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
     const state = store.get();
     saveError.value =
-      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
+      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : t(${q(`${n.fileBase}.ui.saveFailed`)}));
     return;
   }
   closeDialog();
@@ -5893,7 +5976,7 @@ function reactPageSource(n) {
       (
         field,
       ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
-${relationLabelLines(field, `${field.key}Options`, '  ')}`,
+${relationLabelLines(field, `${field.key}Options`, '  ', n)}`,
     )
     .join('\n');
   const relationPermission = relations
@@ -5932,7 +6015,7 @@ ${relationLoad}
   }, [${relations.map((field) => `canRead${cap(field.key)}`).join(', ')}]);
 `
       : '';
-  const relationSearchBlock = reactRelationSearchBlock(n.fields);
+  const relationSearchBlock = reactRelationSearchBlock(n);
   const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
 
   return `import { useEffect, useRef, useState } from 'react';
@@ -6708,13 +6791,13 @@ ${rangeFields
       const conflict = store.get().conflict;
       if (target && conflict && conflict.id === target.id) {
         setPendingInput(force ? (pendingInput ?? input) : input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t(${q(`${n.fileBase}.ui.conflictHint`)}));
         return;
       }
       // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
       const state = store.get();
       setSaveError(
-        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试'),
+        state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : t(${q(`${n.fileBase}.ui.saveFailed`)})),
       );
       return;
     }
@@ -6823,7 +6906,7 @@ ${rangeFields
         submitting={saving}
         error={saveError}
         fieldErrors={snapshot.fieldErrors}
-        secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
+        secondary={pendingInput ? { label: t(${q(`${n.fileBase}.ui.forceSave`)}), note: t(${q(`${n.fileBase}.ui.forceSaveNote`)}) } : undefined}
         hint=${JSON.stringify(hintText)}
         onSubmit={save}
         onSecondary={saveAnyway}
@@ -6861,36 +6944,55 @@ ${rangeFields
 /** 详情页里一行怎么取值：数字带千分位、枚举取文案、关联取名称、备注占整行 */
 function detailFieldEntries(n, receiver, authExpr) {
   const { fields, statusField } = n;
-  const rows = [{ key: 'id', label: '编号', value: `${receiver}.id` }];
+  const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
+  const rows = [{ key: 'id', labelExpr: key('col.id'), value: `${receiver}.id` }];
   for (const field of fields) {
-    const entry = { key: field.key, label: field.label };
+    const entry = { key: field.key, labelExpr: key(`field.${field.key}`) };
     if (field.type === 'number') entry.value = `${receiver}.${field.key}.toLocaleString('zh-CN')`;
     else if (field.type === 'relation') entry.value = `${field.key}Label(${receiver}.${field.key})`;
-    else if (field.type === 'enum')
-      entry.value = `${enumLabelFn(n, field)}(${receiver}.${field.key})`;
+    else if (field.type === 'enum') entry.value = `${field.key}Text(${receiver}.${field.key})`;
     else entry.value = `${receiver}.${field.key}`;
     // 读权限：没权限的人看到的是「无权查看」，不是空白，也不是把原值摆在那儿
     if (field.access?.read && authExpr) {
-      entry.value = `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${entry.value} : '无权查看')`;
+      entry.value = `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${entry.value} : ${key('ui.notAllowed')})`;
     }
     if (field.type === 'textarea') entry.wide = true;
     if (field.type === 'enum' && field.key === statusField) {
-      const tag = `{ text: ${enumLabelFn(n, field)}(${receiver}.${field.key}), theme: ${lowerFirst(n.entity)}${cap(field.key)}Theme(${receiver}.${field.key}) }`;
+      const tag = `{ text: ${field.key}Text(${receiver}.${field.key}), theme: ${lowerFirst(n.entity)}${cap(field.key)}Theme(${receiver}.${field.key}) }`;
       entry.tag = field.access?.read
         ? `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${tag} : undefined)`
         : tag;
     }
     rows.push(entry);
   }
-  rows.push({ key: 'updatedAt', label: '更新时间', value: `${receiver}.updatedAt` });
+  rows.push({
+    key: 'updatedAt',
+    labelExpr: key('ui.updatedAtFull'),
+    value: `${receiver}.updatedAt`,
+  });
   return rows;
 }
 
 function detailFieldLiteral(row, indent = '    ') {
-  const bits = [`key: ${q(row.key)}`, `label: ${q(row.label)}`, `value: ${row.value}`];
+  const bits = [`key: ${q(row.key)}`, `label: ${row.labelExpr}`, `value: ${row.value}`];
   if (row.tag) bits.push(`tag: ${row.tag}`);
   if (row.wide) bits.push('wide: true');
   return `${indent}{ ${bits.join(', ')} },`;
+}
+
+/** 详情页的枚举文案：与列表页同一套键，`<字段>Text(值)` 查 enum.<字段>.<值> */
+function detailEnumTextBlock(n, indent = '') {
+  const list = n.fields.filter((field) => field.type === 'enum');
+  if (list.length === 0) return '';
+  const body = list
+    .map(
+      (field) =>
+        `${indent}const ${field.key}Text = (value: ${enumTypeName(n, field)}) => t(\`${n.fileBase}.enum.${field.key}.\${value}\`);`,
+    )
+    .join('\n');
+  return `${indent}// 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+${body}
+`;
 }
 
 /** 详情页里有没有分段：spec 里至少一个字段写了 section 才算（与弹层同一份声明） */
@@ -6913,7 +7015,7 @@ ${rows.join('\n')}
 }
 
 /** 详情页分段的运行期分组：段标题顺序＝字段第一次出现的顺序，没写 section 的落在无标题那一段 */
-function detailSectionBlock({ source, computed }) {
+function detailSectionBlock(n, { source, computed }) {
   const loop = `  const order: string[] = [];
   const buckets = new Map<string, DetailField[]>();
   for (const field of ${source}) {
@@ -6925,7 +7027,11 @@ function detailSectionBlock({ source, computed }) {
       order.push(title);
     }
   }
-  return order.map((title) => ({ title, fields: buckets.get(title) ?? [] }));`;
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+  return order.map((title) => ({
+    title: title === '' ? '' : t(\`${n.fileBase}.section.\${title}\`),
+    fields: buckets.get(title) ?? [],
+  }));`;
   return computed
     ? `// 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
 const detailSections = computed(() => {
@@ -6957,7 +7063,7 @@ function vueDetailSource(n) {
   const relationState = relations
     .map(
       (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
-${relationLabelLines(field, `${field.key}Options.value`)}`,
+${relationLabelLines(field, `${field.key}Options.value`, '', n)}`,
     )
     .join('\n\n');
   const relationLoad = relationGroups(relations)
@@ -6991,7 +7097,7 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
 }));
 `
       : '';
-  const relationSearchBlock = vueRelationSearchBlock(n.fields);
+  const relationSearchBlock = vueRelationSearchBlock(n);
   // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
   const relationDialogProps =
     relations.length > 0
@@ -7013,8 +7119,8 @@ import {
   get${entity},
   update${entity},
   type ${entity}Input,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${statusTheme},
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${authImportLine}import { useRoute, useRouter } from 'vue-router';
@@ -7024,7 +7130,7 @@ const route = useRoute();
 const router = useRouter();
 // 详情页的标题与按钮文案也走字典，切语言时跟着换
 const { t } = useI18n();
-const item = ref<${entity}Item | null>(null);
+${detailEnumTextBlock(n)}const item = ref<${entity}Item | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
 
@@ -7035,7 +7141,7 @@ async function load() {
     item.value = await get${entity}(String(route.params.id ?? ''));
     status.value = item.value ? 'ready' : 'missing';
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t(${q(`${n.fileBase}.ui.loadFailed`)});
     status.value = 'error';
   }
 }
@@ -7067,7 +7173,7 @@ ${detailFieldEntries(n, 'data', n.fields.some((field) => field.access?.read) ? '
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
-${n.fields.some((field) => field.section) ? detailSectionBlock({ source: 'allFields.value', computed: true }) : ''}// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
+${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'allFields.value', computed: true }) : ''}// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/${n.fileBase}'));
 }
@@ -7085,8 +7191,11 @@ const saveFieldErrors = ref<Record<string, string>>({});
 const pendingInput = ref<${entity}Input | null>(null);
 // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
 const editBase = ref<${entity}Item | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t(${q(`${n.fileBase}.ui.forceSave`)}),
+  note: t(${q(`${n.fileBase}.ui.forceSaveNote`)}),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
 const dialogNames = ref<readonly string[]>([]);
 
@@ -7134,7 +7243,7 @@ async function save(input: ${entity}Input, force = false) {
       force,
     );
     if (!updated) {
-      saveError.value = '保存失败，请稍后重试';
+      saveError.value = t(${q(`${n.fileBase}.ui.saveFailed`)});
       return;
     }
     closeDialog();
@@ -7143,7 +7252,7 @@ async function save(input: ${entity}Input, force = false) {
     // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
     if (isHttpError(err) && err.status === 409 && !force) {
       pendingInput.value = input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t(${q(`${n.fileBase}.ui.conflictHint`)});
       await load();
       return;
     }
@@ -7155,7 +7264,7 @@ async function save(input: ${entity}Input, force = false) {
         ? ''
         : err instanceof Error
           ? err.message
-          : '保存失败，请稍后重试';
+          : t(${q(`${n.fileBase}.ui.saveFailed`)});
   } finally {
     saving.value = false;
   }
@@ -7188,7 +7297,7 @@ function saveAnyway(input: ${entity}Input) {
     :error="saveError"
     :field-errors="saveFieldErrors"
     :secondary="forceAction"
-    hint="保存后会重新读取这一条"
+    :hint="t(${q(`${n.fileBase}.ui.reloadHint`)})"
     @submit="save"
     @secondary="saveAnyway"
     @cancel="closeDialog"
@@ -7202,12 +7311,14 @@ function dialogFieldLiterals(
   n,
   { draft, shown, relationOptions, relationCascades, relationSearches, authExpr },
 ) {
+  const keyT = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
   return n.fields
     .map((field) => {
       // 字段级写权限：有权限才给改，没权限控件禁用、值原样带回（后端仍会拦）
       const accessLine = field.access?.write
         ? `\n    readonly: !allows(${authExpr}, ${q(field.access.write)}),`
         : '';
+      const labelLine = `    label: ${keyT(`field.${field.key}`)},`;
       if (field.type === 'relation') {
         // 声明了 search 的关联字段：把页面给的搜索函数透进去，组件按关键字去问
         const searchLine = field.search ? `\n    search: ${relationSearches}.${field.key},` : '';
@@ -7217,36 +7328,45 @@ function dialogFieldLiterals(
         const optionsLine = field.dependsOn
           ? `\n    options: ${relationCascades}.${field.key} ?? ${relationOptions}.${field.key} ?? [],`
           : `\n    options: ${relationOptions}.${field.key} ?? [],`;
+        // 没写文案的关联字段用通用两句，字段名当 {label} 填进去
+        const placeholderLine = field.placeholder
+          ? keyT(`form.${field.key}.placeholder`)
+          : `t(${q(`${n.fileBase}.ui.relationPick`)}, { label: ${keyT(`field.${field.key}`)} })`;
+        const hintLine = field.hint
+          ? keyT(`form.${field.key}.hint`)
+          : `t(${q(`${n.fileBase}.ui.relationHint`)}, { label: ${keyT(`field.${field.key}`)} })`;
         return `  {
     key: ${q(field.key)},
     type: 'select',
-    label: ${q(field.label)},
+${labelLine}
     value: ${draft}.${field.key},${optionsLine}${searchLine}${multipleLine}
-    placeholder: ${q(field.placeholder ?? `选择${field.related.label}`)},
-    hint: ${q(field.hint ?? `关联${field.related.label}档案，可不填`)},${accessLine}
+    placeholder: ${placeholderLine},
+    hint: ${hintLine},${accessLine}
     error: ${shown}.${field.key},
   },`;
       }
       if (field.type !== 'enum') {
         const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
+        const placeholderLine = field.placeholder ? keyT(`form.${field.key}.placeholder`) : `''`;
+        const hintLine = field.hint ? keyT(`form.${field.key}.hint`) : `''`;
         return `  {
     key: ${q(field.key)},
     type: 'input',
 ${inputType}
-    label: ${q(field.label)},
+${labelLine}
     value: ${draft}.${field.key},
-    placeholder: ${q(field.placeholder ?? '')},
-    hint: ${q(field.hint ?? '')},${accessLine}
+    placeholder: ${placeholderLine},
+    hint: ${hintLine},${accessLine}
     error: ${shown}.${field.key},
   },`;
       }
       return `  {
     key: ${q(field.key)},
     type: 'tags',
-    label: ${q(field.label)},
+${labelLine}
     options: ${enumConstName(n, field)}.map((option) => option.value),
     value: ${draft}.${field.key},
-    text: (value) => ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)}),${accessLine}
+    text: (value) => t(\`${n.fileBase}.enum.${field.key}.\${value}\`),${accessLine}
     error: ${shown}.${field.key},
   },`;
     })
@@ -7281,7 +7401,11 @@ function formSectionBlock(n, { source, computed }) {
     if (found) found.fields.push(field);
     else groups.push({ title, fields: [field] });
   }
-  return groups;`;
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
+  return groups.map((group) => ({
+    title: group.title === '' ? '' : t(\`${n.fileBase}.section.\${group.title}\`),
+    fields: group.fields,
+  }));`;
   return computed
     ? `\n// 分段：给 FormSection 的 sections，标题与顺序都由 spec 定
 const formSections = computed(() => {
@@ -7446,7 +7570,7 @@ ${ruleRelationTable(n)}
 }
 
 function vueFormDialogSource(n) {
-  const { entity, entityLabel } = n;
+  const { entity } = n;
   const enumFields = n.groups.enumFields;
   // 有跨实体规则时弹层要先取关联记录，校验也变成异步（取回来再判）
   const ruleImports = ruleRelationImports(n);
@@ -7546,20 +7670,22 @@ import {
 ${readGated.length > 0 ? `  invisible${entity}Fields,\n` : ''}  is${entity}DraftValid,
   to${entity}Draft,
   to${entity}Input,
-  validate${entity}Draft,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},${ruleImports ? `\n  ${ruleImports}` : ''}
+  validate${entity}Draft,${ruleImports ? `\n  ${ruleImports}` : ''}
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Input,
   type ${entity}Item,
-  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-${authImport}${formSectionMap(n)}
+${authImport}import { useI18n } from '../../i18n';
+${formSectionMap(n)}
 /*
  * 新建 / 编辑共用这一个弹层：列表页与详情页各挂一次。
  * 字段、校验、文案只有这一份；页面只负责「什么时候打开、保存成功后干什么」。
  * 字段级写权限在这里判：没权限的字段照常显示，但控件禁用。
+ * 文案全部走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里。
  */
+// 弹层内部的文案也走字典：t 每次现读语言，computed 里用它就跟着换
+const { t } = useI18n();
 ${authHook}
 const props = withDefaults(
   defineProps<{
@@ -7627,7 +7753,9 @@ watch(
 );
 ${cascadeBlock}${vueRuleFactsBlock(n)}
 const headerText = computed(() =>
-  props.item ? '编辑${entityLabel} · ' + props.item.id : '新建${entityLabel}',
+  props.item
+    ? t(${q(`${n.fileBase}.ui.editTitle`)}, { id: props.item.id })
+    : t(${q(`${n.fileBase}.ui.create`)}),
 );
 
 const formFields = computed<FormField[]>(() =>
@@ -7709,7 +7837,7 @@ ${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondar
 }
 
 function reactFormDialogSource(n) {
-  const { entity, entityLabel } = n;
+  const { entity } = n;
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
   // 有跨实体规则时弹层要先取关联记录，校验也变成异步（取回来再判）
@@ -7819,15 +7947,14 @@ import {
 ${readGated.length > 0 ? `  invisible${entity}Fields,\n` : ''}  is${entity}DraftValid,
   to${entity}Draft,
   to${entity}Input,
-  validate${entity}Draft,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},${ruleImports ? `\n  ${ruleImports}` : ''}
+  validate${entity}Draft,${ruleImports ? `\n  ${ruleImports}` : ''}
   type ${entity}Draft,
   type ${entity}DraftErrors,
   type ${entity}Input,
   type ${entity}Item,
-  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 } from '@tdesignui/demo-domain';
-${authImport}${cascadeTableDecl}${formSectionMap(n)}export interface ${entity}FormDialogProps {
+${authImport}import { useI18n } from '../../i18n';
+${cascadeTableDecl}${formSectionMap(n)}export interface ${entity}FormDialogProps {
   visible: boolean;
   /** 传了就按编辑回填，不传 / null 是新建 */
   item?: ${entity}Item | null;
@@ -7864,6 +7991,8 @@ ${relationDestructure}${searchDestructure}${cascadeDestructure}  submitting = fa
   onCancel,
   onSecondary,
 }: ${entity}FormDialogProps) {
+  // 弹层内部的文案也走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里
+  const { t } = useI18n();
 ${authHook}  const [draft, setDraft] = useState<${entity}Draft>(createEmpty${entity}Draft);
   const [errors, setErrors] = useState<${entity}DraftErrors>({});
   const [attempted, setAttempted] = useState(false);
@@ -7943,7 +8072,7 @@ ${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: fal
   return (
     <Dialog
       visible
-      header={item ? '编辑${entityLabel} · ' + item.id : '新建${entityLabel}'}
+      header={item ? t(${q(`${n.fileBase}.ui.editTitle`)}, { id: item.id }) : t(${q(`${n.fileBase}.ui.create`)})}
       footer={false}
       width="520px"
       onClose={onCancel}
@@ -7983,7 +8112,7 @@ function reactDetailSource(n) {
       (
         field,
       ) => `  const [${field.key}Options, set${cap(field.key)}Options] = useState<FormSelectOption[]>([]);
-${relationLabelLines(field, `${field.key}Options`, '  ')}`,
+${relationLabelLines(field, `${field.key}Options`, '  ', n)}`,
     )
     .join('\n');
   const relationPermission = relations
@@ -8028,7 +8157,7 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
   };
 `
       : '';
-  const relationSearchBlock = reactRelationSearchBlock(n.fields);
+  const relationSearchBlock = reactRelationSearchBlock(n);
   const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
   // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
   const relationDialogProps =
@@ -8051,8 +8180,8 @@ import {
   get${entity},
   update${entity},
   type ${entity}Input,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${statusTheme},
+  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 ${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${authImportLine}${detailSectionMap(n)}/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
@@ -8066,7 +8195,7 @@ export default function ${n.entity}DetailPage({
 }: ${n.entity}DetailPageProps) {
   // 详情页的标题与按钮文案也走字典，切语言时跟着换
   const { t } = useI18n();
-  const { id = '' } = useParams();
+${detailEnumTextBlock(n, '  ')}  const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [item, setItem] = useState<${entity}Item | null>(null);
@@ -8090,12 +8219,14 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
       })
       .catch((err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : '加载失败');
+        setError(err instanceof Error ? err.message : t(${q(`${n.fileBase}.ui.loadFailed`)}));
         setStatus('error');
       });
     return () => {
       alive = false;
     };
+    // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken${gatedReads.length > 0 ? ', permissionSig' : ''}]);
 
   /*
@@ -8152,7 +8283,7 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
         force,
       );
       if (!updated) {
-        setSaveError('保存失败，请稍后重试');
+        setSaveError(t(${q(`${n.fileBase}.ui.saveFailed`)}));
         return;
       }
       closeDialog();
@@ -8161,7 +8292,7 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
       // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
       if (isHttpError(err) && err.status === 409 && !force) {
         setPendingInput(input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t(${q(`${n.fileBase}.ui.conflictHint`)}));
         setReloadToken((token) => token + 1);
         return;
       }
@@ -8174,7 +8305,7 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
           ? ''
           : err instanceof Error
             ? err.message
-            : '保存失败，请稍后重试',
+            : t(${q(`${n.fileBase}.ui.saveFailed`)}),
       );
     } finally {
       setSaving(false);
@@ -8197,7 +8328,7 @@ ${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
   // 手写层扩展：追加字段排在生成字段之后
   const allFields = [...fields, ...extraFields];
 
-${n.fields.some((field) => field.section) ? detailSectionBlock({ source: 'allFields', computed: false }) : ''}  return (
+${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'allFields', computed: false }) : ''}  return (
     <>
       <DetailPage
         title={t('${n.fileBase}.detailTitle')}
@@ -8218,8 +8349,8 @@ ${n.fields.some((field) => field.section) ? detailSectionBlock({ source: 'allFie
         submitting={saving}
         error={saveError}
         fieldErrors={saveFieldErrors}
-        secondary={pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined}
-        hint="保存后会重新读取这一条"
+        secondary={pendingInput ? { label: t(${q(`${n.fileBase}.ui.forceSave`)}), note: t(${q(`${n.fileBase}.ui.forceSaveNote`)}) } : undefined}
+        hint={t(${q(`${n.fileBase}.ui.reloadHint`)})}
         onSubmit={save}
         onSecondary={saveAnyway}
         onCancel={closeDialog}
