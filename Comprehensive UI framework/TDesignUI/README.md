@@ -1382,7 +1382,20 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 
 **踩到的坑记一笔**：Windows 上 `E:\Programs\nodejs\npm` 是个 `#!/usr/bin/env bash` 的脚本，从 Git 的 sh 里跑报 `No such file or directory`，钩子会把每次提交都拦住。所以钩子里先试 `npm --version`，不行就退回 `node <node目录>/node_modules/npm/bin/npm-cli.js` —— node.exe 是原生程序，不经过 shebang。两道都找不到时只警告并放行，不能因为环境缺东西把提交全锁死。
 
-老实说清边界：本地能证明的只是「CI 里那串命令在本机确实全绿」；runner 上的差异（干净的 `npm ci`、Linux 路径、Node 22 的具体小版本）在这儿验不了，得等第一次真推上去看 Actions 的结果。
+**首次真跑（run 49198822761，push `517b48a2`）**：十个 step 全绿，job 从 `2:30:03` 到 `2:31:37`，一共 **94 秒**。
+
+| step          | CI 上 | 本机（Windows） |
+| ------------- | ----: | --------------: |
+| 安装依赖      |   17s |               — |
+| typecheck     |    3s |             10s |
+| test          |   13s |             16s |
+| lint          |    8s |              8s |
+| format        |    5s |              6s |
+| build（四个） |   30s |             87s |
+
+差额几乎全在构建上：同一份代码，这台 Windows 跑四个 app 的 `vite build` 要 87 秒，Linux runner 只要 30 秒，`tsc --noEmit` 也从 10 秒降到 3 秒。所以「本机跑得慢」并不说明 CI 会慢——热缓存下本地 115 秒、CI 94 秒，两个数都别拿来估对方。
+
+老实说清边界：CI 现在只验证了 `push → main` 这一条路径；PR 触发和 `workflow_dispatch` 还没跑过。更要紧的是**它只报告、不拦截**——直推 main 照样能进，红了的提交也照样躺在分支上。真正让机器守住得靠 GitHub 的分支保护规则（必须 CI 绿才能合、禁止直推），那是网页上的开关，不在仓库文件里。
 
 ## 待办
 
@@ -1398,7 +1411,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 - 删掉生成的应用（尤其带 `--shared` 的）要清三处，直接删目录 `npm install` 清不掉：① lock 里 `apps/<name>` 与 `packages/<name>-domain` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。顺序是删目录 → 删软链接 → `npm install --package-lock-only` → `npm ls --workspaces --depth 0` 确认没有 `extraneous`（这次 `--shared` 冒烟就是按这个顺序收的尾）。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
-- **CI 只在本机自证过**：`npm run verify` 在这台 Windows 上全绿，但 Actions 的首次真跑还没发生；真红了先看 `npm ci` 和平台相关的可选依赖，别先怀疑代码。`npm run smoke` 仍不在 CI 里（要 playwright 的浏览器 + 三个进程 + 编译时注入 `VITE_API_BASE`）。webhook 之外还有一道空白：没有任何东西强制「先跑过 verify 再推」，pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
+- **CI 只验证过一半**：`push → main` 跑通了（run 49198822761，94 秒全绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进。`npm run smoke` 仍不在 CI 里（要 playwright 的浏览器 + 三个进程 + 编译时注入 `VITE_API_BASE`）。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
 ## 依赖版本隔离
