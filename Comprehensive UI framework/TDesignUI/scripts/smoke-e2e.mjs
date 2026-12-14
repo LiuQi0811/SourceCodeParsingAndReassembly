@@ -39,16 +39,25 @@ async function launchBrowser() {
   return { browser, channel: 'chromium' };
 }
 
+/**
+ * 首访要先现编译几百个模块，等 networkidle 很容易在冷启动时超时；
+ * 改成「等到页面真的画出目标元素」，慢一点但稳定。
+ */
+async function openPage(page, url, selector = 'tbody tr') {
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.locator(selector).first().waitFor({ timeout: 60000 });
+}
+
 /** 配了 VITE_API_BASE 就要登录：进受保护页会被踢到 /login，用演示账号登进去 */
 async function login(page, base) {
-  await page.goto(`${base}/customers?pageSize=20`, { waitUntil: 'networkidle' });
+  await openPage(page, `${base}/customers?pageSize=20`, 'input, tbody tr');
   if (!page.url().includes('/login')) return false;
   const inputs = page.locator('input');
   await inputs.nth(0).fill(ACCOUNT.user);
   await inputs.nth(1).fill(ACCOUNT.pass);
   await page.getByRole('button', { name: /登录/ }).click();
   await page.waitForTimeout(900);
-  await page.goto(`${base}/customers?pageSize=20`, { waitUntil: 'networkidle' });
+  await openPage(page, `${base}/customers?pageSize=20`);
   return true;
 }
 
@@ -69,7 +78,7 @@ async function readErrorLinks(page) {
 
 /** 日期面板：弹层里点开日期框，看面板在不在视口内、点一格有没有写回输入框 */
 async function datePanelChecks(page, label, base) {
-  await page.goto(`${base}/tickets?pageSize=20`, { waitUntil: 'networkidle' });
+  await openPage(page, `${base}/tickets?pageSize=20`);
   await page.getByRole('button', { name: '新建工单' }).click();
   await page.waitForTimeout(500);
 
@@ -133,7 +142,7 @@ async function runVue(browser) {
   check('Vue 点去处落到工单详情', page.url().endsWith('/tickets/T-1'), page.url());
   check('Vue 详情页渲染', (await page.locator('h1').first().innerText()) === '工单详情');
 
-  await page.goto(`${VUE}/tickets?keyword=T-1&pageSize=20`, { waitUntil: 'networkidle' });
+  await openPage(page, `${VUE}/tickets?keyword=T-1&pageSize=20`);
   const hits = await page.locator('tbody tr').count();
   check('Vue 编号进搜索：keyword=T-1', hits === 6, `${hits} 条`);
 
