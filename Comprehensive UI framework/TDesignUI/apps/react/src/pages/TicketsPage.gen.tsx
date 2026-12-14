@@ -38,8 +38,6 @@ import {
   toTicketUrlQuery,
   toTicketUrlSearch,
   upsertTicketView,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   ticketStatusTheme,
   type TicketInput,
   type TicketItem,
@@ -47,7 +45,6 @@ import {
   type TicketSnapshot,
   type TicketUrlState,
   type TicketView,
-  type TicketPriority,
   type TicketStatus,
   type TicketPriorityFilter,
   type TicketStatusFilter,
@@ -221,33 +218,47 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   }
 
   const stats: StatItem[] = [
-    { key: 'total', label: '共', value: `${snapshot.totalItems} 个工单`, theme: 'primary' },
+    {
+      key: 'total',
+      label: t('tickets.stat.total'),
+      value: `${snapshot.totalItems} ${t('tickets.stat.unit')}`,
+      theme: 'primary',
+    },
     {
       key: 'open',
-      label: '待处理',
+      label: t('tickets.enum.status.open'),
       value: snapshot.summaryKnown ? snapshot.summary['open'] : '—',
       theme: 'warning',
     },
     {
       key: 'doing',
-      label: '处理中',
+      label: t('tickets.enum.status.doing'),
       value: snapshot.summaryKnown ? snapshot.summary['doing'] : '—',
       theme: 'primary',
     },
     {
       key: 'done',
-      label: '已完成',
+      label: t('tickets.enum.status.done'),
       value: snapshot.summaryKnown ? snapshot.summary['done'] : '—',
       theme: 'success',
     },
-    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+    {
+      key: 'matched',
+      label: t('tickets.stat.matched'),
+      value: snapshot.result.total,
+      variant: 'outline',
+    },
   ];
 
   const priorityText = (value: string) =>
-    value === TICKET_ALL ? '全部优先级' : ticketPriorityLabel(value as TicketPriority);
+    value === TICKET_ALL
+      ? t('tickets.ui.allOf', { label: t('tickets.field.priority') })
+      : t(`tickets.enum.priority.${value}`);
 
   const statusText = (value: string) =>
-    value === TICKET_ALL ? '全部状态' : ticketStatusLabel(value as TicketStatus);
+    value === TICKET_ALL
+      ? t('tickets.ui.allOf', { label: t('tickets.field.status') })
+      : t(`tickets.enum.status.${value}`);
 
   const filters: QueryField[] = [
     {
@@ -259,7 +270,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     {
       key: 'priority',
       type: 'tags',
-      label: '优先级',
+      label: t('tickets.field.priority'),
       options: TICKET_PRIORITY_FILTER_OPTIONS,
       value: snapshot.filter.priority,
       text: priorityText,
@@ -267,37 +278,47 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     {
       key: 'status',
       type: 'tags',
-      label: '状态',
+      label: t('tickets.field.status'),
       options: TICKET_STATUS_FILTER_OPTIONS,
       value: snapshot.filter.status,
       text: statusText,
     },
   ];
 
+  // 列名与枚举标签都走 t()：这份数组每次渲染重建，切语言自然跟着换（不用 useMemo）
   const columns: ListColumn<TicketItem>[] = [
-    { key: 'id', label: '编号', width: '96px' },
-    { key: 'title', label: '工单标题' },
-    { key: 'owner', label: '负责人' },
+    { key: 'id', label: t('tickets.col.id'), width: '96px' },
+    { key: 'title', label: t('tickets.field.title') },
+    { key: 'owner', label: t('tickets.field.owner') },
     {
       key: 'priority',
-      label: '优先级',
-      text: (row) => ticketPriorityLabel(row.priority),
+      label: t('tickets.field.priority'),
+      text: (row) => priorityText(row.priority),
     },
     {
       key: 'status',
-      label: '状态',
-      tag: (row) => ({ text: ticketStatusLabel(row.status), theme: ticketStatusTheme(row.status) }),
+      label: t('tickets.field.status'),
+      tag: (row) => ({ text: statusText(row.status), theme: ticketStatusTheme(row.status) }),
     },
-    { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
-    { key: 'dueAt', label: '截止日期' },
-    { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
+    {
+      key: 'hours',
+      label: t('tickets.field.hours'),
+      align: 'right',
+      text: (row) => String(row.hours),
+    },
+    { key: 'dueAt', label: t('tickets.field.dueAt') },
+    {
+      key: 'customerId',
+      label: t('tickets.field.customerId'),
+      text: (row) => customerIdLabel(row.customerId),
+    },
     {
       key: 'ccCustomerIds',
-      label: '抄送客户',
+      label: t('tickets.field.ccCustomerIds'),
       text: (row) => ccCustomerIdsLabel(row.ccCustomerIds),
     },
-    { key: 'note', label: '处理备注' },
-    { key: 'updatedAt', label: '更新' },
+    { key: 'note', label: t('tickets.field.note') },
+    { key: 'updatedAt', label: t('tickets.col.updatedAt') },
   ];
 
   // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -319,13 +340,13 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
   // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
   const actions: ListAction<TicketItem>[] = canWrite
     ? [
-        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        { key: 'edit', label: t('tickets.action.edit'), theme: 'primary', variant: 'text' },
         {
           key: 'delete',
-          label: '删除',
+          label: t('tickets.action.delete'),
           theme: 'danger',
           variant: 'text',
-          confirm: (row) => `删除后不可恢复，确定删除「${row.title}」？`,
+          confirm: (row) => t('tickets.action.deleteConfirm', { name: row.title }),
         },
       ]
     : [];
@@ -903,17 +924,17 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
 
       <Dialog
         visible={batchVisible}
-        header="批量改状态"
-        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        header={t('tickets.ui.batchHeader', { label: t('tickets.field.status') })}
+        confirmBtn={{ content: t('tickets.ui.batchConfirm'), loading: batchSaving }}
         onConfirm={applyBatchStatus}
         onClose={() => setBatchVisible(false)}
       >
-        <p className="tds-hint">选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。</p>
+        <p className="tds-hint">{t('tickets.ui.batchHint', { count: batchTargets.length })}</p>
         <TagPicker
-          label="状态"
+          label={t('tickets.field.status')}
           options={batchChoices}
           selected={batchValue}
-          text={(value) => ticketStatusLabel(value as TicketStatus)}
+          text={(value) => statusText(value)}
           error={batchError}
           inline
           onPick={setBatchValue}

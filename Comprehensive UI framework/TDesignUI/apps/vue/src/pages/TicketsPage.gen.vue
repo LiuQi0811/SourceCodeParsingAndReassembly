@@ -37,8 +37,6 @@ import {
   toTicketUrlQuery,
   toTicketUrlSearch,
   upsertTicketView,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   ticketStatusTheme,
   type TicketInput,
   type TicketItem,
@@ -46,7 +44,6 @@ import {
   type TicketSnapshot,
   type TicketUrlState,
   type TicketView,
-  type TicketPriority,
   type TicketStatus,
   type TicketPriorityFilter,
   type TicketStatusFilter,
@@ -206,24 +203,43 @@ const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
-    { key: 'total', label: '共', value: `${totalItems} 个工单`, theme: 'primary' },
-    { key: 'open', label: '待处理', value: summaryKnown ? summary['open'] : '—', theme: 'warning' },
+    {
+      key: 'total',
+      label: t('tickets.stat.total'),
+      value: `${totalItems} ${t('tickets.stat.unit')}`,
+      theme: 'primary',
+    },
+    {
+      key: 'open',
+      label: t('tickets.enum.status.open'),
+      value: summaryKnown ? summary['open'] : '—',
+      theme: 'warning',
+    },
     {
       key: 'doing',
-      label: '处理中',
+      label: t('tickets.enum.status.doing'),
       value: summaryKnown ? summary['doing'] : '—',
       theme: 'primary',
     },
-    { key: 'done', label: '已完成', value: summaryKnown ? summary['done'] : '—', theme: 'success' },
-    { key: 'matched', label: '匹配结果', value: result.total, variant: 'outline' },
+    {
+      key: 'done',
+      label: t('tickets.enum.status.done'),
+      value: summaryKnown ? summary['done'] : '—',
+      theme: 'success',
+    },
+    { key: 'matched', label: t('tickets.stat.matched'), value: result.total, variant: 'outline' },
   ];
 });
 
 const priorityText = (value: string) =>
-  value === TICKET_ALL ? '全部优先级' : ticketPriorityLabel(value as TicketPriority);
+  value === TICKET_ALL
+    ? t('tickets.ui.allOf', { label: t('tickets.field.priority') })
+    : t(`tickets.enum.priority.${value}`);
 
 const statusText = (value: string) =>
-  value === TICKET_ALL ? '全部状态' : ticketStatusLabel(value as TicketStatus);
+  value === TICKET_ALL
+    ? t('tickets.ui.allOf', { label: t('tickets.field.status') })
+    : t(`tickets.enum.status.${value}`);
 
 const filters = computed<QueryField[]>(() => {
   const { keyword } = snapshot.value.filter;
@@ -232,7 +248,7 @@ const filters = computed<QueryField[]>(() => {
     {
       key: 'priority',
       type: 'tags',
-      label: '优先级',
+      label: t('tickets.field.priority'),
       options: TICKET_PRIORITY_FILTER_OPTIONS,
       value: snapshot.value.filter.priority,
       text: priorityText,
@@ -240,7 +256,7 @@ const filters = computed<QueryField[]>(() => {
     {
       key: 'status',
       type: 'tags',
-      label: '状态',
+      label: t('tickets.field.status'),
       options: TICKET_STATUS_FILTER_OPTIONS,
       value: snapshot.value.filter.status,
       text: statusText,
@@ -248,27 +264,41 @@ const filters = computed<QueryField[]>(() => {
   ];
 });
 
-const columns: ListColumn<TicketItem>[] = [
-  { key: 'id', label: '编号', width: '96px' },
-  { key: 'title', label: '工单标题' },
-  { key: 'owner', label: '负责人' },
+// 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
+const columns = computed<ListColumn<TicketItem>[]>(() => [
+  { key: 'id', label: t('tickets.col.id'), width: '96px' },
+  { key: 'title', label: t('tickets.field.title') },
+  { key: 'owner', label: t('tickets.field.owner') },
   {
     key: 'priority',
-    label: '优先级',
-    text: (row) => ticketPriorityLabel(row.priority),
+    label: t('tickets.field.priority'),
+    text: (row) => priorityText(row.priority),
   },
   {
     key: 'status',
-    label: '状态',
-    tag: (row) => ({ text: ticketStatusLabel(row.status), theme: ticketStatusTheme(row.status) }),
+    label: t('tickets.field.status'),
+    tag: (row) => ({ text: statusText(row.status), theme: ticketStatusTheme(row.status) }),
   },
-  { key: 'hours', label: '预计工时（小时）', align: 'right', text: (row) => String(row.hours) },
-  { key: 'dueAt', label: '截止日期' },
-  { key: 'customerId', label: '客户', text: (row) => customerIdLabel(row.customerId) },
-  { key: 'ccCustomerIds', label: '抄送客户', text: (row) => ccCustomerIdsLabel(row.ccCustomerIds) },
-  { key: 'note', label: '处理备注' },
-  { key: 'updatedAt', label: '更新' },
-];
+  {
+    key: 'hours',
+    label: t('tickets.field.hours'),
+    align: 'right',
+    text: (row) => String(row.hours),
+  },
+  { key: 'dueAt', label: t('tickets.field.dueAt') },
+  {
+    key: 'customerId',
+    label: t('tickets.field.customerId'),
+    text: (row) => customerIdLabel(row.customerId),
+  },
+  {
+    key: 'ccCustomerIds',
+    label: t('tickets.field.ccCustomerIds'),
+    text: (row) => ccCustomerIdsLabel(row.ccCustomerIds),
+  },
+  { key: 'note', label: t('tickets.field.note') },
+  { key: 'updatedAt', label: t('tickets.col.updatedAt') },
+]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
 // 是在页面里按行算出来的，后端既没这个字段也没这段逻辑，一列都不能混进去。
@@ -290,13 +320,13 @@ const SPEC_COLUMN_KEYS = new Set<string>([
 const actions = computed<ListAction<TicketItem>[]>(() =>
   canWrite.value
     ? [
-        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        { key: 'edit', label: t('tickets.action.edit'), theme: 'primary', variant: 'text' },
         {
           key: 'delete',
-          label: '删除',
+          label: t('tickets.action.delete'),
           theme: 'danger',
           variant: 'text',
-          confirm: (row) => `删除后不可恢复，确定删除「${row.title}」？`,
+          confirm: (row) => t('tickets.action.deleteConfirm', { name: row.title }),
         },
       ]
     : [],
@@ -314,7 +344,10 @@ const props = defineProps<{
 }>();
 // 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
 const allColumns = computed(() =>
-  [...columns, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+  [...columns.value, ...(props.extraColumns ?? [])].map((column) => ({
+    ...column,
+    sortable: true,
+  })),
 );
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
@@ -873,16 +906,16 @@ function saveAnyway(input: TicketInput) {
 
   <t-dialog
     v-model:visible="batchVisible"
-    header="批量改状态"
-    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    :header="t('tickets.ui.batchHeader', { label: t('tickets.field.status') })"
+    :confirm-btn="{ content: t('tickets.ui.batchConfirm'), loading: batchSaving }"
     @confirm="applyBatchStatus"
   >
-    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <p class="tds-hint">{{ t('tickets.ui.batchHint', { count: batchTargets.length }) }}</p>
     <TagPicker
-      label="状态"
+      :label="t('tickets.field.status')"
       :options="batchChoices"
       :selected="batchValue"
-      :text="ticketStatusLabel"
+      :text="statusText"
       :error="batchError"
       inline
       @pick="(value) => (batchValue = value)"

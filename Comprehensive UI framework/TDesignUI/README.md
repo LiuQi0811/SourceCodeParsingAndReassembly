@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，636 个用例）
+npm test                          # 跑全部单测（三个 project，639 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -1329,20 +1329,20 @@ onUnmounted(stop);
 
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
-| 部分                                                                                                                                                | 行数 | 重复情况                         |
-| --------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences / i18n / messages）  | 1547 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + URL / 排序适配器） | 4098 | 单一来源，换示例时整包丢弃       |
-| billing-domain（index / bills）                                                                                                                     | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                 | 3419 | props 契约单一来源，渲染各写一份 |
-| 单测（29 个 test 文件，636 个用例：领域 + 两端组件 + 生成物）                                                                                       | 8422 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                    | 974  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                    | 3585 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                       | 3599 | 同上                             |
-| 账单 Vue 端（App / router / main / 三个页面）                                                                                                       | 200  | 只多了一个 BillsPage + 一行路由  |
-| 账单 React 端（App / routes / main / 三个页面）                                                                                                     | 205  | 同上                             |
+| 部分                                                                                                                                                         | 行数 | 重复情况                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | -------------------------------- |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences / i18n / messages）           | 1547 | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器） | 4214 | 单一来源，换示例时整包丢弃       |
+| billing-domain（index / bills）                                                                                                                              | 235  | 单一来源，账单业务规则只写一次   |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract）                                                                                                          | 3419 | props 契约单一来源，渲染各写一份 |
+| 单测（30 个 test 文件，639 个用例：领域 + 两端组件 + 生成物）                                                                                                | 8446 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                             | 974  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                             | 3622 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                | 3629 | 同上                             |
+| 账单 Vue 端（App / router / main / 三个页面）                                                                                                                | 200  | 只多了一个 BillsPage + 一行路由  |
+| 账单 React 端（App / routes / main / 三个页面）                                                                                                              | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7589 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）10273 行 + 8422 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳——十一项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航）。四个应用的两端壳合计 7656 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）10389 行 + 8446 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 154 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 142 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -1400,7 +1400,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 
 ## 语言切换
 
-界面文案现在是中英两份，两端共用同一套字典。做到的范围是：壳、登录页，以及生成页的「页面级文案」（标题、副标题、列表标题、空态、搜索提示、详情页标题与返回/编辑按钮）。字段名、枚举标签、按钮这些字段级文案仍在生成物里硬编码（见末尾）。
+界面文案现在是中英两份，两端共用同一套字典。做到的范围是：壳、登录页、生成页的页面级文案（标题、副标题、列表标题、空态、搜索提示、详情页标题与返回/编辑按钮），以及**列表页的字段级文案**（列名、枚举标签与枚举单元格、筛选区的标签与选项、统计卡、行内操作按钮、删除确认、批量改状态的弹层）。表单弹层与详情页的字段名、校验消息还在下一刀（见末尾）。
 
 **字典与取词**在 `packages/shared/src`，纯 TS，两端共用：
 
@@ -1457,11 +1457,51 @@ i18n: {
 
 新增业务要多做一步手工登记（生成器不碰手写层，跑完会把这句提示打出来）：在 `apps/vue/src/i18n.ts` 与 `apps/react/src/i18n.ts` 里 `registerMessages(<key>Messages)`。这两行是有意保留的，比让生成器去改 app 源码安全。
 
-实测（真 Edge，两端各一遍，12 项全过）：中文列表页标题与列表标题都在 → 点「中文」切英文后 `Ticket center` / `Ticket list` / `Search ticket title / id / owner` 一起换 → 表头仍是中文（`工单标题`，这一轮没外化）→ 输入乱码关键字空态变 `No ticket matches …` → 直接进 `/tickets/T-1` 详情页是 `Ticket detail` + `Back to list` + `Edit ticket` → 切回中文标题恢复。
+实测（真 Edge，两端各一遍，12 项全过）：中文列表页标题与列表标题都在 → 点「中文」切英文后 `Ticket center` / `Ticket list` / `Search ticket title / id / owner` 一起换 → 表头仍是中文（`工单标题`，那一轮还没外化，第三刀补上了）→ 输入乱码关键字空态变 `No ticket matches …` → 直接进 `/tickets/T-1` 详情页是 `Ticket detail` + `Back to list` + `Edit ticket` → 切回中文标题恢复。
+
+**字段级文案：同一个生成器多出三类键**
+
+第二刀的文案表只覆盖页面级那九句，列名与枚举标签还写死在生成物里。第三刀把它们一起搬进表里，键分四组：
+
+| 组       | 键                                                                       | 中文来自                                                              |
+| -------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| 页面级   | `<key>.title` / `.emptyText` / `.keywordHint` …                          | spec 原有字段（同第二刀）                                             |
+| 字段名   | `<key>.field.<字段>`                                                     | `fields[].label`                                                      |
+| 枚举标签 | `<key>.enum.<字段>.<取值>`                                               | `fields[].options[].label`                                            |
+| 固定用途 | `<key>.col.id` / `.stat.total` / `.ui.allOf` / `.action.deleteConfirm` … | 生成器里的字面量（`编号` / `共` / `全部{label}` / `删除后不可恢复…`） |
+
+spec 的英文侧跟着扩了三段，缺哪条就在英文界面退回中文：
+
+```js
+i18n: {
+  enUS: {
+    // …页面级九条同前
+    fields: { title: 'Ticket title', hours: 'Estimate (h)', ccCustomerIds: 'CC customers' },
+    enums: { priority: { p0: 'P0 critical' }, status: { open: 'Open', doing: 'In progress' } },
+    ui: {
+      id: 'Id', updatedAt: 'Updated', total: 'Total', matched: 'Matched', unit: 'tickets',
+      allOf: 'All {label}', rangeFrom: 'From', rangeTo: 'To',
+      edit: 'Edit', delete: 'Delete', deleteConfirm: 'This cannot be undone. Delete “{name}”?',
+      batchHeader: 'Bulk update {label}', batchConfirm: 'Apply',
+      batchHint: 'Update the selected {count} rows together — the update date becomes today.',
+    },
+  },
+},
+```
+
+**Vue 端必须先改的响应式**：生成的列表页里 `const columns: ListColumn[] = [...]` 原本是普通常量，只在 setup 时求值一次 —— 切语言表头不会重算。这场把它改成 `computed<ListColumn[]>(() => [...])`，并把 `readableColumns`（字段级读权限那道门）与 `allColumns`（合并 `extraColumns`）里的引用同步成 `columns.value`。React 端不用改：那份数组每次渲染都重建，`t()` 跟着重渲染自然换掉（所以特意没包 `useMemo`，包了反而要把 `t` 加进依赖）。
+
+枚举单元格与筛选选项也不再调领域层的 `<字段>Label()`（那是纯 TS，只有中文）：页面里生成 `<字段>Text(value) = t('<key>.enum.<字段>.<value>')`，「全部」那一档是 `t('<key>.ui.allOf', { label: t('<key>.field.<字段>') })`。筛选区的 tags 选项直接复用同一份键，于是「全部状态 / All Status」跟着换。批量改状态弹层的标题、确认按钮、提示句与已选值显示也改成了 `t()`。
+
+**领域层仍保持中文**：校验消息（`不能为空` / `需要 2–30 个字` / `已存在`）、筛选描述（存视图时的默认名）、导出表头的服务端分支，都还是中文。它们跑在纯 TS 上下文、被 142 条生成的领域用例断言，翻译会牵动一大片；真要双语，该走「消息键 + 两端各自翻译」而不是字符串。
+
+实测（真 Edge，两端各 8 项，16/16 全过）：中文下断言表头「工单标题」与统计「共」→ 切英文后 5 个表头（`Ticket title` / `Priority` / `Status` / `Estimate (h)` / `Updated`）逐列命中、统计卡是 `Total` + `14 tickets` + `Matched`、筛选区出现 `All Priority` 与 `Status`、表格里 `Open` / `In progress` / `Done` 三种标签都在、每行 `Edit` / `Delete` 都在、点 `Delete` 弹出的确认是 `This cannot be undone.` → 切回中文表头与统计恢复。
 
 **没覆盖的部分**，说清楚免得误以为已经全双语：
 
-- 字段级文案还是中文：列名、表单标签、枚举标签（`P0 紧急`）、占位符、hint、校验与删除确认消息、按钮（「新建工单」「导出 CSV」「重置条件」）、统计卡（「共 14 个工单」）、导航文字（`navLabel` 来自 `routes.ts`，是纯数据）。这些散在生成器的列定义、表单声明和模板里，而且导出表头与筛选描述也吃同一批字符串，得连着改，是下一刀。
+- 生成页的工具栏与区块标题还是中文：「概览」「筛选」来自 ui-kit `ListPage` 的 `statsTitle` / `queryTitle` 默认值，「新建工单」「导出 CSV」「重置条件」「存为视图」写死在生成页模板里。它们不是字段级文案，得连着 ui-kit 的契约一起改。
+- 表单弹层与详情页的字段名、占位符、hint、段标题仍是中文（`fields[].label` 直接落进 `FormSection`）；校验消息、筛选描述、服务端导出表头同理。
+- 导航文字（`navLabel`）来自 `routes.ts`，是纯数据，没进字典。
 - TDesign 组件自己的内置文案（分页「共 N 条」、日期面板星期、空状态）仍是中文，因为没接 `ConfigProvider` 的 locale。两端 API 不同（Vue 用 `t-config-provider`、React 用 `ConfigProvider`），要各接一次。
 - 服务端来的错误消息（`ErrorState`、接口 `message`）是原样展示，没做翻译层。
 - 日期/数字格式没做本地化（仍是 `YYYY-MM-DD`、`toLocaleString()` 默认值）。
@@ -1473,7 +1513,7 @@ i18n: {
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要清十一个生成物（`<key>.gen.ts`、`-api`、`-store`、`.test`、`.messages.gen.ts`、两端 `*Page` 与 `*DetailPage`、两端 `*FormDialog`）加登记行（domain `index.ts` / `routes.ts`、两端 router、两端 `i18n.ts` 里的 `registerMessages`），`gen:feature` 不做反向删除。
 - **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。`columns` 的 key 与表头各自 URL 编码，列名里带逗号/冒号也不会错位；派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地，退回时工具栏会写明是哪一列、文件由本地拼出（见「导出协议收口」）。超大导出已转后台任务：同步出口按集合阈值回 413，前端建任务、轮询、取文件，页面拿到的仍是同一份文本；轮询时顺手把「已处理 / 总行数」写进提示，旁边给「取消」，取消会 `DELETE` 掉任务而不是退回本地拼（见「后台导出」）；还差的只是任务的持久化（进程重启即清空）。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选，`match` 再钉住目标表其它枚举的取值范围，落成领域层可单测的 `<字段>CascadeQuery`），但父字段仍只能是「另一个关联字段」、也只能按目标表的枚举筛，A→B→C 这种多级链还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧也接上了——门槛字段的区间块整块不渲染、链接参数会被清掉、假后端也整条忽略（见「区间筛选」一节）。假后端的删除也认 `relations`：被别的记录指着的先拦下，409 里写清「几个工单、哪个关联字段」，旁边那几个编号是可以点的，点进去就是那条记录的详情页（见「删除被引用的记录」与「引用旁边给出处」），级联删与「改关联字段把引用改断」都还没做；这一层是扫全表，真后端应换成外键或索引表。
 - 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期；跨标签页已有锁（见「多标签页续期锁」），但锁是 localStorage 的 best-effort、`sync()` 也只在续期那一刻触发；refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
-- i18n 做到「页面级」（见「语言切换」）：标题、副标题、列表标题、空态、搜索提示、详情页的返回/编辑按钮已从 spec 生成成消息表；字段名、枚举标签、按钮、统计卡、校验与删除确认消息、导航文字仍是生成器里的字面量，导出表头与筛选描述也吃同一批字符串，得连着改。TDesign 组件自带的文案（分页、日期面板、空状态）还是中文（没接 `ConfigProvider` 的 locale），服务端错误消息原样展示，日期数字格式没本地化，语言只落在 `localStorage`、没跟账号同步。
+- i18n 做到「列表页整页」（见「语言切换」）：页面级文案 + 列名 + 枚举标签与单元格 + 筛选区选项 + 统计卡 + 行内按钮与删除确认 + 批量改状态弹层都已双语；表单弹层与详情页的字段名、占位符、hint、段标题，以及校验消息、筛选描述、服务端导出表头、生成页工具栏（「概览」「筛选」「新建工单」「导出 CSV」「重置条件」）与导航文字仍是中文，是下一刀。TDesign 组件自带的文案（分页、日期面板、空状态）还是中文（没接 `ConfigProvider` 的 locale），服务端错误消息原样展示，日期数字格式没本地化，语言只落在 `localStorage`、没跟账号同步。
 - 表单分段（spec 一句 `section`）现在弹层表单与详情页共用同一份声明（见「表单分段落进弹层」与「详情页分段」）；段标题上限 12 个字、顺序就是字段在 spec 里的出现顺序，还不能折叠、不能调段顺序、也不能跨段重复同一个字段。
 - 日期面板的视觉复核已经在真 Edge 里做掉（见「日期面板」一节），并进了冒烟；只在验收环境里才需要先 `getAnimations().forEach((a) => a.finish())` 再点日期格。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。

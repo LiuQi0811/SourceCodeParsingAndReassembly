@@ -4762,13 +4762,21 @@ ${cascadeTests}`;
 /* ---------------------------------- 页面 ---------------------------------- */
 
 /**
- * 业务文案表：页面与详情页里「随 spec 变」的那几句。
- * 键固定为 `<key>.<用途>`，中文取 spec，英文取 spec.i18n.enUS（可缺）。
- * 字段名、枚举标签、按钮文案这些还没外化，见 README「语言切换」的边界。
+ * 业务文案表：页面里「随 spec 变」的那些字。
+ * 键固定为 `<key>.<用途>`：页面级 title/emptyText、列名 `field.<字段>`、
+ * 枚举标签 `enum.<字段>.<值>`、以及 `col.* / stat.* / ui.* / action.*` 这组固定用途。
+ * 中文取 spec，英文取 spec.i18n.enUS（缺哪条就在英文界面退回中文）。
+ * 表单弹层、详情页的字段名与校验消息还没进来，见 README「语言切换」的边界。
  */
 function messagesSource(n) {
   const en = n.i18n?.enUS ?? {};
-  const entries = [
+  const enFields = en.fields ?? {};
+  const enEnums = en.enums ?? {};
+  const enUi = en.ui ?? {};
+  const rows = (list) =>
+    list.map(([key, text]) => `    '${n.fileBase}.${key}': ${JSON.stringify(text)},`).join('\n');
+
+  const zh = [
     ['title', n.title],
     ['subtitle', n.subtitle ?? ''],
     ['listTitle', `${n.entityLabel}列表`],
@@ -4778,23 +4786,83 @@ function messagesSource(n) {
     ['detailSubtitle', '由 gen:feature 生成；编辑用的是与列表页同一个弹层'],
     ['backLabel', '返回列表'],
     ['editLabel', `编辑${n.entityLabel}`],
+    // 固定用途
+    ['col.id', '编号'],
+    ['col.updatedAt', '更新'],
+    ['stat.total', '共'],
+    ['stat.matched', '匹配结果'],
+    ['stat.unit', n.unit],
+    ['ui.allOf', '全部{label}'],
+    ['ui.rangeFrom', '起'],
+    ['ui.rangeTo', '止'],
+    ['action.edit', '修改'],
+    ['action.delete', '删除'],
+    ['action.deleteConfirm', '删除后不可恢复，确定删除「{name}」？'],
+    ['ui.batchHeader', '批量改{label}'],
+    ['ui.batchConfirm', '确定修改'],
+    ['ui.batchHint', '选中的 {count} 条一起改，更新日期刷新为今天。'],
+    // 字段名与枚举标签
+    ...n.fields.map((field) => [`field.${field.key}`, field.label]),
+    ...n.fields.flatMap((field) =>
+      (field.options ?? []).map((option) => [`enum.${field.key}.${option.value}`, option.label]),
+    ),
   ];
-  const rows = (list) =>
-    list.map(([key, text]) => `    '${n.fileBase}.${key}': ${JSON.stringify(text)},`).join('\n');
-  const english = entries
-    .filter(([key]) => typeof en[key] === 'string' && en[key] !== '')
-    .map(([key]) => [key, en[key]]);
+
+  // 英文侧：页面级键同名；固定用途在 spec 里只写 id / total / edit 这种短名，这里补全前缀
+  const uiKeys = [
+    ['col.id', 'id'],
+    ['col.updatedAt', 'updatedAt'],
+    ['stat.total', 'total'],
+    ['stat.matched', 'matched'],
+    ['stat.unit', 'unit'],
+    ['ui.allOf', 'allOf'],
+    ['ui.rangeFrom', 'rangeFrom'],
+    ['ui.rangeTo', 'rangeTo'],
+    ['action.edit', 'edit'],
+    ['action.delete', 'delete'],
+    ['action.deleteConfirm', 'deleteConfirm'],
+    ['ui.batchHeader', 'batchHeader'],
+    ['ui.batchConfirm', 'batchConfirm'],
+    ['ui.batchHint', 'batchHint'],
+  ];
+  const english = [
+    ...[
+      'title',
+      'subtitle',
+      'listTitle',
+      'emptyText',
+      'keywordHint',
+      'detailTitle',
+      'detailSubtitle',
+      'backLabel',
+      'editLabel',
+    ]
+      .filter((key) => typeof en[key] === 'string' && en[key] !== '')
+      .map((key) => [key, en[key]]),
+    ...uiKeys
+      .filter(([, src]) => typeof enUi[src] === 'string' && enUi[src] !== '')
+      .map(([key, src]) => [key, enUi[src]]),
+    ...n.fields
+      .filter((field) => typeof enFields[field.key] === 'string' && enFields[field.key] !== '')
+      .map((field) => [`field.${field.key}`, enFields[field.key]]),
+    ...n.fields.flatMap((field) =>
+      (field.options ?? [])
+        .filter((option) => typeof enEnums[field.key]?.[option.value] === 'string')
+        .map((option) => [`enum.${field.key}.${option.value}`, enEnums[field.key][option.value]]),
+    ),
+  ];
 
   return `/**
  * 业务文案：由 gen:feature 从 spec 生成，勿手改。
- * 键是 \`<key>.<用途>\`，页面与详情页的标题、空态、搜索提示都从这里取；
+ * 键是 \`<key>.<用途>\`：页面级 title / emptyText、列名 field.<字段>、
+ * 枚举标签 enum.<字段>.<值>，以及 col.* / stat.* / ui.* / action.* 这组固定用途。
  * 中文表是全量，英文表只写 spec.i18n.enUS 给了的 —— 缺的键由 translate 退回中文。
  */
 import type { MessagePack } from '@tdesignui/shared';
 
 export const ${n.fileBase}Messages: MessagePack = {
   'zh-CN': {
-${rows(entries)}
+${rows(zh)}
   },
   'en-US': ${english.length > 0 ? `{\n${rows(english)}\n  }` : '{}'},
 };
@@ -4802,7 +4870,7 @@ ${rows(entries)}
 }
 
 function vuePageSource(n) {
-  const { entity, fields, statusField, entityLabel, unit } = n;
+  const { entity, fields, statusField, entityLabel } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
@@ -4817,7 +4885,7 @@ function vuePageSource(n) {
     ? `// 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
 const FIELD_READ_GATES: Readonly<Record<string, string>> = { ${gatedReads.map((field) => `${field.key}: ${q(field.access.read)}`).join(', ')} };
 const readableColumns = computed(() =>
-  columns.filter((column) => {
+  columns.value.filter((column) => {
     const gate = FIELD_READ_GATES[column.key];
     return gate === undefined || allows(auth.value, gate);
   }),
@@ -4891,7 +4959,6 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
   type ${entity}Input,
   type ${entity}Item,
@@ -4899,7 +4966,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}Snapshot,
   type ${entity}UrlState,
   type ${entity}View,
-  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+  type ${enumTypeName(n, statusFieldMeta)},
   ${enumFields
     .filter((field) => !field.filterMultiple)
     .map((field) => `type ${enumFilterTypeName(n, field)}`)
@@ -4993,21 +5060,24 @@ watch(
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
-    { key: 'total', label: '共', value: \`\${totalItems} ${unit}\`, theme: 'primary' },
+    { key: 'total', label: t('${n.fileBase}.stat.total'), value: \`\${totalItems} \${t('${n.fileBase}.stat.unit')}\`, theme: 'primary' },
 ${statusFieldMeta.options
   .map(
     (option) =>
-      `    { key: ${q(option.value)}, label: ${q(option.label)}, value: summaryKnown ? summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
+      `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: summaryKnown ? summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
   )
   .join('\n')}
-    { key: 'matched', label: '匹配结果', value: result.total, variant: 'outline' },
+    { key: 'matched', label: t('${n.fileBase}.stat.matched'), value: result.total, variant: 'outline' },
   ];
 });
 
 ${enumFields
   .map(
     (field) =>
-      `const ${field.key}Text = (value: string) =>\n  value === ${ALL} ? '全部${field.label}' : ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)});`,
+      `const ${field.key}Text = (value: string) =>
+  value === ${ALL}
+    ? t('${n.fileBase}.ui.allOf', { label: t('${n.fileBase}.field.${field.key}') })
+    : t(\`${n.fileBase}.enum.${field.key}.\${value}\`);`,
   )
   .join('\n\n')}
 
@@ -5038,7 +5108,7 @@ ${enumFields
     (field) => `    {
       key: ${q(field.key)},
       type: 'tags',
-      label: ${q(field.label)},
+      label: t('${n.fileBase}.field.${field.key}'),
       options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
       value: ${
         field.filterMultiple
@@ -5054,46 +5124,47 @@ ${rangeFields
     (field) => `    {
       key: ${q(`${field.key}From`)},
       type: 'range',
-      label: ${q(field.label)},
+      label: t('${n.fileBase}.field.${field.key}'),
       fromKey: ${q(`${field.key}From`)},
       toKey: ${q(`${field.key}To`)},
       from: snapshot.value.filter.${field.key}From,
       to: snapshot.value.filter.${field.key}To,
       inputType: ${q(field.type === 'number' ? 'number' : 'date')},
-      placeholder: { from: '起', to: '止' },
+      placeholder: { from: t('${n.fileBase}.ui.rangeFrom'), to: t('${n.fileBase}.ui.rangeTo') },
     },`,
   )
   .join('\n')}
   ]${gatedRangeFields.length > 0 ? ')' : ''};
 });
 
-const columns: ListColumn<${entity}Item>[] = [
-  { key: 'id', label: '编号', width: '96px' },
+// 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
+const columns = computed<ListColumn<${entity}Item>[]>(() => [
+  { key: 'id', label: t('${n.fileBase}.col.id'), width: '96px' },
 ${fields
   .map((field) => {
     if (field.type === 'number') {
-      return `  { key: ${q(field.key)}, label: ${q(field.label)}, align: 'right', text: (row) => String(row.${field.key}) },`;
+      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), align: 'right', text: (row) => String(row.${field.key}) },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
-      return `  { key: ${q(field.key)}, label: ${q(field.label)} },`;
+      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}') },`;
     if (field.type === 'relation')
-      return `  { key: ${q(field.key)}, label: ${q(field.label)}, text: (row) => ${field.key}Label(row.${field.key}) },`;
+      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `  {
     key: ${q(field.key)},
-    label: ${q(field.label)},
-    tag: (row) => ({ text: ${enumLabelFn(n, field)}(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+    label: t('${n.fileBase}.field.${field.key}'),
+    tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
   },`;
     }
     return `  {
     key: ${q(field.key)},
-    label: ${q(field.label)},
-    text: (row) => ${enumLabelFn(n, field)}(row.${field.key}),
+    label: t('${n.fileBase}.field.${field.key}'),
+    text: (row) => ${field.key}Text(row.${field.key}),
   },`;
   })
   .join('\n')}
-  { key: 'updatedAt', label: '更新' },
-];
+  { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt') },
+]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
 // 是在页面里按行算出来的，后端既没这个字段也没这段逻辑，一列都不能混进去。
@@ -5105,13 +5176,13 @@ const SPEC_COLUMN_KEYS = new Set<string>([${['id', ...fields.map((field) => fiel
 const actions = computed<ListAction<${entity}Item>[]>(() =>
   canWrite.value
     ? [
-        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        { key: 'edit', label: t('${n.fileBase}.action.edit'), theme: 'primary', variant: 'text' },
         {
           key: 'delete',
-          label: '删除',
+          label: t('${n.fileBase}.action.delete'),
           theme: 'danger',
           variant: 'text',
-          confirm: (row) => \`删除后不可恢复，确定删除「\${row.${n.nameField}}」？\`,
+          confirm: (row) => t('${n.fileBase}.action.deleteConfirm', { name: row.${n.nameField} }),
         },
       ]
     : [],
@@ -5129,7 +5200,7 @@ const props = defineProps<{
 }>();
 // 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
 ${vueReadableColumns}const allColumns = computed(() =>
-  [...${gatedReads.length ? 'readableColumns.value' : 'columns'}, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
+  [...${gatedReads.length ? 'readableColumns.value' : 'columns.value'}, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
 );
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
 
@@ -5736,16 +5807,16 @@ function saveAnyway(input: ${entity}Input) {
 
   <t-dialog
     v-model:visible="batchVisible"
-    header=${JSON.stringify(`批量改${statusFieldMeta.label}`)}
-    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    :header="t('${n.fileBase}.ui.batchHeader', { label: t('${n.fileBase}.field.${statusField}') })"
+    :confirm-btn="{ content: t('${n.fileBase}.ui.batchConfirm'), loading: batchSaving }"
     @confirm="applyBatchStatus"
   >
-    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <p class="tds-hint">{{ t('${n.fileBase}.ui.batchHint', { count: batchTargets.length }) }}</p>
     <TagPicker
-      label=${JSON.stringify(statusFieldMeta.label)}
+      :label="t('${n.fileBase}.field.${statusField}')"
       :options="batchChoices"
       :selected="batchValue"
-      :text="${enumLabelFn(n, statusFieldMeta)}"
+      :text="${statusField}Text"
       :error="batchError"
       inline
       @pick="(value) => (batchValue = value)"
@@ -5756,7 +5827,7 @@ function saveAnyway(input: ${entity}Input) {
 }
 
 function reactPageSource(n) {
-  const { entity, fields, statusField, entityLabel, unit } = n;
+  const { entity, fields, statusField, entityLabel } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
@@ -5856,7 +5927,6 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
-  ${enumFields.map((field) => enumLabelFn(n, field)).join(',\n  ')},
   ${lowerFirst(entity)}${cap(statusField)}Theme,
   type ${entity}Input,
   type ${entity}Item,
@@ -5864,7 +5934,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}Snapshot,
   type ${entity}UrlState,
   type ${entity}View,
-  ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
+  type ${enumTypeName(n, statusFieldMeta)},
   ${enumFields
     .filter((field) => !field.filterMultiple)
     .map((field) => `type ${enumFilterTypeName(n, field)}`)
@@ -5978,20 +6048,23 @@ ${
 }${relationBlock}${relationSearchBlock}${relationCascadeBlock}
 
   const stats: StatItem[] = [
-    { key: 'total', label: '共', value: \`\${snapshot.totalItems} ${unit}\`, theme: 'primary' },
+    { key: 'total', label: t('${n.fileBase}.stat.total'), value: \`\${snapshot.totalItems} \${t('${n.fileBase}.stat.unit')}\`, theme: 'primary' },
 ${statusFieldMeta.options
   .map(
     (option) =>
-      `    { key: ${q(option.value)}, label: ${q(option.label)}, value: snapshot.summaryKnown ? snapshot.summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
+      `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: snapshot.summaryKnown ? snapshot.summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
   )
   .join('\n')}
-    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+    { key: 'matched', label: t('${n.fileBase}.stat.matched'), value: snapshot.result.total, variant: 'outline' },
   ];
 
 ${enumFields
   .map(
     (field) =>
-      `  const ${field.key}Text = (value: string) =>\n    value === ${ALL} ? '全部${field.label}' : ${enumLabelFn(n, field)}(value as ${enumTypeName(n, field)});`,
+      `  const ${field.key}Text = (value: string) =>
+    value === ${ALL}
+      ? t('${n.fileBase}.ui.allOf', { label: t('${n.fileBase}.field.${field.key}') })
+      : t(\`${n.fileBase}.enum.${field.key}.\${value}\`);`,
   )
   .join('\n\n')}
 
@@ -6008,7 +6081,7 @@ ${enumFields
     (field) => `    {
       key: ${q(field.key)},
       type: 'tags',
-      label: ${q(field.label)},
+      label: t('${n.fileBase}.field.${field.key}'),
       options: ${enumConstName(n, field).replace('_OPTIONS', '_FILTER_OPTIONS')},
       value: ${
         field.filterMultiple
@@ -6024,13 +6097,13 @@ ${rangeFields
     (field) => `    {
       key: ${q(`${field.key}From`)},
       type: 'range',
-      label: ${q(field.label)},
+      label: t('${n.fileBase}.field.${field.key}'),
       fromKey: ${q(`${field.key}From`)},
       toKey: ${q(`${field.key}To`)},
       from: snapshot.filter.${field.key}From,
       to: snapshot.filter.${field.key}To,
       inputType: ${q(field.type === 'number' ? 'number' : 'date')},
-      placeholder: { from: '起', to: '止' },
+      placeholder: { from: t('${n.fileBase}.ui.rangeFrom'), to: t('${n.fileBase}.ui.rangeTo') },
     },`,
   )
   .join('\n')}
@@ -6043,35 +6116,33 @@ ${
     : '  ];'
 }
 
+  // 列名与枚举标签都走 t()：这份数组每次渲染重建，切语言自然跟着换（不用 useMemo）
   const columns: ListColumn<${entity}Item>[] = [
-    { key: 'id', label: '编号', width: '96px' },
+    { key: 'id', label: t('${n.fileBase}.col.id'), width: '96px' },
 ${fields
   .map((field) => {
     if (field.type === 'number') {
-      return `    { key: ${q(field.key)}, label: ${q(field.label)}, align: 'right', text: (row) => String(row.${field.key}) },`;
+      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), align: 'right', text: (row) => String(row.${field.key}) },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
-      return `    { key: ${q(field.key)}, label: ${q(field.label)} },`;
+      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}') },`;
     if (field.type === 'relation')
-      return `    { key: ${q(field.key)}, label: ${q(field.label)}, text: (row) => ${field.key}Label(row.${field.key}) },`;
+      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `    {
       key: ${q(field.key)},
-      label: ${q(field.label)},
-      tag: (row) => ({ text: ${enumLabelFn(
-        n,
-        field,
-      )}(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+      label: t('${n.fileBase}.field.${field.key}'),
+      tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
     },`;
     }
     return `    {
       key: ${q(field.key)},
-      label: ${q(field.label)},
-      text: (row) => ${enumLabelFn(n, field)}(row.${field.key}),
+      label: t('${n.fileBase}.field.${field.key}'),
+      text: (row) => ${field.key}Text(row.${field.key}),
     },`;
   })
   .join('\n')}
-    { key: 'updatedAt', label: '更新' },
+    { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt') },
   ];
 
   // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -6087,13 +6158,13 @@ ${fields
   // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
   const actions: ListAction<${entity}Item>[] = canWrite
     ? [
-        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        { key: 'edit', label: t('${n.fileBase}.action.edit'), theme: 'primary', variant: 'text' },
         {
           key: 'delete',
-          label: '删除',
+          label: t('${n.fileBase}.action.delete'),
           theme: 'danger',
           variant: 'text',
-          confirm: (row) => \`删除后不可恢复，确定删除「\${row.${n.nameField}}」？\`,
+          confirm: (row) => t('${n.fileBase}.action.deleteConfirm', { name: row.${n.nameField} }),
         },
       ]
     : [];
@@ -6712,19 +6783,19 @@ ${rangeFields
 
       <Dialog
         visible={batchVisible}
-        header=${JSON.stringify(`批量改${statusFieldMeta.label}`)}
-        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        header={t('${n.fileBase}.ui.batchHeader', { label: t('${n.fileBase}.field.${statusField}') })}
+        confirmBtn={{ content: t('${n.fileBase}.ui.batchConfirm'), loading: batchSaving }}
         onConfirm={applyBatchStatus}
         onClose={() => setBatchVisible(false)}
       >
         <p className="tds-hint">
-          选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。
+          {t('${n.fileBase}.ui.batchHint', { count: batchTargets.length })}
         </p>
         <TagPicker
-          label=${JSON.stringify(statusFieldMeta.label)}
+          label={t('${n.fileBase}.field.${statusField}')}
           options={batchChoices}
           selected={batchValue}
-          text={(value) => ${enumLabelFn(n, statusFieldMeta)}(value as ${enumTypeName(n, statusFieldMeta)})}
+          text={(value) => ${statusField}Text(value)}
           error={batchError}
           inline
           onPick={setBatchValue}

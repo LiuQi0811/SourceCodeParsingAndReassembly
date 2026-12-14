@@ -31,8 +31,6 @@ import {
   toCustomerUrlQuery,
   toCustomerUrlSearch,
   upsertCustomerView,
-  customerLevelLabel,
-  customerStatusLabel,
   customerStatusTheme,
   type CustomerInput,
   type CustomerItem,
@@ -40,7 +38,6 @@ import {
   type CustomerSnapshot,
   type CustomerUrlState,
   type CustomerView,
-  type CustomerLevel,
   type CustomerStatus,
   type CustomerLevelFilter,
 } from '@tdesignui/demo-domain';
@@ -147,33 +144,47 @@ export default function CustomersPage({
   }, [permissionSig, store]);
 
   const stats: StatItem[] = [
-    { key: 'total', label: '共', value: `${snapshot.totalItems} 个客户`, theme: 'primary' },
+    {
+      key: 'total',
+      label: t('customers.stat.total'),
+      value: `${snapshot.totalItems} ${t('customers.stat.unit')}`,
+      theme: 'primary',
+    },
     {
       key: 'active',
-      label: '合作中',
+      label: t('customers.enum.status.active'),
       value: snapshot.summaryKnown ? snapshot.summary['active'] : '—',
       theme: 'success',
     },
     {
       key: 'pending',
-      label: '待签约',
+      label: t('customers.enum.status.pending'),
       value: snapshot.summaryKnown ? snapshot.summary['pending'] : '—',
       theme: 'warning',
     },
     {
       key: 'paused',
-      label: '已暂停',
+      label: t('customers.enum.status.paused'),
       value: snapshot.summaryKnown ? snapshot.summary['paused'] : '—',
       theme: 'default',
     },
-    { key: 'matched', label: '匹配结果', value: snapshot.result.total, variant: 'outline' },
+    {
+      key: 'matched',
+      label: t('customers.stat.matched'),
+      value: snapshot.result.total,
+      variant: 'outline',
+    },
   ];
 
   const levelText = (value: string) =>
-    value === CUSTOMER_ALL ? '全部客户等级' : customerLevelLabel(value as CustomerLevel);
+    value === CUSTOMER_ALL
+      ? t('customers.ui.allOf', { label: t('customers.field.level') })
+      : t(`customers.enum.level.${value}`);
 
   const statusText = (value: string) =>
-    value === CUSTOMER_ALL ? '全部合作状态' : customerStatusLabel(value as CustomerStatus);
+    value === CUSTOMER_ALL
+      ? t('customers.ui.allOf', { label: t('customers.field.status') })
+      : t(`customers.enum.status.${value}`);
 
   // 读不到的字段：区间筛选也不该出现（列、排序早就这样了，同一条口径）
   const hiddenFieldKeys = invisibleCustomerFields((permission) => allows(auth, permission));
@@ -187,7 +198,7 @@ export default function CustomersPage({
     {
       key: 'level',
       type: 'tags',
-      label: '客户等级',
+      label: t('customers.field.level'),
       options: CUSTOMER_LEVEL_FILTER_OPTIONS,
       value: snapshot.filter.level,
       text: levelText,
@@ -195,7 +206,7 @@ export default function CustomersPage({
     {
       key: 'status',
       type: 'tags',
-      label: '合作状态',
+      label: t('customers.field.status'),
       options: CUSTOMER_STATUS_FILTER_OPTIONS,
       value: snapshot.filter.status.join(','),
       text: statusText,
@@ -205,24 +216,24 @@ export default function CustomersPage({
     {
       key: 'creditLimitFrom',
       type: 'range',
-      label: '授信额度（元）',
+      label: t('customers.field.creditLimit'),
       fromKey: 'creditLimitFrom',
       toKey: 'creditLimitTo',
       from: snapshot.filter.creditLimitFrom,
       to: snapshot.filter.creditLimitTo,
       inputType: 'number',
-      placeholder: { from: '起', to: '止' },
+      placeholder: { from: t('customers.ui.rangeFrom'), to: t('customers.ui.rangeTo') },
     },
     {
       key: 'signedAtFrom',
       type: 'range',
-      label: '签约日期',
+      label: t('customers.field.signedAt'),
       fromKey: 'signedAtFrom',
       toKey: 'signedAtTo',
       from: snapshot.filter.signedAtFrom,
       to: snapshot.filter.signedAtTo,
       inputType: 'date',
-      placeholder: { from: '起', to: '止' },
+      placeholder: { from: t('customers.ui.rangeFrom'), to: t('customers.ui.rangeTo') },
     },
   ];
   const filters = filterFields.filter(
@@ -230,32 +241,30 @@ export default function CustomersPage({
       !hiddenFieldKeys.some((key) => field.key === `${key}From` || field.key === `${key}To`),
   );
 
+  // 列名与枚举标签都走 t()：这份数组每次渲染重建，切语言自然跟着换（不用 useMemo）
   const columns: ListColumn<CustomerItem>[] = [
-    { key: 'id', label: '编号', width: '96px' },
-    { key: 'name', label: '客户名称' },
-    { key: 'owner', label: '负责人' },
+    { key: 'id', label: t('customers.col.id'), width: '96px' },
+    { key: 'name', label: t('customers.field.name') },
+    { key: 'owner', label: t('customers.field.owner') },
     {
       key: 'level',
-      label: '客户等级',
-      text: (row) => customerLevelLabel(row.level),
+      label: t('customers.field.level'),
+      text: (row) => levelText(row.level),
     },
     {
       key: 'status',
-      label: '合作状态',
-      tag: (row) => ({
-        text: customerStatusLabel(row.status),
-        theme: customerStatusTheme(row.status),
-      }),
+      label: t('customers.field.status'),
+      tag: (row) => ({ text: statusText(row.status), theme: customerStatusTheme(row.status) }),
     },
     {
       key: 'creditLimit',
-      label: '授信额度（元）',
+      label: t('customers.field.creditLimit'),
       align: 'right',
       text: (row) => String(row.creditLimit),
     },
-    { key: 'signedAt', label: '签约日期' },
-    { key: 'note', label: '合作备注' },
-    { key: 'updatedAt', label: '更新' },
+    { key: 'signedAt', label: t('customers.field.signedAt') },
+    { key: 'note', label: t('customers.field.note') },
+    { key: 'updatedAt', label: t('customers.col.updatedAt') },
   ];
 
   // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -275,13 +284,13 @@ export default function CustomersPage({
   // 没有写权限就不给操作列：按钮看得见却点了报错，比不显示更糟
   const actions: ListAction<CustomerItem>[] = canWrite
     ? [
-        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        { key: 'edit', label: t('customers.action.edit'), theme: 'primary', variant: 'text' },
         {
           key: 'delete',
-          label: '删除',
+          label: t('customers.action.delete'),
           theme: 'danger',
           variant: 'text',
-          confirm: (row) => `删除后不可恢复，确定删除「${row.name}」？`,
+          confirm: (row) => t('customers.action.deleteConfirm', { name: row.name }),
         },
       ]
     : [];
@@ -886,17 +895,17 @@ export default function CustomersPage({
 
       <Dialog
         visible={batchVisible}
-        header="批量改合作状态"
-        confirmBtn={{ content: '确定修改', loading: batchSaving }}
+        header={t('customers.ui.batchHeader', { label: t('customers.field.status') })}
+        confirmBtn={{ content: t('customers.ui.batchConfirm'), loading: batchSaving }}
         onConfirm={applyBatchStatus}
         onClose={() => setBatchVisible(false)}
       >
-        <p className="tds-hint">选中的 {batchTargets.length} 条一起改，更新日期刷新为今天。</p>
+        <p className="tds-hint">{t('customers.ui.batchHint', { count: batchTargets.length })}</p>
         <TagPicker
-          label="合作状态"
+          label={t('customers.field.status')}
           options={batchChoices}
           selected={batchValue}
-          text={(value) => customerStatusLabel(value as CustomerStatus)}
+          text={(value) => statusText(value)}
           error={batchError}
           inline
           onPick={setBatchValue}
