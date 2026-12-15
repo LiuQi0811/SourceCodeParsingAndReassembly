@@ -101,6 +101,8 @@ export default {
         selectPlaceholder: 'Select',
         batchDelete: 'Delete selected',
         batchDeleteConfirm: 'This cannot be undone. Delete the selected {count} rows?',
+        save: 'Save',
+        cancel: 'Cancel',
       },
       // 表单弹层的占位与说明、段标题（键名 form.<字段>.<槽> / section.<段名>）
       form: {
@@ -124,6 +126,23 @@ export default {
         合作状态: 'Relationship',
         商业条款: 'Commercials',
         备注: 'Notes',
+      },
+      // 校验消息：{label} 是字段名（查 field.<字段>），其余是参数；键名见 gen-feature.mjs 的 validationZh
+      validation: {
+        required: '{label} is required',
+        lengthRange: '{label} must be {min}-{max} characters',
+        tooLong: '{label} is at most {max} characters',
+        tooShort: '{label} is at least {min} characters',
+        notNumber: '{label} must be a number',
+        numberRange: '{label} must be between {min} and {max}',
+        numberTooBig: '{label} cannot be greater than {max}',
+        numberTooSmall: '{label} cannot be less than {min}',
+        dateFormat: '{label} must look like 2026-12-01',
+        duplicate: 'A customer named “{value}” already exists',
+      },
+      // 跨字段规则的提示语：键就是 spec.rules[].message 那句中文，逐句对应
+      rules: {
+        '战略客户额度到 50 万要补授信说明': 'Strategic customers above 500k need a credit note',
       },
     },
   },

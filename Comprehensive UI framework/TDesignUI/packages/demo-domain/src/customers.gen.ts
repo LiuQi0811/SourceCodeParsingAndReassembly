@@ -1373,47 +1373,111 @@ export function createEmptyCustomerDraft(): CustomerDraft {
  * 校验规则：required / min / max、「名称不重复」以及 spec.rules 的跨字段条件都在这里，页面只负责什么时候显示。
  * existingNames 要排除正在编辑的那条，否则不改名也会被判重名。
  */
+/** 校验消息的中文兜底模版：{label} / {min} / {max} / {value} 由参数填 */
+const VALIDATION_FALLBACK = {
+  required: '{label}不能为空',
+  lengthRange: '{label}需要 {min}-{max} 个字',
+  tooLong: '{label}最多 {max} 个字',
+  tooShort: '{label}至少 {min} 个字',
+  notNumber: '{label}得填数字',
+  numberRange: '{label}需要在 {min}-{max} 之间',
+  numberTooBig: '{label}不能大于 {max}',
+  numberTooSmall: '{label}不能小于 {min}',
+  dateFormat: '{label}要写成 2026-12-01 这种格式',
+  duplicate: '{label}「{value}」已存在',
+} as const;
+
+export type CustomerValidationKey = keyof typeof VALIDATION_FALLBACK;
+/** 只要「键 + 参数 → 句子」这一种翻译函数；shared 的 Translator 天然兼容，不引它免得循环依赖 */
+export type CustomerValidationTranslator = (
+  key: string,
+  params?: Record<string, string | number>,
+) => string;
+
+const VALIDATION_LABELS: Record<string, string> = {
+  name: '客户名称',
+  owner: '负责人',
+  level: '客户等级',
+  status: '合作状态',
+  creditLimit: '授信额度（元）',
+  signedAt: '签约日期',
+  note: '合作备注',
+};
+
+function fillTemplate(template: string, params: Record<string, string | number>): string {
+  // 只替换 {name} 这样的占位；参数里没有的原样留着，漏了参数一眼看得出来
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in params ? String(params[name]) : whole,
+  );
+}
+
+/**
+ * 一条校验消息：句子在字典里（<key>.validation.<键>），字段名也在字典里（<key>.field.<字段>），
+ * 领域层只负责说「哪一句、带什么参数」。没给 translator 就用中文兜底模版。
+ */
+function validationMessage(
+  t: CustomerValidationTranslator | undefined,
+  key: CustomerValidationKey,
+  labelKey: string,
+  params: Record<string, string | number> = {},
+): string {
+  const data = {
+    label: t ? t(`customers.field.${labelKey}`) : VALIDATION_LABELS[labelKey],
+    ...params,
+  };
+  return t ? t(`customers.validation.${key}`, data) : fillTemplate(VALIDATION_FALLBACK[key], data);
+}
+
+/** 跨字段规则的那句话：spec 写什么就说什么，传了 t 按原句（<key>.rule.<原句>）查译文 */
+function ruleMessage(t: CustomerValidationTranslator | undefined, zh: string): string {
+  return t ? t(`customers.rule.${zh}`) : zh;
+}
+
 export function validateCustomerDraft(
   draft: CustomerDraft,
   existingNames: readonly string[] = [],
   hidden: readonly string[] = [],
+  t?: CustomerValidationTranslator,
 ): CustomerDraftErrors {
   const errors: CustomerDraftErrors = {};
   // 看不见的字段不归这个账号填：必填、区间、跨字段一律不判（保存时这个键也不会发出去）
   const invisible = new Set(hidden);
   const name = draft.name.trim();
   if (name === '') {
-    errors.name = '客户名称不能为空';
+    errors.name = validationMessage(t, 'required', 'name');
   } else if (name.length < CUSTOMER_NAME_MIN || name.length > CUSTOMER_NAME_MAX) {
-    errors.name = '客户名称需要 2-30 个字';
+    errors.name = validationMessage(t, 'lengthRange', 'name', { min: 2, max: 30 });
   } else if (existingNames.includes(name)) {
-    errors.name = `客户名称「${name}」已存在`;
+    errors.name = validationMessage(t, 'duplicate', 'name', { value: name });
   }
   const owner = draft.owner.trim();
   if (owner.length > CUSTOMER_OWNER_MAX) {
-    errors.owner = '负责人最多 10 个字';
+    errors.owner = validationMessage(t, 'tooLong', 'owner', { max: 10 });
   }
   const note = draft.note.trim();
   if (note.length > CUSTOMER_NOTE_MAX) {
-    errors.note = '合作备注最多 200 个字';
+    errors.note = validationMessage(t, 'tooLong', 'note', { max: 200 });
   }
   const creditLimit = draft.creditLimit.trim();
   if (!invisible.has('creditLimit') && creditLimit === '') {
-    errors.creditLimit = '授信额度（元）不能为空';
+    errors.creditLimit = validationMessage(t, 'required', 'creditLimit');
   } else if (creditLimit !== '' && !Number.isFinite(Number(creditLimit))) {
-    errors.creditLimit = '授信额度（元）得填数字';
+    errors.creditLimit = validationMessage(t, 'notNumber', 'creditLimit');
   } else if (
     creditLimit !== '' &&
     (Number(creditLimit) < CUSTOMER_CREDITLIMIT_MIN ||
       Number(creditLimit) > CUSTOMER_CREDITLIMIT_MAX)
   ) {
-    errors.creditLimit = '授信额度（元）需要在 0-5000000 之间';
+    errors.creditLimit = validationMessage(t, 'numberRange', 'creditLimit', {
+      min: 0,
+      max: 5000000,
+    });
   }
   const signedAt = draft.signedAt.trim();
   if (signedAt === '') {
-    errors.signedAt = '签约日期不能为空';
+    errors.signedAt = validationMessage(t, 'required', 'signedAt');
   } else if (signedAt !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(signedAt)) {
-    errors.signedAt = '签约日期要写成 2026-12-01 这种格式';
+    errors.signedAt = validationMessage(t, 'dateFormat', 'signedAt');
   }
   // 战略客户额度到 50 万要补授信说明
   if (
@@ -1423,7 +1487,7 @@ export function validateCustomerDraft(
     draft.creditLimit.trim() !== '' &&
     Number(draft.creditLimit) >= 500000
   ) {
-    errors.note = '战略客户额度到 50 万要补授信说明';
+    errors.note = ruleMessage(t, '战略客户额度到 50 万要补授信说明');
   }
   return errors;
 }

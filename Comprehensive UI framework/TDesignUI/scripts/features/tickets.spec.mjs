@@ -103,6 +103,8 @@ export default {
         selectPlaceholder: 'Select',
         batchDelete: 'Delete selected',
         batchDeleteConfirm: 'This cannot be undone. Delete the selected {count} rows?',
+        save: 'Save',
+        cancel: 'Cancel',
       },
       // 表单弹层的占位与说明、段标题（键名 form.<字段>.<槽> / section.<段名>）
       form: {
@@ -135,6 +137,36 @@ export default {
         处理安排: 'Scheduling',
         关联客户: 'Related customers',
         处理备注: 'Notes',
+      },
+      // 校验消息：{label} 是字段名（查 field.<字段>），其余是参数；键名见 gen-feature.mjs 的 validationZh
+      validation: {
+        required: '{label} is required',
+        lengthRange: '{label} must be {min}-{max} characters',
+        tooLong: '{label} is at most {max} characters',
+        tooShort: '{label} is at least {min} characters',
+        notNumber: '{label} must be a number',
+        numberRange: '{label} must be between {min} and {max}',
+        numberTooBig: '{label} cannot be greater than {max}',
+        numberTooSmall: '{label} cannot be less than {min}',
+        dateFormat: '{label} must look like 2026-12-01',
+        duplicate: 'A ticket titled “{value}” already exists',
+      },
+      // 跨字段规则的提示语：键就是 spec.rules[].message 那句中文，逐句对应
+      rules: {
+        '超过 8 小时的工单要写清楚处理备注': 'Tickets estimated over 8 hours need notes',
+        'P0 工单或工时超过 12 小时，要写清楚处理备注':
+          'P0 tickets, or anything over 12 hours, need notes',
+        战略客户的工单要写清楚交付风险:
+          'Tickets for strategic customers need the delivery risk spelled out',
+        '抄送了战略客户，要写清楚对客户的交代':
+          'A strategic customer is CC-ed — write what you told them',
+        '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15':
+          'Every CC-ed customer is strategic — due date cannot be later than 2026-12-15',
+        'P0 工单至少排 3 小时': 'P0 tickets need at least 3 hours',
+        '已完成的工单截止日期不能晚于 2026-12-20':
+          'Done tickets cannot have a due date later than 2026-12-20',
+        '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注':
+          'Done tickets that are P1, or under 2 hours, need notes',
       },
     },
   },

@@ -744,7 +744,11 @@ async function onAction(key: string, row: CustomerItem) {
 const dialogVisible = ref(false);
 const editing = ref<CustomerItem | null>(null);
 // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
-const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+// 先读一下 snapshot：store 是普通对象，不碰响应式值的话，列表加载完这里也不会重算
+const dialogNames = computed(() => {
+  void snapshot.value;
+  return store.names(editing.value?.id ?? '');
+});
 const relationOptions = computed(() => ({}));
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);

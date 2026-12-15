@@ -1335,46 +1335,109 @@ export type TicketRelatedFacts = Partial<
   Record<'customerId' | 'ccCustomerIds', Record<string, Record<string, string>>>
 >;
 
+/** 校验消息的中文兜底模版：{label} / {min} / {max} / {value} 由参数填 */
+const VALIDATION_FALLBACK = {
+  required: '{label}不能为空',
+  lengthRange: '{label}需要 {min}-{max} 个字',
+  tooLong: '{label}最多 {max} 个字',
+  tooShort: '{label}至少 {min} 个字',
+  notNumber: '{label}得填数字',
+  numberRange: '{label}需要在 {min}-{max} 之间',
+  numberTooBig: '{label}不能大于 {max}',
+  numberTooSmall: '{label}不能小于 {min}',
+  dateFormat: '{label}要写成 2026-12-01 这种格式',
+  duplicate: '{label}「{value}」已存在',
+} as const;
+
+export type TicketValidationKey = keyof typeof VALIDATION_FALLBACK;
+/** 只要「键 + 参数 → 句子」这一种翻译函数；shared 的 Translator 天然兼容，不引它免得循环依赖 */
+export type TicketValidationTranslator = (
+  key: string,
+  params?: Record<string, string | number>,
+) => string;
+
+const VALIDATION_LABELS: Record<string, string> = {
+  title: '工单标题',
+  owner: '负责人',
+  priority: '优先级',
+  status: '状态',
+  hours: '预计工时（小时）',
+  dueAt: '截止日期',
+  customerId: '客户',
+  ccCustomerIds: '抄送客户',
+  note: '处理备注',
+};
+
+function fillTemplate(template: string, params: Record<string, string | number>): string {
+  // 只替换 {name} 这样的占位；参数里没有的原样留着，漏了参数一眼看得出来
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in params ? String(params[name]) : whole,
+  );
+}
+
+/**
+ * 一条校验消息：句子在字典里（<key>.validation.<键>），字段名也在字典里（<key>.field.<字段>），
+ * 领域层只负责说「哪一句、带什么参数」。没给 translator 就用中文兜底模版。
+ */
+function validationMessage(
+  t: TicketValidationTranslator | undefined,
+  key: TicketValidationKey,
+  labelKey: string,
+  params: Record<string, string | number> = {},
+): string {
+  const data = {
+    label: t ? t(`tickets.field.${labelKey}`) : VALIDATION_LABELS[labelKey],
+    ...params,
+  };
+  return t ? t(`tickets.validation.${key}`, data) : fillTemplate(VALIDATION_FALLBACK[key], data);
+}
+
+/** 跨字段规则的那句话：spec 写什么就说什么，传了 t 按原句（<key>.rule.<原句>）查译文 */
+function ruleMessage(t: TicketValidationTranslator | undefined, zh: string): string {
+  return t ? t(`tickets.rule.${zh}`) : zh;
+}
+
 export function validateTicketDraft(
   draft: TicketDraft,
   existingNames: readonly string[] = [],
   related: TicketRelatedFacts = {},
+  t?: TicketValidationTranslator,
 ): TicketDraftErrors {
   const errors: TicketDraftErrors = {};
   const title = draft.title.trim();
   if (title === '') {
-    errors.title = '工单标题不能为空';
+    errors.title = validationMessage(t, 'required', 'title');
   } else if (title.length < TICKET_TITLE_MIN || title.length > TICKET_TITLE_MAX) {
-    errors.title = '工单标题需要 2-30 个字';
+    errors.title = validationMessage(t, 'lengthRange', 'title', { min: 2, max: 30 });
   } else if (existingNames.includes(title)) {
-    errors.title = `工单标题「${title}」已存在`;
+    errors.title = validationMessage(t, 'duplicate', 'title', { value: title });
   }
   const owner = draft.owner.trim();
   if (owner === '') {
-    errors.owner = '负责人不能为空';
+    errors.owner = validationMessage(t, 'required', 'owner');
   } else if (owner.length > TICKET_OWNER_MAX) {
-    errors.owner = '负责人最多 10 个字';
+    errors.owner = validationMessage(t, 'tooLong', 'owner', { max: 10 });
   }
   const note = draft.note.trim();
   if (note.length > TICKET_NOTE_MAX) {
-    errors.note = '处理备注最多 200 个字';
+    errors.note = validationMessage(t, 'tooLong', 'note', { max: 200 });
   }
   const hours = draft.hours.trim();
   if (hours === '') {
-    errors.hours = '预计工时（小时）不能为空';
+    errors.hours = validationMessage(t, 'required', 'hours');
   } else if (hours !== '' && !Number.isFinite(Number(hours))) {
-    errors.hours = '预计工时（小时）得填数字';
+    errors.hours = validationMessage(t, 'notNumber', 'hours');
   } else if (
     hours !== '' &&
     (Number(hours) < TICKET_HOURS_MIN || Number(hours) > TICKET_HOURS_MAX)
   ) {
-    errors.hours = '预计工时（小时）需要在 0.5-999 之间';
+    errors.hours = validationMessage(t, 'numberRange', 'hours', { min: 0.5, max: 999 });
   }
   const dueAt = draft.dueAt.trim();
   if (dueAt === '') {
-    errors.dueAt = '截止日期不能为空';
+    errors.dueAt = validationMessage(t, 'required', 'dueAt');
   } else if (dueAt !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(dueAt)) {
-    errors.dueAt = '截止日期要写成 2026-12-01 这种格式';
+    errors.dueAt = validationMessage(t, 'dateFormat', 'dueAt');
   }
   // 超过 8 小时的工单要写清楚处理备注
   if (
@@ -1383,7 +1446,7 @@ export function validateTicketDraft(
     draft.hours.trim() !== '' &&
     Number(draft.hours) > 8
   ) {
-    errors.note = '超过 8 小时的工单要写清楚处理备注';
+    errors.note = ruleMessage(t, '超过 8 小时的工单要写清楚处理备注');
   }
   // P0 工单或工时超过 12 小时，要写清楚处理备注
   if (
@@ -1391,7 +1454,7 @@ export function validateTicketDraft(
     draft.note.trim() === '' &&
     (draft.priority === 'p0' || (draft.hours.trim() !== '' && Number(draft.hours) >= 12))
   ) {
-    errors.note = 'P0 工单或工时超过 12 小时，要写清楚处理备注';
+    errors.note = ruleMessage(t, 'P0 工单或工时超过 12 小时，要写清楚处理备注');
   }
   // 战略客户的工单要写清楚交付风险
   if (
@@ -1399,7 +1462,7 @@ export function validateTicketDraft(
     draft.note.trim() === '' &&
     related.customerId?.[draft.customerId]?.['level'] === 'strategic'
   ) {
-    errors.note = '战略客户的工单要写清楚交付风险';
+    errors.note = ruleMessage(t, '战略客户的工单要写清楚交付风险');
   }
   // 抄送了战略客户，要写清楚对客户的交代
   if (
@@ -1407,7 +1470,7 @@ export function validateTicketDraft(
     draft.note.trim() === '' &&
     Object.values(related.ccCustomerIds ?? {}).some((item) => item?.['level'] === 'strategic')
   ) {
-    errors.note = '抄送了战略客户，要写清楚对客户的交代';
+    errors.note = ruleMessage(t, '抄送了战略客户，要写清楚对客户的交代');
   }
   // 抄送的客户全是战略客户，截止日期不能晚于 2026-12-15
   if (
@@ -1416,16 +1479,16 @@ export function validateTicketDraft(
     Object.values(related.ccCustomerIds ?? {}).every((item) => item?.['level'] === 'strategic')
   ) {
     if (dueAt === '' || dueAt > '2026-12-15')
-      errors.dueAt = '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15';
+      errors.dueAt = ruleMessage(t, '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15');
   }
   // P0 工单至少排 3 小时
   if (!errors.hours && draft.priority === 'p0') {
-    if (hours === '' || Number(hours) < 3) errors.hours = 'P0 工单至少排 3 小时';
+    if (hours === '' || Number(hours) < 3) errors.hours = ruleMessage(t, 'P0 工单至少排 3 小时');
   }
   // 已完成的工单截止日期不能晚于 2026-12-20
   if (!errors.dueAt && draft.status === 'done') {
     if (dueAt === '' || dueAt > '2026-12-20')
-      errors.dueAt = '已完成的工单截止日期不能晚于 2026-12-20';
+      errors.dueAt = ruleMessage(t, '已完成的工单截止日期不能晚于 2026-12-20');
   }
   // 已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注
   if (
@@ -1434,7 +1497,7 @@ export function validateTicketDraft(
     ((draft.status === 'done' && draft.priority === 'p1') ||
       (draft.status === 'done' && draft.hours.trim() !== '' && Number(draft.hours) <= 2))
   ) {
-    errors.note = '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注';
+    errors.note = ruleMessage(t, '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注');
   }
   return errors;
 }

@@ -193,7 +193,7 @@ export function CustomerFormDialog({
     setDraft(next);
     // 这个字段改了，服务端上一条针对它的意见就作废
     setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
-    if (attempted) setErrors(validateCustomerDraft(next, names, invisible));
+    if (attempted) setErrors(validateCustomerDraft(next, names, invisible, t));
   };
 
   const submit = () => {
@@ -201,7 +201,7 @@ export function CustomerFormDialog({
     // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
     setDismissed([]);
 
-    const nextErrors = validateCustomerDraft(draft, names, invisible);
+    const nextErrors = validateCustomerDraft(draft, names, invisible, t);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;
     onSubmit(toCustomerInput(draft, invisible));
@@ -212,7 +212,7 @@ export function CustomerFormDialog({
     setAttempted(true);
     setDismissed([]);
 
-    const nextErrors = validateCustomerDraft(draft, names, invisible);
+    const nextErrors = validateCustomerDraft(draft, names, invisible, t);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;
     onSecondary?.(toCustomerInput(draft, invisible));
@@ -236,6 +236,8 @@ export function CustomerFormDialog({
         hint={hint}
         secondary={secondary}
         texts={formTexts}
+        submitLabel={t('customers.ui.save')}
+        cancelLabel={t('customers.ui.cancel')}
         onChange={onFieldChange}
         onSubmit={submit}
         onSecondary={submitSecondary}

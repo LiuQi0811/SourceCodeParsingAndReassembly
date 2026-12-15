@@ -221,7 +221,7 @@ async function revalidate() {
   const mine = ++ruleFactsSeq;
   const facts = await resolveRuleFacts(draft.value);
   if (mine !== ruleFactsSeq) return;
-  errors.value = validateTicketDraft(draft.value, props.names, facts);
+  errors.value = validateTicketDraft(draft.value, props.names, facts, t);
 }
 
 const headerText = computed(() =>
@@ -357,7 +357,7 @@ async function submit() {
   // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
   dismissedServerErrors.value = new Set();
   const facts = await resolveRuleFacts(draft.value);
-  errors.value = validateTicketDraft(draft.value, props.names, facts);
+  errors.value = validateTicketDraft(draft.value, props.names, facts, t);
   if (!isTicketDraftValid(errors.value)) return;
   emit('submit', toTicketInput(draft.value));
 }
@@ -367,7 +367,7 @@ async function submitSecondary() {
   attempted.value = true;
   dismissedServerErrors.value = new Set();
   const facts = await resolveRuleFacts(draft.value);
-  errors.value = validateTicketDraft(draft.value, props.names, facts);
+  errors.value = validateTicketDraft(draft.value, props.names, facts, t);
   if (!isTicketDraftValid(errors.value)) return;
   emit('secondary', toTicketInput(draft.value));
 }
@@ -390,6 +390,8 @@ async function submitSecondary() {
       :hint="props.hint"
       :secondary="props.secondary"
       :texts="formTexts"
+      :submit-label="t('tickets.ui.save')"
+      :cancel-label="t('tickets.ui.cancel')"
       @change="onFieldChange"
       @submit="submit"
       @secondary="submitSecondary"

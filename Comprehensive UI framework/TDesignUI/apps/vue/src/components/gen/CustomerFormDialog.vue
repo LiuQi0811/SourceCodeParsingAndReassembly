@@ -215,14 +215,14 @@ function onFieldChange(key: string, value: string) {
     dismissedServerErrors.value = new Set([...dismissedServerErrors.value, key]);
   }
   if (attempted.value)
-    errors.value = validateCustomerDraft(draft.value, props.names, invisible.value);
+    errors.value = validateCustomerDraft(draft.value, props.names, invisible.value, t);
 }
 
 function submit() {
   attempted.value = true;
   // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
   dismissedServerErrors.value = new Set();
-  errors.value = validateCustomerDraft(draft.value, props.names, invisible.value);
+  errors.value = validateCustomerDraft(draft.value, props.names, invisible.value, t);
   if (!isCustomerDraftValid(errors.value)) return;
   emit('submit', toCustomerInput(draft.value, invisible.value));
 }
@@ -231,7 +231,7 @@ function submit() {
 function submitSecondary() {
   attempted.value = true;
   dismissedServerErrors.value = new Set();
-  errors.value = validateCustomerDraft(draft.value, props.names, invisible.value);
+  errors.value = validateCustomerDraft(draft.value, props.names, invisible.value, t);
   if (!isCustomerDraftValid(errors.value)) return;
   emit('secondary', toCustomerInput(draft.value, invisible.value));
 }
@@ -254,6 +254,8 @@ function submitSecondary() {
       :hint="props.hint"
       :secondary="props.secondary"
       :texts="formTexts"
+      :submit-label="t('customers.ui.save')"
+      :cancel-label="t('customers.ui.cancel')"
       @change="onFieldChange"
       @submit="submit"
       @secondary="submitSecondary"

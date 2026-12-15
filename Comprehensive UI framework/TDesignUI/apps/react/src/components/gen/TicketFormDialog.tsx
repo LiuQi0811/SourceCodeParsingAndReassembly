@@ -213,7 +213,7 @@ export function TicketFormDialog({
     const mine = ++ruleFactsSeq.current;
     const facts = await resolveRuleFacts(next);
     if (mine !== ruleFactsSeq.current) return;
-    setErrors(validateTicketDraft(next, names, facts));
+    setErrors(validateTicketDraft(next, names, facts, t));
   };
 
   const formFields: FormField[] = [
@@ -341,7 +341,7 @@ export function TicketFormDialog({
     // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
     setDismissed([]);
     const facts = await resolveRuleFacts(draft);
-    const nextErrors = validateTicketDraft(draft, names, facts);
+    const nextErrors = validateTicketDraft(draft, names, facts, t);
     setErrors(nextErrors);
     if (!isTicketDraftValid(nextErrors)) return;
     onSubmit(toTicketInput(draft));
@@ -352,7 +352,7 @@ export function TicketFormDialog({
     setAttempted(true);
     setDismissed([]);
     const facts = await resolveRuleFacts(draft);
-    const nextErrors = validateTicketDraft(draft, names, facts);
+    const nextErrors = validateTicketDraft(draft, names, facts, t);
     setErrors(nextErrors);
     if (!isTicketDraftValid(nextErrors)) return;
     onSecondary?.(toTicketInput(draft));
@@ -376,6 +376,8 @@ export function TicketFormDialog({
         hint={hint}
         secondary={secondary}
         texts={formTexts}
+        submitLabel={t('tickets.ui.save')}
+        cancelLabel={t('tickets.ui.cancel')}
         onChange={onFieldChange}
         onSubmit={submit}
         onSecondary={submitSecondary}

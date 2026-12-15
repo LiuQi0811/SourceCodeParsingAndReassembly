@@ -78,6 +78,8 @@ export const ticketsMessages: MessagePack = {
     'tickets.ui.selectPlaceholder': '请选择',
     'tickets.ui.batchDelete': '批量删除',
     'tickets.ui.batchDeleteConfirm': '删除后不可恢复，确定删除选中的 {count} 条？',
+    'tickets.ui.save': '保存',
+    'tickets.ui.cancel': '取消',
     'tickets.field.title': '工单标题',
     'tickets.field.owner': '负责人',
     'tickets.field.priority': '优先级',
@@ -114,6 +116,28 @@ export const ticketsMessages: MessagePack = {
     'tickets.section.处理安排': '处理安排',
     'tickets.section.关联客户': '关联客户',
     'tickets.section.处理备注': '处理备注',
+    'tickets.validation.required': '{label}不能为空',
+    'tickets.validation.lengthRange': '{label}需要 {min}-{max} 个字',
+    'tickets.validation.tooLong': '{label}最多 {max} 个字',
+    'tickets.validation.tooShort': '{label}至少 {min} 个字',
+    'tickets.validation.notNumber': '{label}得填数字',
+    'tickets.validation.numberRange': '{label}需要在 {min}-{max} 之间',
+    'tickets.validation.numberTooBig': '{label}不能大于 {max}',
+    'tickets.validation.numberTooSmall': '{label}不能小于 {min}',
+    'tickets.validation.dateFormat': '{label}要写成 2026-12-01 这种格式',
+    'tickets.validation.duplicate': '{label}「{value}」已存在',
+    'tickets.rule.超过 8 小时的工单要写清楚处理备注': '超过 8 小时的工单要写清楚处理备注',
+    'tickets.rule.P0 工单或工时超过 12 小时，要写清楚处理备注':
+      'P0 工单或工时超过 12 小时，要写清楚处理备注',
+    'tickets.rule.战略客户的工单要写清楚交付风险': '战略客户的工单要写清楚交付风险',
+    'tickets.rule.抄送了战略客户，要写清楚对客户的交代': '抄送了战略客户，要写清楚对客户的交代',
+    'tickets.rule.抄送的客户全是战略客户，截止日期不能晚于 2026-12-15':
+      '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15',
+    'tickets.rule.P0 工单至少排 3 小时': 'P0 工单至少排 3 小时',
+    'tickets.rule.已完成的工单截止日期不能晚于 2026-12-20':
+      '已完成的工单截止日期不能晚于 2026-12-20',
+    'tickets.rule.已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注':
+      '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注',
   },
   'en-US': {
     'tickets.title': 'Ticket center',
@@ -189,6 +213,8 @@ export const ticketsMessages: MessagePack = {
     'tickets.ui.selectPlaceholder': 'Select',
     'tickets.ui.batchDelete': 'Delete selected',
     'tickets.ui.batchDeleteConfirm': 'This cannot be undone. Delete the selected {count} rows?',
+    'tickets.ui.save': 'Save',
+    'tickets.ui.cancel': 'Cancel',
     'tickets.field.title': 'Ticket title',
     'tickets.field.owner': 'Owner',
     'tickets.field.priority': 'Priority',
@@ -225,5 +251,29 @@ export const ticketsMessages: MessagePack = {
     'tickets.section.处理安排': 'Scheduling',
     'tickets.section.关联客户': 'Related customers',
     'tickets.section.处理备注': 'Notes',
+    'tickets.validation.required': '{label} is required',
+    'tickets.validation.lengthRange': '{label} must be {min}-{max} characters',
+    'tickets.validation.tooLong': '{label} is at most {max} characters',
+    'tickets.validation.tooShort': '{label} is at least {min} characters',
+    'tickets.validation.notNumber': '{label} must be a number',
+    'tickets.validation.numberRange': '{label} must be between {min} and {max}',
+    'tickets.validation.numberTooBig': '{label} cannot be greater than {max}',
+    'tickets.validation.numberTooSmall': '{label} cannot be less than {min}',
+    'tickets.validation.dateFormat': '{label} must look like 2026-12-01',
+    'tickets.validation.duplicate': 'A ticket titled “{value}” already exists',
+    'tickets.rule.超过 8 小时的工单要写清楚处理备注': 'Tickets estimated over 8 hours need notes',
+    'tickets.rule.P0 工单或工时超过 12 小时，要写清楚处理备注':
+      'P0 tickets, or anything over 12 hours, need notes',
+    'tickets.rule.战略客户的工单要写清楚交付风险':
+      'Tickets for strategic customers need the delivery risk spelled out',
+    'tickets.rule.抄送了战略客户，要写清楚对客户的交代':
+      'A strategic customer is CC-ed — write what you told them',
+    'tickets.rule.抄送的客户全是战略客户，截止日期不能晚于 2026-12-15':
+      'Every CC-ed customer is strategic — due date cannot be later than 2026-12-15',
+    'tickets.rule.P0 工单至少排 3 小时': 'P0 tickets need at least 3 hours',
+    'tickets.rule.已完成的工单截止日期不能晚于 2026-12-20':
+      'Done tickets cannot have a due date later than 2026-12-20',
+    'tickets.rule.已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注':
+      'Done tickets that are P1, or under 2 hours, need notes',
   },
 };

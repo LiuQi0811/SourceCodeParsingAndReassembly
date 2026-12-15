@@ -2651,8 +2651,75 @@ export type ${entity}RelatedFacts = Partial<
     : '';
   const relatedParam = n.ruleRelations?.length ? `related: ${entity}RelatedFacts = {}` : '';
   if (relatedType) lines.push(relatedType);
+  // 校验消息：句子归字典，领域层只说「哪一句、带什么参数」。
+  // 不传 translator 就走下面这份中文模版 —— 纯 TS 调用与单元测试都走这条，输出逐字不变，
+  // 所以 150 来条「断言某句话」的老用例不用改一行。
+  lines.push(`/** 校验消息的中文兜底模版：{label} / {min} / {max} / {value} 由参数填 */`);
+  lines.push('const VALIDATION_FALLBACK = {');
+  lines.push(`  required: '{label}不能为空',`);
+  lines.push(`  lengthRange: '{label}需要 {min}-{max} 个字',`);
+  lines.push(`  tooLong: '{label}最多 {max} 个字',`);
+  lines.push(`  tooShort: '{label}至少 {min} 个字',`);
+  lines.push(`  notNumber: '{label}得填数字',`);
+  lines.push(`  numberRange: '{label}需要在 {min}-{max} 之间',`);
+  lines.push(`  numberTooBig: '{label}不能大于 {max}',`);
+  lines.push(`  numberTooSmall: '{label}不能小于 {min}',`);
+  lines.push(`  dateFormat: '{label}要写成 2026-12-01 这种格式',`);
+  lines.push(`  duplicate: '{label}「{value}」已存在',`);
+  lines.push('} as const;');
+  lines.push('');
+  lines.push(`export type ${entity}ValidationKey = keyof typeof VALIDATION_FALLBACK;`);
   lines.push(
-    `export function validate${entity}Draft(draft: ${entity}Draft, existingNames: readonly string[] = []${relatedParam ? `, ${relatedParam}` : ''}${readGated.length > 0 ? ', hidden: readonly string[] = []' : ''}): ${entity}DraftErrors {`,
+    '/** 只要「键 + 参数 → 句子」这一种翻译函数；shared 的 Translator 天然兼容，不引它免得循环依赖 */',
+  );
+  lines.push(
+    `export type ${entity}ValidationTranslator = (key: string, params?: Record<string, string | number>) => string;`,
+  );
+  lines.push('');
+  lines.push('const VALIDATION_LABELS: Record<string, string> = {');
+  for (const field of fields) lines.push(`  ${field.key}: ${q(field.label)},`);
+  lines.push('};');
+  lines.push('');
+  lines.push(
+    'function fillTemplate(template: string, params: Record<string, string | number>): string {',
+  );
+  lines.push('  // 只替换 {name} 这样的占位；参数里没有的原样留着，漏了参数一眼看得出来');
+  lines.push('  return template.replace(/\\{(\\w+)\\}/g, (whole, name: string) =>');
+  lines.push('    name in params ? String(params[name]) : whole,');
+  lines.push('  );');
+  lines.push('}');
+  lines.push('');
+  lines.push('/**');
+  lines.push(
+    ' * 一条校验消息：句子在字典里（<key>.validation.<键>），字段名也在字典里（<key>.field.<字段>），',
+  );
+  lines.push(' * 领域层只负责说「哪一句、带什么参数」。没给 translator 就用中文兜底模版。');
+  lines.push(' */');
+  lines.push('function validationMessage(');
+  lines.push(`  t: ${entity}ValidationTranslator | undefined,`);
+  lines.push(`  key: ${entity}ValidationKey,`);
+  lines.push('  labelKey: string,');
+  lines.push('  params: Record<string, string | number> = {},');
+  lines.push('): string {');
+  lines.push(
+    `  const data = { label: t ? t(\`${n.fileBase}.field.\${labelKey}\`) : VALIDATION_LABELS[labelKey], ...params };`,
+  );
+  lines.push(
+    `  return t ? t(\`${n.fileBase}.validation.\${key}\`, data) : fillTemplate(VALIDATION_FALLBACK[key], data);`,
+  );
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    '/** 跨字段规则的那句话：spec 写什么就说什么，传了 t 按原句（<key>.rule.<原句>）查译文 */',
+  );
+  lines.push(
+    `function ruleMessage(t: ${entity}ValidationTranslator | undefined, zh: string): string {`,
+  );
+  lines.push(`  return t ? t(\`${n.fileBase}.rule.\${zh}\`) : zh;`);
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    `export function validate${entity}Draft(draft: ${entity}Draft, existingNames: readonly string[] = []${relatedParam ? `, ${relatedParam}` : ''}${readGated.length > 0 ? ', hidden: readonly string[] = []' : ''}, t?: ${entity}ValidationTranslator): ${entity}DraftErrors {`,
   );
   lines.push(`  const errors: ${entity}DraftErrors = {};`);
   if (readGated.length > 0) {
@@ -2669,24 +2736,28 @@ export type ${entity}RelatedFacts = Partial<
     if (field.required)
       clauses.push({
         cond: `${field.key} === ''`,
-        assign: `errors.${field.key} = ${q(`${field.label}不能为空`)};`,
+        assign: `errors.${field.key} = validationMessage(t, 'required', ${q(field.key)});`,
       });
     const range = [];
     if (field.min !== undefined) range.push(`${field.key}.length < ${constPrefix}_MIN`);
     if (field.max !== undefined) range.push(`${field.key}.length > ${constPrefix}_MAX`);
     if (range.length > 0) {
-      const text =
+      // 三种字数消息共用一个键位表：上下限都有用 lengthRange，只有一边用 tooLong / tooShort
+      const [rangeKey, rangeParams] =
         field.min !== undefined && field.max !== undefined
-          ? `${field.label}需要 ${field.min}-${field.max} 个字`
+          ? ['lengthRange', `{ min: ${field.min}, max: ${field.max} }`]
           : field.max !== undefined
-            ? `${field.label}最多 ${field.max} 个字`
-            : `${field.label}至少 ${field.min} 个字`;
-      clauses.push({ cond: range.join(' || '), assign: `errors.${field.key} = ${q(text)};` });
+            ? ['tooLong', `{ max: ${field.max} }`]
+            : ['tooShort', `{ min: ${field.min} }`];
+      clauses.push({
+        cond: range.join(' || '),
+        assign: `errors.${field.key} = validationMessage(t, '${rangeKey}', ${q(field.key)}, ${rangeParams});`,
+      });
     }
     if (field.key === n.nameField) {
       clauses.push({
         cond: `existingNames.includes(${field.key})`,
-        assign: `errors.${field.key} = \`${field.label}「\${${field.key}}」已存在\`;`,
+        assign: `errors.${field.key} = validationMessage(t, 'duplicate', ${q(field.key)}, { value: ${field.key} });`,
       });
     }
     // 可选字段没有「必填」这一支，整条链要从 if 起头，不能凭空写 else if
@@ -2707,12 +2778,13 @@ export type ${entity}RelatedFacts = Partial<
     const numericRange = [];
     if (field.min !== undefined) numericRange.push(`Number(${field.key}) < ${constPrefix}_MIN`);
     if (field.max !== undefined) numericRange.push(`Number(${field.key}) > ${constPrefix}_MAX`);
-    const rangeText =
+    // 数字区间同样拆成「哪个键 + 哪两个参数」，句子不进领域层
+    const [numericKey, numericParams] =
       field.min !== undefined && field.max !== undefined
-        ? `${field.label}需要在 ${field.min}-${field.max} 之间`
+        ? ['numberRange', `{ min: ${field.min}, max: ${field.max} }`]
         : field.max !== undefined
-          ? `${field.label}不能大于 ${field.max}`
-          : `${field.label}不能小于 ${field.min}`;
+          ? ['numberTooBig', `{ max: ${field.max} }`]
+          : ['numberTooSmall', `{ min: ${field.min} }`];
     lines.push(`  const ${field.key} = draft.${field.key}.trim();`);
     // 读权限门后的字段：整条链的第一支先问「这个字段归不归我填」，不归就一支都不成立
     let firstClause = true;
@@ -2723,19 +2795,19 @@ export type ${entity}RelatedFacts = Partial<
     };
     if (field.required) {
       lines.push(`  if (${gate(`${field.key} === ''`)}) {`);
-      lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+      lines.push(`    errors.${field.key} = validationMessage(t, 'required', ${q(field.key)});`);
       lines.push('  }');
     }
     const condition = field.required ? `else if` : `if`;
     lines.push(
       `  ${condition} (${gate(`${field.key} !== '' && !Number.isFinite(Number(${field.key}))`)}) {`,
     );
-    lines.push(`    errors.${field.key} = ${q(`${field.label}得填数字`)};`);
+    lines.push(`    errors.${field.key} = validationMessage(t, 'notNumber', ${q(field.key)});`);
     lines.push('  }');
     if (numericRange.length > 0) {
       const keyword = field.required ? 'else if' : 'if';
       lines.push(
-        `  ${keyword} (${field.key} !== '' && (${numericRange.join(' || ')})) {\n    errors.${field.key} = ${q(rangeText)};\n  }`,
+        `  ${keyword} (${field.key} !== '' && (${numericRange.join(' || ')})) {\n    errors.${field.key} = validationMessage(t, '${numericKey}', ${q(field.key)}, ${numericParams});\n  }`,
       );
     }
   }
@@ -2746,14 +2818,14 @@ export type ${entity}RelatedFacts = Partial<
     const gatedCond = field.access?.read ? `!invisible.has(${q(field.key)}) && ` : '';
     if (field.required) {
       lines.push(`  if (${gatedCond}${field.key} === '') {`);
-      lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+      lines.push(`    errors.${field.key} = validationMessage(t, 'required', ${q(field.key)});`);
       lines.push('  }');
     }
     const condition = field.required ? `else if` : 'if';
     lines.push(
       `  ${condition} (${gatedCond}${field.key} !== '' && !/^\\d{4}-\\d{2}-\\d{2}$/.test(${field.key})) {`,
     );
-    lines.push(`    errors.${field.key} = ${q(`${field.label}要写成 2026-12-01 这种格式`)};`);
+    lines.push(`    errors.${field.key} = validationMessage(t, 'dateFormat', ${q(field.key)});`);
     lines.push('  }');
   }
   // 关联字段：只校验「必填」，编号是否真实存在由后端兜（前端加载失败时也不该误报）
@@ -2761,7 +2833,7 @@ export type ${entity}RelatedFacts = Partial<
     if (!field.required) continue;
     const gatedCond = field.access?.read ? `!invisible.has(${q(field.key)}) && ` : '';
     lines.push(`  if (${gatedCond}draft.${field.key}.trim() === '') {`);
-    lines.push(`    errors.${field.key} = ${q(`${field.label}不能为空`)};`);
+    lines.push(`    errors.${field.key} = validationMessage(t, 'required', ${q(field.key)});`);
     lines.push('  }');
   }
   // 跨字段规则：spec.rules 一条一句；错误挂到「被要求填」的字段上，弹层直接显示在它下面
@@ -2776,7 +2848,7 @@ export type ${entity}RelatedFacts = Partial<
       lines.push(
         `  if (${ruleGated}!errors.${rule.require} && draft.${rule.require}.trim() === '' && ${condition}) {`,
       );
-      lines.push(`    errors.${rule.require} = ${q(rule.message)};`);
+      lines.push(`    errors.${rule.require} = ruleMessage(t, ${q(rule.message)});`);
       lines.push('  }');
       continue;
     }
@@ -2796,7 +2868,7 @@ export type ${entity}RelatedFacts = Partial<
       );
     lines.push(`  if (${ruleGated}!errors.${rule.require} && (${condition})) {`);
     lines.push(
-      `    if (${rule.require} === '' || ${checks.join(' || ')}) errors.${rule.require} = ${q(rule.message)};`,
+      `    if (${rule.require} === '' || ${checks.join(' || ')}) errors.${rule.require} = ruleMessage(t, ${q(rule.message)});`,
     );
     lines.push('  }');
   }
@@ -4781,6 +4853,21 @@ function messagesSource(n) {
   const enUi = en.ui ?? {};
   const enForm = en.form ?? {};
   const enSections = en.sections ?? {};
+  // 校验消息的十个键位：中文写全，英文按 spec.i18n.enUS.validation 给，缺的退回中文
+  const validationZh = [
+    ['required', '{label}不能为空'],
+    ['lengthRange', '{label}需要 {min}-{max} 个字'],
+    ['tooLong', '{label}最多 {max} 个字'],
+    ['tooShort', '{label}至少 {min} 个字'],
+    ['notNumber', '{label}得填数字'],
+    ['numberRange', '{label}需要在 {min}-{max} 之间'],
+    ['numberTooBig', '{label}不能大于 {max}'],
+    ['numberTooSmall', '{label}不能小于 {min}'],
+    ['dateFormat', '{label}要写成 2026-12-01 这种格式'],
+    ['duplicate', '{label}「{value}」已存在'],
+  ];
+  const enValidation = en.validation ?? {};
+  const enRules = en.rules ?? {};
   const rows = (list) =>
     list.map(([key, text]) => `    '${n.fileBase}.${key}': ${JSON.stringify(text)},`).join('\n');
   // 段标题去重：spec 里同一个 section 写了很多次，字典里只留一条
@@ -4885,6 +4972,9 @@ function messagesSource(n) {
     ['ui.selectPlaceholder', '请选择'],
     ['ui.batchDelete', '批量删除'],
     ['ui.batchDeleteConfirm', '删除后不可恢复，确定删除选中的 {count} 条？'],
+    // 弹层底部那两个按钮：FormSection 的 submitLabel / cancelLabel，默认值是中文
+    ['ui.save', '保存'],
+    ['ui.cancel', '取消'],
     // 字段名与枚举标签
     ...n.fields.map((field) => [`field.${field.key}`, field.label]),
     ...n.fields.flatMap((field) =>
@@ -4893,6 +4983,9 @@ function messagesSource(n) {
     // 表单弹层的占位与说明、段标题
     ...n.fields.flatMap(formRows),
     ...sectionNames.map((name) => [`section.${name}`, name]),
+    // 校验消息与跨字段规则：句子全在这里，领域层只引键（见 validate<Entity>Draft）
+    ...validationZh.map(([key, text]) => [`validation.${key}`, text]),
+    ...(n.rules ?? []).map((rule) => [`rule.${rule.message}`, rule.message]),
   ];
 
   // 英文侧：页面级键同名；固定用途在 spec 里只写 id / total / edit 这种短名，这里补全前缀
@@ -4957,6 +5050,8 @@ function messagesSource(n) {
     ['ui.selectPlaceholder', 'selectPlaceholder'],
     ['ui.batchDelete', 'batchDelete'],
     ['ui.batchDeleteConfirm', 'batchDeleteConfirm'],
+    ['ui.save', 'save'],
+    ['ui.cancel', 'cancel'],
   ];
   // 表单字段的英文：spec.i18n.enUS.form.<字段> 里放 placeholder / hint / searchPlaceholder / searchEmpty
   const formEnglish = n.fields.flatMap((field) => {
@@ -4995,6 +5090,13 @@ function messagesSource(n) {
     ),
     ...formEnglish,
     ...sectionEnglish,
+    // 校验消息与规则：只写 spec 给了英文的，没给的键由 translate 退回中文
+    ...validationZh
+      .filter(([key]) => typeof enValidation[key] === 'string' && enValidation[key] !== '')
+      .map(([key]) => [`validation.${key}`, enValidation[key]]),
+    ...(n.rules ?? [])
+      .filter((rule) => typeof enRules[rule.message] === 'string' && enRules[rule.message] !== '')
+      .map((rule) => [`rule.${rule.message}`, enRules[rule.message]]),
   ];
 
   return `/**
@@ -5802,7 +5904,11 @@ async function onAction(key: string, row: ${entity}Item) {
 const dialogVisible = ref(false);
 const editing = ref<${entity}Item | null>(null);
 // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
-const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+// 先读一下 snapshot：store 是普通对象，不碰响应式值的话，列表加载完这里也不会重算
+const dialogNames = computed(() => {
+  void snapshot.value;
+  return store.names(editing.value?.id ?? '');
+});
 const relationOptions = ${
     relations.length > 0
       ? `computed<Record<string, FormSelectOption[]>>(() => ({
@@ -7590,7 +7696,7 @@ async function revalidate() {
   const mine = ++ruleFactsSeq;
   const facts = await resolveRuleFacts(draft.value);
   if (mine !== ruleFactsSeq) return;
-  errors.value = validate${entity}Draft(draft.value, props.names, facts${n.fields.some((field) => field.access?.read) ? ', invisible.value' : ''});
+  errors.value = validate${entity}Draft(draft.value, props.names, facts${n.fields.some((field) => field.access?.read) ? ', invisible.value' : ''}, t);
 }
 `;
 }
@@ -7655,7 +7761,7 @@ ${ruleRelationTable(n)}
     const mine = ++ruleFactsSeq.current;
     const facts = await resolveRuleFacts(next);
     if (mine !== ruleFactsSeq.current) return;
-    setErrors(validate${entity}Draft(next, names, facts${n.fields.some((field) => field.access?.read) ? ', invisible' : ''}));
+    setErrors(validate${entity}Draft(next, names, facts${n.fields.some((field) => field.access?.read) ? ', invisible' : ''}, t));
   };
 `;
 }
@@ -7875,7 +7981,7 @@ function onFieldChange(key: string, value: string) {
     dismissedServerErrors.value = new Set([...dismissedServerErrors.value, key]);
   }
   if (attempted.value)
-    ${hasRuleFacts ? 'void revalidate();' : `errors.value = validate${entity}Draft(draft.value, props.names${hiddenArg});`}
+    ${hasRuleFacts ? 'void revalidate();' : `errors.value = validate${entity}Draft(draft.value, props.names${hiddenArg}, t);`}
 }
 
 ${hasRuleFacts ? 'async function submit() {' : 'function submit() {'}
@@ -7885,8 +7991,8 @@ ${hasRuleFacts ? 'async function submit() {' : 'function submit() {'}
   ${
     hasRuleFacts
       ? `const facts = await resolveRuleFacts(draft.value);
-  errors.value = validate${entity}Draft(draft.value, props.names, facts${hiddenArg});`
-      : `errors.value = validate${entity}Draft(draft.value, props.names${hiddenArg});`
+  errors.value = validate${entity}Draft(draft.value, props.names, facts${hiddenArg}, t);`
+      : `errors.value = validate${entity}Draft(draft.value, props.names${hiddenArg}, t);`
   }
   if (!is${entity}DraftValid(errors.value)) return;
   emit('submit', to${entity}Input(draft.value${hiddenArg}));
@@ -7899,8 +8005,8 @@ ${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondar
   ${
     hasRuleFacts
       ? `const facts = await resolveRuleFacts(draft.value);
-  errors.value = validate${entity}Draft(draft.value, props.names, facts${hiddenArg});`
-      : `errors.value = validate${entity}Draft(draft.value, props.names${hiddenArg});`
+  errors.value = validate${entity}Draft(draft.value, props.names, facts${hiddenArg}, t);`
+      : `errors.value = validate${entity}Draft(draft.value, props.names${hiddenArg}, t);`
   }
   if (!is${entity}DraftValid(errors.value)) return;
   emit('secondary', to${entity}Input(draft.value${hiddenArg}));
@@ -7923,6 +8029,8 @@ ${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondar
       :hint="props.hint"
       :secondary="props.secondary"
       :texts="formTexts"
+      :submit-label="t('${n.fileBase}.ui.save')"
+      :cancel-label="t('${n.fileBase}.ui.cancel')"
       @change="onFieldChange"
       @submit="submit"
       @secondary="submitSecondary"
@@ -8144,7 +8252,7 @@ ${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: fal
     // 这个字段改了，服务端上一条针对它的意见就作废
     setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
     if (attempted)
-      ${hasRuleFacts ? 'void revalidate(next);' : `setErrors(validate${entity}Draft(next, names${hiddenArg}));`}
+      ${hasRuleFacts ? 'void revalidate(next);' : `setErrors(validate${entity}Draft(next, names${hiddenArg}, t));`}
   };
 
   ${hasRuleFacts ? 'const submit = async () => {' : 'const submit = () => {'}
@@ -8152,7 +8260,7 @@ ${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: fal
     // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
     setDismissed([]);
     ${hasRuleFacts ? 'const facts = await resolveRuleFacts(draft);' : ''}
-    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''}${hiddenArg});
+    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''}${hiddenArg}, t);
     setErrors(nextErrors);
     if (!is${entity}DraftValid(nextErrors)) return;
     onSubmit(to${entity}Input(draft${hiddenArg}));
@@ -8163,7 +8271,7 @@ ${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: fal
     setAttempted(true);
     setDismissed([]);
     ${hasRuleFacts ? 'const facts = await resolveRuleFacts(draft);' : ''}
-    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''}${hiddenArg});
+    const nextErrors = validate${entity}Draft(draft, names${hasRuleFacts ? ', facts' : ''}${hiddenArg}, t);
     setErrors(nextErrors);
     if (!is${entity}DraftValid(nextErrors)) return;
     onSecondary?.(to${entity}Input(draft${hiddenArg}));
@@ -8186,6 +8294,8 @@ ${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: fal
         hint={hint}
         secondary={secondary}
         texts={formTexts}
+        submitLabel={t('${n.fileBase}.ui.save')}
+        cancelLabel={t('${n.fileBase}.ui.cancel')}
         onChange={onFieldChange}
         onSubmit={submit}
         onSecondary={submitSecondary}
