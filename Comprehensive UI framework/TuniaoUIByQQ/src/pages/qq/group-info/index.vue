@@ -366,6 +366,8 @@
 		bulkId?: string
 		/** 行尾一句灰字：签到这种没有单一负责人的线，报「还差 N 人」比报名字有用 */
 		extra?: string
+		/** 批量催的线还有几个人没催：卡头浅蓝条和行尾灰字吃同一个数 */
+		pending?: number
 		/** 行尾按钮的文案：没有单一负责人时也得说清点下去会发生什么 */
 		nudgeText?: string
 		/** 只有一件事、已过截止、又还没催过：行首点个红点并置顶 */
@@ -493,6 +495,7 @@
 				bulkId: myTodo?.id,
 				nudgeText: myTodo ? '催一下' : undefined,
 				extra: myTodo ? `还差 ${myTodoPending} 人` : '',
+				pending: myTodo ? myTodoPending : 0,
 				nudge:
 					target && target.assigneeId !== 'me'
 						? {
@@ -615,6 +618,7 @@
 				go: () => goNotice(convId.value),
 				bulk: noticePending > 0 ? 'notice' : undefined,
 				nudgeText: '催一下',
+				pending: noticePending,
 				nudgedCount: noticeNudgedCount || undefined,
 				trail:
 					noticeNudgedCount > 0
@@ -656,6 +660,7 @@
 				bulk: checkinPending > 0 ? 'checkin' : undefined,
 				nudgeText: checkinOwner === 'me' ? '催一下' : undefined,
 				extra: checkinOwner === 'me' ? (checkinPending > 0 ? `还差 ${checkinPending} 人` : '今天全员签到了') : '',
+				pending: checkinPending,
 				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
 				nudgedTimes: (groupCheckinOf(convId.value).remindTimes || {})[checkinOwner],
 				nudgedCount: groupCheckinOf(convId.value).remindMap
@@ -782,11 +787,18 @@
  * 多件事的线催过别人之后，行尾照旧报人数，但不再自称「还没催」。
  */
 	const pendingNudgeRows = computed(() =>
-		owners.value.filter((row) => row.nudge && (row.nudge.fresh ?? !row.nudgedAt))
+		owners.value.filter((row) => {
+			// 催一批人的线：还有没催到的人、这一轮又一个人都没催过，才算「还没催」
+			if (row.bulk) return (row.pending || 0) > 0 && !row.nudgedCount
+			return !!row.nudge && (row.nudge.fresh ?? !row.nudgedAt)
+		})
 	)
 
-	/** 浅蓝条里点名的第一件事 */
-	const pendingTitle = computed(() => pendingNudgeRows.value[0]?.nudge?.title || '')
+	/** 浅蓝条里点名的第一件事：批量行没有「某件事」，就报这一整行的名字 */
+	const pendingTitle = computed(() => {
+		const first = pendingNudgeRows.value[0]
+		return first?.nudge?.title || first?.label || ''
+	})
 
 	/** 有人负责、但这会儿都在 10 分钟冷却里：卡头别再退回「指派后催办先 @ 他」 */
 	const coolingRows = computed(() => {
@@ -812,7 +824,9 @@
 	/** 卡头的提醒条：直接催其中第一条，省得逐行找 */
 	function nudgeFirstPending() {
 		const first = pendingNudgeRows.value[0]
-		if (first) nudgeOwner(first)
+		if (!first) return
+		if (first.bulk) nudgeBulk(first)
+		else nudgeOwner(first)
 	}
 
 	/** 自己负责的待办里已经过截止的数量，卡片右上角顺带提醒 */
