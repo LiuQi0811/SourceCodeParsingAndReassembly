@@ -856,7 +856,21 @@
 				!nudgedOf(a) &&
 				remindAlbumPendingCount(convId.value, a.id) > 0
 		).length
-		return todos + albums
+		// 批量线同样算「我手上欠着的一次催」：签到按天算，公告按版算，都是一次没催过才挂红标
+		const checkin = groupCheckinOf(convId.value)
+		const checkinPending =
+			checkin.assigneeId === 'me' &&
+			remindCheckinPendingCount(convId.value) > 0 &&
+			!Object.keys(checkin.remindMap || {}).length
+				? 1
+				: 0
+		const noticePending =
+			conv.value?.noticeOwner === 'me' &&
+			noticeUnreadOthers.value > 0 &&
+			!Object.keys(conv.value?.noticeRemindMap || {}).length
+				? 1
+				: 0
+		return todos + albums + checkinPending + noticePending
 	})
 
 	/** 五类里自己负责了几项，卡片右上角直接报数：报的数要和「我负责的事」里的事数对得上 */
