@@ -26,6 +26,7 @@
 		qqStore,
 		remindOneMember,
 		remindTodoPendingCount,
+		remindTodoMembers,
 		remindAlbumPendingCount,
 		remindCheckinPendingCount,
 		remindCheckinMembers,
@@ -359,10 +360,10 @@
 			/** 每人被催过几次：台账行内点「第 N 轮」，和「我负责的事」行尾「· N 轮」对齐 */
 			times?: Record<string, number>
 		}
-		/** 这行不是「催某个人」而是「催所有还没确认的人」：公告走这条 */
-		noticeNudge?: boolean
-		/** 同理，签到这行催的是「今天还没打卡的那批人」 */
-		checkinNudge?: boolean
+		/** 这行不是「催某个人」而是「催一批人」：公告催未确认、签到催未打卡、我负责的待办催未完成 */
+		bulk?: 'notice' | 'checkin' | 'todo'
+		/** 批量催的时候要带上「哪件事」：待办按条催，得知道是哪一条 */
+		bulkId?: string
 		/** 行尾一句灰字：签到这种没有单一负责人的线，报「还差 N 人」比报名字有用 */
 		extra?: string
 		/** 行尾按钮的文案：没有单一负责人时也得说清点下去会发生什么 */
@@ -477,12 +478,21 @@
 				: lateNudged
 					? (lateNudged.remindMap || {})[lateNudged.assigneeId!]
 					: undefined
+			// 这条待办是我自己负责的：没有「别人」可催，行尾改成报还差几人、一键 @ 没完成的
+			const myTodo = target
+				? undefined
+				: todos.find((t) => t.assigneeId === 'me' && remindTodoPendingCount(convId.value, t.id) > 0)
+			const myTodoPending = myTodo ? remindTodoPendingCount(convId.value, myTodo.id) : 0
 			rows.push({
 				key: 'todo',
 				label: '群待办',
 				names: `${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 人` : ''} 负责`,
 				mine: todos.some((t) => t.assigneeId === 'me'),
 				go: () => goGroupTodo(convId.value),
+				bulk: myTodo ? 'todo' : undefined,
+				bulkId: myTodo?.id,
+				nudgeText: myTodo ? '催一下' : undefined,
+				extra: myTodo ? `还差 ${myTodoPending} 人` : '',
 				nudge:
 					target && target.assigneeId !== 'me'
 						? {
@@ -603,7 +613,7 @@
 				names: '我 负责',
 				mine: true,
 				go: () => goNotice(convId.value),
-				noticeNudge: noticePending > 0,
+				bulk: noticePending > 0 ? 'notice' : undefined,
 				nudgeText: '催一下',
 				nudgedCount: noticeNudgedCount || undefined,
 				trail:
@@ -643,7 +653,7 @@
 							}
 						: undefined,
 				ownerId: checkinOwner,
-				checkinNudge: checkinPending > 0,
+				bulk: checkinPending > 0 ? 'checkin' : undefined,
 				nudgeText: checkinOwner === 'me' ? '催一下' : undefined,
 				extra: checkinOwner === 'me' ? (checkinPending > 0 ? `还差 ${checkinPending} 人` : '今天全员签到了') : '',
 				nudgedAt: (groupCheckinOf(convId.value).remindMap || {})[checkinOwner],
@@ -728,29 +738,42 @@
 		uni.showToast({ title: `已在群里催 @${user.name}`, icon: 'none' })
 	}
 
-	/** 公告行尾的「催一下」：一次 @ 最多 5 个还没确认、又不在 10 分钟冷却里的人 */
-	function nudgeNoticeOnce() {
-		const ids = noticeUnreadMemberIds(convId.value)
-		if (!ids.length) {
-			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+	/**
+	 * 行尾的「催一下」：这三条线要催的都不是某一个人，而是一批人——
+	 * 公告催没确认的、签到催今天没打卡的、我负责的待办催还没做完的。
+	 */
+	function nudgeBulk(row: OwnerRow) {
+		if (row.bulk === 'notice') {
+			const ids = noticeUnreadMemberIds(convId.value)
+			if (!ids.length) {
+				uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+				return
+			}
+			const n = remindNoticeMembers(convId.value, ids)
+			if (!n) {
+				uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+				return
+			}
+			uni.showToast({ title: `已在群里 @${n} 人看公告`, icon: 'none' })
 			return
 		}
-		const n = remindNoticeMembers(convId.value, ids)
-		if (!n) {
-			uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
+		if (row.bulk === 'checkin') {
+			const n = remindCheckinMembers(convId.value)
+			if (!n) {
+				uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+				return
+			}
+			uni.showToast({ title: `已在群里 @${n} 人打卡`, icon: 'none' })
 			return
 		}
-		uni.showToast({ title: `已在群里 @${n} 人看公告`, icon: 'none' })
-	}
-
-	/** 签到行尾的「催一下」：我自己盯签到的时候，催的是今天还没打卡的那批人 */
-	function nudgeCheckinOnce() {
-		const n = remindCheckinMembers(convId.value)
-		if (!n) {
-			uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
-			return
+		if (row.bulk === 'todo' && row.bulkId) {
+			const n = remindTodoMembers(convId.value, row.bulkId)
+			if (!n) {
+				uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
+				return
+			}
+			uni.showToast({ title: `已在群里 @${n} 人做待办`, icon: 'none' })
 		}
-		uni.showToast({ title: `已在群里 @${n} 人打卡`, icon: 'none' })
 	}
 
 	/** 指派了别人、这一轮还没催过的线，卡头顺手报个数 */
@@ -1200,9 +1223,9 @@
 					>{{ nudgedLabel(row) }}</text
 				>
 				<view
-					v-if="row.nudge || row.noticeNudge || row.checkinNudge"
+					v-if="row.nudge || row.bulk"
 					class="group-cell__nudge"
-					@tap.stop="row.noticeNudge ? nudgeNoticeOnce() : row.checkinNudge ? nudgeCheckinOnce() : nudgeOwner(row)"
+					@tap.stop="row.bulk ? nudgeBulk(row) : nudgeOwner(row)"
 				>
 					<text class="group-cell__nudge-text">{{ row.nudge?.short || row.nudgeText || '催他' }}</text>
 				</view>
