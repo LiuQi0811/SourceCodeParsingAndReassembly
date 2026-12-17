@@ -1167,6 +1167,16 @@ export function remindTodoMembers(convId: string, todoId: string) {
 }
 
 /** 这条待办里还有多少人「没完成、也不在冷却里」，面板用来提示还能催几个 */
+/**
+ * 一次批量催最多 @ 五个人，toast 得把余额说出来，
+ * 否则「@5 人」像在宣布催完了，行尾却还写着「还差 88 人」。
+ * 两个页面（群信息、我负责的事）共用这一句，免得同一动作两种说法。
+ */
+export function nudgeLeftText(left: number, unit: string) {
+	if (left > 0) return `，还有 ${left} 人${unit}`
+	return '，这次全 @ 到了'
+}
+
 export function remindTodoPendingCount(convId: string, todoId: string) {
 	const conv = findConversation(convId)
 	const todo = qqStore.groupTodos.find((t) => t.id === todoId)

@@ -28,6 +28,7 @@
 		remindTodoPendingCount,
 		remindTodoMembers,
 		remindAlbumPendingCount,
+		nudgeLeftText,
 		remindCheckinPendingCount,
 		remindCheckinMembers,
 		albumAllUploaded,
@@ -744,14 +745,6 @@
 	}
 
 	/**
-	 * 一次只能 @ 五个人，toast 里得说清「还剩多少」：
-	 * 只说「@5 人」会让人以为催完了，行尾明明还挂着「还差 88 人」。
-	 */
-	function leftText(left: number, unit: string) {
-		return left > 0 ? `，还有 ${left} 人${unit}` : '，这次全 @ 到了'
-	}
-
-	/**
 	 * 行尾的「催一下」：这三条线要催的都不是某一个人，而是一批人——
 	 * 公告催没确认的、签到催今天没打卡的、我负责的待办催还没做完的。
 	 */
@@ -767,7 +760,7 @@
 				uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 				return
 			}
-			uni.showToast({ title: `已在群里 @${n} 人看公告${leftText(noticeUnreadMemberIds(convId.value).length, '未确认')}`, icon: 'none' })
+			uni.showToast({ title: `已在群里 @${n} 人看公告${nudgeLeftText(noticeUnreadMemberIds(convId.value).length, '未确认')}`, icon: 'none' })
 			return
 		}
 		if (row.bulk === 'checkin') {
@@ -776,7 +769,7 @@
 				uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
 				return
 			}
-			uni.showToast({ title: `已在群里 @${n} 人打卡${leftText(remindCheckinPendingCount(convId.value), '没打卡')}`, icon: 'none' })
+			uni.showToast({ title: `已在群里 @${n} 人打卡${nudgeLeftText(remindCheckinPendingCount(convId.value), '没打卡')}`, icon: 'none' })
 			return
 		}
 		if (row.bulk === 'todo' && row.bulkId) {
@@ -785,7 +778,7 @@
 				uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
 				return
 			}
-			uni.showToast({ title: `已在群里 @${n} 人做待办${leftText(remindTodoPendingCount(convId.value, row.bulkId), '没做完')}`, icon: 'none' })
+			uni.showToast({ title: `已在群里 @${n} 人做待办${nudgeLeftText(remindTodoPendingCount(convId.value, row.bulkId), '没做完')}`, icon: 'none' })
 		}
 	}
 

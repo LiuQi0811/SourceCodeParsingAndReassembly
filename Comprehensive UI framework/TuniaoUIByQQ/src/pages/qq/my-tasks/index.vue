@@ -17,6 +17,7 @@
 		todoAllDone,
 		todoWaitsOnlyMe,
 		remindAlbumPendingCount,
+		nudgeLeftText,
 		albumAllUploaded,
 		albumWaitsOnlyMe,
 		voteWaitsOnlyMe,
@@ -369,7 +370,9 @@
 		if (row.tag === '相册') {
 			const count = remindAlbumUploaders(convId.value, row.key)
 			uni.showToast({
-				title: count ? `已在群里 @${count} 位还没交图的成员` : '这些成员 10 分钟内都催过了',
+				title: count
+					? `已在群里 @${count} 位还没交图的成员${nudgeLeftText(remindAlbumPendingCount(convId.value, row.key), '没交图')}`
+					: '这些成员 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -377,7 +380,9 @@
 		if (row.tag === '签到') {
 			const count = remindCheckinMembers(convId.value)
 			uni.showToast({
-				title: count ? `已在群里 @${count} 位未签到成员` : '这些成员 10 分钟内都催过了',
+				title: count
+					? `已在群里 @${count} 位未签到成员${nudgeLeftText(remindCheckinPendingCount(convId.value), '没打卡')}`
+					: '这些成员 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -385,7 +390,9 @@
 		if (row.tag === '公告') {
 			const count = remindNoticeMembers(convId.value, noticeUnreadMemberIds(convId.value))
 			uni.showToast({
-				title: count ? `已在群里 @${count} 位还没确认公告的人` : '这些人 10 分钟内都催过了',
+				title: count
+					? `已在群里 @${count} 位还没确认公告的人${nudgeLeftText(noticeUnreadMemberIds(convId.value).length, '未确认')}`
+					: '这些人 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -393,7 +400,9 @@
 		if (row.tag !== '待办') return
 		const count = remindTodoMembers(convId.value, row.key)
 		uni.showToast({
-			title: count ? `已在群里 @${count} 位未完成成员` : '这些成员 10 分钟内都催过了',
+			title: count
+				? `已在群里 @${count} 位未完成成员${nudgeLeftText(remindTodoPendingCount(convId.value, row.key), '没做完')}`
+				: '这些成员 10 分钟内都催过了',
 			icon: 'none',
 		})
 	}
