@@ -844,41 +844,23 @@
 				.length
 	)
 
-	/** 我负责、到点（过点或今天）且一次都没催过的条数：一共几条催办欠着 */
+	/**
+	 * 卡片右上角的红标：报的是「件数」，和点进去那页的「待我催办 N」同一个口径——
+	 * 我负责、且这会儿真能催出人的件（全员做完、剩下的人都在 10 分钟冷却里，就不算）。
+	 * 以前这里只数「带截止日的待办/相册、且一次没催过」，c3 明明写着 1 项，点进去却是 6 件。
+	 */
 	const myNudgeCount = computed(() => {
-		const nudgedOf = (item: { remindMap?: Record<string, string> }) => Object.keys(item.remindMap || {}).length
-		// 催得动才算待催：全员做完 / 都还在 10 分钟冷却里，就别在卡头挂红标
 		const todos = groupTodosOf(convId.value).filter(
-			(t) =>
-				t.assigneeId === 'me' &&
-				!t.joined &&
-				(isOverdue(t.due) || dueToday(t.due)) &&
-				!nudgedOf(t) &&
-				remindTodoPendingCount(convId.value, t.id) > 0
+			(t) => t.assigneeId === 'me' && !t.joined && remindTodoPendingCount(convId.value, t.id) > 0
 		).length
 		const albums = groupAlbumsOf(convId.value).filter(
-			(a) =>
-				a.assigneeId === 'me' &&
-				!!a.due &&
-				(isOverdue(a.due) || dueToday(a.due)) &&
-				!nudgedOf(a) &&
-				remindAlbumPendingCount(convId.value, a.id) > 0
+			(a) => a.assigneeId === 'me' && remindAlbumPendingCount(convId.value, a.id) > 0
 		).length
-		// 批量线同样算「我手上欠着的一次催」：签到按天算，公告按版算，都是一次没催过才挂红标
-		const checkin = groupCheckinOf(convId.value)
-		const checkinPending =
-			checkin.assigneeId === 'me' &&
-			remindCheckinPendingCount(convId.value) > 0 &&
-			!Object.keys(checkin.remindMap || {}).length
-				? 1
-				: 0
-		const noticePending =
-			conv.value?.noticeOwner === 'me' &&
-			noticeUnreadOthers.value > 0 &&
-			!Object.keys(conv.value?.noticeRemindMap || {}).length
-				? 1
-				: 0
-		return todos + albums + checkinPending + noticePending
+		const notice =
+			conv.value?.noticeOwner === 'me' && noticeUnreadMemberIds(convId.value).length > 0 ? 1 : 0
+		const checkin =
+			groupCheckinOf(convId.value).assigneeId === 'me' && remindCheckinPendingCount(convId.value) > 0 ? 1 : 0
+		return todos + albums + notice + checkin
 	})
 
 	/** 五类里自己负责了几项，卡片右上角直接报数：报的数要和「我负责的事」里的事数对得上 */
@@ -1216,7 +1198,7 @@
 					class="group-card__hint-wrap"
 					@tap="goMyGroupTasks(convId, myNudgeCount ? 'nudge' : undefined)"
 				>
-					<text v-if="myNudgeCount" class="group-card__overdue">{{ myNudgeCount }} 项待催</text>
+					<text v-if="myNudgeCount" class="group-card__overdue">{{ myNudgeCount }} 件待催</text>
 					<text v-else-if="myOverdueCount" class="group-card__overdue">{{ myOverdueCount }} 项超时</text>
 					<!-- 红标和橙标并存：红标是「别人欠催」，橙标是「一次收尾」的入口，
 					     点它直达「我负责的事」里只差你那一档，逐条收掉 -->
