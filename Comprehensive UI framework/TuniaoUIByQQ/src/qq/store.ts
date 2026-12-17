@@ -1180,6 +1180,14 @@ export const NUDGE_TOAST = {
 	notice: { act: '看公告', left: '未确认' },
 } as const
 
+/**
+ * 台账面板底部那句按钮：两个页面同一句话，
+ * 别一边写「再催一轮 · 还有 88 人没催」一边写「再催下一批（还差 88 人）」。
+ */
+export function nudgeActText(pending: number) {
+	return pending > 0 ? `再催下一批（还差 ${pending} 人）` : '这些人都催过了'
+}
+
 export function nudgeToastText(kind: keyof typeof NUDGE_TOAST, count: number, left: number) {
 	const { act, left: unit } = NUDGE_TOAST[kind]
 	return `已在群里 @${count} 人${act}${left > 0 ? `，还有 ${left} 人${unit}` : '，这次全 @ 到了'}`

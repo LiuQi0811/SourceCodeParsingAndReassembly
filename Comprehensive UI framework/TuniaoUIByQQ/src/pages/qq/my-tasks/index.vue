@@ -18,6 +18,7 @@
 		todoWaitsOnlyMe,
 		remindAlbumPendingCount,
 		nudgeToastText,
+		nudgeActText,
 		albumAllUploaded,
 		albumWaitsOnlyMe,
 		voteWaitsOnlyMe,
@@ -430,7 +431,9 @@
 		if (row.tag === '相册') {
 			const count = remindAlbumUploaders(convId.value, row.key)
 			uni.showToast({
-				title: count ? `又催了 ${count} 位还没交图的成员` : '这些成员 10 分钟内都催过了',
+				title: count
+					? nudgeToastText('album', count, remindAlbumPendingCount(convId.value, row.key))
+					: '这些成员 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -438,7 +441,9 @@
 		if (row.tag === '签到') {
 			const count = remindCheckinMembers(convId.value)
 			uni.showToast({
-				title: count ? `又催了 ${count} 位没签到的成员` : '这些成员 10 分钟内都催过了',
+				title: count
+					? nudgeToastText('checkin', count, remindCheckinPendingCount(convId.value))
+					: '这些成员 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -446,7 +451,9 @@
 		if (row.tag === '公告') {
 			const count = remindNoticeMembers(convId.value, noticeUnreadMemberIds(convId.value))
 			uni.showToast({
-				title: count ? `又催了 ${count} 位没确认公告的人` : '这些人 10 分钟内都催过了',
+				title: count
+					? nudgeToastText('notice', count, noticeUnreadMemberIds(convId.value).length)
+					: '这些人 10 分钟内都催过了',
 				icon: 'none',
 			})
 			return
@@ -454,7 +461,9 @@
 		if (row.tag !== '待办') return
 		const count = remindTodoMembers(convId.value, row.key)
 		uni.showToast({
-			title: count ? `又催了 ${count} 位没催过的成员` : '这些成员 10 分钟内都催过了',
+			title: count
+				? nudgeToastText('todo', count, remindTodoPendingCount(convId.value, row.key))
+				: '这些成员 10 分钟内都催过了',
 			icon: 'none',
 		})
 	}
@@ -776,13 +785,7 @@
 			:sub="panelRow.sheetSub || `${panelRow.tag} · ${panelRow.title}`"
 			:entries="panelRow.nudges"
 			:cool="panelRow.cool"
-			:act-text="
-				panelRow.canNudge
-					? panelRow.pending
-						? `再催一轮 · 还有 ${panelRow.pending} 人没催`
-						: '未完成成员都催过了'
-					: ''
-			"
+			:act-text="panelRow.canNudge ? nudgeActText(panelRow.pending) : ''"
 			:act-done="!panelRow.pending"
 			:late="panelRow.overdue"
 			@close="closeNudges"

@@ -29,6 +29,7 @@
 		remindTodoMembers,
 		remindAlbumPendingCount,
 		nudgeToastText,
+		nudgeActText,
 		remindCheckinPendingCount,
 		remindCheckinMembers,
 		albumAllUploaded,
@@ -715,7 +716,7 @@
 		const row = trailRow.value
 		if (!row?.bulk) return ''
 		const left = row.pending || 0
-		return left > 0 ? `再催下一批（还差 ${left} 人）` : ''
+		return left > 0 ? nudgeActText(left) : ''
 	})
 
 	function openTrail(row: OwnerRow) {
