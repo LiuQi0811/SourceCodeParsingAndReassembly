@@ -162,7 +162,10 @@ describe('语言落盘', () => {
   it('初始值：没存过就看浏览器，en 开头算英文', () => {
     expect(resolveInitialLocale(fakeStorage(), 'en-GB')).toBe('en-US');
     expect(resolveInitialLocale(fakeStorage(), 'zh-TW')).toBe('zh-CN');
-    expect(resolveInitialLocale(fakeStorage(), undefined)).toBe('zh-CN');
+    // 浏览器没给语言（空串）也要落中文。这里不能传 undefined：那会去读真实的
+    // navigator.language，本机 Windows 是 zh-CN 所以过，CI 的 Linux 是 en-US 就红。
+    // 断言不该依赖跑测试的机器的语言。
+    expect(resolveInitialLocale(fakeStorage(), '')).toBe('zh-CN');
   });
 });
 
