@@ -1445,6 +1445,26 @@ describe('客户中心领域：URL 状态', () => {
     ).toBe('搜索“客户” · 重点客户');
   });
 
+  it('视图名跟着语言走：给 translator 就用字典里的词，不给仍是中文', () => {
+    const dict: Record<string, string> = {
+      'customers.ui.viewNameKeyword': 'Search “{keyword}”',
+      'customers.enum.level.major': 'Picked',
+      'customers.ui.listSeparator': ', ',
+      'customers.ui.viewNameAll': 'All picked',
+    };
+    const t = (key: string, params?: Record<string, string | number>) =>
+      (dict[key] ?? key).replace(/\{(\w+)\}/g, (whole, name: string) =>
+        params?.[name] === undefined ? whole : String(params[name]),
+      );
+    expect(describeCustomerFilter(DEFAULT_CUSTOMER_FILTER, t)).toBe('All picked');
+    expect(describeCustomerFilter({ ...DEFAULT_CUSTOMER_FILTER, keyword: 'q' }, t)).toBe(
+      'Search “q”',
+    );
+    expect(describeCustomerFilter({ ...DEFAULT_CUSTOMER_FILTER, level: 'major' }, t)).toBe(
+      'Picked',
+    );
+  });
+
   it('筛选描述：多选枚举按顿号串起来', () => {
     expect(
       describeCustomerFilter({

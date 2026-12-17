@@ -6,6 +6,7 @@ import {
   paginate,
   readFieldErrors,
   type PageResult,
+  type Translate,
   type Unsubscribe,
 } from '@tdesignui/shared';
 
@@ -419,24 +420,33 @@ export function moveCustomerView(
   return next;
 }
 
-/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */
-export function describeCustomerFilter(filter: CustomerFilter): string {
+/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么。传 t 就出当前语言，不传按中文兜底 */
+export function describeCustomerFilter(filter: CustomerFilter, t?: Translate): string {
   const parts: string[] = [];
   const keyword = filter.keyword.trim();
-  if (keyword !== '') parts.push(`搜索“${keyword}”`);
-  if (filter.level !== CUSTOMER_ALL) parts.push(customerLevelLabel(filter.level));
+  if (keyword !== '')
+    parts.push(t ? t('customers.ui.viewNameKeyword', { keyword }) : `搜索“${keyword}”`);
+  if (filter.level !== CUSTOMER_ALL)
+    parts.push(t ? t('customers.enum.level.' + filter.level) : customerLevelLabel(filter.level));
   if (filter.status.length > 0) {
-    parts.push(filter.status.map((value) => customerStatusLabel(value)).join('、'));
+    const sep = t ? t('customers.ui.listSeparator') : '、';
+    parts.push(
+      filter.status
+        .map((value) => (t ? t('customers.enum.status.' + value) : customerStatusLabel(value)))
+        .join(sep),
+    );
   }
+  const creditLimitName = t ? t('customers.field.creditLimit') : '授信额度（元）';
   if (filter.creditLimitFrom && filter.creditLimitTo)
-    parts.push(`授信额度（元） ${filter.creditLimitFrom}–${filter.creditLimitTo}`);
-  else if (filter.creditLimitFrom) parts.push(`授信额度（元） ≥ ${filter.creditLimitFrom}`);
-  else if (filter.creditLimitTo) parts.push(`授信额度（元） ≤ ${filter.creditLimitTo}`);
+    parts.push(`${creditLimitName} ${filter.creditLimitFrom}–${filter.creditLimitTo}`);
+  else if (filter.creditLimitFrom) parts.push(`${creditLimitName} ≥ ${filter.creditLimitFrom}`);
+  else if (filter.creditLimitTo) parts.push(`${creditLimitName} ≤ ${filter.creditLimitTo}`);
+  const signedAtName = t ? t('customers.field.signedAt') : '签约日期';
   if (filter.signedAtFrom && filter.signedAtTo)
-    parts.push(`签约日期 ${filter.signedAtFrom}–${filter.signedAtTo}`);
-  else if (filter.signedAtFrom) parts.push(`签约日期 ≥ ${filter.signedAtFrom}`);
-  else if (filter.signedAtTo) parts.push(`签约日期 ≤ ${filter.signedAtTo}`);
-  return parts.length > 0 ? parts.join(' · ') : '全部客户';
+    parts.push(`${signedAtName} ${filter.signedAtFrom}–${filter.signedAtTo}`);
+  else if (filter.signedAtFrom) parts.push(`${signedAtName} ≥ ${filter.signedAtFrom}`);
+  else if (filter.signedAtTo) parts.push(`${signedAtName} ≤ ${filter.signedAtTo}`);
+  return parts.length > 0 ? parts.join(' · ') : t ? t('customers.ui.viewNameAll') : '全部客户';
 }
 
 const LEVEL_META = new Map(CUSTOMER_LEVEL_OPTIONS.map((option) => [option.value, option] as const));

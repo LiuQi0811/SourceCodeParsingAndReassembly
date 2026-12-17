@@ -79,7 +79,8 @@ const snapshot = ref(store.get());
 const router = useRouter();
 const route = useRoute();
 // 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：切语言时模板里的 t 会重算
-const { t } = useI18n();
+// locale 单独取一份：存视图的默认名是在 computed 里拼的，得让它跟着语言重算
+const { t, locale } = useI18n();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 
 const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
@@ -512,10 +513,12 @@ const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1
 const activeView = computed(() =>
   views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
 );
-// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）重算
-const defaultViewName = ref(describeTicketFilter(store.get().filter));
-watch(currentSearch, () => {
-  defaultViewName.value = describeTicketFilter(store.get().filter);
+// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）和语言重算
+const defaultViewName = computed(() => {
+  // t 是闭包、computed 认不出它依赖语言，显式读一下 locale
+  void currentSearch.value;
+  void locale.value;
+  return describeTicketFilter(store.get().filter, t);
 });
 
 void readRemotePreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION).then((raw) => {
@@ -531,7 +534,7 @@ function persistViews(next: TicketView[]) {
 
 // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
 function saveView(name?: string) {
-  const nextName = (name ?? '').trim() || describeTicketFilter(store.get().filter);
+  const nextName = (name ?? '').trim() || describeTicketFilter(store.get().filter, t);
   const existing = views.value.find((view) => view.name === nextName);
   persistViews(
     upsertTicketView(views.value, {

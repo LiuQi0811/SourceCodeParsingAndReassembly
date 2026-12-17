@@ -1071,7 +1071,7 @@ function domainSource(n) {
   lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
   lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
   lines.push(
-    `import { HttpError, formatDate, paginate, readFieldErrors, type PageResult, type Unsubscribe } from '@tdesignui/shared';`,
+    `import { HttpError, formatDate, paginate, readFieldErrors, type PageResult, type Translate, type Unsubscribe } from '@tdesignui/shared';`,
   );
   // 级联的候选查询要目标领域的默认筛选与类型：spec 里写了一句 dependsOn，领域层就多一行 import
   for (const line of cascadeDomainImports(fields)) lines.push(line);
@@ -1497,38 +1497,51 @@ function domainSource(n) {
   lines.push('  return next;');
   lines.push('}');
   lines.push('');
-  lines.push('/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */');
-  lines.push(`export function describe${entity}Filter(filter: ${entity}Filter): string {`);
+  lines.push(
+    '/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么。传 t 就出当前语言，不传按中文兜底 */',
+  );
+  lines.push(`export function describe${entity}Filter(`);
+  lines.push(`  filter: ${entity}Filter,`);
+  lines.push('  t?: Translate,');
+  lines.push('): string {');
   lines.push('  const parts: string[] = [];');
   lines.push('  const keyword = filter.keyword.trim();');
-  lines.push("  if (keyword !== '') parts.push(`搜索“${keyword}”`);");
+  lines.push(
+    `  if (keyword !== '') parts.push(t ? t(${q(`${n.fileBase}.ui.viewNameKeyword`)}, { keyword }) : \`搜索“\${keyword}”\`);`,
+  );
   for (const field of enumFields) {
     const labelFn = enumLabelFn(n, field);
     if (field.filterMultiple) {
       lines.push(`  if (filter.${field.key}.length > 0) {`);
+      lines.push(`    const sep = t ? t(${q(`${n.fileBase}.ui.listSeparator`)}) : '、';`);
       lines.push(
-        `    parts.push(filter.${field.key}.map((value) => ${labelFn}(value)).join('、'));`,
+        `    parts.push(filter.${field.key}.map((value) => (t ? t(${q(`${n.fileBase}.enum.${field.key}.`)} + value) : ${labelFn}(value))).join(sep));`,
       );
       lines.push('  }');
     } else {
       lines.push(
-        `  if (filter.${field.key} !== ${n.entity.toUpperCase()}_ALL) parts.push(${labelFn}(filter.${field.key}));`,
+        `  if (filter.${field.key} !== ${n.entity.toUpperCase()}_ALL) parts.push(t ? t(${q(`${n.fileBase}.enum.${field.key}.`)} + filter.${field.key}) : ${labelFn}(filter.${field.key}));`,
       );
     }
   }
   for (const field of rangeFields) {
-    // 视图名里怎么念：两头都有就是「起–止」，只有一头就是「≥ / ≤」
+    // 视图名里怎么念：两头都有就是「起–止」，只有一头就是「≥ / ≤」；标签也跟着语言走
     lines.push(
-      `  if (filter.${field.key}From && filter.${field.key}To) parts.push(\`${field.label} \${filter.${field.key}From}–\${filter.${field.key}To}\`);`,
+      `  const ${field.key}Name = t ? t(${q(`${n.fileBase}.field.${field.key}`)}) : ${q(field.label)};`,
     );
     lines.push(
-      `  else if (filter.${field.key}From) parts.push(\`${field.label} ≥ \${filter.${field.key}From}\`);`,
+      `  if (filter.${field.key}From && filter.${field.key}To) parts.push(\`\${${field.key}Name} \${filter.${field.key}From}–\${filter.${field.key}To}\`);`,
     );
     lines.push(
-      `  else if (filter.${field.key}To) parts.push(\`${field.label} ≤ \${filter.${field.key}To}\`);`,
+      `  else if (filter.${field.key}From) parts.push(\`\${${field.key}Name} ≥ \${filter.${field.key}From}\`);`,
+    );
+    lines.push(
+      `  else if (filter.${field.key}To) parts.push(\`\${${field.key}Name} ≤ \${filter.${field.key}To}\`);`,
     );
   }
-  lines.push(`  return parts.length > 0 ? parts.join(' · ') : ${q(`全部${n.entityLabel}`)};`);
+  lines.push(
+    `  return parts.length > 0 ? parts.join(' · ') : t ? t(${q(`${n.fileBase}.ui.viewNameAll`)}) : ${q(`全部${n.entityLabel}`)};`,
+  );
   lines.push('}');
 
   for (const field of enumFields) {
@@ -4834,6 +4847,29 @@ describe('${n.title}领域：URL 状态', () => {
       }),
     ).toBe('搜索“${n.entityLabel}” · ${viewPlainLabel}');
   });
+
+  it('视图名跟着语言走：给 translator 就用字典里的词，不给仍是中文', () => {
+    const dict: Record<string, string> = {
+      ${q(`${n.fileBase}.ui.viewNameKeyword`)}: 'Search “{keyword}”',
+      ${q(`${n.fileBase}.enum.${plainEnum.key}.${plainEnumValue}`)}: 'Picked',
+      ${q(`${n.fileBase}.ui.listSeparator`)}: ', ',
+      ${q(`${n.fileBase}.ui.viewNameAll`)}: 'All picked',
+    };
+    const t = (key: string, params?: Record<string, string | number>) =>
+      (dict[key] ?? key).replace(/\\{(\\w+)\\}/g, (whole, name: string) =>
+        params?.[name] === undefined ? whole : String(params[name]),
+      );
+    expect(describe${entity}Filter(DEFAULT_${n.entity.toUpperCase()}_FILTER, t)).toBe('All picked');
+    expect(
+      describe${entity}Filter({ ...DEFAULT_${n.entity.toUpperCase()}_FILTER, keyword: 'q' }, t),
+    ).toBe('Search “q”');
+    expect(
+      describe${entity}Filter(
+        { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${plainEnum.key}: ${q(plainEnumValue)} },
+        t,
+      ),
+    ).toBe('Picked');
+  });
 ${viewMultiBlock}${rangeTestBlock}});
 ${cascadeTests}`;
 }
@@ -4962,6 +4998,9 @@ function messagesSource(n) {
     ['ui.notAllowed', '无权查看'],
     ['ui.emptyCell', '—'],
     ['ui.updatedAtFull', '更新时间'],
+    // 存视图时输入框里预填的名字：这句以前是在领域层拿中文硬拼的
+    ['ui.viewNameKeyword', '搜索“{keyword}”'],
+    ['ui.viewNameAll', `全部${n.entityLabel}`],
     // ui-kit 自己那几句：加载中、重试、已选、列设置计数、分页脚注、行内标语
     ['ui.loading', '正在加载数据…'],
     ['ui.retry', '重试'],
@@ -5042,6 +5081,8 @@ function messagesSource(n) {
     ['ui.notAllowed', 'notAllowed'],
     ['ui.emptyCell', 'emptyCell'],
     ['ui.updatedAtFull', 'updatedAtFull'],
+    ['ui.viewNameKeyword', 'viewNameKeyword'],
+    ['ui.viewNameAll', 'allLabel'],
     ['ui.loading', 'loading'],
     ['ui.retry', 'retry'],
     ['ui.usedByPrefix', 'usedByPrefix'],
@@ -5261,7 +5302,8 @@ const snapshot = ref(store.get());
 const router = useRouter();
 const route = useRoute();
 // 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：切语言时模板里的 t 会重算
-const { t } = useI18n();
+// locale 单独取一份：存视图的默认名是在 computed 里拼的，得让它跟着语言重算
+const { t, locale } = useI18n();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 
 const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
@@ -5659,10 +5701,12 @@ const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1
 const activeView = computed(() =>
   views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
 );
-// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）重算
-const defaultViewName = ref(describe${entity}Filter(store.get().filter));
-watch(currentSearch, () => {
-  defaultViewName.value = describe${entity}Filter(store.get().filter);
+// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）和语言重算
+const defaultViewName = computed(() => {
+  // t 是闭包、computed 认不出它依赖语言，显式读一下 locale
+  void currentSearch.value;
+  void locale.value;
+  return describe${entity}Filter(store.get().filter, t);
 });
 
 void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
@@ -5680,7 +5724,7 @@ function persistViews(next: ${entity}View[]) {
 
 // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
 function saveView(name?: string) {
-  const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter);
+  const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter, t);
   const existing = views.value.find((view) => view.name === nextName);
   persistViews(
     upsert${entity}View(views.value, {
@@ -6663,7 +6707,7 @@ ${
   const currentSearch = normalizeSearch(searchParams.toString());
   const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
   // 存视图时输入框的默认名：跟着筛选走，用户想改就改
-  const defaultViewName = describe${entity}Filter(store.get().filter);
+  const defaultViewName = describe${entity}Filter(store.get().filter, t);
 
   useEffect(() => {
     let alive = true;
@@ -6688,7 +6732,7 @@ ${
 
   // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
   const saveView = (name?: string) => {
-    const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter);
+    const nextName = (name ?? '').trim() || describe${entity}Filter(store.get().filter, t);
     const existing = views.find((view) => view.name === nextName);
     persistViews(
       upsert${entity}View(views, {

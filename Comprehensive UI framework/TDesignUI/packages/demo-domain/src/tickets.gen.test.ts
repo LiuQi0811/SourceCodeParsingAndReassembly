@@ -1505,6 +1505,22 @@ describe('工单中心领域：URL 状态', () => {
       }),
     ).toBe('搜索“工单” · P1 高');
   });
+
+  it('视图名跟着语言走：给 translator 就用字典里的词，不给仍是中文', () => {
+    const dict: Record<string, string> = {
+      'tickets.ui.viewNameKeyword': 'Search “{keyword}”',
+      'tickets.enum.priority.p1': 'Picked',
+      'tickets.ui.listSeparator': ', ',
+      'tickets.ui.viewNameAll': 'All picked',
+    };
+    const t = (key: string, params?: Record<string, string | number>) =>
+      (dict[key] ?? key).replace(/\{(\w+)\}/g, (whole, name: string) =>
+        params?.[name] === undefined ? whole : String(params[name]),
+      );
+    expect(describeTicketFilter(DEFAULT_TICKET_FILTER, t)).toBe('All picked');
+    expect(describeTicketFilter({ ...DEFAULT_TICKET_FILTER, keyword: 'q' }, t)).toBe('Search “q”');
+    expect(describeTicketFilter({ ...DEFAULT_TICKET_FILTER, priority: 'p1' }, t)).toBe('Picked');
+  });
 });
 
 describe('工单中心领域：级联候选查询', () => {

@@ -328,6 +328,29 @@ async function i18nChecks(page, label, base) {
 
   await dialogChecks(page, label, 'en');
 
+  // 存视图的默认名也得跟着语言走：这句以前是领域层按中文硬拼的
+  await openPage(page, `${base}/tickets?status=doing`);
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await page.waitForTimeout(400);
+  const enDoingName = await page.locator('.tds-views-input input').first().inputValue();
+  check(
+    `${label} 英文存视图：状态筛选拼出 In progress`,
+    enDoingName === 'In progress',
+    enDoingName,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  await openPage(page, `${base}/tickets`);
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await page.waitForTimeout(400);
+  const enAllName = await page.locator('.tds-views-input input').first().inputValue();
+  check(`${label} 英文存视图：空筛选拼出 All tickets`, enAllName === 'All tickets', enAllName);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
   // 账号偏好：切英文后应当已经写回后端
   await page.waitForTimeout(900);
   const pref = await remoteLocale(page);

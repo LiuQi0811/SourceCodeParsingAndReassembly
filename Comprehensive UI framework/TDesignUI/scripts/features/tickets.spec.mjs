@@ -88,6 +88,9 @@ export default {
         notAllowed: 'No access',
         emptyCell: '—',
         updatedAtFull: 'Last updated',
+        // 存视图时输入框里预填的名字：「搜索“x”」/「全部工单」
+        viewNameKeyword: 'Search “{keyword}”',
+        allLabel: 'All tickets',
         loading: 'Loading data…',
         retry: 'Retry',
         usedByPrefix: 'Used by:',

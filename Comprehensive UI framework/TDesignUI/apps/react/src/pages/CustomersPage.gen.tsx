@@ -480,7 +480,7 @@ export default function CustomersPage({
   const currentSearch = normalizeSearch(searchParams.toString());
   const activeView = views.find((view) => normalizeSearch(view.search) === currentSearch);
   // 存视图时输入框的默认名：跟着筛选走，用户想改就改
-  const defaultViewName = describeCustomerFilter(store.get().filter);
+  const defaultViewName = describeCustomerFilter(store.get().filter, t);
 
   useEffect(() => {
     let alive = true;
@@ -503,7 +503,7 @@ export default function CustomersPage({
 
   // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
   const saveView = (name?: string) => {
-    const nextName = (name ?? '').trim() || describeCustomerFilter(store.get().filter);
+    const nextName = (name ?? '').trim() || describeCustomerFilter(store.get().filter, t);
     const existing = views.find((view) => view.name === nextName);
     persistViews(
       upsertCustomerView(views, {

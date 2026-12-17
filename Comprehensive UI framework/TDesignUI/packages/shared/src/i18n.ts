@@ -88,13 +88,16 @@ export function translate(
 }
 
 /**
+ * 翻译函数的形状：给键、给参数、出句子。应用层、ui-kit、生成的领域模块都只依赖这个类型 ——
+ * 领域层不认识 Vue / React，也不认识 store，只认识「一句话怎么取」。
+ */
+export type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/**
  * 绑好字典与「当前语言从哪读」的翻译函数。每次调用都现读 locale，
  * 所以两端只要在语言变化时重渲染，文案就跟着变，不需要重建函数。
  */
-export function createTranslator(
-  catalogToUse: Catalog,
-  getLocale: () => LocaleCode,
-): (key: string, params?: Record<string, string | number>) => string {
+export function createTranslator(catalogToUse: Catalog, getLocale: () => LocaleCode): Translate {
   return (key, params) => translate(catalogToUse, getLocale(), key, params);
 }
 

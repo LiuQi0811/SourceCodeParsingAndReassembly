@@ -6,6 +6,7 @@ import {
   paginate,
   readFieldErrors,
   type PageResult,
+  type Translate,
   type Unsubscribe,
 } from '@tdesignui/shared';
 import {
@@ -427,14 +428,19 @@ export function moveTicketView(
   return next;
 }
 
-/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */
-export function describeTicketFilter(filter: TicketFilter): string {
+/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么。传 t 就出当前语言，不传按中文兜底 */
+export function describeTicketFilter(filter: TicketFilter, t?: Translate): string {
   const parts: string[] = [];
   const keyword = filter.keyword.trim();
-  if (keyword !== '') parts.push(`搜索“${keyword}”`);
-  if (filter.priority !== TICKET_ALL) parts.push(ticketPriorityLabel(filter.priority));
-  if (filter.status !== TICKET_ALL) parts.push(ticketStatusLabel(filter.status));
-  return parts.length > 0 ? parts.join(' · ') : '全部工单';
+  if (keyword !== '')
+    parts.push(t ? t('tickets.ui.viewNameKeyword', { keyword }) : `搜索“${keyword}”`);
+  if (filter.priority !== TICKET_ALL)
+    parts.push(
+      t ? t('tickets.enum.priority.' + filter.priority) : ticketPriorityLabel(filter.priority),
+    );
+  if (filter.status !== TICKET_ALL)
+    parts.push(t ? t('tickets.enum.status.' + filter.status) : ticketStatusLabel(filter.status));
+  return parts.length > 0 ? parts.join(' · ') : t ? t('tickets.ui.viewNameAll') : '全部工单';
 }
 
 const PRIORITY_META = new Map(
