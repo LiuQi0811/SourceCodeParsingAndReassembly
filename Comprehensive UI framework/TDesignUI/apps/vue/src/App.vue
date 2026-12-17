@@ -5,7 +5,7 @@ import { ConfigProvider } from 'tdesign-vue-next';
 import enUS from 'tdesign-vue-next/es/locale/en_US';
 import zhCN from 'tdesign-vue-next/es/locale/zh_CN';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
-import { refreshSession, signOut, themeStore } from '@tdesignui/shared';
+import { refreshSession, attachLocaleAccount, signOut, themeStore } from '@tdesignui/shared';
 import { AppShell } from '@tdesignui/ui-kit/vue';
 import { authStore } from './api';
 import { useI18n } from './i18n';
@@ -23,6 +23,10 @@ const { t, locale, localeName, toggleLocale } = useI18n();
 // 它收的是「扁平」的全局配置（classPrefix、pagination、datePicker…都在顶层）：语言包整个传进来。
 // 写成 { locale: 语言包 } 不会报错，但会被静默忽略，分页照旧中文 —— 这个坑值得记一笔。
 const tdsConfig = computed(() => (locale.value === 'en-US' ? enUS : zhCN));
+
+// 语言跟账号走：登录后读一次 /me/preferences/tds-locale，切换时写回（失败静默，本机存储兜底）
+const stopLocaleAccount = attachLocaleAccount(authStore);
+onUnmounted(stopLocaleAccount);
 
 // 登录页自己不套壳：没登录时壳里的导航点了也只会被守卫弹回来
 const bare = computed(() => route.path === '/login');
@@ -91,7 +95,7 @@ async function refresh() {
           class="tds-link"
           active-class="tds-link--active"
         >
-          {{ item.navLabel }}
+          {{ t(`nav.${item.key}`) }}
         </router-link>
       </template>
 

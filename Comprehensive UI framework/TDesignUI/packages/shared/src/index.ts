@@ -17,3 +17,4 @@ export * from './sort';
 export * from './preferences';
 export * from './i18n';
 export * from './messages';
+export * from './locale-sync';

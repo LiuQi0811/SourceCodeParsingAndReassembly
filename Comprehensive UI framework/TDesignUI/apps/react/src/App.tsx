@@ -8,12 +8,18 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import type { ComponentType, ReactNode } from 'react';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ConfigProvider } from 'tdesign-react';
 import enUS from 'tdesign-react/es/locale/en_US';
 import zhCN from 'tdesign-react/es/locale/zh_CN';
 import { AppShell } from '@tdesignui/ui-kit/react';
-import { hasApiBackend, refreshSession, signOut, themeStore } from '@tdesignui/shared';
+import {
+  attachLocaleAccount,
+  hasApiBackend,
+  refreshSession,
+  signOut,
+  themeStore,
+} from '@tdesignui/shared';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
 import { authStore } from './api';
 import { useI18n } from './i18n';
@@ -118,7 +124,7 @@ function ShellLayout(): ReactNode {
               end={route.path === '/'}
               className={({ isActive }) => (isActive ? 'tds-link tds-link--active' : 'tds-link')}
             >
-              {route.navLabel}
+              {t(`nav.${route.key}`)}
             </NavLink>
           ))}
         </>
@@ -131,6 +137,8 @@ function ShellLayout(): ReactNode {
 
 export default function App() {
   const { locale } = useI18n();
+  // 语言跟账号走：登录后读一次 /me/preferences/tds-locale，切换时写回（失败静默）
+  useEffect(() => attachLocaleAccount(authStore), []);
   // TDesign 自己的文案（分页「共 N 条」、日期面板的星期与月份、Popconfirm 的按钮、空状态）
   // 不在我们的字典里，由 ConfigProvider 一并换掉 —— 语言只有一个来源，别两套状态各走各的。
   // 它收的是「扁平」的全局配置：语言包整个传进来；写成 { locale: 语言包 } 会被静默忽略。

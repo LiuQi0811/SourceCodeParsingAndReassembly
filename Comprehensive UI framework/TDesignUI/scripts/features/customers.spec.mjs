@@ -16,6 +16,8 @@ export default {
   i18n: {
     enUS: {
       title: 'Customer center',
+      // 导航栏那一格：界面按 nav.<key> 查字典，键由生成器补
+      nav: 'Customers',
       subtitle:
         'Customer records: tier, credit and contract dates — every rule lives in customers.ts, both ends only declare the view',
       listTitle: 'Customer list',

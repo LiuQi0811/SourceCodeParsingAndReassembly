@@ -31,6 +31,13 @@ export const zhCN: Messages = {
   'login.hint': '账号密码只发给 /auth/login，token 存 localStorage',
   'login.missing': '账号和密码都要填',
   'login.rejected': '账号或密码不对',
+
+  // 导航：routes.ts 里的 navLabel 留着做纯数据的兜底，界面按 key 查这两组
+  'nav.home': '首页',
+  'nav.apps': '应用列表',
+  'nav.create': '新建应用',
+  'nav.customers': '客户',
+  'nav.tickets': '工单',
 };
 
 export const enUS: Messages = {
@@ -58,4 +65,11 @@ export const enUS: Messages = {
   'login.hint': 'Credentials go to /auth/login only; the token stays in localStorage',
   'login.missing': 'Enter both username and password',
   'login.rejected': 'Wrong username or password',
+
+  // navigation
+  'nav.home': 'Home',
+  'nav.apps': 'Apps',
+  'nav.create': 'New app',
+  'nav.customers': 'Customers',
+  'nav.tickets': 'Tickets',
 };

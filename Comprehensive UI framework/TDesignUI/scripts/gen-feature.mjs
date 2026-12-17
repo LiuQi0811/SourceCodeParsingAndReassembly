@@ -15,9 +15,10 @@
  *   idPrefix/idStart  编号规则，如 T- / 3001
  *   pageSize       每页条数
  *   keywordHint    搜索框 placeholder
- *   i18n           { enUS: { title?, subtitle?, listTitle?, emptyText?, keywordHint?,
+ *   i18n           { enUS: { nav?, title?, subtitle?, listTitle?, emptyText?, keywordHint?,
  *                            detailTitle?, detailSubtitle?, backLabel?, editLabel? } }
  *                  英文文案；中文永远取上面那些字段。缺哪条就在英文界面退回中文
+ *                  nav 是导航栏那一格，产成全局共用的 nav.<key> 键
  *   nameField      作为「名称」的文本字段（重名校验、删除确认、统计都用它）
  *   ownerField     负责人字段（可省略）
  *   fields         [{ key, label, type: 'text'|'textarea'|'number'|'date'|'enum',
@@ -4869,7 +4870,13 @@ function messagesSource(n) {
   const enValidation = en.validation ?? {};
   const enRules = en.rules ?? {};
   const rows = (list) =>
-    list.map(([key, text]) => `    '${n.fileBase}.${key}': ${JSON.stringify(text)},`).join('\n');
+    list
+      .map(([key, text]) => {
+        // `@nav` 是唯一不带业务前缀的键：导航栏全应用共用 nav.<key> 这一格
+        const full = key === '@nav' ? `nav.${n.fileBase}` : `${n.fileBase}.${key}`;
+        return `    '${full}': ${JSON.stringify(text)},`;
+      })
+      .join('\n');
   // 段标题去重：spec 里同一个 section 写了很多次，字典里只留一条
   const sectionNames = [...new Set(n.fields.map((field) => field.section).filter(Boolean))];
   // 表单字段的 placeholder / hint：有没有写都记一条，没写的是「按目标业务拼」的默认句
@@ -4898,6 +4905,8 @@ function messagesSource(n) {
   };
 
   const zh = [
+    // 导航栏那一格：路由 key 是 <key>，界面查 nav.<key>
+    ['@nav', n.navLabel],
     ['title', n.title],
     ['subtitle', n.subtitle ?? ''],
     ['listTitle', `${n.entityLabel}列表`],
@@ -5064,6 +5073,8 @@ function messagesSource(n) {
     .filter((name) => typeof enSections[name] === 'string' && enSections[name] !== '')
     .map((name) => [`section.${name}`, enSections[name]]);
   const english = [
+    // 导航栏：spec.i18n.enUS.nav 没给就退回中文 navLabel
+    ...(typeof en.nav === 'string' && en.nav !== '' ? [['@nav', en.nav]] : []),
     ...[
       'title',
       'subtitle',

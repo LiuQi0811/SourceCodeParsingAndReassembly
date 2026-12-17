@@ -8,6 +8,7 @@ import type { MessagePack } from '@tdesignui/shared';
 
 export const customersMessages: MessagePack = {
   'zh-CN': {
+    'nav.customers': '客户',
     'customers.title': '客户中心',
     'customers.subtitle': '客户档案：等级、授信与签约信息，规则全在 customers.ts，两端只声明展示',
     'customers.listTitle': '客户列表',
@@ -119,6 +120,7 @@ export const customersMessages: MessagePack = {
     'customers.rule.战略客户额度到 50 万要补授信说明': '战略客户额度到 50 万要补授信说明',
   },
   'en-US': {
+    'nav.customers': 'Customers',
     'customers.title': 'Customer center',
     'customers.subtitle':
       'Customer records: tier, credit and contract dates — every rule lives in customers.ts, both ends only declare the view',
