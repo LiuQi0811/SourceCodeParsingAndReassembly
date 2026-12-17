@@ -1186,7 +1186,7 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **52 项**（Vue 27 / React 25）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证（见「语言切换」里「双语与账号同步进冒烟」）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **58 项**（Vue 30 / React 28）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，最后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」）。
 
 它**不在五道门禁里**：要三个进程同时活着、要装浏览器，跑一次两分钟上下，不适合塞进 `npm test`。但它**在 CI 里**：单独一个 `smoke` job，跑的是 `vite preview` 的产物（见「门禁靠什么守住」）。冷启动还有个坑：首页要现编译几百个模块，等 `networkidle` 会在第一次跑时超时挂掉，所以页面打开一律「等目标元素出现」（`openPage`），不赌网络静默。但它至少证明过一次自己会红——第一次跑时「客户列表 6 行」和「keyword=T-1 六条」双双失败，因为默认每页 5 条，只数 `tbody tr` 数不到第 6 行；改成带 `pageSize=20` 直接打开才对上。断言写得能被现实打脸，才算真在测。
 
@@ -1335,7 +1335,7 @@ onUnmounted(stop);
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4669 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                  | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（13 组件的 Vue + React 两份实现 + contract + texts 默认值）                                                                                               | 3546 | props 契约单一来源，渲染各写一份 |
-| 单测（31 个 test 文件，652 个用例：领域 + 两端组件 + 生成物 + 语言同步）                                                                                         | 8655 | 只测 packages，两端共用          |
+| 单测（31 个 test 文件，658 个用例：领域 + 两端组件 + 生成物 + 语言同步）                                                                                         | 8655 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                                 | 974  | 单一来源                         |
 | Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3794 | 导航与主题都已进 AppShell        |
 | React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3785 | 同上                             |
@@ -1384,9 +1384,9 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 | 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
 | 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
 | 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
-| `npm run smoke` | 52 项；失败时把三个服务的日志当 artifact 传上来                                      |
+| `npm run smoke` | 58 项；失败时把三个服务的日志当 artifact 传上来                                      |
 
-这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52** —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
+这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52**（当时 52 项） —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
 
 冒烟单开 job 而不塞进门禁 job：两者失败原因不同（门禁红＝代码有问题，冒烟红＝行为变了或环境不一致），日志也好分开看。代价是依赖装两次、构建跑两次（runner 之间不共享文件系统）。
 
@@ -1425,10 +1425,10 @@ expect(resolveInitialLocale(fakeStorage(), undefined)).toBe('zh-CN');
 
 **修完后的第一次双绿（run #13，push `4e0f6091`）**：两个 job 并行，整轮 **123 秒**。
 
-| job        |   耗时 | 拆开看                                                                        |
-| ---------- | -----: | ----------------------------------------------------------------------------- |
-| 五道门禁   |  75 秒 | 装依赖 12s、typecheck 3s、test 10s、lint 6s、format 5s、build 23s             |
-| 端到端冒烟 | 108 秒 | 装依赖 7s、装 chromium 27s、build 20s、起三个服务 1s、52 项断言 37s、收尾 13s |
+| job        |   耗时 | 拆开看                                                                                 |
+| ---------- | -----: | -------------------------------------------------------------------------------------- |
+| 五道门禁   |  75 秒 | 装依赖 12s、typecheck 3s、test 10s、lint 6s、format 5s、build 23s                      |
+| 端到端冒烟 | 108 秒 | 装依赖 7s、装 chromium 27s、build 20s、起三个服务 1s、断言 37s（当时 52 项）、收尾 13s |
 
 冒烟这一步在 Linux runner 上只要 **37 秒**（本机 Edge 跑同一套要 100–160 秒），装上来的 headless chromium 比带图形栈的 Edge 轻得多；代价是 `install --with-deps chromium` 自己就要 27 秒，比断言本身还贵。两个 job 的「安装依赖」一个 12 秒一个 7 秒，是因为同时开跑、npm 缓存命中时间不同，不是配置差异。
 
@@ -1678,11 +1678,34 @@ i18n: {
 
 实测（真 Edge，两端各 5 项，**10/10 全过**）。为了让「跟随账号」不是假象，浏览器上下文强制 `locale: 'zh-CN'`（本机首次访问必落中文），然后：默认中文导航全在 → 切英文、导航换掉 → 直接打接口对账，账号里真的是 `{"version":1,"value":"en-US"}` → **`localStorage.clear()` 当新设备**、重新登录，语言自己变回英文 → 再切回中文、再清库登录，必须是中文（反向钉住，防「总是英文」的假通过）。
 
-边界：远端写失败只在当前页面有效、不退回本机队列；多标签页之间不广播（另一个已开着的标签页要等它自己切语言或刷新）；假后端的偏好存在进程内存里，重启 `mock:api` 就清空 —— 真后端要实现同路径才算真正跨设备。
+边界：远端写失败只在当前页面有效、不退回本机队列；假后端的偏好存在进程内存里，重启 `mock:api` 就清空 —— 真后端要实现同路径才算真正跨设备。
+
+**多标签页：在一个页面切，所有开着的页面一起换**
+
+语言落在 `localStorage`，但 `localStorage` 是个「哑」存储 —— 另一个早就开着的标签页不会自己发现它变了，得刷新才认。浏览器其实给了通知：同源页面写 `localStorage` 时，**别的**同源页面会收到一个 `storage` 事件。`shared/i18n.ts` 里补了个 `attachLocaleBroadcast(store?, target?)`，返回退订函数，两端各一行接线：
+
+```ts
+// Vue：App.vue 的 setup
+const stopLocaleBroadcast = attachLocaleBroadcast();
+onUnmounted(stopLocaleBroadcast);
+// React：App 里
+useEffect(() => attachLocaleBroadcast(), []);
+```
+
+四个细节：
+
+- **写的那一页收不到自己的事件**，这是浏览器语义，不是 bug —— 所以不需要「是不是我写的」这种标记，天然不弹自己。
+- **回环也会自己停**：A 页切英文 → B 页收到事件 → B `set('en-US')` 写回存储 → A 页收到事件 → A 一看同值，`set` 直接 return。两跳结束。
+- **只认这一个键、只认合法值**：`tds-theme` 之类别的键忽略；`fr-FR` 这种不认识的值忽略；`localStorage.clear()` 时 `key` 是 `null`，也忽略 —— 清个缓存不该把界面语言拽回默认。
+- **没有 `window` 就返回空函数**：服务端渲染、纯 Node 测试环境调用不炸。
+
+单测 6 条：跟着切、订阅者收到通知（不只是改值）、别的键/非法值/清空都不动语言、两个 store 互相监听只弹两跳就停、退订后不再理会、没有 `window` 时安全。两端各 3 项进了冒烟（共 6 项），做法是**同一个 context 开第二个 page**：第二页什么都不点，第一页切英文后断言第二页的表头已变成 `Ticket title`、按钮已变成 `English`；再反向从第二页切回中文，验第一页跟上 —— 双向都验，免得「只广播一次」也算过。
+
+边界：`storage` 事件只在**同源**页面之间传。本仓库的 Vue 在 5180、React 在 5190，两个源不共享 `localStorage`，互相收不到事件 —— 这是浏览器语义，不是缺陷。隐私窗口、不同浏览器 profile 同理。
 
 **双语与账号同步进冒烟：把临时脚本换成回归保护**
 
-前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 100 秒。
+前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来加多标签页 3 项，现在 58 项）。
 
 断言按「一处文案，一个坑」排：
 
@@ -1696,10 +1719,12 @@ i18n: {
 | 校验    | 空标题点保存出「工单标题不能为空」→ 英文出 `Ticket title is required`                                                                   |
 | TDesign | 英文分页的 `14 items` 与 `20 / page` —— 证明 `ConfigProvider` 那份语言包也在（不只是我们自己的字典）                                    |
 | 账号    | 切英文后直接打 `/me/preferences/tds-locale` 对账 → `localStorage.clear()` 当新设备重登，英文自己回来 → 切回中文再清库重登，必须仍是中文 |
+| 多页    | 同 context 开第二个标签页（中文）→ 第一页切英文，第二页不刷新，表头已是 `Ticket title`、按钮已是 `English` → 第二页切回中文，第一页跟上 |
 
-三个实现细节是踩出来的：
+四个实现细节是踩出来的：
 
 - **起点必须钉中文**：playwright 的 Edge 默认语言不可控，断言随机器变。所以先 `localStorage.setItem('tds-locale','zh-CN')` 再 reload，两端从同一个起点出发。
+- **起点还包括远端那份偏好**：语言跟账号走之后，只钉 `localStorage` 不够 —— 登录完成会 `pull()` 一遍 `/me/preferences/tds-locale`，上一轮要是停在英文（手动体验过、或某次中途失败），界面立刻被拽回英文，紧接着「客户列表点删除」就找不到按钮（它叫 `Delete`），脚本在第一步就挂。`main()` 里先 `PUT` 一次把远端偏好写回中文，页面里每一步再各自钉一遍；删除按钮的正则也放宽成 `删除|Delete`，让它只验「删不掉 + 给出处」这一件事。
 - **复选框不能 `check()`**：TDesign 的 `.t-checkbox` 里面还有一层 `<span class="t-checkbox__input">` 接 pointer events，`getByRole('checkbox').check()` 会一直报「intercepts pointer events」。改成点 `.t-checkbox` 外壳 + `force: true`。
 - **弹层选择器要带 `:visible`**：页面上常驻一个隐藏的「Bulk update」弹层（真实存在，只是不可见），`.t-dialog` 会先命中它；`.t-dialog:visible` 才是当前打开的那个。
 
@@ -1719,7 +1744,7 @@ i18n: {
 - `tickets` 与 `customers` 都是生成的示例：删掉一个要清十一个生成物（`<key>.gen.ts`、`-api`、`-store`、`.test`、`.messages.gen.ts`、两端 `*Page` 与 `*DetailPage`、两端 `*FormDialog`）加登记行（domain `index.ts` / `routes.ts`、两端 router、两端 `i18n.ts` 里的 `registerMessages`），`gen:feature` 不做反向删除。
 - **服务端导出**已接上两层：`exportSource` 负责拿行，`columns` / `ids` 让后端直接出 CSV（表头、列序、枚举中文、关联名字、读权限列剔除、公式前缀都在后端，见「服务端出文件」）。`columns` 的 key 与表头各自 URL 编码，列名里带逗号/冒号也不会错位；派生列（示例「工时档」）后端算不出来，只要它可见就整份退回本地，退回时工具栏会写明是哪一列、文件由本地拼出（见「导出协议收口」）。超大导出已转后台任务：同步出口按集合阈值回 413，前端建任务、轮询、取文件，页面拿到的仍是同一份文本；轮询时顺手把「已处理 / 总行数」写进提示，旁边给「取消」，取消会 `DELETE` 掉任务而不是退回本地拼（见「后台导出」）；还差的只是任务的持久化（进程重启即清空）。关联字段（`type: 'relation'`）支持单选 / 多选（spec 里加 `search`、`multiple`）和一级级联（`dependsOn`：按主字段选中记录的某个枚举值收窄候选，`match` 再钉住目标表其它枚举的取值范围，落成领域层可单测的 `<字段>CascadeQuery`），但父字段仍只能是「另一个关联字段」、也只能按目标表的枚举筛，A→B→C 这种多级链还没有；跨字段校验（`rules`）现在能把几条条件用 `all` / `any` 拼起来、组里再套组（`any` 里放 `all`，任意深度），也能用 `via` 指向关联记录上的列（单选看选中那条，多选用 `match` 说清是 any 还是 all）；服务端才掌握的规则里，唯一键已经有了一条通路（mock 的 `uniqueFields` + 422 回填），库存/余额这类还得自己接；详情页不是只读——两端详情页早就有「编辑工单 / 编辑客户」按钮、走同一个 `FormDialog`，与列表弹层共用校验、409 冲突与 422 回填；读权限在筛选侧也接上了——门槛字段的区间块整块不渲染、链接参数会被清掉、假后端也整条忽略（见「区间筛选」一节）。假后端的删除也认 `relations`：被别的记录指着的先拦下，409 里写清「几个工单、哪个关联字段」，旁边那几个编号是可以点的，点进去就是那条记录的详情页（见「删除被引用的记录」与「引用旁边给出处」），级联删与「改关联字段把引用改断」都还没做；这一层是扫全表，真后端应换成外键或索引表。
 - 静默续期只做到「撞 401 才换」：没解析 `exp` 做提前续期；跨标签页已有锁（见「多标签页续期锁」），但锁是 localStorage 的 best-effort、`sync()` 也只在续期那一刻触发；refresh token 仍放在 `localStorage`（该换 httpOnly cookie，得有服务端配合）；401 导致的登出瞬间列表页会闪一次错误态。
-- i18n 做到「列表页 + 表单弹层 + 详情页整块 + 组件库自带文案 + 导航栏 + 语言偏好跟账号走」（见「语言切换」）：页面级文案、列名、枚举标签与单元格、筛选区选项、统计卡、行内按钮与删除确认、批量改状态弹层、区块标题与工具栏、视图条、弹层标题与字段名与占位与说明与段标题、详情页字段名与状态标签、关联搜索提示与多值分隔符、409 那套话、ui-kit 的 `texts`（加载中 / 重试 / 已选 N 条 / 列设置 / 分页脚注 / 操作列 / 保存中 / 已被别人改过 / 控件空占位 / 批量按钮）、TDesign 自己的 locale（分页「共 N 条数据」与每页条数、日期面板月份与星期、确认框按钮）、导航五项、校验消息与跨字段规则都已双语；剩筛选描述（存视图的默认名）、服务端导出表头，服务端错误消息原样展示，日期数字格式没本地化。语言已接账号偏好（换设备登录能带回），但远端写失败不排队重试、多标签页之间不广播。billing 两端没包 `ConfigProvider`（它们不用分页、日期框、确认框，接不接都无差异）。
+- i18n 做到「列表页 + 表单弹层 + 详情页整块 + 组件库自带文案 + 导航栏 + 语言偏好跟账号走」（见「语言切换」）：页面级文案、列名、枚举标签与单元格、筛选区选项、统计卡、行内按钮与删除确认、批量改状态弹层、区块标题与工具栏、视图条、弹层标题与字段名与占位与说明与段标题、详情页字段名与状态标签、关联搜索提示与多值分隔符、409 那套话、ui-kit 的 `texts`（加载中 / 重试 / 已选 N 条 / 列设置 / 分页脚注 / 操作列 / 保存中 / 已被别人改过 / 控件空占位 / 批量按钮）、TDesign 自己的 locale（分页「共 N 条数据」与每页条数、日期面板月份与星期、确认框按钮）、导航五项、校验消息与跨字段规则都已双语；剩筛选描述（存视图的默认名）、服务端导出表头，服务端错误消息原样展示，日期数字格式没本地化。语言已接账号偏好（换设备登录能带回），但远端写失败不排队重试。多标签页之间已能同步（见「语言切换」里的「多标签页」），但只限同源页面。billing 两端没包 `ConfigProvider`（它们不用分页、日期框、确认框，接不接都无差异）。
 - 表单分段（spec 一句 `section`）现在弹层表单与详情页共用同一份声明（见「表单分段落进弹层」与「详情页分段」）；段标题上限 12 个字、顺序就是字段在 spec 里的出现顺序，还不能折叠、不能调段顺序、也不能跨段重复同一个字段。
 - 日期面板的视觉复核已经在真 Edge 里做掉（见「日期面板」一节），并进了冒烟；只在验收环境里才需要先 `getAnimations().forEach((a) => a.finish())` 再点日期格。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
@@ -1728,7 +1753,7 @@ i18n: {
 - 删掉生成的应用（尤其带 `--shared` 的）要清三处，直接删目录 `npm install` 清不掉：① lock 里 `apps/<name>` 与 `packages/<name>-domain` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。顺序是删目录 → 删软链接 → `npm install --package-lock-only` → `npm ls --workspaces --depth 0` 确认没有 `extraneous`（这次 `--shared` 冒烟就是按这个顺序收的尾）。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
-- **CI 只验证过一半**：`push → main` 跑通了（run #13，`4e0f6091`，两个 job 并行、整轮 123 秒双绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进 —— 从 run #3 到 #12 一直红着直推了十轮，就是这条规则的代价。冒烟已经是第二个 job（跑 preview 产物，见「门禁靠什么守住」），首次真跑 108 秒、其中 52 项断言 37 秒。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
+- **CI 只验证过一半**：`push → main` 跑通了（run #13，`4e0f6091`，两个 job 并行、整轮 123 秒双绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进 —— 从 run #3 到 #12 一直红着直推了十轮，就是这条规则的代价。冒烟已经是第二个 job（跑 preview 产物，见「门禁靠什么守住」），首次真跑 108 秒、其中断言跑 37 秒。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
 ## 依赖版本隔离

@@ -5,7 +5,13 @@ import { ConfigProvider } from 'tdesign-vue-next';
 import enUS from 'tdesign-vue-next/es/locale/en_US';
 import zhCN from 'tdesign-vue-next/es/locale/zh_CN';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
-import { refreshSession, attachLocaleAccount, signOut, themeStore } from '@tdesignui/shared';
+import {
+  refreshSession,
+  attachLocaleAccount,
+  attachLocaleBroadcast,
+  signOut,
+  themeStore,
+} from '@tdesignui/shared';
 import { AppShell } from '@tdesignui/ui-kit/vue';
 import { authStore } from './api';
 import { useI18n } from './i18n';
@@ -27,6 +33,10 @@ const tdsConfig = computed(() => (locale.value === 'en-US' ? enUS : zhCN));
 // 语言跟账号走：登录后读一次 /me/preferences/tds-locale，切换时写回（失败静默，本机存储兜底）
 const stopLocaleAccount = attachLocaleAccount(authStore);
 onUnmounted(stopLocaleAccount);
+
+// 同一个浏览器的其它标签页切了语言，这一页跟着切（storage 事件；不用刷新）
+const stopLocaleBroadcast = attachLocaleBroadcast();
+onUnmounted(stopLocaleBroadcast);
 
 // 登录页自己不套壳：没登录时壳里的导航点了也只会被守卫弹回来
 const bare = computed(() => route.path === '/login');

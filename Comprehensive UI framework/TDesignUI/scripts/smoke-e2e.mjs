@@ -65,8 +65,12 @@ async function login(page, base) {
 /** 删 C-1001：种子里它被 5 个工单引用，一定删不掉，正好用来验「删不掉 + 去处」这条链路 */
 async function deleteReferencedCustomer(page) {
   const row = page.locator('tbody tr', { hasText: 'C-1001' }).first();
-  await row.getByRole('button', { name: '删除' }).click();
-  await page.locator('.t-popconfirm').getByRole('button', { name: '确定' }).click();
+  // 两端都认：起点被账号偏好拽成英文时，这一步也不该先挂（那不是它要验的东西）
+  await row.getByRole('button', { name: /^(删除|Delete)$/ }).click();
+  await page
+    .locator('.t-popconfirm')
+    .getByRole('button', { name: /^(确定|OK)$/ })
+    .click();
   await page.waitForTimeout(1000);
 }
 
@@ -350,6 +354,42 @@ async function i18nChecks(page, label, base) {
   check(`${label} 切回中文后重登：保持中文`, backZh === 1, `退出按钮 ${backZh}`);
 }
 
+/**
+ * 多标签页：一个标签页切语言，另一个不刷新也跟着换（靠 storage 事件广播）。
+ * 和上面的 i18nChecks 分开放，是因为它需要第二个 page —— 同 context 才共享 localStorage。
+ */
+async function tabSyncChecks(context, page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+
+  const other = await context.newPage();
+  await openPage(other, `${base}/tickets?pageSize=20`);
+  await other.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  const otherZh = await other.getByRole('columnheader', { name: '工单标题' }).count();
+  check(`${label} 第二个标签页起始是中文`, otherZh === 1, `表头 ${otherZh}`);
+
+  // 第一页切英文 —— 第二页不做任何操作，应当自己跟上
+  await page.getByRole('button', { name: '中文' }).click();
+  await other.waitForTimeout(900);
+  const otherEn = await other.getByRole('columnheader', { name: 'Ticket title' }).count();
+  const otherEnButton = await other.getByRole('button', { name: 'English' }).count();
+  check(
+    `${label} 第一页切英文：第二页不刷新跟着换`,
+    otherEn === 1 && otherEnButton === 1,
+    `表头 ${otherEn} / 按钮 ${otherEnButton}`,
+  );
+
+  // 反向：从第二页切回中文，第一页跟上（证明广播是双向的，不是单次巧合）
+  await other.getByRole('button', { name: 'English' }).click();
+  await page.waitForTimeout(900);
+  const backZh = await page.getByRole('columnheader', { name: '工单标题' }).count();
+  check(`${label} 第二页切回中文：第一页跟着回中文`, backZh === 1, `表头 ${backZh}`);
+
+  await other.close();
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -380,6 +420,7 @@ async function runVue(browser) {
   await datePanelChecks(page, 'Vue', VUE);
   await localeChecks(page, 'Vue', VUE);
   await i18nChecks(page, 'Vue', VUE);
+  await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
 
@@ -402,6 +443,7 @@ async function runReact(browser) {
   await datePanelChecks(page, 'React', REACT);
   await localeChecks(page, 'React', REACT);
   await i18nChecks(page, 'React', REACT);
+  await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }
 
@@ -417,6 +459,17 @@ async function main() {
     );
     process.exit(2);
   }
+
+  // 起点必须确定：语言偏好跟账号走，登录后会把远端那份 pull 回来。上一轮要是停在英文
+  // （比如手动体验、或者某次中途失败），这一轮的第一句「删除」就点不到 —— 先把它写回中文。
+  const reset = await fetch(`${API}/me/preferences/tds-locale`, {
+    method: 'PUT',
+    headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version: 1, value: 'zh-CN' }),
+  })
+    .then((res) => res.ok)
+    .catch(() => false);
+  if (!reset) console.log('提示：没能把账号语言偏好重置成中文（下面每处仍然显式钉中文）\n');
 
   const { browser, channel } = await launchBrowser();
   console.log(`浏览器：${channel}\n`);

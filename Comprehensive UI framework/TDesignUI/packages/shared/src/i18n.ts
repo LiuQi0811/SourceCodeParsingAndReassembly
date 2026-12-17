@@ -186,3 +186,44 @@ export function createLocaleStore(
 
 /** 应用级共享单例：壳里切一次，所有订阅了语言的界面同步更新；初始值优先读上次的选择 */
 export const localeStore = createLocaleStore(resolveInitialLocale());
+
+/** storage 事件里用得上的两个字段：键名，以及新值（`clear()` 时是 null） */
+export interface LocaleStorageEvent {
+  key: string | null;
+  newValue: string | null;
+}
+
+/** 能订阅 storage 事件的最小接口：浏览器里传 `window`，测试里传个假对象 */
+export interface LocaleBroadcastTarget {
+  addEventListener: (type: 'storage', listener: (event: LocaleStorageEvent) => void) => void;
+  removeEventListener?: (type: 'storage', listener: (event: LocaleStorageEvent) => void) => void;
+}
+
+export function resolveBroadcastTarget(): LocaleBroadcastTarget | null {
+  const global = globalThis as { addEventListener?: unknown };
+  return typeof global.addEventListener === 'function'
+    ? (globalThis as unknown as LocaleBroadcastTarget)
+    : null;
+}
+
+/**
+ * 多标签页同步：另一个标签页切了语言，这个标签页跟着切，不用刷新。
+ *
+ * `storage` 事件只在「别的」标签页里触发，写的那一页收不到，所以不会自己弹自己。
+ * 真要撞上同值也会被 `set` 挡掉（同值直接 return），不会来回写。
+ * 别的键、非法值、`localStorage.clear()`（key 为 null）一律忽略 —— 语言保持现状，
+ * 免得清个缓存就把界面语言拽回默认。
+ */
+export function attachLocaleBroadcast(
+  store: LocaleStore = localeStore,
+  target: LocaleBroadcastTarget | null = resolveBroadcastTarget(),
+): Unsubscribe {
+  if (!target) return () => {};
+  const listener = (event: LocaleStorageEvent) => {
+    if (event.key !== LOCALE_STORAGE_KEY) return;
+    const next = event.newValue;
+    if (next !== null && isLocaleCode(next)) store.set(next);
+  };
+  target.addEventListener('storage', listener);
+  return () => target.removeEventListener?.('storage', listener);
+}

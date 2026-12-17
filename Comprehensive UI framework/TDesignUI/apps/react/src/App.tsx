@@ -15,6 +15,7 @@ import zhCN from 'tdesign-react/es/locale/zh_CN';
 import { AppShell } from '@tdesignui/ui-kit/react';
 import {
   attachLocaleAccount,
+  attachLocaleBroadcast,
   hasApiBackend,
   refreshSession,
   signOut,
@@ -139,6 +140,8 @@ export default function App() {
   const { locale } = useI18n();
   // 语言跟账号走：登录后读一次 /me/preferences/tds-locale，切换时写回（失败静默）
   useEffect(() => attachLocaleAccount(authStore), []);
+  // 同一个浏览器的其它标签页切了语言，这一页跟着切（storage 事件；不用刷新）
+  useEffect(() => attachLocaleBroadcast(), []);
   // TDesign 自己的文案（分页「共 N 条」、日期面板的星期与月份、Popconfirm 的按钮、空状态）
   // 不在我们的字典里，由 ConfigProvider 一并换掉 —— 语言只有一个来源，别两套状态各走各的。
   // 它收的是「扁平」的全局配置：语言包整个传进来；写成 { locale: 语言包 } 会被静默忽略。

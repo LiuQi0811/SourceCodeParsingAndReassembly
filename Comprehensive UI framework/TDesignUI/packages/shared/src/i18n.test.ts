@@ -3,6 +3,7 @@ import {
   DEFAULT_LOCALE,
   LOCALE_STORAGE_KEY,
   LOCALES,
+  attachLocaleBroadcast,
   catalog,
   createLocaleStore,
   createTranslator,
@@ -257,5 +258,104 @@ describe('业务消息注册', () => {
     const sheet = makeSheet();
     registerMessages({ 'zh-CN': { 'tickets.total': '共 {count} 个工单' } }, sheet);
     expect(translate(sheet, 'zh-CN', 'tickets.total', { count: 14 })).toBe('共 14 个工单');
+  });
+});
+
+describe('多标签页同步', () => {
+  type StorageListener = (event: { key: string | null; newValue: string | null }) => void;
+
+  // 只实现 storage 事件的订阅，够验逻辑；真浏览器里 `window` 一样是这个形状
+  function fakeWindow() {
+    const listeners = new Set<StorageListener>();
+    return {
+      listeners,
+      addEventListener: (type: 'storage', listener: StorageListener) => {
+        if (type === 'storage') listeners.add(listener);
+      },
+      removeEventListener: (type: 'storage', listener: StorageListener) => {
+        if (type === 'storage') listeners.delete(listener);
+      },
+      fire: (event: { key: string | null; newValue: string | null }) =>
+        listeners.forEach((listener) => listener(event)),
+    };
+  }
+
+  it('另一个标签页切了语言，这一页跟着切', () => {
+    const store = createLocaleStore('zh-CN', null);
+    const win = fakeWindow();
+    attachLocaleBroadcast(store, win);
+    win.fire({ key: LOCALE_STORAGE_KEY, newValue: 'en-US' });
+    expect(store.get()).toBe('en-US');
+  });
+
+  it('订阅了语言的界面也会收到通知，不只是改值', () => {
+    const store = createLocaleStore('zh-CN', null);
+    const win = fakeWindow();
+    attachLocaleBroadcast(store, win);
+    const seen: string[] = [];
+    store.subscribe((next) => seen.push(next));
+    win.fire({ key: LOCALE_STORAGE_KEY, newValue: 'en-US' });
+    expect(seen).toEqual(['en-US']);
+  });
+
+  it('别的键、非法值、清空存储都不动语言', () => {
+    const store = createLocaleStore('zh-CN', null);
+    const win = fakeWindow();
+    attachLocaleBroadcast(store, win);
+    win.fire({ key: 'tds-theme', newValue: 'en-US' });
+    win.fire({ key: LOCALE_STORAGE_KEY, newValue: 'fr-FR' });
+    win.fire({ key: LOCALE_STORAGE_KEY, newValue: null });
+    win.fire({ key: null, newValue: null });
+    expect(store.get()).toBe('zh-CN');
+  });
+
+  it('两个标签页互相监听，也只弹一轮就停', () => {
+    const data: Record<string, string> = {};
+    const storage = {
+      getItem: (key: string) => (key in data ? data[key] : null),
+      setItem: (key: string, value: string) => {
+        data[key] = value;
+      },
+    };
+    const a = createLocaleStore('zh-CN', storage);
+    const b = createLocaleStore('zh-CN', storage);
+    const wa = fakeWindow();
+    const wb = fakeWindow();
+    attachLocaleBroadcast(a, wb); // b 页收到事件 → 改 a
+    attachLocaleBroadcast(b, wa); // a 页收到事件 → 改 b
+
+    // 浏览器语义：自己写存储不通知自己，只通知别的页。这里用 subscribe 手动桥接一次：
+    // a 变了就把事件投到 a 的窗口上（b 监听的是它），反之亦然。
+    let hops = 0;
+    a.subscribe((next) => {
+      hops += 1;
+      wa.fire({ key: LOCALE_STORAGE_KEY, newValue: next });
+    });
+    b.subscribe((next) => {
+      hops += 1;
+      wb.fire({ key: LOCALE_STORAGE_KEY, newValue: next });
+    });
+
+    a.toggle();
+    expect(a.get()).toBe('en-US');
+    expect(b.get()).toBe('en-US');
+    // a 切 → b 跟着切 → b 再通知 a，a 一看同值就停。两跳，不是无限跳。
+    expect(hops).toBe(2);
+  });
+
+  it('退订之后就不再理会别处的切换', () => {
+    const store = createLocaleStore('zh-CN', null);
+    const win = fakeWindow();
+    const stop = attachLocaleBroadcast(store, win);
+    expect(win.listeners.size).toBe(1);
+    stop();
+    expect(win.listeners.size).toBe(0);
+    win.fire({ key: LOCALE_STORAGE_KEY, newValue: 'en-US' });
+    expect(store.get()).toBe('zh-CN');
+  });
+
+  it('没有 window（服务端渲染、测试环境）就给个空函数，调用不炸', () => {
+    const stop = attachLocaleBroadcast(createLocaleStore('zh-CN', null), null);
+    expect(() => stop()).not.toThrow();
   });
 });
