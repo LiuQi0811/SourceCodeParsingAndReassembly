@@ -1398,7 +1398,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 
 **踩到的坑记一笔**：Windows 上 `E:\Programs\nodejs\npm` 是个 `#!/usr/bin/env bash` 的脚本，从 Git 的 sh 里跑报 `No such file or directory`，钩子会把每次提交都拦住。所以钩子里先试 `npm --version`，不行就退回 `node <node目录>/node_modules/npm/bin/npm-cli.js` —— node.exe 是原生程序，不经过 shebang。两道都找不到时只警告并放行，不能因为环境缺东西把提交全锁死。
 
-**首次真跑（run 49198822761，push `517b48a2`）**：十个 step 全绿，job 从 `2:30:03` 到 `2:31:37`，一共 **94 秒**。
+**门禁 job 首次真跑（run 49198822761，push `517b48a2`）**：十个 step 全绿，job 从 `2:30:03` 到 `2:31:37`，一共 **94 秒**。
 
 | step          | CI 上 | 本机（Windows） |
 | ------------- | ----: | --------------: |
@@ -1422,6 +1422,15 @@ expect(resolveInitialLocale(fakeStorage(), undefined)).toBe('zh-CN');
 传 `undefined` 会走默认参数、去读真实的 `navigator.language`：本机 Windows 是 `zh-CN`，断言「落中文」当然过；CI 的 Linux runner 是 `en-US`，同一个断言就红。从 i18n 第一刀（run #3）到 #12，每次都是这一条，每次都没人看。修法是把断言钉死成空串（`resolveInitialLocale(fakeStorage(), '')`），注释里写明「别传 `undefined`，那是在测跑测试的机器的语言」。
 
 两个教训：断言不能依赖运行环境（语言、时区、文件系统大小写、排序都算）；CI 红了要有人看 —— 只报告不拦截，红着也能一路直推，这条在「待办」里留了记录。
+
+**修完后的第一次双绿（run #13，push `4e0f6091`）**：两个 job 并行，整轮 **123 秒**。
+
+| job        |   耗时 | 拆开看                                                                        |
+| ---------- | -----: | ----------------------------------------------------------------------------- |
+| 五道门禁   |  75 秒 | 装依赖 12s、typecheck 3s、test 10s、lint 6s、format 5s、build 23s             |
+| 端到端冒烟 | 108 秒 | 装依赖 7s、装 chromium 27s、build 20s、起三个服务 1s、52 项断言 37s、收尾 13s |
+
+冒烟这一步在 Linux runner 上只要 **37 秒**（本机 Edge 跑同一套要 100–160 秒），装上来的 headless chromium 比带图形栈的 Edge 轻得多；代价是 `install --with-deps chromium` 自己就要 27 秒，比断言本身还贵。两个 job 的「安装依赖」一个 12 秒一个 7 秒，是因为同时开跑、npm 缓存命中时间不同，不是配置差异。
 
 这就是把冒烟搬进 CI 的额外收获：为了写 `smoke` job 去读 Actions，才顺手发现门禁 job 早就红了。
 
@@ -1719,7 +1728,7 @@ i18n: {
 - 删掉生成的应用（尤其带 `--shared` 的）要清三处，直接删目录 `npm install` 清不掉：① lock 里 `apps/<name>` 与 `packages/<name>-domain` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。顺序是删目录 → 删软链接 → `npm install --package-lock-only` → `npm ls --workspaces --depth 0` 确认没有 `extraneous`（这次 `--shared` 冒烟就是按这个顺序收的尾）。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
-- **CI 只验证过一半**：`push → main` 跑通了（run 49198822761，94 秒全绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进。冒烟已经是第二个 job（跑 preview 产物，见「门禁靠什么守住」），但这个 job 本身还没在真实 runner 上跑过 —— 首次真跑之后要把耗时补进 README。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
+- **CI 只验证过一半**：`push → main` 跑通了（run #13，`4e0f6091`，两个 job 并行、整轮 123 秒双绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进 —— 从 run #3 到 #12 一直红着直推了十轮，就是这条规则的代价。冒烟已经是第二个 job（跑 preview 产物，见「门禁靠什么守住」），首次真跑 108 秒、其中 52 项断言 37 秒。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
 ## 依赖版本隔离
