@@ -1186,7 +1186,7 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 16 项：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **52 项**（Vue 27 / React 25）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证（见「语言切换」里「双语与账号同步进冒烟」）。
 
 它**不在五道门禁里**：要三个进程同时活着、要装浏览器，跑一次十几秒，不适合塞进 `npm test`。冷启动还有个坑：首页要现编译几百个模块，等 `networkidle` 会在第一次跑时超时挂掉，所以页面打开一律「等目标元素出现」（`openPage`），不赌网络静默。但它至少证明过一次自己会红——第一次跑时「客户列表 6 行」和「keyword=T-1 六条」双双失败，因为默认每页 5 条，只数 `tbody tr` 数不到第 6 行；改成带 `pageSize=20` 直接打开才对上。断言写得能被现实打脸，才算真在测。
 
@@ -1419,7 +1419,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 
 `AppShell` 的文案没有在组件里内置字典：`refreshingLabel` / `localeLabel` / `themeLabel` / `footerTheme` 都是可选 prop，谁用谁传。这样 ui-kit 不依赖 `shared` 的文案表，其他应用换成自己的措辞也不用改组件。
 
-**冒烟里加了三项**（每端一遍，总数 16 → 22）：先落盘 `zh-CN` 并刷新，断言「语言」与「退出登录」各一处 → 点语言按钮，断言按钮变成「English」、页脚变成「Log out」→ 读回 `tds-locale` 为 `en-US`，刷新后仍是英文，证明落盘生效。
+**冒烟里也钉住了**（`scripts/smoke-e2e.mjs` 的 `i18nChecks`，每端一遍）：先落盘 `zh-CN` 并刷新，断言「语言」与「退出登录」各一处 → 点语言按钮，断言按钮变成「English」、页脚变成「Log out」→ 读回 `tds-locale` 为 `en-US`，刷新后仍是英文，证明落盘生效。往后每一刀的双语断言都追加在这里，不靠临时脚本（见「双语与账号同步进冒烟」一节）。
 
 **真浏览器里截到的坑**：登录页的演示账号提示切到英文后长了一倍，直接把卡片戳穿（文字排到 1280px 视口边缘）。量出来 `.t-input__tips` 宽 **825px**、父容器 `.t-input__wrap` 只有 **370px** —— TDesign 把输入框下方的说明做成绝对定位、宽度按内容撑开，`white-space` 是 `normal` 也不折行，因为它压根没被父宽约束。先在 `.tds-form-tips`（我们自己的类）上加 `overflow-wrap` 完全没用，因为 login 的 hint 走的是 TDesign 的 `:tips` prop，落进 `.t-input__tips`。最终在 `packages/theme/src/layout.css` 里把它收回文档流：
 
@@ -1643,6 +1643,31 @@ i18n: {
 实测（真 Edge，两端各 5 项，**10/10 全过**）。为了让「跟随账号」不是假象，浏览器上下文强制 `locale: 'zh-CN'`（本机首次访问必落中文），然后：默认中文导航全在 → 切英文、导航换掉 → 直接打接口对账，账号里真的是 `{"version":1,"value":"en-US"}` → **`localStorage.clear()` 当新设备**、重新登录，语言自己变回英文 → 再切回中文、再清库登录，必须是中文（反向钉住，防「总是英文」的假通过）。
 
 边界：远端写失败只在当前页面有效、不退回本机队列；多标签页之间不广播（另一个已开着的标签页要等它自己切语言或刷新）；假后端的偏好存在进程内存里，重启 `mock:api` 就清空 —— 真后端要实现同路径才算真正跨设备。
+
+**双语与账号同步进冒烟：把临时脚本换成回归保护**
+
+前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 100 秒。
+
+断言按「一处文案，一个坑」排：
+
+| 组      | 断言                                                                                                                                    |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 导航    | 中文五项（首页 / 应用列表 / 新建应用 / 客户 / 工单）→ 英文五项（Home / Apps / New app / Customers / Tickets）                           |
+| 正文    | 中文表头「工单标题」、统计「14 个工单」、筛选「全部优先级」、每行「修改」→ 英文同名位置换成对应英文                                     |
+| 工具栏  | 「概览」「筛选」「重置条件」「新建工单」「导出 CSV」「存为视图」六处 → 英文六处                                                         |
+| ui-kit  | 分页脚注「第 1 / 1 页，共 14 条」、列设置「列设置 · 12/12」、操作列表头「操作」、勾一行「已选 1 条」                                    |
+| 弹层    | 标题 / 字段名 / 日期占位「请选择日期」/「保存」「取消」→ 英文 `New ticket` / `Ticket title` / `Pick a date` / `Save` `Cancel`           |
+| 校验    | 空标题点保存出「工单标题不能为空」→ 英文出 `Ticket title is required`                                                                   |
+| TDesign | 英文分页的 `14 items` 与 `20 / page` —— 证明 `ConfigProvider` 那份语言包也在（不只是我们自己的字典）                                    |
+| 账号    | 切英文后直接打 `/me/preferences/tds-locale` 对账 → `localStorage.clear()` 当新设备重登，英文自己回来 → 切回中文再清库重登，必须仍是中文 |
+
+三个实现细节是踩出来的：
+
+- **起点必须钉中文**：playwright 的 Edge 默认语言不可控，断言随机器变。所以先 `localStorage.setItem('tds-locale','zh-CN')` 再 reload，两端从同一个起点出发。
+- **复选框不能 `check()`**：TDesign 的 `.t-checkbox` 里面还有一层 `<span class="t-checkbox__input">` 接 pointer events，`getByRole('checkbox').check()` 会一直报「intercepts pointer events」。改成点 `.t-checkbox` 外壳 + `force: true`。
+- **弹层选择器要带 `:visible`**：页面上常驻一个隐藏的「Bulk update」弹层（真实存在，只是不可见），`.t-dialog` 会先命中它；`.t-dialog:visible` 才是当前打开的那个。
+
+清库重登那两步各留了 1.2 秒：`pull()` 是登录后的异步请求，断言得太早会读到中文、误报「同步没生效」。
 
 **没覆盖的部分**，说清楚免得误以为已经全双语：
 

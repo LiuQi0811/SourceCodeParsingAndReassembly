@@ -167,6 +167,188 @@ async function localeChecks(page, label, base) {
   await page.evaluate(() => localStorage.removeItem('tds-locale'));
 }
 
+/** 导航栏五项：中文一套、英文一套，缺一项就是字典里少了 nav.<key> */
+async function navTexts(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.tds-app-shell a.tds-link, nav a.tds-link')].map((a) =>
+      a.textContent.trim(),
+    ),
+  );
+}
+
+/** 账号里那份语言偏好：直接从 localStorage 拿 token 打接口，别信界面自己的说法 */
+async function remoteLocale(page) {
+  return page.evaluate(
+    async ({ api }) => {
+      const raw = localStorage.getItem('tds-auth');
+      let token;
+      try {
+        const parsed = JSON.parse(raw ?? '{}');
+        token = parsed.token ?? parsed.value?.token ?? '';
+      } catch {
+        token = '';
+      }
+      const res = await fetch(`${api}/me/preferences/tds-locale`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return { status: res.status, body: await res.text() };
+    },
+    { api: API },
+  );
+}
+
+/** 弹层里的日期占位与保存/取消按钮 —— 两端共用同一个 FormSection，问法一样 */
+async function dialogChecks(page, label, lang) {
+  const zh = lang === 'zh';
+  await page.getByRole('button', { name: zh ? '新建工单' : 'New ticket' }).click();
+  const dialog = page.locator('.t-dialog:visible').first();
+  await dialog.waitFor({ timeout: 20000 });
+
+  const title = await dialog.getByText(zh ? '新建工单' : 'New ticket', { exact: true }).count();
+  const field = await dialog.getByText(zh ? '工单标题' : 'Ticket title', { exact: true }).count();
+  const dateHint = await dialog
+    .locator('input[placeholder="' + (zh ? '请选择日期' : 'Pick a date') + '"]')
+    .count();
+  const save = await dialog
+    .getByRole('button', { name: zh ? '保存' : 'Save', exact: true })
+    .count();
+  const cancel = await dialog
+    .getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true })
+    .count();
+  check(
+    `${label} ${zh ? '中文' : '英文'}弹层：标题 / 字段名 / 日期占位 / 保存取消`,
+    title === 1 && field === 1 && dateHint === 1 && save === 1 && cancel === 1,
+    `${title}/${field}/${dateHint}/${save}/${cancel}`,
+  );
+
+  await dialog.getByRole('button', { name: zh ? '保存' : 'Save', exact: true }).click();
+  await page.waitForTimeout(500);
+  const message = zh ? '工单标题不能为空' : 'Ticket title is required';
+  const hits = await dialog.getByText(message, { exact: false }).count();
+  check(`${label} ${zh ? '中文' : '英文'}校验消息`, hits >= 1, message);
+
+  await dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true }).click();
+  await page.waitForTimeout(400);
+}
+
+/**
+ * 双语文案与账号同步：第三到第九刀搬进字典的东西，在这里各留一条回归断言。
+ * 起点先钉中文（浏览器语言不可控），再靠点按钮切，最后用「清空本机 + 重登」验账号同步。
+ */
+async function i18nChecks(page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+
+  const zhNav = await navTexts(page);
+  check(
+    `${label} 中文导航五项`,
+    ['首页', '应用列表', '新建应用', '客户', '工单'].every((t) => zhNav.includes(t)),
+    zhNav.join(' | '),
+  );
+
+  const zhHeader = await page.getByRole('columnheader', { name: '工单标题' }).count();
+  const zhStat = await page.getByText('14 个工单', { exact: false }).count();
+  const zhFilter = await page.getByText('全部优先级', { exact: false }).count();
+  const zhEdit = await page.getByRole('button', { name: '修改' }).count();
+  check(
+    `${label} 中文：表头 / 统计 / 筛选 / 行内按钮`,
+    zhHeader === 1 && zhStat >= 1 && zhFilter >= 1 && zhEdit >= 14,
+    `${zhHeader}/${zhStat}/${zhFilter}/${zhEdit}`,
+  );
+
+  const zhToolbar = await Promise.all(
+    ['概览', '筛选', '重置条件', '新建工单', '导出 CSV', '存为视图'].map(
+      async (t) => await page.getByText(t, { exact: true }).count(),
+    ),
+  );
+  check(
+    `${label} 中文：区块标题与工具栏`,
+    zhToolbar.every((n) => n >= 1),
+    zhToolbar.join('/'),
+  );
+
+  const zhPager = await page.getByText('第 1 / 1 页，共 14 条', { exact: false }).count();
+  const zhColumns = await page.getByText('列设置 · 12/12', { exact: false }).count();
+  const zhOps = await page.getByRole('columnheader', { name: '操作' }).count();
+  check(
+    `${label} 中文 ui-kit 文案：分页脚注 / 列设置 / 操作列`,
+    zhPager >= 1 && zhColumns >= 1 && zhOps >= 1,
+    `${zhPager}/${zhColumns}/${zhOps}`,
+  );
+
+  // TDesign 的复选框点击会被内部 span 拦住，直接点外壳并忽略命中检测
+  const rowBox = page.locator('tbody tr').first().locator('.t-checkbox').first();
+  await rowBox.scrollIntoViewIfNeeded();
+  await rowBox.click({ force: true });
+  await page.waitForTimeout(300);
+  const zhSelected = await page.getByText('已选 1 条', { exact: false }).count();
+  check(`${label} 中文批量栏：已选 1 条`, zhSelected >= 1, `${zhSelected}`);
+  await rowBox.click({ force: true });
+  await page.waitForTimeout(300);
+
+  await dialogChecks(page, label, 'zh');
+
+  // 切英文：导航、正文、弹层一起换
+  await page.getByRole('button', { name: '中文' }).click();
+  await page.waitForTimeout(600);
+  const enNav = await navTexts(page);
+  check(
+    `${label} 英文导航五项`,
+    ['Home', 'Apps', 'New app', 'Customers', 'Tickets'].every((t) => enNav.includes(t)),
+    enNav.join(' | '),
+  );
+
+  const enHeader = await page.getByRole('columnheader', { name: 'Ticket title' }).count();
+  const enStat = await page.getByText('14 tickets', { exact: false }).count();
+  const enFilter = await page.getByText('All Priority', { exact: false }).count();
+  const enEdit = await page.getByRole('button', { name: 'Edit', exact: true }).count();
+  check(
+    `${label} 英文：表头 / 统计 / 筛选 / 行内按钮`,
+    enHeader === 1 && enStat >= 1 && enFilter >= 1 && enEdit >= 14,
+    `${enHeader}/${enStat}/${enFilter}/${enEdit}`,
+  );
+
+  const enPager = await page.getByText('Page 1 / 1 · 14 rows', { exact: false }).count();
+  const enColumns = await page.getByText('Columns · 12/12', { exact: false }).count();
+  // 这两句是 TDesign 自己的分页文案 —— 证明 ConfigProvider 的语言包也换了
+  const tdsItems = await page.getByText('14 items', { exact: false }).count();
+  const tdsPerPage = await page.getByText('20 / page', { exact: false }).count();
+  check(
+    `${label} 英文 ui-kit 与 TDesign 分页：脚注 / 列设置 / 14 items / 20 per page`,
+    enPager >= 1 && enColumns >= 1 && tdsItems >= 1 && tdsPerPage >= 1,
+    `${enPager}/${enColumns}/${tdsItems}/${tdsPerPage}`,
+  );
+
+  await dialogChecks(page, label, 'en');
+
+  // 账号偏好：切英文后应当已经写回后端
+  await page.waitForTimeout(900);
+  const pref = await remoteLocale(page);
+  check(
+    `${label} 语言已写回账号偏好（en-US）`,
+    pref.status === 200 && pref.body.includes('"en-US"'),
+    `${pref.status} ${pref.body.slice(0, 80)}`,
+  );
+
+  // 换设备：清掉本机存储 → 重新登录 → 语言自己回来
+  await page.evaluate(() => localStorage.clear());
+  await login(page, base);
+  await page.waitForTimeout(1200);
+  const backEn = await page.getByRole('button', { name: 'Log out' }).count();
+  check(`${label} 清空本机后重登：英文自动回来`, backEn === 1, `退出按钮 ${backEn}`);
+
+  // 反向钉住：切回中文、再当新设备登录，必须还是中文（防「总是英文」的假通过）
+  await page.getByRole('button', { name: 'English' }).click();
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => localStorage.clear());
+  await login(page, base);
+  await page.waitForTimeout(1200);
+  const backZh = await page.getByRole('button', { name: '退出登录' }).count();
+  check(`${label} 切回中文后重登：保持中文`, backZh === 1, `退出按钮 ${backZh}`);
+}
+
 async function runVue(browser) {
   const page = await browser.newPage();
   const loggedIn = await login(page, VUE);
@@ -193,6 +375,7 @@ async function runVue(browser) {
 
   await datePanelChecks(page, 'Vue', VUE);
   await localeChecks(page, 'Vue', VUE);
+  await i18nChecks(page, 'Vue', VUE);
   await page.close();
 }
 
@@ -213,6 +396,7 @@ async function runReact(browser) {
 
   await datePanelChecks(page, 'React', REACT);
   await localeChecks(page, 'React', REACT);
+  await i18nChecks(page, 'React', REACT);
   await page.close();
 }
 
