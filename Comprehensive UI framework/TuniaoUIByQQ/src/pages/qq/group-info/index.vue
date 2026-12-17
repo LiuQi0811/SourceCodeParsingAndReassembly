@@ -682,29 +682,55 @@
 		return rows.sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent))
 	})
 
-	/** 点行尾「已催 HH:mm」铺开这件事的催办台账 */
-	const trailPanel = ref<{
-		sub: string
-		entries: { id: string; name: string; at: string; cooling?: number }[]
-		cool?: { convId: string; kind: 'todo' | 'vote' | 'album' | 'checkin' | 'notice'; itemId?: string }
-	} | null>(null)
-
-	function openTrail(row: OwnerRow) {
-		if (!row.trail) return
+	/**
+	 * 点行尾「已催 HH:mm」铺开这件事的催办台账。
+	 * 只记行 key，明细每帧从 owners 现算——这样面板开着的时候接着催，
+	 * 名单会当场长出新的一批，不用关掉重开。
+	 */
+	const trailKey = ref('')
+	const trailRow = computed(() => owners.value.find((row) => row.key === trailKey.value))
+	const trailPanel = computed(() => {
+		void remindTick.value
+		const row = trailRow.value
+		if (!row?.trail) return null
 		const cool = row.trail.cool
 		// 和时间回显同一套口径：名字查名册（大群补位成员在册），冷却按活动类型查同一张冷却表
 		const entries = nudgeTrailEntries(row.trail.map, groupRosterOf(convId.value), row.trail.times).map((entry) => ({
 			...entry,
 			cooling: cool ? nudgeCooldownLeft(convId.value, cool.kind, cool.itemId, entry.id) : 0,
 		}))
-		if (!entries.length) return
-		trailPanel.value = {
+		if (!entries.length) return null
+		return {
 			// 签到这类「整条线就一件事、标题和行名一样」的别把自己重复两遍
 			sub: row.label === row.trail.title ? row.label : `${row.label} · ${row.trail.title}`,
 			entries,
 			// 面板开着的时候也按这张冷却表重算，蓝标会自己走到 0
 			cool: cool ? { convId: convId.value, ...cool } : undefined,
+			row,
 		}
+	})
+
+	/** 批量催的线在台账里还能接着催：面板底部直接给一个「再催下一批」 */
+	const trailActText = computed(() => {
+		const row = trailRow.value
+		if (!row?.bulk) return ''
+		const left = row.pending || 0
+		return left > 0 ? `再催下一批（还差 ${left} 人）` : ''
+	})
+
+	function openTrail(row: OwnerRow) {
+		if (!row.trail) return
+		trailKey.value = row.key
+	}
+
+	function closeTrail() {
+		trailKey.value = ''
+	}
+
+	/** 面板底部的「再催下一批」：名单在上面，点完当场多出几行 */
+	function nudgeAgainInTrail() {
+		const row = trailRow.value
+		if (row?.bulk) nudgeBulk(row)
 	}
 
 	/**
@@ -1285,7 +1311,9 @@
 			:cool="trailPanel.cool"
 			:sub="trailPanel.sub"
 			:entries="trailPanel.entries"
-			@close="trailPanel = null"
+			:act-text="trailActText"
+			@act="nudgeAgainInTrail"
+			@close="closeTrail"
 		/>
 
 		<!-- 退出群聊确认 -->
