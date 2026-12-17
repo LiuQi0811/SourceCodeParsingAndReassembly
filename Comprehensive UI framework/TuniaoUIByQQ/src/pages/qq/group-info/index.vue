@@ -28,7 +28,7 @@
 		remindTodoPendingCount,
 		remindTodoMembers,
 		remindAlbumPendingCount,
-		nudgeLeftText,
+		nudgeToastText,
 		remindCheckinPendingCount,
 		remindCheckinMembers,
 		albumAllUploaded,
@@ -760,7 +760,7 @@
 				uni.showToast({ title: '提醒失败，请重试', icon: 'none' })
 				return
 			}
-			uni.showToast({ title: `已在群里 @${n} 人看公告${nudgeLeftText(noticeUnreadMemberIds(convId.value).length, '未确认')}`, icon: 'none' })
+			uni.showToast({ title: nudgeToastText('notice', n, noticeUnreadMemberIds(convId.value).length), icon: 'none' })
 			return
 		}
 		if (row.bulk === 'checkin') {
@@ -769,7 +769,7 @@
 				uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
 				return
 			}
-			uni.showToast({ title: `已在群里 @${n} 人打卡${nudgeLeftText(remindCheckinPendingCount(convId.value), '没打卡')}`, icon: 'none' })
+			uni.showToast({ title: nudgeToastText('checkin', n, remindCheckinPendingCount(convId.value)), icon: 'none' })
 			return
 		}
 		if (row.bulk === 'todo' && row.bulkId) {
@@ -778,7 +778,7 @@
 				uni.showToast({ title: '刚催过，10 分钟内不重复 @', icon: 'none' })
 				return
 			}
-			uni.showToast({ title: `已在群里 @${n} 人做待办${nudgeLeftText(remindTodoPendingCount(convId.value, row.bulkId), '没做完')}`, icon: 'none' })
+			uni.showToast({ title: nudgeToastText('todo', n, remindTodoPendingCount(convId.value, row.bulkId)), icon: 'none' })
 		}
 	}
 

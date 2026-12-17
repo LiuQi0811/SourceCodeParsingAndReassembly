@@ -1170,11 +1170,19 @@ export function remindTodoMembers(convId: string, todoId: string) {
 /**
  * 一次批量催最多 @ 五个人，toast 得把余额说出来，
  * 否则「@5 人」像在宣布催完了，行尾却还写着「还差 88 人」。
- * 两个页面（群信息、我负责的事）共用这一句，免得同一动作两种说法。
+ * 两个页面（群信息、我负责的事）共用这一句，免得同一动作两种说法：
+ * 一句话里只有「催的是哪件事」和「还差多少人在做什么」两处变量。
  */
-export function nudgeLeftText(left: number, unit: string) {
-	if (left > 0) return `，还有 ${left} 人${unit}`
-	return '，这次全 @ 到了'
+export const NUDGE_TOAST = {
+	todo: { act: '做待办', left: '没做完' },
+	album: { act: '传照片', left: '没交图' },
+	checkin: { act: '打卡', left: '没打卡' },
+	notice: { act: '看公告', left: '未确认' },
+} as const
+
+export function nudgeToastText(kind: keyof typeof NUDGE_TOAST, count: number, left: number) {
+	const { act, left: unit } = NUDGE_TOAST[kind]
+	return `已在群里 @${count} 人${act}${left > 0 ? `，还有 ${left} 人${unit}` : '，这次全 @ 到了'}`
 }
 
 export function remindTodoPendingCount(convId: string, todoId: string) {
