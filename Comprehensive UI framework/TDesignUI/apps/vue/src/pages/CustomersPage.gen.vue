@@ -129,7 +129,8 @@ const stats = computed<StatItem[]>(() => {
     {
       key: 'total',
       label: t('customers.stat.total'),
-      value: `${totalItems} ${t('customers.stat.unit')}`,
+      value: totalItems,
+      unit: t('customers.stat.unit'),
       theme: 'primary',
     },
     {
@@ -226,29 +227,33 @@ const filters = computed<QueryField[]>(() => {
 });
 
 // 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
+// 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
 const columns = computed<ListColumn<CustomerItem>[]>(() => [
   { key: 'id', label: t('customers.col.id'), width: '96px' },
   { key: 'name', label: t('customers.field.name') },
-  { key: 'owner', label: t('customers.field.owner') },
+  { key: 'owner', label: t('customers.field.owner'), width: '130px' },
   {
     key: 'level',
     label: t('customers.field.level'),
+    width: '110px',
     text: (row) => levelText(row.level),
   },
   {
     key: 'status',
     label: t('customers.field.status'),
+    width: '110px',
     tag: (row) => ({ text: statusText(row.status), theme: customerStatusTheme(row.status) }),
   },
   {
     key: 'creditLimit',
     label: t('customers.field.creditLimit'),
+    width: '110px',
     align: 'right',
     text: (row) => String(row.creditLimit),
   },
-  { key: 'signedAt', label: t('customers.field.signedAt') },
+  { key: 'signedAt', label: t('customers.field.signedAt'), width: '120px' },
   { key: 'note', label: t('customers.field.note') },
-  { key: 'updatedAt', label: t('customers.col.updatedAt') },
+  { key: 'updatedAt', label: t('customers.col.updatedAt'), width: '120px' },
 ]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -893,7 +898,7 @@ function saveAnyway(input: CustomerInput) {
     @retry="store.refresh()"
     @action="onAction"
   >
-    <template #toolbar>
+    <template #actions>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">{{
         t('customers.ui.create')
       }}</t-button>
@@ -904,6 +909,8 @@ function saveAnyway(input: CustomerInput) {
         t('customers.ui.cancelExport')
       }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+    </template>
+    <template #toolbar>
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"

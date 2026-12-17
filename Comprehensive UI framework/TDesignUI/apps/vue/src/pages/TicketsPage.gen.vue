@@ -208,7 +208,8 @@ const stats = computed<StatItem[]>(() => {
     {
       key: 'total',
       label: t('tickets.stat.total'),
-      value: `${totalItems} ${t('tickets.stat.unit')}`,
+      value: totalItems,
+      unit: t('tickets.stat.unit'),
       theme: 'primary',
     },
     {
@@ -267,39 +268,45 @@ const filters = computed<QueryField[]>(() => {
 });
 
 // 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
+// 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
 const columns = computed<ListColumn<TicketItem>[]>(() => [
   { key: 'id', label: t('tickets.col.id'), width: '96px' },
   { key: 'title', label: t('tickets.field.title') },
-  { key: 'owner', label: t('tickets.field.owner') },
+  { key: 'owner', label: t('tickets.field.owner'), width: '130px' },
   {
     key: 'priority',
     label: t('tickets.field.priority'),
+    width: '110px',
     text: (row) => priorityText(row.priority),
   },
   {
     key: 'status',
     label: t('tickets.field.status'),
+    width: '110px',
     tag: (row) => ({ text: statusText(row.status), theme: ticketStatusTheme(row.status) }),
   },
   {
     key: 'hours',
     label: t('tickets.field.hours'),
+    width: '110px',
     align: 'right',
     text: (row) => String(row.hours),
   },
-  { key: 'dueAt', label: t('tickets.field.dueAt') },
+  { key: 'dueAt', label: t('tickets.field.dueAt'), width: '120px' },
   {
     key: 'customerId',
     label: t('tickets.field.customerId'),
+    width: '180px',
     text: (row) => customerIdLabel(row.customerId),
   },
   {
     key: 'ccCustomerIds',
     label: t('tickets.field.ccCustomerIds'),
+    width: '180px',
     text: (row) => ccCustomerIdsLabel(row.ccCustomerIds),
   },
   { key: 'note', label: t('tickets.field.note') },
-  { key: 'updatedAt', label: t('tickets.col.updatedAt') },
+  { key: 'updatedAt', label: t('tickets.col.updatedAt'), width: '120px' },
 ]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -907,7 +914,7 @@ function saveAnyway(input: TicketInput) {
     @retry="store.refresh()"
     @action="onAction"
   >
-    <template #toolbar>
+    <template #actions>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">{{
         t('tickets.ui.create')
       }}</t-button>
@@ -918,6 +925,8 @@ function saveAnyway(input: TicketInput) {
         t('tickets.ui.cancelExport')
       }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+    </template>
+    <template #toolbar>
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"

@@ -365,12 +365,13 @@ export function TicketFormDialog({
       visible
       header={item ? t('tickets.ui.editTitle', { id: item.id }) : t('tickets.ui.create')}
       footer={false}
-      width="520px"
+      width="760px"
       onClose={onCancel}
     >
       <FormSection
         fields={formFields}
         sections={formSections}
+        columns={2}
         error={error}
         submitting={submitting}
         hint={hint}

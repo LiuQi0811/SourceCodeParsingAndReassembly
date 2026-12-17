@@ -167,7 +167,8 @@ export default function CustomersPage({
     {
       key: 'total',
       label: t('customers.stat.total'),
-      value: `${snapshot.totalItems} ${t('customers.stat.unit')}`,
+      value: snapshot.totalItems,
+      unit: t('customers.stat.unit'),
       theme: 'primary',
     },
     {
@@ -262,29 +263,33 @@ export default function CustomersPage({
   );
 
   // 列名与枚举标签都走 t()：这份数组每次渲染重建，切语言自然跟着换（不用 useMemo）
+  // 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
   const columns: ListColumn<CustomerItem>[] = [
     { key: 'id', label: t('customers.col.id'), width: '96px' },
     { key: 'name', label: t('customers.field.name') },
-    { key: 'owner', label: t('customers.field.owner') },
+    { key: 'owner', label: t('customers.field.owner'), width: '130px' },
     {
       key: 'level',
       label: t('customers.field.level'),
+      width: '110px',
       text: (row) => levelText(row.level),
     },
     {
       key: 'status',
       label: t('customers.field.status'),
+      width: '110px',
       tag: (row) => ({ text: statusText(row.status), theme: customerStatusTheme(row.status) }),
     },
     {
       key: 'creditLimit',
       label: t('customers.field.creditLimit'),
+      width: '110px',
       align: 'right',
       text: (row) => String(row.creditLimit),
     },
-    { key: 'signedAt', label: t('customers.field.signedAt') },
+    { key: 'signedAt', label: t('customers.field.signedAt'), width: '120px' },
     { key: 'note', label: t('customers.field.note') },
-    { key: 'updatedAt', label: t('customers.col.updatedAt') },
+    { key: 'updatedAt', label: t('customers.col.updatedAt'), width: '120px' },
   ];
 
   // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -875,7 +880,7 @@ export default function CustomersPage({
         onPageSizeChange={(size) => store.setPageSize(size)}
         onRetry={() => void store.refresh()}
         onAction={onAction}
-        toolbar={
+        headerActions={
           <>
             {canWrite ? (
               <Button theme="primary" onClick={openCreate}>
@@ -891,27 +896,29 @@ export default function CustomersPage({
               </Button>
             ) : null}
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
-            <SavedViews
-              views={views}
-              activeId={activeView?.id ?? ''}
-              defaultName={defaultViewName}
-              placeholder={t('customers.ui.viewPlaceholder')}
-              saveLabel={t('customers.ui.saveView')}
-              renameLabel={t('customers.ui.renameView')}
-              pinLabel={t('customers.ui.pinView')}
-              unpinLabel={t('customers.ui.unpinView')}
-              moveUpLabel={t('customers.ui.moveUp')}
-              moveDownLabel={t('customers.ui.moveDown')}
-              deleteLabel={t('customers.ui.deleteView')}
-              hint={viewHint}
-              onApply={applyView}
-              onSave={saveView}
-              onRename={renameView}
-              onPin={pinView}
-              onMove={moveView}
-              onRemove={removeView}
-            />
           </>
+        }
+        toolbar={
+          <SavedViews
+            views={views}
+            activeId={activeView?.id ?? ''}
+            defaultName={defaultViewName}
+            placeholder={t('customers.ui.viewPlaceholder')}
+            saveLabel={t('customers.ui.saveView')}
+            renameLabel={t('customers.ui.renameView')}
+            pinLabel={t('customers.ui.pinView')}
+            unpinLabel={t('customers.ui.unpinView')}
+            moveUpLabel={t('customers.ui.moveUp')}
+            moveDownLabel={t('customers.ui.moveDown')}
+            deleteLabel={t('customers.ui.deleteView')}
+            hint={viewHint}
+            onApply={applyView}
+            onSave={saveView}
+            onRename={renameView}
+            onPin={pinView}
+            onMove={moveView}
+            onRemove={removeView}
+          />
         }
       />
 

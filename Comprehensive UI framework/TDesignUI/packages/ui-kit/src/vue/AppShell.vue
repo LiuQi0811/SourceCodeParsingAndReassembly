@@ -68,7 +68,7 @@ function toggleTheme(dark: boolean) {
         >
           {{ props.refreshing ? props.refreshingLabel || '刷新中…' : props.refreshLabel }}
         </Button>
-        <span v-if="props.refreshNote" class="tds-note">{{ props.refreshNote }}</span>
+        <span v-if="props.refreshNote" class="tds-nav-note">{{ props.refreshNote }}</span>
         <Button theme="default" variant="text" size="small" @click="emit('logout')">
           {{ props.logoutLabel }}
         </Button>

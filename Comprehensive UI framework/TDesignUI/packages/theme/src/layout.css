@@ -1,4 +1,17 @@
-/* 布局与页面样式：Vue 与 React 共用同一份，类名统一 tds- 前缀避免与 TDesign 内部类名冲突 */
+/* 布局与页面样式：Vue 与 React 共用同一份，类名统一 tds- 前缀避免与 TDesign 内部类名冲突。
+ *
+ * 版面约定（改这里请一并改 README 的「设计基线」一节）：
+ *   - 内容区最大宽 --tds-content-width（1200px），页面自己居中，不再由各页面各写一个 max-width
+ *   - 纵向节奏只用 --tds-space-1..8 几档，面板之间 16px，面板内部 20px
+ *   - 面板（tds-panel）是页面里唯一的「块」，标题在左、动作在同一行右侧；不用阴影、不用彩色标题栏
+ *   - 表格固定布局（table-layout: fixed），列宽由 colgroup 决定，单元格只显示一行、超出截断
+ */
+
+body {
+  font-family: var(--tds-font-family);
+  color: var(--tds-color-text);
+  -webkit-font-smoothing: antialiased;
+}
 
 /* ---------- 应用外壳 ---------- */
 .tds-shell {
@@ -10,7 +23,7 @@
 .tds-nav {
   display: flex;
   align-items: center;
-  gap: var(--tds-space-page);
+  gap: var(--tds-space-2);
   padding: 0 var(--tds-space-page);
   height: var(--tds-nav-height);
   background: var(--tds-color-surface);
@@ -21,29 +34,49 @@
 }
 
 .tds-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  margin-right: var(--tds-space-3);
   font-weight: 600;
-  font-size: 16px;
+  font-size: 15px;
+  letter-spacing: 0.2px;
   color: var(--tds-color-text);
+  white-space: nowrap;
+}
+
+/* 品牌标记：一个 18px 的圆角方块，不引入图片，深浅色都成立 */
+.tds-brand::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, var(--tds-color-brand), var(--tds-color-brand-hover));
 }
 
 .tds-links {
   display: flex;
-  gap: var(--tds-radius-sm);
+  align-items: center;
+  gap: 2px;
   flex: 1;
+  min-width: 0;
 }
 
 .tds-link {
-  padding: 6px 12px;
+  padding: 6px 10px;
   border-radius: var(--tds-radius-sm);
   font-size: var(--tds-font-body);
   color: var(--tds-color-text-secondary);
   text-decoration: none;
-  transition: all 0.2s ease;
+  white-space: nowrap;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
 }
 
 .tds-link:hover {
-  color: var(--tds-color-brand);
-  background: var(--tds-color-brand-surface);
+  color: var(--tds-color-text);
+  background: var(--tds-color-fill);
 }
 
 .tds-link--active {
@@ -54,31 +87,39 @@
 
 .tds-badge {
   font-size: var(--tds-font-meta);
-  color: var(--tds-color-brand);
-  background: var(--tds-color-brand-weak);
+  line-height: 18px;
+  color: var(--tds-color-text-secondary);
+  background: var(--tds-color-fill);
+  border: 1px solid var(--tds-color-border);
   border-radius: var(--tds-radius-pill);
-  padding: 2px 10px;
+  padding: 0 8px;
+  white-space: nowrap;
 }
 
 .tds-theme-label {
+  margin-left: auto;
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
+  white-space: nowrap;
 }
 
 .tds-user {
+  margin-left: var(--tds-space-3);
+  padding-left: var(--tds-space-3);
+  border-left: 1px solid var(--tds-color-border);
   font-size: var(--tds-font-body);
-  color: var(--tds-color-text-secondary);
-  max-width: 120px;
+  color: var(--tds-color-text);
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /* 刷新权限的结果小字：成功与失败同一行，失败了也看得见原因 */
-.tds-note {
+.tds-nav-note {
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
-  max-width: 220px;
+  max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -90,25 +131,65 @@
 
 /* ---------- 页面通用 ---------- */
 .tds-page {
-  padding: 12px 0 32px;
+  padding: 8px 0 40px;
+}
+
+/* 页头：标题在左、页面级动作在右，两者底边对齐 */
+.tds-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--tds-space-6);
+  max-width: var(--tds-content-width);
+  margin: 0 auto var(--tds-space-5);
+}
+
+.tds-page-head .tds-hero--left {
+  max-width: none;
+  margin: 0;
+}
+
+.tds-page-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  flex-shrink: 0;
+  padding-bottom: 2px;
 }
 
 /* ---------- 登录页 ---------- */
+/* 垂直居中：登录页只有一屏内容，贴着顶部会显得整页没做完 */
 .tds-login {
-  max-width: 420px;
-  margin: 8vh auto 0;
-  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 100vh;
+  max-width: 400px;
+  margin: 0 auto;
+  padding: 40px var(--tds-space-4);
+}
+
+.tds-login .tds-hero--left {
+  margin: 0 0 var(--tds-space-5);
+  text-align: center;
 }
 
 .tds-login-card {
   background: var(--tds-color-surface);
   border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-md);
-  padding: 24px;
+  border-radius: var(--tds-radius-lg);
+  padding: var(--tds-space-6);
+  box-shadow: var(--tds-shadow-overlay);
+}
+
+/* 主按钮占满整张卡片 —— 登录页只有一个动作，不需要并排 */
+.tds-login-card .tds-form-actions .t-button:first-child {
+  width: 100%;
 }
 
 .tds-login-notice {
-  margin: 0 0 16px;
+  margin: 0 0 var(--tds-space-4);
   padding: 8px 12px;
   border-radius: var(--tds-radius-sm);
   background: var(--tds-color-warning-weak);
@@ -118,13 +199,14 @@
 
 .tds-hero {
   max-width: 720px;
-  margin: 0 auto 32px;
+  margin: 0 auto var(--tds-space-8);
   text-align: center;
 }
 
 .tds-hero h1 {
   margin: 0 0 8px;
   font-size: var(--tds-font-hero);
+  line-height: var(--tds-line-tight);
   color: var(--tds-color-text);
 }
 
@@ -134,21 +216,27 @@
 }
 
 .tds-hero--left {
-  max-width: 960px;
-  margin: 0 auto 24px;
+  max-width: var(--tds-content-width);
+  margin: 0 auto var(--tds-space-5);
   text-align: left;
 }
 
 .tds-hero--left h1 {
-  margin: 0 0 8px;
-  font-size: var(--tds-font-title);
+  margin: 0 0 6px;
+  font-size: var(--tds-font-hero);
+  font-weight: 600;
+  line-height: var(--tds-line-tight);
+  letter-spacing: -0.2px;
   color: var(--tds-color-text);
 }
 
 .tds-hero--left p {
   margin: 0;
+  max-width: 80ch;
+  font-size: var(--tds-font-label);
+  line-height: var(--tds-line-normal);
+  /* 副标题是要读的一句说明，用次级色；三级色在浅底上太淡，等于没写 */
   color: var(--tds-color-text-secondary);
-  font-size: var(--tds-font-body);
 }
 
 .tds-stack {
@@ -156,21 +244,91 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--tds-space-page);
+  gap: var(--tds-space-block);
 }
 
 .tds-stack--wide {
-  max-width: 960px;
+  max-width: var(--tds-content-width);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--tds-space-block);
 }
 
+/* ---------- 面板：页面里唯一的「块」 ---------- */
+.tds-panel {
+  background: var(--tds-color-surface);
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-md);
+  overflow: hidden;
+}
+
+.tds-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tds-space-4);
+  min-height: 52px;
+  padding: 0 var(--tds-space-5);
+  border-bottom: 1px solid var(--tds-color-border);
+}
+
+.tds-panel-title {
+  margin: 0;
+  font-size: var(--tds-font-section);
+  font-weight: 600;
+  color: var(--tds-color-text);
+  white-space: nowrap;
+}
+
+/* 面板右上角的动作：主按钮在左，次按钮跟在后面，始终一行（窄屏才换行） */
+.tds-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--tds-space-2);
+}
+
+.tds-panel-body {
+  padding: var(--tds-space-5);
+}
+
+/* 概览面板：数字条自己有间距，外包一层只留 16px */
+.tds-panel-body--tight {
+  padding: var(--tds-space-4) var(--tds-space-5);
+}
+
+/* 概览面板：「概览」这两个字在屏幕上是多余的（下面就是「共 / 待处理 / …」），
+   但在语义上仍该有个标题，所以只做视觉隐藏，读屏还能读到。 */
+.tds-panel--stat .tds-panel-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tds-panel--stat .tds-panel-body--tight {
+  padding: var(--tds-space-4) var(--tds-space-5);
+}
+
+/* 概览面板里没有分隔线，第一格也不必再靠 border 对齐，保持左边缘与标题同一条 */
+.tds-panel--stat .tds-statbar {
+  align-items: flex-end;
+}
+
 /* ---------- 列表页 ---------- */
 .tds-filter-label {
-  font-size: 13px;
-  color: var(--tds-color-text-tertiary);
+  flex-shrink: 0;
+  min-width: 72px;
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-secondary);
+  white-space: nowrap;
 }
 
 .tds-pickable {
@@ -184,28 +342,32 @@
 }
 
 .tds-hint {
-  font-size: 13px;
+  font-size: var(--tds-font-label);
   color: var(--tds-color-text-tertiary);
 }
 
-/* ---------- 概览条（StatBar）：小标题 + 大数字，主题色只用在左边框和数字上 ---------- */
+/* ---------- 概览条（StatBar）：一排放开，标题在上数字在下，块之间一条竖线 ---------- */
 .tds-statbar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 0;
 }
 
 .tds-stat {
   --stat-accent: var(--tds-color-text-secondary);
-  --stat-accent-weak: var(--tds-color-brand-surface);
+  --stat-accent-weak: var(--tds-color-fill);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 14px;
-  border: 1px solid var(--tds-color-border);
-  border-left: 3px solid var(--stat-accent);
-  border-radius: var(--tds-radius-md);
-  background: var(--tds-color-surface);
+  gap: 6px;
+  padding: 2px var(--tds-space-5);
+  border-left: 1px solid var(--tds-color-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.tds-stat:first-child {
+  padding-left: 0;
+  border-left: 0;
 }
 
 .tds-stat[data-theme='primary'] {
@@ -228,7 +390,33 @@
   --stat-accent-weak: var(--tds-color-error-weak);
 }
 
-/* variant='outline' 表示「弱化的次要指标」：灰色边框、数字回归正文色 */
+.tds-stat-label {
+  font-size: var(--tds-font-meta);
+  line-height: var(--tds-line-tight);
+  color: var(--tds-color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tds-stat-value {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--stat-accent);
+}
+
+/* 单位小一号、颜色降一档，数字才是这一格的主角（单位和数字之间留一个空格，读屏也顺） */
+.tds-stat-unit {
+  font-size: var(--tds-font-label);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--tds-color-text-tertiary);
+}
+
+/* variant='outline' 表示「弱化的次要指标」：数字回归正文色 */
 .tds-stat[data-variant='outline'] {
   --stat-accent: var(--tds-color-text-tertiary);
 }
@@ -237,23 +425,10 @@
   color: var(--tds-color-text);
 }
 
-.tds-stat-label {
-  font-size: var(--tds-font-meta);
-  color: var(--tds-color-text-secondary);
-}
-
-.tds-stat-value {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-  color: var(--stat-accent);
-}
-
 .tds-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  gap: var(--tds-space-3);
 }
 
 .tds-item {
@@ -261,9 +436,11 @@
   flex-direction: column;
   border: 1px solid var(--tds-color-border);
   border-radius: var(--tds-radius-md);
-  padding: 12px 14px;
+  padding: var(--tds-space-4);
   background: var(--tds-color-surface);
-  transition: all 0.2s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .tds-item:hover {
@@ -275,13 +452,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--tds-space-2);
+  margin-bottom: var(--tds-space-2);
 }
 
 .tds-item-name {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--tds-font-section);
+  font-weight: 600;
   color: var(--tds-color-text);
 }
 
@@ -289,7 +466,7 @@
 .tds-item-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-shrink: 0;
 }
 
@@ -298,24 +475,24 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--tds-space-2);
   margin-bottom: 6px;
 }
 
 .tds-item-amount {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--tds-color-text);
 }
 
-/* 卡片底部的一句说明 + 一个轻操作（如「恢复示例数据」） */
+/* 面板底部的一句说明 + 一个轻操作（如「恢复示例数据」） */
 .tds-note {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
+  gap: var(--tds-space-3);
+  margin-top: var(--tds-space-3);
   padding-top: 10px;
   border-top: 1px dashed var(--tds-color-border);
   font-size: var(--tds-font-meta);
@@ -332,7 +509,7 @@
 }
 
 .tds-empty {
-  padding: var(--tds-space-page) 0;
+  padding: var(--tds-space-8) 0;
 }
 
 /* ---------- 出错兜底（ErrorState / ErrorBoundary / 404 共用） ---------- */
@@ -380,11 +557,11 @@
   text-align: left;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-family: var(--tds-font-mono);
   font-size: var(--tds-font-meta);
   line-height: 1.6;
   color: var(--tds-color-text-tertiary);
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-fill);
   border: 1px solid var(--tds-color-border);
   border-radius: var(--tds-radius-md);
 }
@@ -399,13 +576,16 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  max-width: var(--tds-content-width);
+  margin: 0 auto;
+  padding: 0 0 var(--tds-space-5);
 }
 
 /* ---------- 表单页 ---------- */
 .tds-field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--tds-space-2);
 }
 
 /* 筛选区用一行：标签与选项并排，错误文案另起一行占满 */
@@ -433,14 +613,14 @@
 .tds-search-select {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--tds-space-2);
 }
 
 .tds-search-current {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
 }
 
 /* 多选：每个已选项一个小胶囊，× 只去掉这一项 */
@@ -450,7 +630,7 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: var(--tds-radius-pill);
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-brand-weak);
   color: var(--tds-color-brand);
   font-size: var(--tds-font-meta);
 }
@@ -485,10 +665,10 @@
 .tds-search-input {
   box-sizing: border-box;
   width: 100%;
-  height: 32px;
+  height: var(--tds-control-height);
   padding: 0 12px;
   border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm, 4px);
+  border-radius: var(--tds-radius-sm);
   background: var(--tds-color-surface);
   color: var(--tds-color-text);
   font-size: var(--tds-font-body);
@@ -497,25 +677,27 @@
 .tds-search-input:focus {
   outline: none;
   border-color: var(--tds-color-brand);
+  box-shadow: 0 0 0 2px var(--tds-color-brand-weak);
 }
 
 .tds-search-list {
   display: flex;
   flex-direction: column;
-  max-height: 180px;
+  /* 三行半：再多就滚，免得弹层里两个关联字段各摊开一整屏候选 */
+  max-height: 156px;
   margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
   border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm, 4px);
+  border-radius: var(--tds-radius-sm);
 }
 
 .tds-search-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--tds-space-3);
   width: 100%;
   padding: 8px 12px;
   border: 0;
@@ -532,7 +714,7 @@
 }
 
 .tds-search-option:hover {
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-fill);
   color: var(--tds-color-brand);
 }
 
@@ -556,20 +738,26 @@
 .tds-query {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--tds-space-3);
+}
+
+/* 搜索框固定宽度靠左，不再拉满整行 —— 拉满会让右侧一大片空白像是没加载完 */
+.tds-query > .t-input__wrap,
+.tds-query > .t-input {
+  max-width: 320px;
 }
 
 .tds-query-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--tds-space-3);
 }
 
 /* 区间筛选：一个标签 + 起止两个输入，中间一个短横；窄屏跟着输入框一起换行 */
 .tds-query-range {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-wrap: wrap;
 }
 
@@ -585,17 +773,17 @@
 .tds-views {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-wrap: wrap;
 }
 
 .tds-views .t-select {
-  width: 190px;
+  width: 180px;
 }
 
 /* 改名 / 存视图的内联输入与下拉同宽，一行放得下 */
 .tds-views .tds-views-input {
-  width: 190px;
+  width: 180px;
 }
 
 .tds-views .tds-hint-error {
@@ -606,8 +794,8 @@
 .tds-alert-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--tds-space-3);
+  margin-bottom: var(--tds-space-3);
 }
 
 /* 错误下面的「在哪」：一行小链接，跟着 Alert 走，紧贴不留大间距 */
@@ -615,13 +803,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: -4px 0 12px;
+  gap: var(--tds-space-2);
+  margin: -4px 0 var(--tds-space-3);
 }
 
 .tds-alert-link {
   color: var(--tds-color-brand);
-  font-size: 13px;
+  font-size: var(--tds-font-label);
   text-decoration: none;
   border-bottom: 1px dashed currentcolor;
 }
@@ -635,11 +823,12 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--tds-space-2);
+  margin-bottom: var(--tds-space-3);
   padding: 8px 12px;
-  border-radius: var(--tds-radius-md);
-  background: var(--tds-color-brand-surface);
+  border: 1px solid var(--tds-color-brand-weak);
+  border-radius: var(--tds-radius-sm);
+  background: var(--tds-color-brand-weak);
 }
 
 /* 勾选列只占一个控件宽，不参与内容对齐 */
@@ -650,16 +839,42 @@
 /* 窄屏时横向滚动，列不被压扁 */
 .tds-table-wrap {
   overflow-x: auto;
+  margin: 0 calc(var(--tds-space-5) * -1);
+  padding: 0 var(--tds-space-5);
+  scrollbar-width: thin;
+}
+
+/* 滚动条做细、做成常驻一条，列多的时候能一眼看出「右边还有」 */
+.tds-table-wrap::-webkit-scrollbar {
+  height: 8px;
+}
+
+.tds-table-wrap::-webkit-scrollbar-thumb {
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-border-strong);
+}
+
+.tds-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: var(--tds-color-text-tertiary);
+}
+
+.tds-table-wrap::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .tds-table {
   width: 100%;
-  border-collapse: collapse;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--tds-font-body);
 }
 
 .tds-table th {
-  padding: 8px 12px;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--tds-color-fill);
+  border-top: 1px solid var(--tds-color-border);
   border-bottom: 1px solid var(--tds-color-border);
   font-size: var(--tds-font-meta);
   font-weight: 500;
@@ -669,10 +884,14 @@
 }
 
 .tds-table td {
-  padding: 12px;
+  height: var(--tds-table-row-height);
+  padding: 0 12px;
   border-bottom: 1px solid var(--tds-color-border);
   color: var(--tds-color-text);
   vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 可排序表头：整块可点，箭头只在悬停或已排序时明显 */
@@ -680,21 +899,24 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 0;
   border: none;
   background: none;
   font: inherit;
   color: inherit;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tds-sort-head:hover {
-  color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
 }
 
 .tds-sort-arrow {
   font-size: 10px;
-  color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
 }
 
 /* 多列排序：次要列带 1/2 序号，一眼看出哪列先比 */
@@ -706,7 +928,7 @@
   height: 14px;
   padding: 0 3px;
   border-radius: 7px;
-  background: var(--tds-color-primary);
+  background: var(--tds-color-brand);
   color: #fff;
   font-size: 10px;
   line-height: 1;
@@ -723,13 +945,13 @@
 }
 
 .tds-table th.is-sorted {
-  color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
 }
 
 /* 列设置：原生 details 下拉，不依赖弹层组件，键盘也能开 */
 .tds-column-settings {
   position: relative;
-  margin: 0 0 8px;
+  margin: 0 0 var(--tds-space-2);
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
 }
@@ -738,12 +960,21 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm);
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-fill);
   cursor: pointer;
   list-style: none;
   user-select: none;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tds-column-settings > summary:hover {
+  border-color: var(--tds-color-border-strong);
+  color: var(--tds-color-text-secondary);
 }
 
 .tds-column-settings > summary::-webkit-details-marker {
@@ -751,8 +982,8 @@
 }
 
 .tds-column-settings[open] > summary {
-  color: var(--tds-color-primary);
-  border-color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
+  border-color: var(--tds-color-brand);
 }
 
 .tds-column-menu {
@@ -763,12 +994,12 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 160px;
+  min-width: 180px;
   padding: 10px 12px;
   border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm);
+  border-radius: var(--tds-radius-md);
   background: var(--tds-color-surface);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  box-shadow: var(--tds-shadow-overlay);
 }
 
 /* 一行 = 勾选框 + 上移/下移；箭头常驻但两端置灰，位置不跳 */
@@ -776,7 +1007,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--tds-space-3);
 }
 
 /* 面板底部：恢复默认（左）+ 同步状态（右）；状态不换行，免得把面板撑宽 */
@@ -784,7 +1015,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--tds-space-3);
   margin-top: 2px;
   padding-top: 8px;
   border-top: 1px solid var(--tds-color-border);
@@ -792,7 +1023,7 @@
 
 .tds-column-hint {
   color: var(--tds-color-text-tertiary);
-  font-size: 12px;
+  font-size: var(--tds-font-meta);
   white-space: nowrap;
 }
 
@@ -816,8 +1047,9 @@
   cursor: pointer;
 }
 
-.tds-table tbody tr.is-clickable:hover td {
-  background: var(--tds-color-brand-surface);
+.tds-table tbody tr.is-clickable:hover td,
+.tds-table tbody tr:hover td {
+  background: var(--tds-color-fill-hover);
 }
 
 /* 冲突行：服务端说这条被别人改过，左边给一条警示色，行内挂一句说明 */
@@ -827,8 +1059,8 @@
 
 .tds-row-flag {
   padding: 0 6px;
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--tds-radius-sm);
+  font-size: var(--tds-font-meta);
   line-height: 20px;
   white-space: nowrap;
   color: var(--tds-color-warning);
@@ -842,71 +1074,92 @@
 
 .tds-row-saving {
   padding: 0 6px;
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--tds-radius-sm);
+  font-size: var(--tds-font-meta);
   line-height: 20px;
   white-space: nowrap;
   color: var(--tds-color-text-secondary);
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-fill);
 }
 
 /* 详情页：标题与返回同一行，字段两列网格，长文本占满 */
+.tds-detail {
+  max-width: var(--tds-content-width);
+  margin: 0 auto;
+}
+
 .tds-detail-head {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: var(--tds-space-4);
+  margin-bottom: var(--tds-space-5);
+}
+
+.tds-detail-head .tds-hero--left {
+  margin: 0;
 }
 
 /* 详情页头部按钮组：主操作（编辑）在左，返回在右 */
 .tds-detail-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-shrink: 0;
+  padding-bottom: 2px;
 }
 
 .tds-detail-loading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
+  padding: var(--tds-space-8) 0;
   color: var(--tds-color-text-secondary);
 }
 
+/* 字段网格：两列等宽，格子之间有 1px 分隔线；单数时右半留白，不再补一块灰底 */
 .tds-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  padding: 1px;
+  gap: 0;
   margin: 0;
-  background: var(--tds-color-border);
+  border: 1px solid var(--tds-color-border);
   border-radius: var(--tds-radius-md);
+  background: var(--tds-color-surface);
   overflow: hidden;
 }
 
 .tds-detail-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px 20px;
-  background: var(--tds-color-surface);
-}
-
-.tds-detail-field.is-wide {
-  grid-column: 1 / -1;
+  gap: 4px;
+  min-width: 0;
+  padding: 11px var(--tds-space-5);
+  border-bottom: 1px solid var(--tds-color-border);
+  box-shadow: inset -1px 0 0 var(--tds-color-border);
 }
 
 .tds-detail-label {
   font-size: var(--tds-font-meta);
+  line-height: 1.4;
   color: var(--tds-color-text-tertiary);
+}
+
+/* 右列不画右侧内线（否则和面板右边框叠成双线） */
+.tds-detail-field:nth-child(2n) {
+  box-shadow: none;
+}
+
+.tds-detail-field.is-wide {
+  grid-column: 1 / -1;
+  box-shadow: none;
 }
 
 .tds-detail-value {
   margin: 0;
   font-size: var(--tds-font-body);
   color: var(--tds-color-text);
-  line-height: 1.6;
+  line-height: var(--tds-line-normal);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -915,30 +1168,34 @@
   .tds-detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .tds-detail-field {
+    box-shadow: none;
+  }
 }
 
-/* 详情分段：每段一个标题 + 一张字段网格；段与段之间留 20px，不画分隔线 */
+/* 详情分段：每段一个标题 + 一张字段网格；段与段之间留 20px */
 .tds-detail-sections {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--tds-space-5);
 }
 
 .tds-detail-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--tds-space-2);
 }
 
+/* 详情分段标题：左侧一条品牌色短竖线，比单纯加粗更容易在长页面里被眼睛抓到 */
 .tds-detail-group-title {
   margin: 0;
-  font-size: 13px;
+  padding-left: 8px;
+  border-left: 3px solid var(--tds-color-brand);
+  font-size: var(--tds-font-label);
   font-weight: 600;
+  line-height: 1.2;
   color: var(--tds-color-text);
-}
-
-.tds-table tbody tr:hover td {
-  background: var(--tds-color-brand-surface);
 }
 
 .tds-table [data-align='center'] {
@@ -959,47 +1216,49 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 2px;
 }
 
 .tds-list-pager {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--tds-space-4);
   flex-wrap: wrap;
-  margin-top: 16px;
-  padding-top: 12px;
+  margin-top: var(--tds-space-3);
+  padding-top: var(--tds-space-3);
   border-top: 1px solid var(--tds-color-border);
 }
 
-/* ---------- 表单区（FormSection）：字段竖排，操作行与说明同一行 ---------- */
+/* ---------- 表单区（FormSection）：标签在框上方，字段竖排，操作行与说明同一行 ---------- */
 .tds-form {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--tds-space-6);
 }
 
 .tds-form-fields {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--tds-space-4);
 }
 
-/* 分段：一段一个竖排容器，标题在上、字段在下；没标题的那段只是间距容器 */
+/* 分段：一段一个竖排容器，标题在上、字段在下；标题带一条浅底线，段落一眼分开 */
 .tds-form-group {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--tds-space-3);
 }
 
 .tds-form-group-title {
-  font-size: 13px;
+  padding-bottom: var(--tds-space-2);
+  border-bottom: 1px solid var(--tds-color-border);
+  font-size: var(--tds-font-label);
   font-weight: 600;
-  color: var(--tds-color-text);
+  color: var(--tds-color-text-secondary);
 }
 
-/* 多行文本（textarea）：TDesign 的 Textarea 不带 label，这里自己排一行标签 + 说明 */
+/* 一个字段：标签在上、控件在下、说明垫底（框里不再放标签，免得填上内容就看不见字段名） */
 .tds-form-field {
   display: flex;
   flex-direction: column;
@@ -1008,15 +1267,34 @@
   min-width: 0;
 }
 
+/* 两列栅格：弹层里的长表单用，一行两个字段，省掉一半纵向长度 */
+.tds-form-fields--grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--tds-space-4) var(--tds-space-5);
+}
+
+.tds-form-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 720px) {
+  .tds-form-fields--grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .tds-form-label {
-  font-size: 13px;
+  font-size: var(--tds-font-label);
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--tds-color-text-secondary);
 }
 
 .tds-form-tips {
-  font-size: 12px;
+  font-size: var(--tds-font-meta);
   line-height: 1.5;
-  color: var(--tds-color-text-secondary);
+  color: var(--tds-color-text-tertiary);
   /* 说明里有 `/` 连写的长串，按词换行换不动，允许就地断 */
   overflow-wrap: anywhere;
 }
@@ -1040,7 +1318,7 @@
 .tds-form-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--tds-space-3);
   flex-wrap: wrap;
 }
 
@@ -1061,6 +1339,14 @@
 }
 
 .tds-col-resizer:hover {
-  background: var(--tds-color-primary);
+  background: var(--tds-color-brand);
   opacity: 0.35;
+}
+
+/* ---------- 弹层里的表单 ---------- */
+.t-dialog__body {
+  padding-top: var(--tds-space-2);
+  /* 字段多的弹层（工单有 9 个）一屏放不下：让内容区自己滚，保存按钮不会被顶出屏幕 */
+  max-height: calc(100vh - 240px);
+  overflow-y: auto;
 }

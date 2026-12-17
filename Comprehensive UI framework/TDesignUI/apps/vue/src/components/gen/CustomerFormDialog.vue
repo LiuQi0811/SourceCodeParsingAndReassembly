@@ -243,12 +243,13 @@ function submitSecondary() {
     visible
     :header="headerText"
     :footer="false"
-    width="520px"
+    width="760px"
     @close="emit('cancel')"
   >
     <FormSection
       :fields="formFields"
       :sections="formSections"
+      :columns="2"
       :error="props.error"
       :submitting="props.submitting"
       :hint="props.hint"

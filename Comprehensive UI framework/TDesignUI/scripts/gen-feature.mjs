@@ -82,6 +82,22 @@ const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 const q = (text) => `'${String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
+/**
+ * 列表列的默认宽度：只有「谁知道该多宽」的列才给死宽，长文本列（名称、备注）留空，
+ * 去吃剩下的宽度 —— 表格是 table-layout: fixed，给多少占多少，超了就截断成一行。
+ * 这些值只是起点：用户可以拖，拖过的宽度按列 key 存进偏好。
+ */
+function columnWidthOf(field, nameField) {
+  if (field.key === nameField) return '';
+  if (field.type === 'number') return '110px';
+  if (field.type === 'date') return '120px';
+  if (field.type === 'relation') return '180px';
+  if (field.type === 'textarea') return '';
+  // 枚举 / 状态的取值只有几个字（「P0 紧急」「处理中」），给 150 会让每行都空出一大截
+  if (field.type === 'enum') return '110px';
+  return '130px';
+}
+
 /** 把 spec 里的简写补全，同时做一遍结构校验 —— 生成器宁可早报错，也不要产出半成品 */
 const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum', 'relation'];
 
@@ -5360,7 +5376,7 @@ watch(
 const stats = computed<StatItem[]>(() => {
   const { totalItems, summary, summaryKnown, result } = snapshot.value;
   return [
-    { key: 'total', label: t('${n.fileBase}.stat.total'), value: \`\${totalItems} \${t('${n.fileBase}.stat.unit')}\`, theme: 'primary' },
+    { key: 'total', label: t('${n.fileBase}.stat.total'), value: totalItems, unit: t('${n.fileBase}.stat.unit'), theme: 'primary' },
 ${statusFieldMeta.options
   .map(
     (option) =>
@@ -5438,32 +5454,35 @@ ${rangeFields
 });
 
 // 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
+// 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
 const columns = computed<ListColumn<${entity}Item>[]>(() => [
   { key: 'id', label: t('${n.fileBase}.col.id'), width: '96px' },
 ${fields
   .map((field) => {
+    const width = columnWidthOf(field, n.nameField);
+    const widthPart = width ? `width: '${width}', ` : '';
     if (field.type === 'number') {
-      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), align: 'right', text: (row) => String(row.${field.key}) },`;
+      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => String(row.${field.key}) },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
-      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}') },`;
+      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
     if (field.type === 'relation')
-      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), text: (row) => ${field.key}Label(row.${field.key}) },`;
+      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `  {
     key: ${q(field.key)},
     label: t('${n.fileBase}.field.${field.key}'),
-    tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+    ${widthPart}tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
   },`;
     }
     return `  {
     key: ${q(field.key)},
     label: t('${n.fileBase}.field.${field.key}'),
-    text: (row) => ${field.key}Text(row.${field.key}),
+    ${widthPart}text: (row) => ${field.key}Text(row.${field.key}),
   },`;
   })
   .join('\n')}
-  { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt') },
+  { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt'), width: '120px' },
 ]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -6108,11 +6127,13 @@ function saveAnyway(input: ${entity}Input) {
     @retry="store.refresh()"
     @action="onAction"
   >
-    <template #toolbar>
+    <template #actions>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">{{ t('${n.fileBase}.ui.create') }}</t-button>
       <t-button variant="outline" :loading="exporting" @click="exportCsv">{{ t('${n.fileBase}.ui.export') }}</t-button>
       <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{ t('${n.fileBase}.ui.cancelExport') }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+    </template>
+    <template #toolbar>
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"
@@ -6414,7 +6435,7 @@ ${
 }${relationBlock}${relationSearchBlock}${relationCascadeBlock}
 
   const stats: StatItem[] = [
-    { key: 'total', label: t('${n.fileBase}.stat.total'), value: \`\${snapshot.totalItems} \${t('${n.fileBase}.stat.unit')}\`, theme: 'primary' },
+    { key: 'total', label: t('${n.fileBase}.stat.total'), value: snapshot.totalItems, unit: t('${n.fileBase}.stat.unit'), theme: 'primary' },
 ${statusFieldMeta.options
   .map(
     (option) =>
@@ -6483,32 +6504,35 @@ ${
 }
 
   // 列名与枚举标签都走 t()：这份数组每次渲染重建，切语言自然跟着换（不用 useMemo）
+  // 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
   const columns: ListColumn<${entity}Item>[] = [
     { key: 'id', label: t('${n.fileBase}.col.id'), width: '96px' },
 ${fields
   .map((field) => {
+    const width = columnWidthOf(field, n.nameField);
+    const widthPart = width ? `width: '${width}', ` : '';
     if (field.type === 'number') {
-      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), align: 'right', text: (row) => String(row.${field.key}) },`;
+      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => String(row.${field.key}) },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
-      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}') },`;
+      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
     if (field.type === 'relation')
-      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), text: (row) => ${field.key}Label(row.${field.key}) },`;
+      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}text: (row) => ${field.key}Label(row.${field.key}) },`;
     if (field.key === statusField) {
       return `    {
       key: ${q(field.key)},
       label: t('${n.fileBase}.field.${field.key}'),
-      tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+      ${widthPart}tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
     },`;
     }
     return `    {
       key: ${q(field.key)},
       label: t('${n.fileBase}.field.${field.key}'),
-      text: (row) => ${field.key}Text(row.${field.key}),
+      ${widthPart}text: (row) => ${field.key}Text(row.${field.key}),
     },`;
   })
   .join('\n')}
-    { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt') },
+    { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt'), width: '120px' },
   ];
 
   // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -7110,7 +7134,7 @@ ${rangeFields
         onPageSizeChange={(size) => store.setPageSize(size)}
         onRetry={() => void store.refresh()}
         onAction={onAction}
-        toolbar={
+        headerActions={
           <>
             {canWrite ? (
               <Button theme="primary" onClick={openCreate}>
@@ -7126,7 +7150,10 @@ ${rangeFields
               </Button>
             ) : null}
             {exportHint ? <span className="tds-hint">{exportHint}</span> : null}
-            <SavedViews
+          </>
+        }
+        toolbar={
+          <SavedViews
               views={views}
               activeId={activeView?.id ?? ''}
               defaultName={defaultViewName}
@@ -7146,7 +7173,6 @@ ${rangeFields
               onMove={moveView}
               onRemove={removeView}
             />
-          </>
         }
       />
 
@@ -8074,11 +8100,12 @@ ${hasRuleFacts ? 'async function submitSecondary() {' : 'function submitSecondar
     visible
     :header="headerText"
     :footer="false"
-    width="520px"
+    width="760px"
     @close="emit('cancel')"
   >
     <FormSection
       :fields="formFields"${hasFormSections(n) ? '\n      :sections="formSections"' : ''}
+      :columns="2"
       :error="props.error"
       :submitting="props.submitting"
       :hint="props.hint"
@@ -8339,11 +8366,12 @@ ${hasFormSections(n) ? formSectionBlock(n, { source: 'formFields', computed: fal
       visible
       header={item ? t(${q(`${n.fileBase}.ui.editTitle`)}, { id: item.id }) : t(${q(`${n.fileBase}.ui.create`)})}
       footer={false}
-      width="520px"
+      width="760px"
       onClose={onCancel}
     >
       <FormSection
         fields={formFields}${hasFormSections(n) ? '\n        sections={formSections}' : ''}
+        columns={2}
         error={error}
         submitting={submitting}
         hint={hint}

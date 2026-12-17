@@ -17,7 +17,11 @@ export function StatBar({ items }: StatBarProps): ReactNode {
           data-variant={item.variant ?? 'light'}
         >
           <span className="tds-stat-label">{item.label}</span>
-          <span className="tds-stat-value">{item.value}</span>
+          {/* 单位前留一个空格：JSX 会把行首空白压掉，这里用 {' '} 显式给出来 */}
+          <span className="tds-stat-value">
+            {item.value}
+            {item.unit ? <span className="tds-stat-unit"> {item.unit}</span> : null}
+          </span>
         </div>
       ))}
     </div>

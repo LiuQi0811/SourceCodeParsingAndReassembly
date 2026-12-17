@@ -42,7 +42,14 @@ const keyword = ref('');
 const results = ref<readonly FormSelectOption[]>([]);
 const loading = ref(false);
 const failed = ref(false);
+/**
+ * 候选列表只在「正在这个字段上操作」时展开（聚焦或已经敲了字）。
+ * 一进来就摊开十几条候选，弹层里两个关联字段就能占掉一整屏。
+ */
+const active = ref(false);
+const showList = computed(() => active.value || keyword.value.trim() !== '');
 let timer: ReturnType<typeof setTimeout> | undefined;
+let blurTimer: ReturnType<typeof setTimeout> | undefined;
 /** 只认最后一次请求的回包：慢的旧请求回来不能盖掉新结果 */
 let seq = 0;
 
@@ -136,6 +143,19 @@ function onInput(event: Event) {
   schedule();
 }
 
+function onFocus() {
+  if (blurTimer) clearTimeout(blurTimer);
+  active.value = true;
+}
+
+/** 失焦稍等一下再收起：点候选时先 mousedown 再 blur，立刻收起会让那一下落空 */
+function onBlur() {
+  if (blurTimer) clearTimeout(blurTimer);
+  blurTimer = setTimeout(() => {
+    active.value = false;
+  }, 120);
+}
+
 function pickValue(id: string) {
   if (props.readonly) return;
   if (!props.multiple) {
@@ -171,7 +191,10 @@ watch(
   },
 );
 
-onBeforeUnmount(clearTimer);
+onBeforeUnmount(() => {
+  clearTimer();
+  if (blurTimer) clearTimeout(blurTimer);
+});
 </script>
 
 <template>
@@ -219,13 +242,21 @@ onBeforeUnmount(clearTimer);
         :value="keyword"
         :placeholder="inputPlaceholder"
         @input="onInput"
+        @focus="onFocus"
+        @blur="onBlur"
       />
       <span v-if="props.readonly" class="tds-hint"> 当前账号没有这个字段的写权限，只能查看 </span>
-      <template v-else>
+      <template v-else-if="showList">
         <span v-if="loading" class="tds-hint">搜索中…</span>
         <ul v-else-if="candidates.length > 0" class="tds-search-list">
           <li v-for="option in candidates" :key="option.value">
-            <button class="tds-search-option" type="button" @click="pickValue(option.value)">
+            <!-- mousedown 拦住默认行为：点候选时输入框别先失焦，列表也就不会先收起来 -->
+            <button
+              class="tds-search-option"
+              type="button"
+              @mousedown.prevent
+              @click="pickValue(option.value)"
+            >
               <span>{{ option.label }}</span>
               <span class="tds-search-code">{{ option.value }}</span>
             </button>

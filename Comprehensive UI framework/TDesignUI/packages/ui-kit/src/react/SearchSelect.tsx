@@ -48,6 +48,8 @@ export function SearchSelect({
   const [results, setResults] = useState<readonly FormSelectOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** 候选列表只在「正在这个字段上操作」时展开（聚焦或已经敲了字） */
+  const [active, setActive] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** 只认最后一次请求的回包：慢的旧请求回来不能盖掉新结果 */
   const seq = useRef(0);
@@ -215,31 +217,40 @@ export function SearchSelect({
               type="text"
               value={keyword}
               placeholder={inputPlaceholder}
+              onFocus={() => setActive(true)}
+              onBlur={() => {
+                // 失焦稍等一下再收起：点候选时先 mousedown 再 blur，立刻收起会让那一下落空
+                window.setTimeout(() => setActive(false), 120);
+              }}
               onChange={(event) => {
                 setKeyword(event.target.value);
                 schedule(event.target.value);
               }}
             />
-            {loading ? (
-              <span className="tds-hint">搜索中…</span>
-            ) : candidates.length > 0 ? (
-              <ul className="tds-search-list">
-                {candidates.map((option) => (
-                  <li key={option.value}>
-                    <button
-                      className="tds-search-option"
-                      type="button"
-                      onClick={() => pickValue(option.value)}
-                    >
-                      <span>{option.label}</span>
-                      <span className="tds-search-code">{option.value}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="tds-hint">{emptyText}</span>
-            )}
+            {/* 候选只在聚焦或已经敲字时展开，否则弹层里两个关联字段就占掉一整屏 */}
+            {active || keyword.trim() !== '' ? (
+              loading ? (
+                <span className="tds-hint">搜索中…</span>
+              ) : candidates.length > 0 ? (
+                <ul className="tds-search-list">
+                  {candidates.map((option) => (
+                    <li key={option.value}>
+                      <button
+                        className="tds-search-option"
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => pickValue(option.value)}
+                      >
+                        <span>{option.label}</span>
+                        <span className="tds-search-code">{option.value}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="tds-hint">{emptyText}</span>
+              )
+            ) : null}
           </>
         )}
       </div>

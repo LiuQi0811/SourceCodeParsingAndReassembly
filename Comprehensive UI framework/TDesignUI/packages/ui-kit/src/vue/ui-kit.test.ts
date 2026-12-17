@@ -272,7 +272,7 @@ describe('AppShell', () => {
     await wrapper.setProps({ refreshing: true });
     expect(wrapper.findAll('button').some((button) => button.text() === '刷新中…')).toBe(true);
     await wrapper.setProps({ refreshing: false, refreshNote: '权限已更新 · 4 项' });
-    expect(wrapper.find('.tds-note').text()).toBe('权限已更新 · 4 项');
+    expect(wrapper.find('.tds-nav-note').text()).toBe('权限已更新 · 4 项');
   });
 
   it('主题单例一变，文案与 html 属性一起变', async () => {
@@ -832,6 +832,21 @@ describe('FormSection', () => {
     expect(wrapper.text()).toContain('编号不变');
   });
 
+  it('columns=2 时字段进两列栅格，多行文本与 wide 字段占满整行', () => {
+    const wrapper = mount(FormSection, {
+      props: {
+        columns: 2,
+        fields: [
+          { key: 'hours', type: 'input', label: '工时', value: '2', inputType: 'number' },
+          { key: 'note', type: 'input', label: '备注', value: '', inputType: 'textarea' },
+          { key: 'owner', type: 'input', label: '负责人', value: '', wide: true },
+        ],
+      },
+    });
+    expect(wrapper.find('.tds-form-fields').classes()).toContain('tds-form-fields--grid');
+    expect(wrapper.findAll('.tds-form-field.is-wide')).toHaveLength(2);
+  });
+
   it('inputType=password 时渲染密码框，默认仍是文本框', () => {
     const wrapper = mount(FormSection, {
       props: {
@@ -871,7 +886,12 @@ describe('FormSection', () => {
     expect(wrapper.find('input').attributes('type')).toBe('number');
     expect(wrapper.find('.t-date-picker').exists()).toBe(true);
     expect(wrapper.find('textarea').exists()).toBe(true);
-    expect(wrapper.findAll('.tds-form-label').map((label) => label.text())).toEqual(['备注']);
+    // 标签一律在框外（框里只留占位提示），三个字段各一条
+    expect(wrapper.findAll('.tds-form-label').map((label) => label.text())).toEqual([
+      '工时',
+      '截止日期',
+      '备注',
+    ]);
     expect(wrapper.text()).toContain('最多 200 个字');
 
     await wrapper.find('textarea').setValue('先复现再修，补一条回归');
@@ -1015,13 +1035,15 @@ describe('FormSection', () => {
         ],
       },
     });
+    // 候选只在聚焦或敲字时展开：先聚焦，再验兜底列表
+    const input = wrapper.find('.tds-search-input');
+    expect(input.exists()).toBe(true);
+    await input.trigger('focus');
     // 没敲字时先用兜底候选项，省得一片空白
     expect(wrapper.findAll('.tds-search-option').map((item) => item.text())).toEqual([
       '徐州云仓供应链有限公司C-1001',
     ]);
-    expect(wrapper.find('.tds-search-input').exists()).toBe(true);
 
-    const input = wrapper.find('.tds-search-input');
     await input.setValue('苏');
     await input.setValue('苏州');
     // 防抖期内一次都没发
@@ -1055,6 +1077,7 @@ describe('FormSection', () => {
       },
     });
     const input = wrapper.find('.tds-search-input');
+    await input.trigger('focus');
     await input.setValue('不存在的');
     await new Promise((done) => setTimeout(done, 320));
     await nextTick();
@@ -1096,6 +1119,7 @@ describe('FormSection', () => {
     const wrapper = mount(SearchSelect, {
       props: { label: '抄送客户', value: '', options, multiple: true },
     });
+    await wrapper.find('.tds-search-input').trigger('focus');
     await wrapper.findAll('.tds-search-option')[0]!.trigger('click');
     expect(wrapper.emitted('pick')?.[0]).toEqual(['C-1001']);
 

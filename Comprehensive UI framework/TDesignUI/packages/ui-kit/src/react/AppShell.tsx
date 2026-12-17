@@ -64,7 +64,7 @@ export function AppShell({
             >
               {refreshing ? refreshingLabel || '刷新中…' : refreshLabel}
             </Button>
-            {refreshNote ? <span className="tds-note">{refreshNote}</span> : null}
+            {refreshNote ? <span className="tds-nav-note">{refreshNote}</span> : null}
             <Button theme="default" variant="text" size="small" onClick={() => onLogout?.()}>
               {logoutLabel}
             </Button>

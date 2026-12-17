@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { Alert, Button, Card, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
+import { Alert, Button, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
 import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
 import type { ListColumn, ListPageProps, ListSort } from '../contract';
 import { mergeListPageTexts } from '../texts';
@@ -123,6 +123,20 @@ function widthOf(column: ListColumn<T>): string | undefined {
   return width === undefined ? column.width : `${width}px`;
 }
 
+/*
+ * 表格最小宽度：把每列宽度加起来（没写宽度的长文本列按 180 估），
+ * 作为 table 的 min-width。否则 table-layout: fixed 遇到「总宽超过容器」时
+ * 会等比压缩，把没写宽度的列压成 0 —— 标题列直接消失。
+ * 宽就宽，横向滚动交给 .tds-table-wrap。
+ */
+const tableMinWidth = computed(() => {
+  const total = visibleColumns.value.reduce((sum, column) => {
+    const width = widthOf(column);
+    return sum + (width ? Number.parseFloat(width) : 180);
+  }, 0);
+  return total + (props.selectable ? 48 : 0) + (props.actions.length > 0 ? 160 : 0);
+});
+
 let resizing: { key: string; startX: number; startWidth: number } | null = null;
 
 function onResizeMove(event: PointerEvent) {
@@ -238,282 +252,311 @@ function visibleActions(row: T) {
 
 <template>
   <div class="tds-page">
-    <PageHero :title="props.title" :subtitle="props.subtitle" />
+    <!-- 页头：标题在左，页面级动作（新建 / 导出）在右，两者底边对齐 -->
+    <div class="tds-page-head">
+      <PageHero :title="props.title" :subtitle="props.subtitle" />
+      <div v-if="$slots.actions" class="tds-page-actions">
+        <slot name="actions" />
+      </div>
+    </div>
 
     <div class="tds-stack tds-stack--wide">
-      <Card v-if="props.stats.length > 0" :bordered="true" :title="props.statsTitle">
-        <StatBar :items="props.stats" />
-      </Card>
-
-      <Card v-if="props.query.length > 0" :bordered="true" :title="props.queryTitle">
-        <QueryBar
-          :fields="props.query"
-          :reset-label="props.filterResetLabel"
-          @change="(key, value) => emit('filterChange', key, value)"
-          @reset="emit('filterReset')"
-        />
-      </Card>
-
-      <Card :bordered="true" :title="props.listTitle">
-        <template v-if="$slots.toolbar" #actions>
-          <slot name="toolbar" />
-        </template>
-        <Alert v-if="showLoading" theme="info" :message="copy.loading" />
-
-        <!-- 失败不清空：错误提示与上次的数据同时存在，重试就地重拉 -->
-        <div v-if="props.status === 'error'" class="tds-alert-row">
-          <Alert theme="error" :message="props.error || copy.loadFailed" />
-          <Button size="small" variant="outline" @click="emit('retry')">{{ copy.retry }}</Button>
+      <section v-if="props.stats.length > 0" class="tds-panel tds-panel--stat">
+        <div class="tds-panel-head">
+          <h2 class="tds-panel-title">{{ props.statsTitle }}</h2>
         </div>
+        <div class="tds-panel-body tds-panel-body--tight">
+          <StatBar :items="props.stats" />
+        </div>
+      </section>
 
-        <!-- 错误说「还有几条在用」，这里给出是哪几条：点了去对面列表按编号筛 -->
-        <div v-if="props.status === 'error' && props.errorLinks.length > 0" class="tds-alert-links">
-          <span class="tds-hint">{{ copy.usedByPrefix }}</span>
-          <a
-            v-for="link in props.errorLinks"
-            :key="link.href"
-            class="tds-alert-link"
-            :href="link.href"
-            @click.prevent="emit('errorLink', link)"
+      <section v-if="props.query.length > 0" class="tds-panel">
+        <div class="tds-panel-head">
+          <h2 class="tds-panel-title">{{ props.queryTitle }}</h2>
+          <!-- 重置放在标题栏右侧：筛选条件再多也站在原地，不用滚到底部找 -->
+          <div v-if="props.filterResetLabel" class="tds-panel-actions">
+            <Button variant="text" size="small" @click="emit('filterReset')">{{
+              props.filterResetLabel
+            }}</Button>
+          </div>
+        </div>
+        <div class="tds-panel-body">
+          <QueryBar
+            :fields="props.query"
+            @change="(key, value) => emit('filterChange', key, value)"
+            @reset="emit('filterReset')"
+          />
+        </div>
+      </section>
+
+      <section class="tds-panel">
+        <div class="tds-panel-head">
+          <h2 class="tds-panel-title">{{ props.listTitle }}</h2>
+          <div v-if="$slots.toolbar" class="tds-panel-actions">
+            <slot name="toolbar" />
+          </div>
+        </div>
+        <div class="tds-panel-body">
+          <Alert v-if="showLoading" theme="info" :message="copy.loading" />
+
+          <!-- 失败不清空：错误提示与上次的数据同时存在，重试就地重拉 -->
+          <div v-if="props.status === 'error'" class="tds-alert-row">
+            <Alert theme="error" :message="props.error || copy.loadFailed" />
+            <Button size="small" variant="outline" @click="emit('retry')">{{ copy.retry }}</Button>
+          </div>
+
+          <!-- 错误说「还有几条在用」，这里给出是哪几条：点了去对面列表按编号筛 -->
+          <div
+            v-if="props.status === 'error' && props.errorLinks.length > 0"
+            class="tds-alert-links"
           >
-            {{ link.label }}
-          </a>
-        </div>
-
-        <!-- 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 -->
-        <div v-if="props.selectable && props.selectedKeys.length > 0" class="tds-batch-bar">
-          <span class="tds-hint">{{ selectedText }}</span>
-          <template v-for="action in props.batchActions" :key="action.key">
-            <Popconfirm
-              v-if="action.confirm"
-              :content="action.confirm(props.selectedKeys.length)"
-              theme="danger"
-              @confirm="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
+            <span class="tds-hint">{{ copy.usedByPrefix }}</span>
+            <a
+              v-for="link in props.errorLinks"
+              :key="link.href"
+              class="tds-alert-link"
+              :href="link.href"
+              @click.prevent="emit('errorLink', link)"
             >
+              {{ link.label }}
+            </a>
+          </div>
+
+          <!-- 选中之后才出现的批量栏；按钮都是声明，点了只回传 key 与选中行 -->
+          <div v-if="props.selectable && props.selectedKeys.length > 0" class="tds-batch-bar">
+            <span class="tds-hint">{{ selectedText }}</span>
+            <template v-for="action in props.batchActions" :key="action.key">
+              <Popconfirm
+                v-if="action.confirm"
+                :content="action.confirm(props.selectedKeys.length)"
+                theme="danger"
+                @confirm="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
+              >
+                <Button
+                  :theme="action.theme ?? 'default'"
+                  :variant="action.variant ?? 'outline'"
+                  size="small"
+                >
+                  {{ action.label }}
+                </Button>
+              </Popconfirm>
               <Button
+                v-else
                 :theme="action.theme ?? 'default'"
                 :variant="action.variant ?? 'outline'"
                 size="small"
+                @click="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
               >
                 {{ action.label }}
               </Button>
-            </Popconfirm>
-            <Button
-              v-else
-              :theme="action.theme ?? 'default'"
-              :variant="action.variant ?? 'outline'"
-              size="small"
-              @click="emit('batchAction', action.key, selectedRows, [...props.selectedKeys])"
-            >
-              {{ action.label }}
-            </Button>
-          </template>
-          <Button variant="text" size="small" @click="emitSelection([])">{{
-            copy.clearSelection
-          }}</Button>
-        </div>
-
-        <EmptyState
-          v-if="props.rows.length === 0 && props.status === 'ready'"
-          :description="props.emptyText"
-        />
-
-        <!-- 列设置：原生的 details，不弹层、不进 portal；勾选与调序都只回传意图 -->
-        <details v-if="props.columns.length > 1" class="tds-column-settings">
-          <summary>{{ columnSettingsText }}</summary>
-          <div class="tds-column-menu">
-            <div v-for="column in panelColumns" :key="column.key" class="tds-column-row">
-              <Checkbox
-                :checked="!props.hiddenColumns.includes(column.key)"
-                :disabled="!canHide(column)"
-                @change="emit('columnToggle', column.key)"
-              >
-                {{ column.label }}
-              </Checkbox>
-              <span class="tds-column-move">
-                <Button
-                  variant="text"
-                  size="small"
-                  :title="copy.moveUp"
-                  :disabled="!canMove(column, -1)"
-                  @click="emit('columnMove', column.key, -1)"
-                >
-                  ↑
-                </Button>
-                <Button
-                  variant="text"
-                  size="small"
-                  :title="copy.moveDown"
-                  :disabled="!canMove(column, 1)"
-                  @click="emit('columnMove', column.key, 1)"
-                >
-                  ↓
-                </Button>
-              </span>
-            </div>
-            <!-- 底部：恢复默认 + 同步状态（页面不传 hint 就只显示按钮） -->
-            <div class="tds-column-footer">
-              <Button variant="text" size="small" @click="emit('columnReset')">{{
-                copy.columnReset
-              }}</Button>
-              <span v-if="props.columnHint" class="tds-column-hint">{{ props.columnHint }}</span>
-            </div>
+            </template>
+            <Button variant="text" size="small" @click="emitSelection([])">{{
+              copy.clearSelection
+            }}</Button>
           </div>
-        </details>
 
-        <div v-if="props.rows.length > 0" class="tds-table-wrap">
-          <table class="tds-table">
-            <!-- 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 -->
-            <colgroup>
-              <col v-if="props.selectable" style="width: 48px" />
-              <col
-                v-for="column in visibleColumns"
-                :key="column.key"
-                :style="widthOf(column) ? { width: widthOf(column) } : undefined"
-              />
-              <col v-if="props.actions.length > 0" style="width: 160px" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th v-if="props.selectable" class="tds-table-check">
-                  <Checkbox
-                    :checked="allSelected"
-                    :indeterminate="someSelected"
-                    @change="togglePage"
-                  />
-                </th>
-                <th
+          <EmptyState
+            v-if="props.rows.length === 0 && props.status === 'ready'"
+            :description="props.emptyText"
+          />
+
+          <!-- 列设置：原生的 details，不弹层、不进 portal；勾选与调序都只回传意图 -->
+          <details v-if="props.columns.length > 1" class="tds-column-settings">
+            <summary>{{ columnSettingsText }}</summary>
+            <div class="tds-column-menu">
+              <div v-for="column in panelColumns" :key="column.key" class="tds-column-row">
+                <Checkbox
+                  :checked="!props.hiddenColumns.includes(column.key)"
+                  :disabled="!canHide(column)"
+                  @change="emit('columnToggle', column.key)"
+                >
+                  {{ column.label }}
+                </Checkbox>
+                <span class="tds-column-move">
+                  <Button
+                    variant="text"
+                    size="small"
+                    :title="copy.moveUp"
+                    :disabled="!canMove(column, -1)"
+                    @click="emit('columnMove', column.key, -1)"
+                  >
+                    ↑
+                  </Button>
+                  <Button
+                    variant="text"
+                    size="small"
+                    :title="copy.moveDown"
+                    :disabled="!canMove(column, 1)"
+                    @click="emit('columnMove', column.key, 1)"
+                  >
+                    ↓
+                  </Button>
+                </span>
+              </div>
+              <!-- 底部：恢复默认 + 同步状态（页面不传 hint 就只显示按钮） -->
+              <div class="tds-column-footer">
+                <Button variant="text" size="small" @click="emit('columnReset')">{{
+                  copy.columnReset
+                }}</Button>
+                <span v-if="props.columnHint" class="tds-column-hint">{{ props.columnHint }}</span>
+              </div>
+            </div>
+          </details>
+
+          <div v-if="props.rows.length > 0" class="tds-table-wrap">
+            <table class="tds-table" :style="{ minWidth: `${tableMinWidth}px` }">
+              <!-- 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 -->
+              <colgroup>
+                <col v-if="props.selectable" style="width: 48px" />
+                <col
                   v-for="column in visibleColumns"
                   :key="column.key"
                   :style="widthOf(column) ? { width: widthOf(column) } : undefined"
-                  :data-align="column.align ?? 'left'"
-                  :class="{ 'is-sorted': sortIndexOf(column.key) >= 0 }"
-                  :aria-sort="ariaSortOf(column.key)"
-                >
-                  <button
-                    v-if="column.sortable"
-                    type="button"
-                    class="tds-sort-head"
-                    @click="onSortHeader($event, column.key)"
+                />
+                <col v-if="props.actions.length > 0" style="width: 160px" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th v-if="props.selectable" class="tds-table-check">
+                    <Checkbox
+                      :checked="allSelected"
+                      :indeterminate="someSelected"
+                      @change="togglePage"
+                    />
+                  </th>
+                  <th
+                    v-for="column in visibleColumns"
+                    :key="column.key"
+                    :style="widthOf(column) ? { width: widthOf(column) } : undefined"
+                    :data-align="column.align ?? 'left'"
+                    :class="{ 'is-sorted': sortIndexOf(column.key) >= 0 }"
+                    :aria-sort="ariaSortOf(column.key)"
                   >
-                    <span>{{ column.label }}</span>
-                    <span v-if="sortIndexOf(column.key) >= 0" class="tds-sort-arrow">
-                      {{ sortEntryOf(column.key)?.order === 'asc' ? '▲' : '▼' }}
-                    </span>
-                    <span v-else class="tds-sort-arrow tds-sort-arrow--idle">↕</span>
-                    <span
-                      v-if="sortIndexOf(column.key) >= 0 && props.sorts.length > 1"
-                      class="tds-sort-index"
+                    <button
+                      v-if="column.sortable"
+                      type="button"
+                      class="tds-sort-head"
+                      @click="onSortHeader($event, column.key)"
                     >
-                      {{ sortIndexOf(column.key) + 1 }}
-                    </span>
-                  </button>
-                  <template v-else>{{ column.label }}</template>
-                  <span
-                    class="tds-col-resizer"
-                    :title="copy.columnResize"
-                    @pointerdown="(event) => startResize(event, column)"
-                  />
-                </th>
-                <th v-if="props.actions.length > 0" class="tds-table-actions-head">
-                  {{ copy.operations }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="row in props.rows"
-                :key="props.rowKey(row)"
-                :class="{
-                  'is-clickable': props.rowClickable,
-                  'is-conflict': props.conflictKeys.includes(props.rowKey(row)),
-                  'is-saving': props.savingKeys.includes(props.rowKey(row)),
-                }"
-                @click="props.rowClickable && emit('rowClick', row)"
-              >
-                <td v-if="props.selectable" class="tds-table-check" @click.stop>
-                  <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
-                </td>
-                <td
-                  v-for="column in visibleColumns"
-                  :key="column.key"
-                  :data-align="column.align ?? 'left'"
-                >
-                  <Tag
-                    v-if="column.tag"
-                    :theme="column.tag(row).theme ?? 'default'"
-                    :variant="column.tag(row).variant ?? 'light'"
-                  >
-                    {{ column.tag(row).text }}
-                  </Tag>
-                  <span v-else>{{ cellText(column, row) }}</span>
-                </td>
-                <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
-                  <div class="tds-row-actions">
-                    <span
-                      v-if="props.savingKeys.includes(props.rowKey(row))"
-                      class="tds-row-saving"
-                      >{{ copy.saving }}</span
-                    >
-                    <span
-                      v-if="props.conflictKeys.includes(props.rowKey(row))"
-                      class="tds-row-flag"
-                      :title="copy.conflictTitle"
-                      >{{ copy.conflict }}</span
-                    >
-                    <template v-for="action in visibleActions(row)" :key="action.key">
-                      <Popconfirm
-                        v-if="action.confirm"
-                        :content="action.confirm(row)"
-                        theme="danger"
-                        @confirm="emit('action', action.key, row)"
+                      <span>{{ column.label }}</span>
+                      <span v-if="sortIndexOf(column.key) >= 0" class="tds-sort-arrow">
+                        {{ sortEntryOf(column.key)?.order === 'asc' ? '▲' : '▼' }}
+                      </span>
+                      <span v-else class="tds-sort-arrow tds-sort-arrow--idle">↕</span>
+                      <span
+                        v-if="sortIndexOf(column.key) >= 0 && props.sorts.length > 1"
+                        class="tds-sort-index"
                       >
+                        {{ sortIndexOf(column.key) + 1 }}
+                      </span>
+                    </button>
+                    <template v-else>{{ column.label }}</template>
+                    <span
+                      class="tds-col-resizer"
+                      :title="copy.columnResize"
+                      @pointerdown="(event) => startResize(event, column)"
+                    />
+                  </th>
+                  <th v-if="props.actions.length > 0" class="tds-table-actions-head">
+                    {{ copy.operations }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in props.rows"
+                  :key="props.rowKey(row)"
+                  :class="{
+                    'is-clickable': props.rowClickable,
+                    'is-conflict': props.conflictKeys.includes(props.rowKey(row)),
+                    'is-saving': props.savingKeys.includes(props.rowKey(row)),
+                  }"
+                  @click="props.rowClickable && emit('rowClick', row)"
+                >
+                  <td v-if="props.selectable" class="tds-table-check" @click.stop>
+                    <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
+                  </td>
+                  <td
+                    v-for="column in visibleColumns"
+                    :key="column.key"
+                    :data-align="column.align ?? 'left'"
+                  >
+                    <Tag
+                      v-if="column.tag"
+                      :theme="column.tag(row).theme ?? 'default'"
+                      :variant="column.tag(row).variant ?? 'light'"
+                    >
+                      {{ column.tag(row).text }}
+                    </Tag>
+                    <span v-else>{{ cellText(column, row) }}</span>
+                  </td>
+                  <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
+                    <div class="tds-row-actions">
+                      <span
+                        v-if="props.savingKeys.includes(props.rowKey(row))"
+                        class="tds-row-saving"
+                        >{{ copy.saving }}</span
+                      >
+                      <span
+                        v-if="props.conflictKeys.includes(props.rowKey(row))"
+                        class="tds-row-flag"
+                        :title="copy.conflictTitle"
+                        >{{ copy.conflict }}</span
+                      >
+                      <template v-for="action in visibleActions(row)" :key="action.key">
+                        <Popconfirm
+                          v-if="action.confirm"
+                          :content="action.confirm(row)"
+                          theme="danger"
+                          @confirm="emit('action', action.key, row)"
+                        >
+                          <Button
+                            :theme="action.theme ?? 'default'"
+                            :variant="action.variant ?? 'text'"
+                            size="small"
+                          >
+                            {{ action.label }}
+                          </Button>
+                        </Popconfirm>
                         <Button
+                          v-else
                           :theme="action.theme ?? 'default'"
                           :variant="action.variant ?? 'text'"
                           size="small"
+                          @click="emit('action', action.key, row)"
                         >
                           {{ action.label }}
                         </Button>
-                      </Popconfirm>
-                      <Button
-                        v-else
-                        :theme="action.theme ?? 'default'"
-                        :variant="action.variant ?? 'text'"
-                        size="small"
-                        @click="emit('action', action.key, row)"
-                      >
-                        {{ action.label }}
-                      </Button>
-                    </template>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                      </template>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
-        <div v-if="showPager" class="tds-list-pager">
-          <span class="tds-hint">
-            {{ pagerText }}
-          </span>
-          <Pagination
-            :current="props.page"
-            :total="props.total"
-            :page-size="props.pageSize"
-            :page-size-options="props.pageSizeOptions"
-            @current-change="(next) => emit('pageChange', next)"
-            @page-size-change="(size) => emit('pageSizeChange', size)"
-          />
-        </div>
+          <div v-if="showPager" class="tds-list-pager">
+            <span class="tds-hint">
+              {{ pagerText }}
+            </span>
+            <Pagination
+              :current="props.page"
+              :total="props.total"
+              :page-size="props.pageSize"
+              :page-size-options="props.pageSizeOptions"
+              @current-change="(next) => emit('pageChange', next)"
+              @page-size-change="(size) => emit('pageSizeChange', size)"
+            />
+          </div>
 
-        <div v-if="props.note" class="tds-note">
-          <span>{{ props.note }}</span>
-          <Button v-if="props.noteAction" variant="text" size="small" @click="emit('noteAction')">
-            {{ props.noteAction }}
-          </Button>
+          <div v-if="props.note" class="tds-note">
+            <span>{{ props.note }}</span>
+            <Button v-if="props.noteAction" variant="text" size="small" @click="emit('noteAction')">
+              {{ props.noteAction }}
+            </Button>
+          </div>
         </div>
-      </Card>
+      </section>
     </div>
   </div>
 </template>

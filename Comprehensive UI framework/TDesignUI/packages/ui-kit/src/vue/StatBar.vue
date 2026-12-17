@@ -15,7 +15,11 @@ const props = defineProps<{ items: readonly StatItem[] }>();
       :data-variant="item.variant ?? 'light'"
     >
       <span class="tds-stat-label">{{ item.label }}</span>
-      <span class="tds-stat-value">{{ item.value }}</span>
+      <!-- 单位前用 &nbsp;：模板里的普通空格会被编译器压缩掉，数字和单位就粘在一起了 -->
+      <span class="tds-stat-value"
+        >{{ item.value
+        }}<span v-if="item.unit" class="tds-stat-unit">&nbsp;{{ item.unit }}</span></span
+      >
     </div>
   </div>
 </template>

@@ -260,7 +260,7 @@ describe('AppShell', () => {
       </AppShell>,
     );
     expect(screen.getByText('刷新中…')).toBeTruthy();
-    expect(container.querySelector('.tds-note')?.textContent).toBe('权限已更新 · 4 项');
+    expect(container.querySelector('.tds-nav-note')?.textContent).toBe('权限已更新 · 4 项');
   });
 
   it('传了 localeLabel 才有语言按钮，点了只回传意图', () => {
@@ -948,6 +948,24 @@ describe('FormSection', () => {
     expect(plain.container.textContent).not.toContain('仍然保存我的');
   });
 
+  it('columns=2 时字段进两列栅格，多行文本与 wide 字段占满整行', () => {
+    const { container } = render(
+      <FormSection
+        columns={2}
+        fields={[
+          { key: 'hours', type: 'input', label: '工时', value: '2', inputType: 'number' },
+          { key: 'note', type: 'input', label: '备注', value: '', inputType: 'textarea' },
+          { key: 'owner', type: 'input', label: '负责人', value: '', wide: true },
+        ]}
+        onChange={() => undefined}
+      />,
+    );
+    expect(container.querySelector('.tds-form-fields')?.className).toContain(
+      'tds-form-fields--grid',
+    );
+    expect(container.querySelectorAll('.tds-form-field.is-wide')).toHaveLength(2);
+  });
+
   it('inputType=password 时渲染密码框，默认仍是文本框', () => {
     const { container } = render(
       <FormSection
@@ -993,9 +1011,10 @@ describe('FormSection', () => {
     expect(container.querySelector('.t-date-picker')).toBeTruthy();
     const textarea = container.querySelector('textarea');
     expect(textarea).toBeTruthy();
+    // 标签一律在框外（框里只留占位提示），三个字段各一条
     expect(
       Array.from(container.querySelectorAll('.tds-form-label')).map((node) => node.textContent),
-    ).toEqual(['备注']);
+    ).toEqual(['工时', '截止日期', '备注']);
     expect(container.textContent).toContain('最多 200 个字');
 
     fireEvent.change(textarea as HTMLTextAreaElement, {
@@ -1116,10 +1135,12 @@ describe('FormSection', () => {
     );
     const options = () =>
       Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent);
+    const input = container.querySelector('.tds-search-input') as HTMLInputElement;
+    // 候选只在聚焦或敲字时展开：先聚焦，再验兜底列表
+    fireEvent.focus(input);
     // 没敲字时先用兜底候选项
     expect(options()).toEqual(['徐州云仓供应链有限公司C-1001']);
 
-    const input = container.querySelector('.tds-search-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '苏' } });
     fireEvent.change(input, { target: { value: '苏州' } });
     expect(run).not.toHaveBeenCalled();
@@ -1151,6 +1172,7 @@ describe('FormSection', () => {
       />,
     );
     const input = container.querySelector('.tds-search-input') as HTMLInputElement;
+    fireEvent.focus(input);
     fireEvent.change(input, { target: { value: '不存在的' } });
     await act(async () => {
       await new Promise((done) => setTimeout(done, 320));
@@ -1206,6 +1228,7 @@ describe('FormSection', () => {
     );
     const optionTexts = () =>
       Array.from(container.querySelectorAll('.tds-search-option')).map((item) => item.textContent);
+    fireEvent.focus(container.querySelector('.tds-search-input') as HTMLElement);
     expect(optionTexts()).toHaveLength(3);
 
     fireEvent.click(container.querySelector('.tds-search-option') as HTMLElement);

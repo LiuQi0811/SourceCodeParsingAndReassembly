@@ -43,6 +43,7 @@ export function FormSection({
   error,
   submitting = false,
   secondary,
+  columns = 1,
   texts,
   onChange,
   onSubmit,
@@ -56,17 +57,66 @@ export function FormSection({
     sections && sections.length > 0 ? sections : [{ title: '', fields }];
 
   const renderField = (field: FormField): ReactNode => {
-    if (isTextarea(field)) {
+    // 单行输入 / 日期 / 多行文本 / 静态下拉：标签提到框外上方，框内只剩占位提示，
+    // 否则一填内容字段名就被盖住了
+    if (field.type === 'input') {
+      const wide = isTextarea(field) || field.wide === true;
       return (
-        <div key={field.key} className="tds-form-field">
+        <div key={field.key} className={`tds-form-field${wide ? ' is-wide' : ''}`}>
           <span className="tds-form-label">{field.label}</span>
-          <Textarea
-            value={field.value}
+          {isTextarea(field) ? (
+            <Textarea
+              value={field.value}
+              disabled={field.readonly}
+              placeholder={field.placeholder}
+              autosize={{ minRows: 3, maxRows: 6 }}
+              status={field.error ? 'error' : 'default'}
+              onChange={(value) => onChange(field.key, String(value))}
+            />
+          ) : isDate(field) ? (
+            <DatePicker
+              value={field.value}
+              disabled={field.readonly}
+              placeholder={field.placeholder || copy.datePlaceholder}
+              clearable
+              status={field.error ? 'error' : 'default'}
+              // 面板默认挂在弹层内部，坐标按文档算，会被滚动容器推到看不见的地方；
+              // 挂到 body 上、z-index 抬到弹窗之上，点日期格才点得中
+              popupProps={{ attach: 'body', zIndex: 6000 }}
+              onChange={(value) => onChange(field.key, value ? String(value) : '')}
+            />
+          ) : (
+            <Input
+              type={singleLineType(field)}
+              disabled={field.readonly}
+              value={field.value}
+              placeholder={field.placeholder}
+              clearable
+              status={field.error ? 'error' : 'default'}
+              onChange={(value) => onChange(field.key, String(value))}
+            />
+          )}
+          {field.error || field.hint ? (
+            <span className={`tds-form-tips${field.error ? ' is-error' : ''}`}>
+              {field.error || field.hint}
+            </span>
+          ) : null}
+        </div>
+      );
+    }
+    if (field.type === 'select' && !field.search && !field.multiple) {
+      return (
+        <div key={field.key} className={`tds-form-field${field.wide ? ' is-wide' : ''}`}>
+          <span className="tds-form-label">{field.label}</span>
+          <Select
             disabled={field.readonly}
-            placeholder={field.placeholder}
-            autosize={{ minRows: 3, maxRows: 6 }}
+            value={field.value}
+            options={field.options.map((option) => ({ ...option }))}
+            placeholder={field.placeholder ?? copy.selectPlaceholder}
+            clearable
+            filterable
             status={field.error ? 'error' : 'default'}
-            onChange={(value) => onChange(field.key, String(value))}
+            onChange={(value) => onChange(field.key, value ? String(value) : '')}
           />
           {field.error || field.hint ? (
             <span className={`tds-form-tips${field.error ? ' is-error' : ''}`}>
@@ -76,38 +126,7 @@ export function FormSection({
         </div>
       );
     }
-    if (isDate(field)) {
-      return (
-        <DatePicker
-          key={field.key}
-          value={field.value}
-          disabled={field.readonly}
-          label={field.label}
-          placeholder={field.placeholder || copy.datePlaceholder}
-          clearable
-          status={field.error ? 'error' : 'default'}
-          tips={field.error || field.hint || ''}
-          // 面板默认挂在弹层内部，坐标按文档算，会被滚动容器推到看不见的地方；
-          // 挂到 body 上、z-index 抬到弹窗之上，点日期格才点得中
-          popupProps={{ attach: 'body', zIndex: 6000 }}
-          onChange={(value) => onChange(field.key, value ? String(value) : '')}
-        />
-      );
-    }
-    return field.type === 'input' ? (
-      <Input
-        key={field.key}
-        type={singleLineType(field)}
-        disabled={field.readonly}
-        label={field.label}
-        value={field.value}
-        placeholder={field.placeholder}
-        clearable
-        status={field.error ? 'error' : 'default'}
-        tips={field.error || field.hint || ''}
-        onChange={(value) => onChange(field.key, String(value))}
-      />
-    ) : field.type === 'select' && (field.search || field.multiple) ? (
+    return field.type === 'select' ? (
       <SearchSelect
         key={field.key}
         label={field.label}
@@ -120,20 +139,6 @@ export function FormSection({
         error={field.error}
         readonly={field.readonly}
         onPick={(value) => onChange(field.key, value)}
-      />
-    ) : field.type === 'select' ? (
-      <Select
-        key={field.key}
-        label={field.label}
-        disabled={field.readonly}
-        value={field.value}
-        options={field.options.map((option) => ({ ...option }))}
-        placeholder={field.placeholder ?? copy.selectPlaceholder}
-        clearable
-        filterable
-        status={field.error ? 'error' : 'default'}
-        tips={field.error || field.hint || ''}
-        onChange={(value) => onChange(field.key, value ? String(value) : '')}
       />
     ) : (
       <TagPicker
@@ -155,7 +160,9 @@ export function FormSection({
       {groups.map((group, index) => (
         <div key={`${index}-${group.title}`} className="tds-form-group">
           {group.title ? <span className="tds-form-group-title">{group.title}</span> : null}
-          <div className="tds-form-fields">{group.fields.map(renderField)}</div>
+          <div className={`tds-form-fields${columns === 2 ? ' tds-form-fields--grid' : ''}`}>
+            {group.fields.map(renderField)}
+          </div>
         </div>
       ))}
 

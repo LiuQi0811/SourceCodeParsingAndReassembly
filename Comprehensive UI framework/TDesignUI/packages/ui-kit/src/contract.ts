@@ -4,11 +4,13 @@
 export type TagTheme = 'default' | 'primary' | 'success' | 'warning' | 'danger';
 export type TagVariant = 'light' | 'outline';
 
-/** 概览条里的一格：label 是文案，value 是数量或已经拼好的字符串 */
+/** 概览条里的一格：label 是文案，value 是数量（或已拼好的字符串），unit 是跟在数字后面的单位 */
 export interface StatItem {
   key: string;
   label: string;
   value: number | string;
+  /** 单位（个工单 / tickets）：小一号字跟在数字后面，不再和数字一样大 */
+  unit?: string;
   theme?: TagTheme;
   variant?: TagVariant;
 }
@@ -320,6 +322,11 @@ export interface FormInputField {
   error?: string;
   /** 字段级只读：当前账号没有这个字段的写权限，控件禁用、值原样带回 */
   readonly?: boolean;
+  /**
+   * 两列栅格下这个字段占满整行。
+   * 长文本（textarea）本来就默认占满，这里给单行字段留一个「我这行想独占」的口子。
+   */
+  wide?: boolean;
 }
 
 export interface FormTagsField {
@@ -332,6 +339,8 @@ export interface FormTagsField {
   error?: string;
   /** 字段级只读：标签只展示、点了不改 */
   readonly?: boolean;
+  /** 两列栅格下占满整行 */
+  wide?: boolean;
 }
 
 /** 下拉选择用的一组候选项：值是远端记录的编号，文案是给人看的名称 */
@@ -382,6 +391,8 @@ export interface FormSelectField {
    * 真正的重新加载由弹层（持有草稿的那一层）按这个函数去做。
    */
   cascade?: FormSelectCascade;
+  /** 两列栅格下占满整行 */
+  wide?: boolean;
 }
 
 /**
@@ -420,6 +431,8 @@ export interface FormSectionProps {
   submitting?: boolean;
   /** 备用动作：只在需要时出现（如 409 之后「仍然保存我的」），不传就不渲染 */
   secondary?: FormSecondaryAction;
+  /** 字段排几列：1 = 通栏（默认），2 = 两列栅格（弹层里的长表单用） */
+  columns?: 1 | 2;
   /** 组件自带的占位文案；不传就是中文默认 */
   texts?: Partial<FormSectionTexts>;
 }

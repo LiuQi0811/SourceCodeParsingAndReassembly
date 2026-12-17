@@ -28,6 +28,8 @@ const props = withDefaults(
     error?: string;
     submitting?: boolean;
     secondary?: FormSecondaryAction;
+    /** 字段排几列：1 = 通栏（默认），2 = 两列栅格（弹层里用，长表单不至于一列排到天边） */
+    columns?: 1 | 2;
     /** 组件自带的占位文案；不传就是中文默认 */
     texts?: Partial<FormSectionTexts>;
   }>(),
@@ -39,6 +41,7 @@ const props = withDefaults(
     error: '',
     submitting: false,
     secondary: undefined,
+    columns: 1,
     texts: undefined,
   },
 );
@@ -77,17 +80,50 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
     <Alert v-if="props.error" theme="error" :message="props.error" />
     <div v-for="(group, index) in groups" :key="index" class="tds-form-group">
       <span v-if="group.title" class="tds-form-group-title">{{ group.title }}</span>
-      <div class="tds-form-fields">
+      <div class="tds-form-fields" :class="{ 'tds-form-fields--grid': props.columns === 2 }">
         <template v-for="field in group.fields" :key="field.key">
-          <div v-if="isTextarea(field)" class="tds-form-field">
+          <!-- 单行输入 / 日期 / 多行文本：标签提到框外上方，框内只剩占位提示，
+               否则一填内容字段名就被盖住了 -->
+          <div
+            v-if="field.type === 'input'"
+            class="tds-form-field"
+            :class="{ 'is-wide': isTextarea(field) || field.wide }"
+          >
             <span class="tds-form-label">{{ field.label }}</span>
             <Textarea
+              v-if="isTextarea(field)"
               :value="field.value"
               :disabled="field.readonly"
               :placeholder="field.placeholder ?? ''"
               :autosize="{ minRows: 3, maxRows: 6 }"
               :status="field.error ? 'error' : 'default'"
               @change="(value: string) => emit('change', field.key, value)"
+            />
+            <DatePicker
+              v-else-if="isDate(field)"
+              :value="field.value"
+              :disabled="field.readonly"
+              :placeholder="field.placeholder || copy.datePlaceholder"
+              clearable
+              :status="field.error ? 'error' : 'default'"
+              @change="(value: string) => emit('change', field.key, value ?? '')"
+            />
+            <Input
+              v-else
+              :disabled="field.readonly"
+              :type="singleLineType(field)"
+              :value="field.value"
+              :placeholder="field.placeholder ?? ''"
+              clearable
+              :status="field.error ? 'error' : 'default'"
+              @change="
+                (value: string | number) =>
+                  emit(
+                    'change',
+                    field.key,
+                    value === null || value === undefined ? '' : String(value),
+                  )
+              "
             />
             <span
               v-if="field.error || field.hint"
@@ -97,36 +133,30 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
               {{ field.error || field.hint }}
             </span>
           </div>
-          <DatePicker
-            v-else-if="isDate(field)"
-            :value="field.value"
-            :disabled="field.readonly"
-            :label="field.label"
-            :placeholder="field.placeholder || copy.datePlaceholder"
-            clearable
-            :status="field.error ? 'error' : 'default'"
-            :tips="field.error || field.hint || ''"
-            @change="(value: string) => emit('change', field.key, value ?? '')"
-          />
-          <Input
-            v-else-if="field.type === 'input'"
-            :disabled="field.readonly"
-            :type="singleLineType(field)"
-            :label="field.label"
-            :value="field.value"
-            :placeholder="field.placeholder ?? ''"
-            clearable
-            :status="field.error ? 'error' : 'default'"
-            :tips="field.error || field.hint || ''"
-            @change="
-              (value: string | number) =>
-                emit(
-                  'change',
-                  field.key,
-                  value === null || value === undefined ? '' : String(value),
-                )
-            "
-          />
+          <div
+            v-else-if="field.type === 'select' && !field.search && !field.multiple"
+            class="tds-form-field"
+            :class="{ 'is-wide': field.wide }"
+          >
+            <span class="tds-form-label">{{ field.label }}</span>
+            <Select
+              :value="field.value"
+              :disabled="field.readonly"
+              :options="field.options"
+              :placeholder="field.placeholder ?? copy.selectPlaceholder"
+              clearable
+              filterable
+              :status="field.error ? 'error' : 'default'"
+              @change="(value: unknown) => emit('change', field.key, value ? String(value) : '')"
+            />
+            <span
+              v-if="field.error || field.hint"
+              class="tds-form-tips"
+              :class="{ 'is-error': field.error }"
+            >
+              {{ field.error || field.hint }}
+            </span>
+          </div>
           <SearchSelect
             v-else-if="field.type === 'select' && (field.search || field.multiple)"
             :label="field.label"
@@ -139,19 +169,6 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
             :error="field.error"
             :readonly="field.readonly"
             @pick="(value: string) => emit('change', field.key, value)"
-          />
-          <Select
-            v-else-if="field.type === 'select'"
-            :value="field.value"
-            :disabled="field.readonly"
-            :label="field.label"
-            :options="field.options"
-            :placeholder="field.placeholder ?? copy.selectPlaceholder"
-            clearable
-            filterable
-            :status="field.error ? 'error' : 'default'"
-            :tips="field.error || field.hint || ''"
-            @change="(value: unknown) => emit('change', field.key, value ? String(value) : '')"
           />
           <TagPicker
             v-else
