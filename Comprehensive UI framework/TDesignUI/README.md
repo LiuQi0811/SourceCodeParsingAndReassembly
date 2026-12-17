@@ -1188,7 +1188,7 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **52 项**（Vue 27 / React 25）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证（见「语言切换」里「双语与账号同步进冒烟」）。
 
-它**不在五道门禁里**：要三个进程同时活着、要装浏览器，跑一次十几秒，不适合塞进 `npm test`。冷启动还有个坑：首页要现编译几百个模块，等 `networkidle` 会在第一次跑时超时挂掉，所以页面打开一律「等目标元素出现」（`openPage`），不赌网络静默。但它至少证明过一次自己会红——第一次跑时「客户列表 6 行」和「keyword=T-1 六条」双双失败，因为默认每页 5 条，只数 `tbody tr` 数不到第 6 行；改成带 `pageSize=20` 直接打开才对上。断言写得能被现实打脸，才算真在测。
+它**不在五道门禁里**：要三个进程同时活着、要装浏览器，跑一次两分钟上下，不适合塞进 `npm test`。但它**在 CI 里**：单独一个 `smoke` job，跑的是 `vite preview` 的产物（见「门禁靠什么守住」）。冷启动还有个坑：首页要现编译几百个模块，等 `networkidle` 会在第一次跑时超时挂掉，所以页面打开一律「等目标元素出现」（`openPage`），不赌网络静默。但它至少证明过一次自己会红——第一次跑时「客户列表 6 行」和「keyword=T-1 六条」双双失败，因为默认每页 5 条，只数 `tbody tr` 数不到第 6 行；改成带 `pageSize=20` 直接打开才对上。断言写得能被现实打脸，才算真在测。
 
 ## 应用外壳：`AppShell` 把壳收成组件，应用只剩「声明」
 
@@ -1373,7 +1373,22 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 
 之前这五道全靠人记得敲，机器不管。现在有两道保险：
 
-**GitHub Actions**：真正生效的是**仓库根**的 `.github/workflows/tdesignui.yml`（本目录是 `D:\SourceCodeParsingAndReassembly` 的子目录，GitHub 只认仓库根的 `.github/workflows/`，放在这里不会被读到）。它按路径过滤，只有 `Comprehensive UI framework/TDesignUI/**` 有改动才跑；`working-directory` 指到本目录，`cache-dependency-path` 指向 `package-lock.json`，使得 `npm ci` 在 monorepo 里也能命中缓存。五道拆成五个 step，红了哪道一眼看得见。`npm run smoke` 不进 CI —— 它要 playwright 的浏览器、三个进程、还要在编译时注入 `VITE_API_BASE`，脆，留手动。
+**GitHub Actions**：真正生效的是**仓库根**的 `.github/workflows/tdesignui.yml`（本目录是 `D:\SourceCodeParsingAndReassembly` 的子目录，GitHub 只认仓库根的 `.github/workflows/`，放在这里不会被读到）。它按路径过滤，只有 `Comprehensive UI framework/TDesignUI/**` 有改动才跑；`working-directory` 指到本目录，`cache-dependency-path` 指向 `package-lock.json`，使得 `npm ci` 在 monorepo 里也能命中缓存。五道拆成五个 step，红了哪道一眼看得见。
+
+**冒烟现在也进 CI 了**（第二个 job：`smoke`），跑的是 `vite preview` 的产物而不是 dev server —— 这样验的正是「打出去的包」：
+
+| 步骤            | 做什么                                                                               |
+| --------------- | ------------------------------------------------------------------------------------ |
+| `npm ci`        | 同一份 lock                                                                          |
+| chromium        | `npx playwright install --with-deps chromium`（runner 上没有 Edge / Chrome）         |
+| 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
+| 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
+| 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
+| `npm run smoke` | 52 项；失败时把三个服务的日志当 artifact 传上来                                      |
+
+这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52** —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
+
+冒烟单开 job 而不塞进门禁 job：两者失败原因不同（门禁红＝代码有问题，冒烟红＝行为变了或环境不一致），日志也好分开看。代价是依赖装两次、构建跑两次（runner 之间不共享文件系统）。
 
 本目录还有一份 `.github/workflows/ci.yml`，是「这个目录自己当仓库根」时的版本，现在不会被执行；留它是为了将来拆成独立仓库能直接用。**两份的步骤、Node 版本、命令顺序必须一致**，改一边就得同步另一边，否则拆仓那天等于换了一套规则。这是已知的重复，接受它的原因是 GitHub 的 reusable workflow 只能放在仓库根的 `.github/workflows/` 里，引用不到子目录。
 
@@ -1692,7 +1707,7 @@ i18n: {
 - 删掉生成的应用（尤其带 `--shared` 的）要清三处，直接删目录 `npm install` 清不掉：① lock 里 `apps/<name>` 与 `packages/<name>-domain` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。顺序是删目录 → 删软链接 → `npm install --package-lock-only` → `npm ls --workspaces --depth 0` 确认没有 `extraneous`（这次 `--shared` 冒烟就是按这个顺序收的尾）。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
-- **CI 只验证过一半**：`push → main` 跑通了（run 49198822761，94 秒全绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进。`npm run smoke` 仍不在 CI 里（要 playwright 的浏览器 + 三个进程 + 编译时注入 `VITE_API_BASE`）。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
+- **CI 只验证过一半**：`push → main` 跑通了（run 49198822761，94 秒全绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进。冒烟已经是第二个 job（跑 preview 产物，见「门禁靠什么守住」），但这个 job 本身还没在真实 runner 上跑过 —— 首次真跑之后要把耗时补进 README。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
 
 ## 依赖版本隔离

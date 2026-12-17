@@ -55,7 +55,8 @@ async function login(page, base) {
   const inputs = page.locator('input');
   await inputs.nth(0).fill(ACCOUNT.user);
   await inputs.nth(1).fill(ACCOUNT.pass);
-  await page.getByRole('button', { name: /登录/ }).click();
+  // 登录页文案可能已经是英文（本机存过 en-US，或 CI 的浏览器语言就是 en），两种都认
+  await page.getByRole('button', { name: /登录|Sign in/ }).click();
   await page.waitForTimeout(900);
   await openPage(page, `${base}/customers?pageSize=20`);
   return true;
@@ -350,7 +351,10 @@ async function i18nChecks(page, label, base) {
 }
 
 async function runVue(browser) {
-  const page = await browser.newPage();
+  // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
+  // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
+  const context = await browser.newContext({ locale: 'zh-CN' });
+  const page = await context.newPage();
   const loggedIn = await login(page, VUE);
   check(
     `Vue 登录（${ACCOUNT.user}）`,
@@ -376,11 +380,12 @@ async function runVue(browser) {
   await datePanelChecks(page, 'Vue', VUE);
   await localeChecks(page, 'Vue', VUE);
   await i18nChecks(page, 'Vue', VUE);
-  await page.close();
+  await context.close();
 }
 
 async function runReact(browser) {
-  const page = await browser.newPage();
+  const context = await browser.newContext({ locale: 'zh-CN' });
+  const page = await context.newPage();
   const loggedIn = await login(page, REACT);
   check(`React 登录（${ACCOUNT.user}）`, (await page.locator('tbody tr').count()) === 6);
   if (!loggedIn) check('React 走的是登录页', false, '没被踢到 /login，检查 VITE_API_BASE');
@@ -397,7 +402,7 @@ async function runReact(browser) {
   await datePanelChecks(page, 'React', REACT);
   await localeChecks(page, 'React', REACT);
   await i18nChecks(page, 'React', REACT);
-  await page.close();
+  await context.close();
 }
 
 async function main() {
