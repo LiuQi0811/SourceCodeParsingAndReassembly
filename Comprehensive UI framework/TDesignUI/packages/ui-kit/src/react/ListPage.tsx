@@ -1,5 +1,5 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
 import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
@@ -141,6 +141,28 @@ export function ListPage<T>({
     }, 0) +
     (selectable ? 48 : 0) +
     (actions.length > 0 ? 160 : 0);
+
+  /*
+   * 表格容器右缘：还有被挡住的列时压一道内阴影，滚到最右就撤掉。
+   * 光靠滚动条太细，宽表很容易以为「就这些列」。
+   */
+  const tableWrap = useRef<HTMLDivElement | null>(null);
+  const [hasMoreRight, setHasMoreRight] = useState(false);
+  const [hasLeftScroll, setHasLeftScroll] = useState(false);
+  const syncTableEdge = () => {
+    const el = tableWrap.current;
+    if (!el) return;
+    setHasMoreRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 1);
+    setHasLeftScroll(el.scrollLeft > 0);
+  };
+  // 第一列冻结在左侧：有勾选列时让开它的宽度
+  const pinLeft = selectable ? '48px' : '0px';
+  // 换页、藏列、拖宽都会改总宽，渲染完再量一次
+  useEffect(() => {
+    syncTableEdge();
+    window.addEventListener('resize', syncTableEdge);
+    return () => window.removeEventListener('resize', syncTableEdge);
+  }, [rows.length, tableMinWidth]);
 
   const startResize = (event: ReactPointerEvent<HTMLElement>, column: ListColumn<T>) => {
     const th = (event.currentTarget as HTMLElement).closest('th');
@@ -371,7 +393,13 @@ export function ListPage<T>({
             ) : null}
 
             {rows.length > 0 ? (
-              <div className="tds-table-wrap">
+              <div
+                ref={tableWrap}
+                className={`tds-table-wrap${hasMoreRight ? ' has-more-right' : ''}${
+                  hasLeftScroll ? ' has-left-scroll' : ''
+                }`}
+                onScroll={syncTableEdge}
+              >
                 <table className="tds-table" style={{ minWidth: `${tableMinWidth}px` }}>
                   {/* 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 */}
                   <colgroup>
@@ -387,7 +415,7 @@ export function ListPage<T>({
                   <thead>
                     <tr>
                       {selectable ? (
-                        <th className="tds-table-check">
+                        <th className="tds-table-check tds-table-pin" style={{ left: 0 }}>
                           <Checkbox
                             checked={allSelected}
                             indeterminate={someSelected}
@@ -395,12 +423,22 @@ export function ListPage<T>({
                           />
                         </th>
                       ) : null}
-                      {visibleColumns.map((column) => (
+                      {visibleColumns.map((column, index) => (
                         <th
                           key={column.key}
-                          style={widthOf(column) ? { width: widthOf(column) } : undefined}
+                          style={{
+                            ...(widthOf(column) ? { width: widthOf(column) } : null),
+                            ...(index === 0 ? { left: pinLeft } : null),
+                          }}
                           data-align={column.align ?? 'left'}
-                          className={sortIndexOf(column.key) >= 0 ? 'is-sorted' : undefined}
+                          className={
+                            [
+                              sortIndexOf(column.key) >= 0 ? 'is-sorted' : '',
+                              index === 0 ? 'tds-table-pin' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || undefined
+                          }
                           aria-sort={ariaSortOf(column.key)}
                         >
                           {column.sortable ? (
@@ -455,7 +493,8 @@ export function ListPage<T>({
                       >
                         {selectable ? (
                           <td
-                            className="tds-table-check"
+                            className="tds-table-check tds-table-pin"
+                            style={{ left: 0 }}
                             onClick={(event) => event.stopPropagation()}
                           >
                             <Checkbox
@@ -464,8 +503,13 @@ export function ListPage<T>({
                             />
                           </td>
                         ) : null}
-                        {visibleColumns.map((column) => (
-                          <td key={column.key} data-align={column.align ?? 'left'}>
+                        {visibleColumns.map((column, index) => (
+                          <td
+                            key={column.key}
+                            data-align={column.align ?? 'left'}
+                            className={index === 0 ? 'tds-table-pin' : undefined}
+                            style={index === 0 ? { left: pinLeft } : undefined}
+                          >
                             {column.tag ? (
                               <Tag
                                 theme={column.tag(row).theme ?? 'default'}

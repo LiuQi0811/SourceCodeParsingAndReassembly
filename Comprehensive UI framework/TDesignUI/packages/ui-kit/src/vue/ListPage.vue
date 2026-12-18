@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Alert, Button, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
 import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
 import type { ListColumn, ListPageProps, ListSort } from '../contract';
@@ -138,6 +138,39 @@ const tableMinWidth = computed(() => {
 });
 
 let resizing: { key: string; startX: number; startWidth: number } | null = null;
+
+/*
+ * 表格容器右缘：还有被挡住的列时压一道内阴影，滚到最右就撤掉。
+ * 光靠滚动条太细，宽表很容易以为「就这些列」。
+ */
+const tableWrap = ref<HTMLElement | null>(null);
+const hasMoreRight = ref(false);
+const hasLeftScroll = ref(false);
+
+function syncTableEdge() {
+  const el = tableWrap.value;
+  if (!el) return;
+  hasMoreRight.value = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+  hasLeftScroll.value = el.scrollLeft > 0;
+}
+
+/* 第一列冻结在左侧：有勾选列时让开它的宽度 */
+const pinLeft = computed(() => (props.selectable ? '48px' : '0px'));
+
+onMounted(() => {
+  syncTableEdge();
+  window.addEventListener('resize', syncTableEdge);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncTableEdge);
+});
+
+// 换页、藏列、拖宽都会改总宽，下一帧再量一次
+watch(
+  () => [props.rows.length, visibleColumns.value.length, tableMinWidth.value],
+  () => void nextTick(syncTableEdge),
+);
 
 function onResizeMove(event: PointerEvent) {
   if (!resizing) return;
@@ -403,7 +436,13 @@ function visibleActions(row: T) {
             </div>
           </details>
 
-          <div v-if="props.rows.length > 0" class="tds-table-wrap">
+          <div
+            v-if="props.rows.length > 0"
+            ref="tableWrap"
+            class="tds-table-wrap"
+            :class="{ 'has-more-right': hasMoreRight, 'has-left-scroll': hasLeftScroll }"
+            @scroll.passive="syncTableEdge"
+          >
             <table class="tds-table" :style="{ minWidth: `${tableMinWidth}px` }">
               <!-- 列宽走 colgroup：拖动时整列一起变，不会出现表头和单元格不同步 -->
               <colgroup>
@@ -417,7 +456,7 @@ function visibleActions(row: T) {
               </colgroup>
               <thead>
                 <tr>
-                  <th v-if="props.selectable" class="tds-table-check">
+                  <th v-if="props.selectable" class="tds-table-check tds-table-pin" style="left: 0">
                     <Checkbox
                       :checked="allSelected"
                       :indeterminate="someSelected"
@@ -425,11 +464,17 @@ function visibleActions(row: T) {
                     />
                   </th>
                   <th
-                    v-for="column in visibleColumns"
+                    v-for="(column, index) in visibleColumns"
                     :key="column.key"
-                    :style="widthOf(column) ? { width: widthOf(column) } : undefined"
+                    :style="[
+                      widthOf(column) ? { width: widthOf(column) } : null,
+                      index === 0 ? { left: pinLeft } : null,
+                    ]"
                     :data-align="column.align ?? 'left'"
-                    :class="{ 'is-sorted': sortIndexOf(column.key) >= 0 }"
+                    :class="{
+                      'is-sorted': sortIndexOf(column.key) >= 0,
+                      'tds-table-pin': index === 0,
+                    }"
                     :aria-sort="ariaSortOf(column.key)"
                   >
                     <button
@@ -473,13 +518,20 @@ function visibleActions(row: T) {
                   }"
                   @click="props.rowClickable && emit('rowClick', row)"
                 >
-                  <td v-if="props.selectable" class="tds-table-check" @click.stop>
+                  <td
+                    v-if="props.selectable"
+                    class="tds-table-check tds-table-pin"
+                    style="left: 0"
+                    @click.stop
+                  >
                     <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
                   </td>
                   <td
-                    v-for="column in visibleColumns"
+                    v-for="(column, index) in visibleColumns"
                     :key="column.key"
                     :data-align="column.align ?? 'left'"
+                    :class="{ 'tds-table-pin': index === 0 }"
+                    :style="index === 0 ? { left: pinLeft } : undefined"
                   >
                     <Tag
                       v-if="column.tag"

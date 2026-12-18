@@ -831,21 +831,63 @@ body {
   background: var(--tds-color-brand-weak);
 }
 
-/* 勾选列只占一个控件宽，不参与内容对齐 */
+/* 勾选列只占一个控件宽，不参与内容对齐（与 colgroup 的 48px 保持一致，冻结列偏移才对得上） */
 .tds-table-check {
-  width: 44px;
+  width: 48px;
 }
 
-/* 窄屏时横向滚动，列不被压扁 */
+/*
+ * 列多横向滚、行多纵向滚，两种都不把整页拉长。
+ * 容器不留左右 padding：横向滚动时内容会盖住 padding 区，
+ * 冻结列离边 20px 就会在缝里漏出后面列的文字。
+ */
 .tds-table-wrap {
-  overflow-x: auto;
-  margin: 0 calc(var(--tds-space-5) * -1);
-  padding: 0 var(--tds-space-5);
+  overflow: auto;
+  /* 表格区最高占屏幕七成多：一屏 14 行左右照常整张显示，再长就在表格里滚，页头和分页始终在手边 */
+  max-height: min(78vh, 760px);
   scrollbar-width: thin;
+}
+
+/* 表头吸顶：滚动看下面几十行时，还知道每一列是什么 */
+.tds-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/* 右边还有列：容器右缘压一道内阴影，滚到底就撤掉（类名由页面按 scroll 状态挂） */
+.tds-table-wrap.has-more-right {
+  box-shadow: inset -22px 0 22px -20px rgb(15 23 42 / 30%);
+}
+
+/*
+ * 勾选列与第一列冻结在左边：横向滚到「操作」列时，
+ * 还能看出这一行是哪条记录。left 由页面按列宽算（有勾选列时是 48px）。
+ * 底色必须不透明，否则内容会从冻结列下面穿过去；
+ * hover / 冲突行的底色不走这里，交给上面的 tr 规则覆盖。
+ */
+.tds-table .tds-table-pin {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--tds-color-surface);
+}
+
+/* 吸顶表头压住冻结列，两者交叉的单元格放到最上面 */
+.tds-table thead th.tds-table-pin {
+  z-index: 3;
+}
+
+/* 已经横向滚开时，冻结列右缘压一道细线和一层投影，标出「这一列是钉住的」 */
+.tds-table-wrap.has-left-scroll .tds-table .tds-table-pin:not(.tds-table-check) {
+  box-shadow:
+    1px 0 0 var(--tds-color-border-strong),
+    10px 0 12px -8px rgb(15 23 42 / 34%);
 }
 
 /* 滚动条做细、做成常驻一条，列多的时候能一眼看出「右边还有」 */
 .tds-table-wrap::-webkit-scrollbar {
+  width: 8px;
   height: 8px;
 }
 
