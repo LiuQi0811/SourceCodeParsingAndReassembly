@@ -21,14 +21,13 @@ export const zhCN: Messages = {
 
   // 登录页
   'login.title': '登录',
-  'login.subtitle': '登录后才能进入业务页面；会话存在本地，刷新不用重新输密码。',
+  'login.subtitle': '一份 spec 同时产出 Vue 与 React 两端：样式、文案和权限规则都只写一遍。',
   'login.username': '账号',
   'login.password': '密码',
   'login.passwordPlaceholder': '请输入密码',
-  'login.demoHint':
-    '演示账号：admin / admin（可写）、editor / editor（可写工单、不能改处理备注）、clerk / clerk（能改客户、看不见授信额度）、viewer / viewer（只读）',
+  'login.demoHint': '演示账号：admin / editor / clerk / viewer，密码同账号',
   'login.submit': '登录',
-  'login.hint': '账号密码只发给 /auth/login，token 存 localStorage',
+  'login.hint': '登录状态保存在本机，刷新页面不用重新输入',
   'login.missing': '账号和密码都要填',
   'login.rejected': '账号或密码不对',
 
@@ -55,14 +54,13 @@ export const enUS: Messages = {
   // sign-in page
   'login.title': 'Sign in',
   'login.subtitle':
-    'Sign in to reach the workspace. The session is stored locally, so a refresh will not ask again.',
+    'One spec produces both apps: the Vue and React builds share the same styles, copy and permission rules.',
   'login.username': 'Username',
   'login.password': 'Password',
   'login.passwordPlaceholder': 'Enter your password',
-  'login.demoHint':
-    'Demo accounts: admin / admin (full access), editor / editor (tickets, but not the handling note), clerk / clerk (customers, credit limit hidden), viewer / viewer (read only)',
+  'login.demoHint': 'Demo accounts: admin / editor / clerk / viewer — password matches the name',
   'login.submit': 'Sign in',
-  'login.hint': 'Credentials go to /auth/login only; the token stays in localStorage',
+  'login.hint': 'Your session stays on this device, so a refresh will not ask again',
   'login.missing': 'Enter both username and password',
   'login.rejected': 'Wrong username or password',
 

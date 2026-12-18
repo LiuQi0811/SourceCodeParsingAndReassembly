@@ -170,10 +170,10 @@ body {
 
 .tds-login-shell {
   display: grid;
-  grid-template-columns: minmax(230px, 290px) minmax(0, 1fr);
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
   box-sizing: border-box;
   width: 100%;
-  max-width: 760px;
+  max-width: 800px;
   overflow: hidden;
   background: var(--tds-color-surface);
   border: 1px solid var(--tds-color-border);
@@ -188,8 +188,8 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 14px;
-  padding: 30px 26px 58px;
+  gap: 18px;
+  padding: 36px 32px 64px;
   background:
     radial-gradient(120% 80% at 0% 0%, rgb(96 165 250 / 26%), transparent 62%),
     linear-gradient(158deg, #1d3a8a 0%, #101a33 84%);
@@ -210,7 +210,7 @@ body {
 }
 
 .tds-login-brand-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.01em;
 }
@@ -218,14 +218,14 @@ body {
 .tds-login-brand-text {
   margin: 0;
   font-size: var(--tds-font-label);
-  line-height: 1.75;
-  color: rgb(255 255 255 / 72%);
+  line-height: 1.7;
+  color: rgb(255 255 255 / 74%);
 }
 
 .tds-login-brand-foot {
   position: absolute;
-  bottom: 24px;
-  left: 26px;
+  bottom: 28px;
+  left: 32px;
   margin: 0;
   font-size: 11px;
   letter-spacing: 0.06em;
@@ -235,12 +235,12 @@ body {
 .tds-login-card {
   box-sizing: border-box;
   min-width: 0;
-  padding: 34px 32px 30px;
+  padding: 40px 36px 32px;
 }
 
 .tds-login-title {
-  margin: 0 0 18px;
-  font-size: 21px;
+  margin: 0 0 20px;
+  font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -353,19 +353,20 @@ body {
   gap: var(--tds-space-block);
 }
 
-/* 首页：主卡与副卡并排，别把两块内容都挤在 720px 中间、右边空半屏 */
+/* 首页：主卡与副卡并排，别把两块内容都挤在 720px 中间、右边空半屏。
+   内容比列表页窄一档：首页只有两小块，铺满 1280 会显得两角空荡 */
 .tds-home {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--tds-space-block);
-  max-width: var(--tds-content-width);
+  max-width: 1080px;
   margin: 0 auto;
 }
 
 /* 首页页头左对齐并与内容同宽：居中标题配左对齐卡片，标题会像悬在空中 */
 .tds-page > .tds-hero {
-  max-width: var(--tds-content-width);
+  max-width: 1080px;
   margin: 0 auto var(--tds-space-6);
   text-align: left;
 }
@@ -380,18 +381,19 @@ body {
 .tds-panel {
   background: var(--tds-color-surface);
   border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-md);
+  border-radius: var(--tds-radius-lg);
+  box-shadow: 0 1px 2px rgb(29 33 41 / 4%);
   overflow: hidden;
 }
 
+/* 面板内部不画分隔线：标题与正文靠留白分区，线一多整页就碎 */
 .tds-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--tds-space-4);
-  min-height: 52px;
+  min-height: 48px;
   padding: 0 var(--tds-space-5);
-  border-bottom: 1px solid var(--tds-color-border);
 }
 
 .tds-panel-title {
@@ -444,9 +446,32 @@ body {
 }
 
 /* ---------- 列表页 ---------- */
+/* 筛选不占一张卡：条件直接排在页面底色上，这一屏的主体是列表。
+   卡片一多，反而分不清哪块是内容、哪块只是条件 */
+.tds-panel--query {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.tds-panel--query .tds-panel-head {
+  min-height: 0;
+  padding: 0 0 var(--tds-space-3);
+}
+
+.tds-panel--query .tds-panel-title {
+  font-size: var(--tds-font-label);
+  font-weight: 600;
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-panel--query .tds-panel-body {
+  padding: 0;
+}
+
 .tds-filter-label {
   flex-shrink: 0;
-  min-width: 72px;
+  min-width: 64px;
   font-size: var(--tds-font-label);
   color: var(--tds-color-text-secondary);
   white-space: nowrap;
@@ -467,11 +492,11 @@ body {
   color: var(--tds-color-text-tertiary);
 }
 
-/* ---------- 概览条（StatBar）：一排放开，标题在上数字在下，块之间一条竖线 ---------- */
+/* ---------- 概览条（StatBar）：一排放开，标题在上数字在下，格间只留白不画线 ---------- */
 .tds-statbar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
-  gap: 0;
+  gap: var(--tds-space-6);
 }
 
 .tds-stat {
@@ -479,16 +504,10 @@ body {
   --stat-accent-weak: var(--tds-color-fill);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 2px var(--tds-space-5);
-  border-left: 1px solid var(--tds-color-border);
+  gap: 4px;
+  padding: 0;
   border-radius: 0;
   background: transparent;
-}
-
-.tds-stat:first-child {
-  padding-left: 0;
-  border-left: 0;
 }
 
 .tds-stat[data-theme='primary'] {
@@ -521,10 +540,10 @@ body {
 }
 
 .tds-stat-value {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 600;
   line-height: 1.2;
-  letter-spacing: -0.4px;
+  letter-spacing: -0.3px;
   font-variant-numeric: tabular-nums;
   color: var(--stat-accent);
 }
@@ -863,12 +882,12 @@ body {
 }
 
 /* 搜索框固定宽度靠左，不再拉满整行 —— 拉满会让右侧一大片空白像是没加载完。
-   左边留出标签宽度：这一行没有标签，但下面几行有，不留就会比人家左出 80px */
+   左边留出标签宽度：这一行没有标签，但下面几行有，不留就会比人家左出半个标签 */
 .tds-query > .t-input__wrap,
 .tds-query > .t-input {
   box-sizing: border-box;
   max-width: 320px;
-  margin-left: calc(72px + var(--tds-space-2));
+  margin-left: calc(64px + var(--tds-space-2));
 }
 
 .tds-query-actions {
@@ -1042,10 +1061,9 @@ body {
 }
 
 .tds-table th {
-  height: 40px;
+  height: 42px;
   padding: 0 12px;
   background: var(--tds-color-fill);
-  border-top: 1px solid var(--tds-color-border);
   border-bottom: 1px solid var(--tds-color-border);
   font-size: var(--tds-font-meta);
   font-weight: 500;
@@ -1288,26 +1306,22 @@ body {
   color: var(--tds-color-text-secondary);
 }
 
-/* 字段网格：两列等宽，格子之间有 1px 分隔线；单数时右半留白，不再补一块灰底 */
+/* 字段网格：两列等宽，只在每格底下留一条细线；不再套外框、不画竖线，
+   否则一屏里全是格子，读起来像后台表单而不是「一页说明」 */
 .tds-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0;
+  gap: 0 var(--tds-space-7);
   margin: 0;
-  border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-md);
-  background: var(--tds-color-surface);
-  overflow: hidden;
 }
 
 .tds-detail-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  padding: 11px var(--tds-space-5);
+  padding: 9px 0 11px;
   border-bottom: 1px solid var(--tds-color-border);
-  box-shadow: inset -1px 0 0 var(--tds-color-border);
 }
 
 .tds-detail-label {
@@ -1316,14 +1330,8 @@ body {
   color: var(--tds-color-text-tertiary);
 }
 
-/* 右列不画右侧内线（否则和面板右边框叠成双线） */
-.tds-detail-field:nth-child(2n) {
-  box-shadow: none;
-}
-
 .tds-detail-field.is-wide {
   grid-column: 1 / -1;
-  box-shadow: none;
 }
 
 .tds-detail-value {
@@ -1339,34 +1347,29 @@ body {
   .tds-detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .tds-detail-field {
-    box-shadow: none;
-  }
 }
 
-/* 详情分段：每段一个标题 + 一张字段网格；段与段之间留 20px */
+/* 详情分段：每段一个标题 + 一张字段网格；段与段之间留 28px */
 .tds-detail-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--tds-space-5);
+  gap: var(--tds-space-7);
 }
 
 .tds-detail-group {
   display: flex;
   flex-direction: column;
-  gap: var(--tds-space-2);
+  gap: 2px;
 }
 
-/* 详情分段标题：左侧一条品牌色短竖线，比单纯加粗更容易在长页面里被眼睛抓到 */
+/* 详情分段标题：一句灰字小标题就够 —— 以前左侧那条品牌色竖线，四个分段排下来像四个页签 */
 .tds-detail-group-title {
-  margin: 0;
-  padding-left: 8px;
-  border-left: 3px solid var(--tds-color-brand);
+  margin: 0 0 2px;
   font-size: var(--tds-font-label);
   font-weight: 600;
-  line-height: 1.2;
-  color: var(--tds-color-text);
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  color: var(--tds-color-text-secondary);
 }
 
 .tds-table [data-align='center'] {
@@ -1401,6 +1404,12 @@ body {
   border-top: 1px solid var(--tds-color-border);
 }
 
+/* 分页器自带 width: 100%，会把脚注挤到下一行；让它只占自己的宽 */
+.tds-list-pager > .t-pagination {
+  flex: 0 0 auto;
+  width: auto;
+}
+
 /* ---------- 表单区（FormSection）：标签在框上方，字段竖排，操作行与说明同一行 ---------- */
 .tds-form {
   display: flex;
@@ -1414,7 +1423,7 @@ body {
   gap: var(--tds-space-4);
 }
 
-/* 分段：一段一个竖排容器，标题在上、字段在下；标题带一条浅底线，段落一眼分开 */
+/* 分段：一段一个竖排容器，标题在上、字段在下。段与段之间靠留白分开，不再画线 */
 .tds-form-group {
   display: flex;
   flex-direction: column;
@@ -1422,10 +1431,9 @@ body {
 }
 
 .tds-form-group-title {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--tds-color-border);
   font-size: var(--tds-font-label);
   font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--tds-color-text-secondary);
 }
 
