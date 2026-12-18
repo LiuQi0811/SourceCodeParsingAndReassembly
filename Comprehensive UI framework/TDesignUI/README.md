@@ -1188,7 +1188,7 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **82 项**（Vue 42 / React 40）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **86 项**（Vue 44 / React 42）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
 
 **视觉那三刀也进了冒烟**（`visualChecks`，每端 9 项，共 18 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
 
@@ -1297,6 +1297,8 @@ import '@tdesignui/theme/styles.css';
 **宽表滚得明白**：`thead th` 相对 `.tds-table-wrap` 吸顶，勾选列与第一列 `position: sticky; left` 钉在左边 —— 横向滚到「操作」列时还认得出这是哪一行。容器高度超过 `min(78vh, 760px)` 才在表格内部纵向滚：十几行整张显示，长列表里页头与分页始终在手边。右缘、冻结列交界各压一道内阴影，滚到底（`has-more-right` 撤掉）/ 还没滚开（`has-left-scroll` 挂上）按 scroll 位置由两端 ListPage 自己切。容器不再留左右 padding：横向滚动时内容会盖住 padding 区，冻结列离边 20px 就会在缝里漏出后面列的文字。
 
 **概览要有单位**：`StatItem.unit` 是新字段，`StatBar` 把单位渲染成小一号的灰字。Vue 模板里的普通空格会被编译器吃掉，数字与单位之间用 `&nbsp;`，React 用 `{' '}`。
+
+**概览条不报两遍同一个数**：概览条只讲「这批数据长什么样」—— 总量加状态分布，四格并排。以前末尾还有一格「匹配结果 N」，在接假后端时它和「共 N 个」永远是同一个数字（远端模式下 `totalItems` 取的就是服务端回的 `total`，本来就是筛选后的条数），两块挨着说同一件事。这块连同 `stat.matched` 文案键一起从生成器里删了；筛选命中多少条交给分页脚注「共 N 条」，它本来就在报。冒烟里钉了两条：中文空闲态与英文筛出子集后，`匹配结果` / `Matched` 都不该出现。
 
 **表单标签在框上方**：`FormSection` 的 input / number / date / textarea / 静态下拉一律「标签在上、控件在下、说明垫底」，框里只留占位提示 —— 以前标签在框内，一填内容字段名就没了。弹层传 `columns={2}` 走两列栅格，`textarea` 与声明了 `wide` 的字段占满整行；弹层宽度同步放到 760px。
 
@@ -1449,7 +1451,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 | 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
 | 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
 | 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
-| `npm run smoke` | 82 项；失败时把三个服务的日志当 artifact 传上来                                      |
+| `npm run smoke` | 86 项；失败时把三个服务的日志当 artifact 传上来                                      |
 
 这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52**（当时 52 项） —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
 
@@ -1774,7 +1776,7 @@ useEffect(() => attachLocaleBroadcast(), []);
 
 **双语与账号同步进冒烟：把临时脚本换成回归保护**
 
-前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项、视觉 18 项，现在 82 项）。
+前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项、视觉 18 项、概览条不重复报数 4 项，现在 86 项）。
 
 断言按「一处文案，一个坑」排：
 
@@ -1818,7 +1820,7 @@ useEffect(() => attachLocaleBroadcast(), []);
 - 表单分段（spec 一句 `section`）现在弹层表单与详情页共用同一份声明（见「表单分段落进弹层」与「详情页分段」）；段标题上限 12 个字、顺序就是字段在 spec 里的出现顺序，还不能折叠、不能调段顺序、也不能跨段重复同一个字段。
 - 视觉基线的两处遗留都已收口（见「设计基线」的「宽表滚得明白」与「弹层按窗口收」）：宽表的表头吸顶、首列冻结、左右内阴影都做了，但表头只在表格**内部**滚动时吸顶 —— 横向滚动必须给容器 `overflow`，纵向就只能在同一个容器里滚，所以整页往下拉时表头仍会跟着走掉；弹层现在宽度跟视口走、栅格自动并列、保存按钮吸底，靠的都是共享层的 CSS 覆盖 TDesign 的 `.t-dialog*` 内部类，组件大版本升级时要回归这两处。
 - 日期面板的视觉复核已经在真 Edge 里做掉（见「日期面板」一节），并进了冒烟；只在验收环境里才需要先 `getAnimations().forEach((a) => a.finish())` 再点日期格。
-- **概览条和工具栏在说同一件事**：列表页顶部写「共 14 个工单」，筛选行右边又写「匹配结果 14」，同一个数字挨着出现两遍。要收掉得动 `scripts/features/tickets.spec.mjs` 的统计声明并重生成 22 个生成物，这一轮没做。顺手记一条：概览条的数字是「本页还是全部」在 spec 里没有明确语义，真后端接上时得钉死。
+- 概览条与「匹配结果」重复这件事已经收口（见「设计基线」的「概览条不报两遍同一个数」）：`matched` 那一块连文案键一起从生成器里删了，22 个生成物重跑后只有 4 个列表页 + 2 张消息表变。遗留一条给接真后端时留意：远端模式下 `totalItems` 取的是服务端回的 `total`（已经是筛选后的条数），本地模式取的是 `list.length`（集合总量），所以「共 N 个」在两种模式下的含义不同 —— 接真后端前得钉死它到底是「本层数据总量」还是「当前查询命中数」。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
 - demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。
 - 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。视觉这一轮改了模板里的首页与登录页（两栏登录、`.tds-panel` 首页、页头左对齐），又重跑了一遍：两端 build 出 `dist/index.html`、React 端 `tsc --noEmit` 通过、四份 `.vue`（模板与 apps 各两页）用 `@vue/compiler-sfc` 编译无错；产物与 `node_modules/@tdesignui/tpl-check-*` 软链接按下面那条顺序清掉，`package-lock.json` 里被 `npm install` 顺手带的 `postcss` / `source-map-js` 版本漂移也一并回退了。
