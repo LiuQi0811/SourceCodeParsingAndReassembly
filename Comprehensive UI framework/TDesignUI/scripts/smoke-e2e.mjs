@@ -444,6 +444,40 @@ async function visualChecks(page, label, base) {
   });
   check(`${label} 筛选区不再是一张卡`, queryFlat === 'rgba(0, 0, 0, 0)', String(queryFlat));
 
+  // 卡片靠底色与圆角浮起来：不描边、20px 圆角；控件是圆头灰底；表格行 54px
+  const skin = await page.evaluate(() => {
+    const panel = document.querySelector('.tds-panel:not(.tds-panel--query)');
+    const input = document.querySelector('.tds-query .t-input');
+    const th = document.querySelector('.tds-table thead th');
+    const tr = document.querySelector('.tds-table tbody tr');
+    const p = panel ? getComputedStyle(panel) : null;
+    const i = input ? getComputedStyle(input) : null;
+    const h = th ? getComputedStyle(th) : null;
+    return {
+      panelBorder: p?.borderTopWidth ?? '',
+      panelRadius: p?.borderTopLeftRadius ?? '',
+      inputRadius: i?.borderTopLeftRadius ?? '',
+      inputBg: i?.backgroundColor ?? '',
+      thBg: h?.backgroundColor ?? '',
+      rowH: tr ? Math.round(tr.getBoundingClientRect().height) : 0,
+    };
+  });
+  check(
+    `${label} 面板不描边、圆角 20px`,
+    skin.panelBorder === '0px' && skin.panelRadius === '20px',
+    `${skin.panelBorder} / ${skin.panelRadius}`,
+  );
+  check(
+    `${label} 搜索框是圆头灰底`,
+    skin.inputRadius === '999px' && skin.inputBg !== 'rgb(255, 255, 255)',
+    `${skin.inputRadius} / ${skin.inputBg}`,
+  );
+  check(
+    `${label} 表头不铺底色、行高 54px`,
+    skin.thBg === 'rgb(255, 255, 255)' && skin.rowH === 54,
+    `${skin.thBg} / ${skin.rowH}px`,
+  );
+
   const wide = await page.evaluate(() => {
     const wrap = document.querySelector('.tds-table-wrap');
     if (!wrap) return null;
@@ -591,6 +625,26 @@ async function visualChecks(page, label, base) {
     `${label} 详情页：段标题不跟字段名重复`,
     repeatedDetail.length === 0,
     JSON.stringify(repeatedDetail),
+  );
+
+  // 详情页每段是一张白卡：不铺在灰底上，也不再靠格底线分区
+  const detailSkin = await page.evaluate(() => {
+    const group = document.querySelector('.tds-detail-group');
+    const field = document.querySelector('.tds-detail-field');
+    const g = group ? getComputedStyle(group) : null;
+    const f = field ? getComputedStyle(field) : null;
+    return {
+      radius: g?.borderTopLeftRadius ?? '',
+      bg: g?.backgroundColor ?? '',
+      line: f?.borderBottomWidth ?? '',
+    };
+  });
+  check(
+    `${label} 详情页：每段是一张卡片、字段不再画线`,
+    detailSkin.radius === '20px' &&
+      detailSkin.bg === 'rgb(255, 255, 255)' &&
+      detailSkin.line === '0px',
+    `${detailSkin.radius} / ${detailSkin.bg} / ${detailSkin.line}`,
   );
 }
 

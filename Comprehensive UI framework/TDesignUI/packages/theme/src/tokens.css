@@ -27,14 +27,17 @@
   --tds-color-warning: #d97706;
   --tds-color-warning-weak: #fff4e6;
   /* 表头 / 悬停这类「比背景再深一点」的填充 */
-  --tds-color-fill: #f7f8fa;
+  --tds-color-fill: #f5f6f8;
   --tds-color-fill-hover: #f2f3f5;
+  /* 卡片内部的发丝线：比 border 淡一档，只用来分行，不用来分块 */
+  --tds-color-line: #eeeff1;
 
-  /* 圆角 */
-  --tds-radius-sm: 4px;
-  --tds-radius-md: 8px;
-  --tds-radius-lg: 12px;
-  --tds-radius-xl: 16px;
+  /* 圆角：参照 ColorOS 那种「大圆角卡片、圆润控件」的尺度 */
+  --tds-radius-sm: 6px;
+  --tds-radius-md: 10px;
+  --tds-radius-lg: 14px;
+  --tds-radius-xl: 20px;
+  --tds-radius-2xl: 28px;
   --tds-radius-pill: 999px;
 
   /* 间距（4 的倍数，页面只用这几档） */
@@ -47,28 +50,29 @@
   --tds-space-8: 32px;
   --tds-space-page: 24px;
   --tds-space-block: 16px;
-  --tds-nav-height: 56px;
+  --tds-nav-height: 60px;
 
   /* 版面：内容区固定最大宽，宽屏不再无限拉伸 —— 表格横向排得下 12 列靠这个 */
   --tds-content-width: 1280px;
 
-  /* 字号阶梯 */
-  --tds-font-hero: 24px;
-  --tds-font-title: 20px;
-  --tds-font-section: 15px;
+  /* 字号阶梯：大标题走重字重、小标题走中性灰，中间不留半大不小的过渡档 */
+  --tds-font-hero: 28px;
+  --tds-font-title: 22px;
+  --tds-font-section: 16px;
   --tds-font-body: 14px;
   --tds-font-label: 13px;
   --tds-font-meta: 12px;
 
-  /* 行高与控件高度 */
+  /* 行高与控件高度：控件比上一版高 4px，点起来更松快 */
   --tds-line-tight: 1.4;
   --tds-line-normal: 1.6;
-  --tds-control-height: 32px;
-  --tds-table-row-height: 44px;
+  --tds-control-height: 36px;
+  --tds-table-row-height: 54px;
 
-  /* 阴影：面板不用阴影，只有浮层用 */
-  --tds-shadow-brand: 0 2px 8px rgba(0, 82, 217, 0.12);
-  --tds-shadow-overlay: 0 6px 24px rgba(0, 0, 0, 0.12);
+  /* 阴影：面板几乎不投影，层级靠底色对比；只有浮层才有明显阴影 */
+  --tds-shadow-panel: 0 1px 3px rgb(16 24 40 / 4%);
+  --tds-shadow-brand: 0 6px 18px rgb(0 82 217 / 14%);
+  --tds-shadow-overlay: 0 16px 48px rgb(16 24 40 / 14%);
 
   /* 表格滚动边缘的投影：浅色下压深色，深色下只剩一道更黑的暗边（配合 1px 边线才看得出来） */
   --tds-scroll-shade: rgb(15 23 42 / 30%);
@@ -95,9 +99,11 @@
   --tds-color-warning-weak: #3a2a1d;
   --tds-color-fill: #2a2a2c;
   --tds-color-fill-hover: #303033;
+  --tds-color-line: #303033;
 
   /* 深色下阴影要更重才看得出来 */
-  --tds-shadow-brand: 0 2px 10px rgba(0, 0, 0, 0.55);
-  --tds-shadow-overlay: 0 8px 28px rgba(0, 0, 0, 0.6);
+  --tds-shadow-panel: 0 1px 3px rgb(0 0 0 / 40%);
+  --tds-shadow-brand: 0 6px 18px rgb(0 0 0 / 55%);
+  --tds-shadow-overlay: 0 16px 48px rgb(0 0 0 / 62%);
   --tds-scroll-shade: rgb(0 0 0 / 60%);
 }
