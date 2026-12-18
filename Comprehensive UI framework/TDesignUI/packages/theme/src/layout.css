@@ -1309,21 +1309,17 @@ body {
   min-width: 0;
 }
 
-/* 两列栅格：弹层里的长表单用，一行两个字段，省掉一半纵向长度 */
+/* 两列栅格：弹层里的长表单用，一行两个字段，省掉一半纵向长度。
+   列宽自己算（auto-fit）：760px 弹层是两列，窗口窄到放不下两列就自动并成一列，
+   不用再靠视口断点猜弹层实际有多宽。 */
 .tds-form-fields--grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: var(--tds-space-4) var(--tds-space-5);
 }
 
 .tds-form-field.is-wide {
   grid-column: 1 / -1;
-}
-
-@media (max-width: 720px) {
-  .tds-form-fields--grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .tds-form-label {
@@ -1364,6 +1360,23 @@ body {
   flex-wrap: wrap;
 }
 
+/*
+ * 弹层里的保存 / 取消吸在滚动区底部：
+ * 表单长到要滚（工单 9 个字段）时，按钮不会跟着沉到最下面，
+ * 不用先滚到底才能看见「保存」。登录页那些按钮不在弹层里，不受影响。
+ * 弹性底边靠 actions 自己的 padding 撑（body 的 padding-bottom 清掉），
+ * 否则按钮下面会漏出一条滚动内容。
+ */
+.t-dialog__body .tds-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: var(--tds-space-2);
+  padding: var(--tds-space-3) 0 var(--tds-space-5);
+  border-top: 1px solid var(--tds-color-border);
+  background: var(--tds-color-surface);
+}
+
 /* 表头右缘的拖拽把手：宽 6px，落点在边框上，拖的时候整列跟着走 */
 .tds-table th {
   position: relative;
@@ -1386,9 +1399,27 @@ body {
 }
 
 /* ---------- 弹层里的表单 ---------- */
+/* 760px 是常态宽度（TDesign 写在 .t-dialog 的内联 width 上），
+   小窗口里让到两边各留 16px，不横向溢出；栅格随宽度自动并成一列 */
+.t-dialog {
+  max-width: calc(100vw - var(--tds-space-8));
+}
+
+/*
+ * TDesign 默认把弹层往下推 20vh：900px 高的窗口里就是 180px，
+ * 加上表单本身的高度整块会顶出屏幕底边（实测 bottom 954 > 900）。
+ * 压到「最多 56px」后，100vh - 240px 的滚动区才真的留在视口里。
+ */
+.t-dialog__ctx .t-dialog__position.t-dialog--top,
+.t-dialog__ctx > .t-dialog--top {
+  padding-top: min(20vh, 56px);
+}
+
 .t-dialog__body {
   padding-top: var(--tds-space-2);
-  /* 字段多的弹层（工单有 9 个）一屏放不下：让内容区自己滚，保存按钮不会被顶出屏幕 */
+  /* 底部留白交给吸底的按钮区，否则按钮下面会漏出一条滚过去的内容 */
+  padding-bottom: 0;
+  /* 字段多的弹层（工单有 9 个）一屏放不下：让内容区自己滚，保存按钮吸在底部 */
   max-height: calc(100vh - 240px);
   overflow-y: auto;
 }
