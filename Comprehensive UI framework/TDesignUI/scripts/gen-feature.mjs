@@ -7304,11 +7304,14 @@ function detailSectionBlock(n, { source, computed }) {
       order.push(title);
     }
   }
-  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
-  return order.map((title) => ({
-    title: title === '' ? '' : t(\`${n.fileBase}.section.\${title}\`),
-    fields: buckets.get(title) ?? [],
-  }));`;
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+  // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+  return order.map((title) => {
+    const fields = buckets.get(title) ?? [];
+    const label = title === '' ? '' : t(\`${n.fileBase}.section.\${title}\`);
+    const redundant = label !== '' && label === fields[0]?.label;
+    return { title: redundant ? '' : label, fields };
+  });`;
   return computed
     ? `// 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
 const detailSections = computed(() => {
@@ -7678,11 +7681,13 @@ function formSectionBlock(n, { source, computed }) {
     if (found) found.fields.push(field);
     else groups.push({ title, fields: [field] });
   }
-  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
-  return groups.map((group) => ({
-    title: group.title === '' ? '' : t(\`${n.fileBase}.section.\${group.title}\`),
-    fields: group.fields,
-  }));`;
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+  // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+  return groups.map((group) => {
+    const title = group.title === '' ? '' : t(\`${n.fileBase}.section.\${group.title}\`);
+    const redundant = title !== '' && title === group.fields[0]?.label;
+    return { title: redundant ? '' : title, fields: group.fields };
+  });`;
   return computed
     ? `\n// 分段：给 FormSection 的 sections，标题与顺序都由 spec 定
 const formSections = computed(() => {

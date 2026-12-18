@@ -204,11 +204,14 @@ const detailSections = computed(() => {
       order.push(title);
     }
   }
-  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
-  return order.map((title) => ({
-    title: title === '' ? '' : t(`tickets.section.${title}`),
-    fields: buckets.get(title) ?? [],
-  }));
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+  // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+  return order.map((title) => {
+    const fields = buckets.get(title) ?? [];
+    const label = title === '' ? '' : t(`tickets.section.${title}`);
+    const redundant = label !== '' && label === fields[0]?.label;
+    return { title: redundant ? '' : label, fields };
+  });
 });
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {

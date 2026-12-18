@@ -336,11 +336,13 @@ const formSections = computed(() => {
     if (found) found.fields.push(field);
     else groups.push({ title, fields: [field] });
   }
-  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉
-  return groups.map((group) => ({
-    title: group.title === '' ? '' : t(`tickets.section.${group.title}`),
-    fields: group.fields,
-  }));
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+  // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+  return groups.map((group) => {
+    const title = group.title === '' ? '' : t(`tickets.section.${group.title}`);
+    const redundant = title !== '' && title === group.fields[0]?.label;
+    return { title: redundant ? '' : title, fields: group.fields };
+  });
 });
 
 function onFieldChange(key: string, value: string) {
