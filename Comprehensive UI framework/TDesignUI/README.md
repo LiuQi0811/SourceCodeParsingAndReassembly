@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，639 个用例）
+npm test                          # 跑全部单测（三个 project，32 个文件 / 670 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -1146,7 +1146,7 @@ import type { StatItem } from '@tdesignui/ui-kit/contract';
 
 几个约定：
 
-- `contract.ts` 只有类型，放 `StatItem` 这类两端都要用的形状；**不放逻辑**，避免又长成一个领域包
+- `contract.ts` 放类型（`StatItem` 这类两端都要用的形状）与**纯布局函数**：现在只有一个 `resolveDetailWide(fields) → boolean[]`，把「详情页两列里哪几个字段该占整行」算清楚（`wide` 分段 + 每段奇数补平），两端 `DetailPage` 都调它，免得同一套补平规则各写一份、还各错一次。除此之外不放逻辑、不碰 IO，避免又长成一个领域包；它自己的单测在 `packages/ui-kit/src/contract.test.ts`。
 - 选择回调的写法按框架习惯：Vue 是 `@pick`，React 是 `onPick`，这是唯一一处「名字不一致」
 - 包是 `private` 且 peer 依赖 vue / react / tdesign 全部 optional，两端各用各的，不会互相拖依赖
 - `inline` 控制布局：筛选区一行（标签与选项并排），表单里两行（标签在上、选项在下并各自换行）
@@ -1157,11 +1157,13 @@ import type { StatItem } from '@tdesignui/ui-kit/contract';
 
 `vitest.config.ts` 拆成三个 project，互不打扰：
 
-| project    | 环境  | 覆盖范围                          | 为什么                             |
-| ---------- | ----- | --------------------------------- | ---------------------------------- |
-| `domain`   | node  | `packages/*`（除 ui-kit）的领域包 | 纯逻辑，起进程最快，不装 DOM       |
-| `ui-vue`   | jsdom | `packages/ui-kit/src/vue`         | 需要 `@vue/test-utils` 挂载 SFC    |
-| `ui-react` | jsdom | `packages/ui-kit/src/react`       | 需要 `@testing-library/react` 渲染 |
+| project    | 环境  | 覆盖范围                                           | 为什么                             |
+| ---------- | ----- | -------------------------------------------------- | ---------------------------------- |
+| `domain`   | node  | `packages/*`（除 ui-kit 两端展示件）的领域包与契约 | 纯逻辑，起进程最快，不装 DOM       |
+| `ui-vue`   | jsdom | `packages/ui-kit/src/vue`                          | 需要 `@vue/test-utils` 挂载 SFC    |
+| `ui-react` | jsdom | `packages/ui-kit/src/react`                        | 需要 `@testing-library/react` 渲染 |
+
+`domain` 的排除范围是 `!packages/ui-kit/src/{vue,react}/**` 而不是整个 ui-kit —— 以前一刀切排掉，`packages/ui-kit/src/*.test.ts` 写了也不会被跑到（`contract.test.ts` 就是这么被漏掉的），它测的是两端共用的纯函数，本来就该归 `domain`。
 
 ```bash
 npm test                        # 三个 project 全跑
@@ -1298,9 +1300,17 @@ import '@tdesignui/theme/styles.css';
 
 **表单标签在框上方**：`FormSection` 的 input / number / date / textarea / 静态下拉一律「标签在上、控件在下、说明垫底」，框里只留占位提示 —— 以前标签在框内，一填内容字段名就没了。弹层传 `columns={2}` 走两列栅格，`textarea` 与声明了 `wide` 的字段占满整行；弹层宽度同步放到 760px。
 
-**弹层按窗口收，保存按钮不跟着沉底**：`760px` 只是常态宽度，`.t-dialog` 上一条 `max-width: calc(100vw - 32px)` 让窄窗口里两边各留 16px；两列栅格改用 `repeat(auto-fit, minmax(240px, 1fr))`，不再靠视口断点猜弹层实际多宽 —— 520px 窗口里自动并成一列（实测 760 / 668 / 488 三档，列数 2 / 2 / 1）。TDesign 默认把弹层从 `20vh` 往下推，900px 高的屏幕就是 180px，加表单本身高度会顶出底边（实测 bottom 954 > 900），压到 `min(20vh, 56px)` 后整块缩进视口内。正文区 `max-height: calc(100vh - 240px)` 自己滚，而「保存 / 取消」用 `position: sticky; bottom: 0` 吸在滚动区底部：工单 9 个字段要滚，但不用先滚到底才看得见保存。`padding-bottom` 从 body 挪到按钮区，按钮下面才不漏出一条滚过去的内容。
+**弹层按窗口收，保存按钮不跟着沉底**：`760px` 只是常态宽度，`.t-dialog` 上一条 `max-width: calc(100vw - 32px)` 让窄窗口里两边各留 16px；两列栅格改用 `repeat(auto-fit, minmax(240px, 1fr))`，不再靠视口断点猜弹层实际多宽 —— 520px 窗口里自动并成一列（实测 760 / 668 / 488 三档，列数 2 / 2 / 1）。TDesign 默认把弹层从 `20vh` 往下推，900px 高的屏幕就是 180px，加表单本身高度会顶出底边（实测 bottom 954 > 900），压到 `min(20vh, 56px)` 后整块缩进视口内。正文区 `max-height: calc(100vh - 176px)` 自己滚，而「保存 / 取消」用 `position: sticky; bottom: 0` 吸在滚动区底部：工单 9 个字段要滚，但不用先滚到底才看得见保存。`padding-bottom` 从 body 挪到按钮区，按钮下面才不漏出一条滚过去的内容。176 是「顶距 56 + 标题区 62 + 底留白」压出来的余量：以前留 240，`scrollHeight` 828 撞上可视 668，`access.write: 'tickets:note'` 那条备注被推到折叠线以下，首屏根本看不见有这个字段。同时把表单纵向收紧（分组间距 12→10、分段标题下沿 8→6、字段间距 6→5、两列行距 14→12、说明字 12/1.5 → 11/1.45），9 个字段整段落进一屏，备注 `textarea` 完整露出来。
 
 **关联字段的候选不再常开**：`SearchSelect` 只在聚焦或已经敲字时展开候选。以前一进弹层两个关联字段就各摊开十几条，能把整个表单推出一屏。
+
+**登录页是两栏，不是一张孤零零的表单**：以前 400px 单栏居中、副标题折成两行断在「密码。」、三行演示账号糊成一团、整页纯白没有构图。现在 `.tds-login-shell` 是一张居中卡片（`max-width: 760px`、`--tds-radius-xl`、`--tds-shadow-overlay`、`overflow: hidden`），左栏 `.tds-login-brand` 是深蓝渐变品牌块（白字 + 产品名 + 一句副标题，底注用绝对定位贴左下），右栏 `.tds-login-card` 只放表单；`720px` 以下收成一列 `max-width: 420px`，品牌块只留标题行。左栏文案不新增字典键，复用已有的 `login.subtitle` 与两个硬编码的拉丁串（`Vue 3 · React 19`），所以两端语言切换照旧。`templates/` 里的脚手架同款页面也一起换了 —— 只改 `apps/` 的话，`gen:app` 长出来的新应用会退回旧登录页。
+
+**首页两栏，页头跟着内容左对齐**：`.tds-page > .tds-hero` 由居中改 `text-align: left` 并压到 `--tds-content-width`：标题居中而卡片左对齐，看起来像悬空。正文收进 `.tds-home`（`minmax(0, 1.3fr) / minmax(0, 1fr)`、`align-items: start`），900px 以下单列；卡片同时从 TDesign `Card` 换成 `.tds-panel` 体系，首页不再和全站两套块。选择器只匹配 `.tds-page` 的直接子元素，包在 `.tds-page-head` 里的页头不受影响。
+
+**筛选行的搜索框跟着标签列走**：列表页搜索框没有标签，两个枚举筛选却有 72px 标签列，于是搜索框从 101 起、chips 从 181 起，差出 80px 看着就是歪的。`.tds-query > .t-input__wrap` 补一条 `margin-left: calc(72px + var(--tds-space-2))` 让两边对齐，模板契约不动。
+
+**详情页不再留半格空**：两列键值在字段数为奇数时，最后一格会空着（工单「基本信息」的负责人、关联客户段都是）。补平逻辑收进契约层的纯函数 `resolveDetailWide(fields)`：整行字段（`wide`）先把字段切成段，每段内普通字段两两一行，某段普通字段为奇数就把最后那个也提成整行。两端 `DetailPage` 只调这一个函数取 `boolean[]`（Vue 在 computed 里 map，React 在 render 里现算），8 条单测盖住 2 / 3 / 4 个字段、`wide` 分段、`wide` 后落单、native `wide` 保留、空列表与不改入参。为了让 `packages/ui-kit/src/*.test.ts` 真被跑到，`vitest.config.ts` 的 domain 项目把排除范围从 `!packages/ui-kit/**` 收窄到 `!packages/ui-kit/src/{vue,react}/**`。
 
 **顺手修掉的两个真 bug**：`.tds-note` 原先被定义两次（导航的刷新提示与卡片底部说明），后者覆盖前者；现在导航那条改名 `.tds-nav-note`，两端测试选择器同步。全文引用的 `--tds-color-primary` 在 token 里根本不存在（只有 `--tds-color-brand`），排序箭头、hover、列宽拖拽把手的颜色之前全是失效的，已统一。
 
@@ -1390,7 +1400,7 @@ onUnmounted(stop);
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4669 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                  | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（13 组件的 Vue + React 两份实现 + contract + texts 默认值）                                                                                               | 3546 | props 契约单一来源，渲染各写一份 |
-| 单测（31 个 test 文件，660 个用例：领域 + 两端组件 + 生成物 + 语言同步）                                                                                         | 8655 | 只测 packages，两端共用          |
+| 单测（32 个 test 文件，670 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 8655 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                                 | 974  | 单一来源                         |
 | Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3794 | 导航与主题都已进 AppShell        |
 | React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3785 | 同上                             |
@@ -1808,9 +1818,10 @@ useEffect(() => attachLocaleBroadcast(), []);
 - 表单分段（spec 一句 `section`）现在弹层表单与详情页共用同一份声明（见「表单分段落进弹层」与「详情页分段」）；段标题上限 12 个字、顺序就是字段在 spec 里的出现顺序，还不能折叠、不能调段顺序、也不能跨段重复同一个字段。
 - 视觉基线的两处遗留都已收口（见「设计基线」的「宽表滚得明白」与「弹层按窗口收」）：宽表的表头吸顶、首列冻结、左右内阴影都做了，但表头只在表格**内部**滚动时吸顶 —— 横向滚动必须给容器 `overflow`，纵向就只能在同一个容器里滚，所以整页往下拉时表头仍会跟着走掉；弹层现在宽度跟视口走、栅格自动并列、保存按钮吸底，靠的都是共享层的 CSS 覆盖 TDesign 的 `.t-dialog*` 内部类，组件大版本升级时要回归这两处。
 - 日期面板的视觉复核已经在真 Edge 里做掉（见「日期面板」一节），并进了冒烟；只在验收环境里才需要先 `getAnimations().forEach((a) => a.finish())` 再点日期格。
+- **概览条和工具栏在说同一件事**：列表页顶部写「共 14 个工单」，筛选行右边又写「匹配结果 14」，同一个数字挨着出现两遍。要收掉得动 `scripts/features/tickets.spec.mjs` 的统计声明并重生成 22 个生成物，这一轮没做。顺手记一条：概览条的数字是「本页还是全部」在 spec 里没有明确语义，真后端接上时得钉死。
 - demo 示例应用的写操作仍是「改内存」：`refresh()` 会把列表整体换回 `/apps.json` 的内容，刷新页面后编辑结果不保留（账单中心用 `shared/storage` 落盘，生成的 `tickets` 已走真接口 + 先写后改）。这个示例应用是「纯前端演示」的保留样本，不打算再往后补写回。
 - demo 应用的 `app-api.ts` 还在自己 `createAppApi(http)` 直接读 `/apps.json`，没走全局 `api`：换成真接口时把 `APP_DATA_PATH` 改成 `/apps`、把 client 换成 `shared/api` 的 `api` 即可（生成的 `tickets-api.ts` 就是范本），两端页面与 store 都不用动；届时可删掉 `fixtures` 与 `publicDir` 那两行配置。
-- 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。
+- 脚手架模板已带 ui-kit（`HomePage` 用 `PageHero`、`App.vue` 用 `AppShell`）与兜底（内容区边界、404 页面、入口的 `installGlobalErrorLogging`）。最近一次冒烟：`gen:app tpl-check --stack both` → typecheck / build / dev（`/` 与 `/nope` 均 200）全通过。视觉这一轮改了模板里的首页与登录页（两栏登录、`.tds-panel` 首页、页头左对齐），又重跑了一遍：两端 build 出 `dist/index.html`、React 端 `tsc --noEmit` 通过、四份 `.vue`（模板与 apps 各两页）用 `@vue/compiler-sfc` 编译无错；产物与 `node_modules/@tdesignui/tpl-check-*` 软链接按下面那条顺序清掉，`package-lock.json` 里被 `npm install` 顺手带的 `postcss` / `source-map-js` 版本漂移也一并回退了。
 - 删掉生成的应用（尤其带 `--shared` 的）要清三处，直接删目录 `npm install` 清不掉：① lock 里 `apps/<name>` 与 `packages/<name>-domain` 的 `"extraneous"` 块；② lock 里 `node_modules/@tdesignui/<name>`（`resolved` 指向已删目录）的块；③ `node_modules/@tdesignui/<name>` 残留的软链接。顺序是删目录 → 删软链接 → `npm install --package-lock-only` → `npm ls --workspaces --depth 0` 确认没有 `extraneous`（这次 `--shared` 冒烟就是按这个顺序收的尾）。
 - 兜底只覆盖「渲染 / 生命周期」抛错：事件回调、`await` 之后的错误会落日志但不会换成 `ErrorState`，业务侧要在 catch 里自己给提示（列表页的加载失败已经这么做了）。
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
