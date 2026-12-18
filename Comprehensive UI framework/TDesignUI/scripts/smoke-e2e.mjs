@@ -646,6 +646,43 @@ async function visualChecks(page, label, base) {
       detailSkin.line === '0px',
     `${detailSkin.radius} / ${detailSkin.bg} / ${detailSkin.line}`,
   );
+
+  // 动效是设计的一部分，不是「顺手加个 transition」：三档时长必须走 token，
+  // 且只碰 opacity / transform。这里钉住两头 —— 该动的地方真的在动、该停的地方真的停
+  const motion = await page.evaluate(() => {
+    const group = document.querySelector('.tds-detail-group');
+    const link = document.querySelector('.tds-link');
+    const g = group ? getComputedStyle(group) : null;
+    const l = link ? getComputedStyle(link) : null;
+    return {
+      groupAnim: g?.animationDuration ?? '',
+      groupName: g?.animationName ?? '',
+      linkTrans: l?.transitionDuration ?? '',
+    };
+  });
+  check(
+    `${label} 动效走 token：卡片有进场、链接有过渡`,
+    motion.groupAnim === '0.2s' && motion.groupName === 'tds-rise-in' && motion.linkTrans !== '0s',
+    `${motion.groupAnim} ${motion.groupName} / ${motion.linkTrans}`,
+  );
+
+  // 系统里关掉动效的人应当立刻看到结果：时长压到 1ms，而不是留着 200ms 的动画
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(120);
+  const reduced = await page.evaluate(() => {
+    const group = document.querySelector('.tds-detail-group');
+    const link = document.querySelector('.tds-link');
+    return {
+      anim: group ? getComputedStyle(group).animationDuration : '',
+      trans: link ? getComputedStyle(link).transitionDuration : '',
+    };
+  });
+  check(
+    `${label} 关掉动效就立刻到位`,
+    reduced.anim === '0.001s' && reduced.trans === '0.001s',
+    `${reduced.anim} / ${reduced.trans}`,
+  );
+  await page.emulateMedia({ reducedMotion: null });
 }
 
 async function runVue(browser) {

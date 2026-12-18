@@ -18,7 +18,8 @@ body {
 .tds-shell {
   min-height: 100vh;
   background: var(--tds-color-bg);
-  transition: background 0.25s ease;
+  /* 切深浅色时底色跟着过渡一档，不是「啪」地换一张脸 */
+  transition: background-color var(--tds-motion-base) var(--tds-ease-out);
 }
 
 /* 顶栏半透明 + 背景模糊：内容滚到它下面时透出一点底色，比一条实心白条轻 */
@@ -74,13 +75,19 @@ body {
   text-decoration: none;
   white-space: nowrap;
   transition:
-    color 0.15s ease,
-    background 0.15s ease;
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    transform var(--tds-motion-fast) var(--tds-ease-out);
 }
 
 .tds-link:hover {
   color: var(--tds-color-text);
   background: var(--tds-color-fill);
+}
+
+/* 按下时缩一点：导航是最常点的地方，没有回弹就像点了张图片 */
+.tds-link:active {
+  transform: scale(0.96);
 }
 
 .tds-link--active {
@@ -388,6 +395,8 @@ body {
   border-radius: var(--tds-radius-xl);
   box-shadow: var(--tds-shadow-panel);
   overflow: hidden;
+  /* 主题切换时白卡跟着底色一起走，深色下不会「卡片先变、底板后变」 */
+  transition: background-color var(--tds-motion-base) var(--tds-ease-out);
 }
 
 /* 面板内部不画分隔线：标题与正文靠留白分区，线一多整页就碎 */
@@ -596,8 +605,9 @@ body {
   padding: var(--tds-space-5);
   background: var(--tds-color-surface);
   transition:
-    box-shadow 0.18s ease,
-    transform 0.18s ease;
+    box-shadow var(--tds-motion-base) var(--tds-ease-out),
+    transform var(--tds-motion-base) var(--tds-ease-out),
+    background-color var(--tds-motion-base) var(--tds-ease-out);
 }
 
 /* 悬停抬一像素：不描边也能看出这块可点 */
@@ -1106,6 +1116,8 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* 悬停底色淡入：12 行一起跳色会很闪，过渡一档就安静了 */
+  transition: background-color var(--tds-motion-fast) var(--tds-ease-out);
 }
 
 /* 可排序表头：整块可点，箭头只在悬停或已排序时明显 */
@@ -1579,6 +1591,8 @@ body {
   border-radius: var(--tds-radius-xl);
   box-shadow: var(--tds-shadow-overlay);
   overflow: hidden;
+  /* TDesign 只淡入遮罩，弹层本体是「突然出现」的；补一段从下往上落定 */
+  animation: tds-pop-in var(--tds-motion-slow) var(--tds-ease-spring) both;
 }
 
 /*
@@ -1618,6 +1632,22 @@ body {
    主按钮、次按钮与下面那个圆头搜索框保持同一种语言 */
 .t-button {
   border-radius: var(--tds-radius-pill);
+  transition:
+    transform var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-base) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+/* 整页只有按钮有「按下去」的手感：浮动按钮缩 3%，文字按钮不缩（它没有形） */
+.t-button:not(.t-button--variant-text):not(.t-button--variant-outline):active {
+  transform: scale(0.97);
+}
+
+/* 主按钮悬停浮一点：胶囊本来就靠颜色区分，加一层淡蓝投影才算「抬起来了」 */
+.t-button--theme-primary.t-button--variant-base:hover {
+  box-shadow: var(--tds-shadow-brand);
 }
 
 /* 卡片里的散装输入框（首页那种直接放的 <t-input>）：同样给灰底与高度，
@@ -1637,6 +1667,10 @@ body {
   border-color: transparent;
   border-radius: var(--tds-radius-pill);
   background: var(--tds-color-fill);
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
 }
 
 .tds-query .t-input:hover,
@@ -1649,6 +1683,8 @@ body {
 .tds-query .t-select-input .t-input.t-is-focused {
   border-color: var(--tds-color-brand);
   background: var(--tds-color-surface);
+  /* 聚焦时一圈淡蓝光：比把边框加粗一档更容易看清「现在在这里输入」 */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tds-color-brand) 16%, transparent);
 }
 
 /* 表单里的输入框同一套做法：浅灰填充、不描边、36px 高。
@@ -1658,12 +1694,20 @@ body {
   border-color: transparent;
   border-radius: var(--tds-radius-md);
   background: var(--tds-color-fill);
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
 }
 
 .tds-form-field .t-textarea__inner {
   border-color: transparent;
   border-radius: var(--tds-radius-md);
   background: var(--tds-color-fill);
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
 }
 
 .tds-form-field .t-input:hover,
@@ -1675,6 +1719,7 @@ body {
 .tds-form-field .t-textarea__inner.t-is-focused {
   border-color: var(--tds-color-brand);
   background: var(--tds-color-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tds-color-brand) 16%, transparent);
 }
 
 /* 弹层标题：比正文重一档，一眼知道这一层在干什么 */
@@ -1682,4 +1727,118 @@ body {
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.2px;
+}
+
+/* ---------- 动效：进场有顺序，按下去有回应 ---------- */
+/* 只用三条关键帧、三档时长。原则是「动的地方不超过三处」：
+   换页整块上浮、数字依次落位、浮层落定；其余一律只做颜色与阴影的过渡。
+   所有动画只碰 opacity / transform，不碰宽高与定位，免得每次交互都触发重排 */
+@keyframes tds-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tds-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 浮层用这一条：落下来时轻微过冲，收尾比线性缓动有分量 */
+@keyframes tds-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 换页：整块淡入上浮。路由一切换，眼睛就知道「这是新的一页」而不是内容忽然换了 */
+.tds-page {
+  animation: tds-rise-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+/* 概览数字逐个落位：四格同时出现会像刷新了一下，依次差 40ms 才读得出「数据到了」 */
+.tds-stat {
+  animation: tds-fade-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+.tds-stat:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.tds-stat:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.tds-stat:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.tds-stat:nth-child(n + 5) {
+  animation-delay: 160ms;
+}
+
+/* 详情页每段一张卡，落位也错开：四张卡一起浮起来反而像整页在晃 */
+.tds-detail-group {
+  animation: tds-rise-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+.tds-detail-group:nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.tds-detail-group:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.tds-detail-group:nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+
+/* 批量操作条：勾了第一行才出现，从下往上推出来，而不是凭空压住表格 */
+.tds-batch-bar {
+  animation: tds-rise-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+/* 关联字段的候选列表同理：展开是一次「弹出」，不是一块 DOM 忽然有了高度 */
+.tds-search-list {
+  animation: tds-pop-in var(--tds-motion-fast) var(--tds-ease-out) both;
+}
+
+/* 键盘走到哪儿要看得见：只在 :focus-visible（键盘 / 读屏）出环，
+   鼠标点不出现，不干扰鼠标用户的地毯式浏览 */
+.tds-link:focus-visible,
+.tds-brand:focus-visible,
+.tds-item:focus-visible,
+.tds-search-option:focus-visible,
+.tds-column-settings > summary:focus-visible,
+.t-button:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/* 系统里关掉动效的人（前庭功能敏感、或只是嫌晃）拿到的是「立刻到位」：
+   时长压到 1ms 而不是 0，动画收尾事件照常触发，代码里的等待不会挂住 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }

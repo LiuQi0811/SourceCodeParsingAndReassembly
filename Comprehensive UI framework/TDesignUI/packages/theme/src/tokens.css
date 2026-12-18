@@ -69,6 +69,16 @@
   --tds-control-height: 36px;
   --tds-table-row-height: 54px;
 
+  /* 动效：只有三档时长。超过 320ms 的过渡放在列表页上会显得黏手，
+     再短（<100ms）又看不出「点到了」，所以悬停走 fast、进场走 base、浮层走 slow */
+  --tds-motion-fast: 120ms;
+  --tds-motion-base: 200ms;
+  --tds-motion-slow: 320ms;
+  /* 「先快后缓」的水感曲线：起步就到位，尾巴拖长，收起时不像被切断 */
+  --tds-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* 只给浮层用：末尾轻微过冲，落下时有一点分量 */
+  --tds-ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+
   /* 阴影：面板几乎不投影，层级靠底色对比；只有浮层才有明显阴影 */
   --tds-shadow-panel: 0 1px 3px rgb(16 24 40 / 4%);
   --tds-shadow-brand: 0 6px 18px rgb(0 82 217 / 14%);
