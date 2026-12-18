@@ -264,12 +264,6 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       value: snapshot.summaryKnown ? snapshot.summary['done'] : '—',
       theme: 'success',
     },
-    {
-      key: 'matched',
-      label: t('tickets.stat.matched'),
-      value: snapshot.result.total,
-      variant: 'outline',
-    },
   ];
 
   const priorityText = (value: string) =>

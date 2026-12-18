@@ -123,8 +123,11 @@ watch(
   () => void store.refresh(),
 );
 
+// 概览条只讲「这批数据长什么样」：总量加状态分布。
+// 不再报「匹配结果 N」：远端模式下 totalItems 本身就是筛选后的总数，两块并排等于同一个数字说两遍；
+// 筛选命中多少条，分页脚注「共 N 条」已经交代过
 const stats = computed<StatItem[]>(() => {
-  const { totalItems, summary, summaryKnown, result } = snapshot.value;
+  const { totalItems, summary, summaryKnown } = snapshot.value;
   return [
     {
       key: 'total',
@@ -151,7 +154,6 @@ const stats = computed<StatItem[]>(() => {
       value: summaryKnown ? summary['paused'] : '—',
       theme: 'default',
     },
-    { key: 'matched', label: t('customers.stat.matched'), value: result.total, variant: 'outline' },
   ];
 });
 

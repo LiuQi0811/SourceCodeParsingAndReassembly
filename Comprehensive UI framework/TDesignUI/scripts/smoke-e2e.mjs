@@ -283,6 +283,10 @@ async function i18nChecks(page, label, base) {
     `${zhPager}/${zhColumns}/${zhOps}`,
   );
 
+  // 概览条不再报「匹配结果 N」：远端模式下它就是筛选后的总数，和后一块「共 N 个」是同一个数字
+  const zhMatchedIdle = await page.getByText('匹配结果', { exact: false }).count();
+  check(`${label} 中文概览条：不报重复的「匹配结果」`, zhMatchedIdle === 0, `${zhMatchedIdle}`);
+
   // TDesign 的复选框点击会被内部 span 拦住，直接点外壳并忽略命中检测
   const rowBox = page.locator('tbody tr').first().locator('.t-checkbox').first();
   await rowBox.scrollIntoViewIfNeeded();
@@ -331,6 +335,14 @@ async function i18nChecks(page, label, base) {
   // 存视图的默认名也得跟着语言走：这句以前是领域层按中文硬拼的
   await openPage(page, `${base}/tickets?status=doing`);
   await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(400);
+  // 筛出子集后也不该多冒一块「Matched」—— 概览条只讲总量与状态分布
+  const enMatchedFiltered = await page.getByText('Matched', { exact: false }).count();
+  check(
+    `${label} 英文概览条：筛出子集也不报「Matched」`,
+    enMatchedFiltered === 0,
+    `${enMatchedFiltered}`,
+  );
   await page.getByRole('button', { name: 'Save view' }).click();
   await page.waitForTimeout(400);
   const enDoingName = await page.locator('.tds-views-input input').first().inputValue();

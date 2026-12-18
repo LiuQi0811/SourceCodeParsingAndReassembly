@@ -4972,7 +4972,6 @@ function messagesSource(n) {
     ['col.id', '编号'],
     ['col.updatedAt', '更新'],
     ['stat.total', '共'],
-    ['stat.matched', '匹配结果'],
     ['stat.unit', n.unit],
     ['ui.allOf', '全部{label}'],
     ['ui.rangeFrom', '起'],
@@ -5057,7 +5056,6 @@ function messagesSource(n) {
     ['col.id', 'id'],
     ['col.updatedAt', 'updatedAt'],
     ['stat.total', 'total'],
-    ['stat.matched', 'matched'],
     ['stat.unit', 'unit'],
     ['ui.allOf', 'allOf'],
     ['ui.rangeFrom', 'rangeFrom'],
@@ -5373,8 +5371,11 @@ watch(
 `
     : ''
 }${relationBlock}${relationSearchBlock}${relationCascadeBlock}
+// 概览条只讲「这批数据长什么样」：总量加状态分布。
+// 不再报「匹配结果 N」：远端模式下 totalItems 本身就是筛选后的总数，两块并排等于同一个数字说两遍；
+// 筛选命中多少条，分页脚注「共 N 条」已经交代过
 const stats = computed<StatItem[]>(() => {
-  const { totalItems, summary, summaryKnown, result } = snapshot.value;
+  const { totalItems, summary, summaryKnown } = snapshot.value;
   return [
     { key: 'total', label: t('${n.fileBase}.stat.total'), value: totalItems, unit: t('${n.fileBase}.stat.unit'), theme: 'primary' },
 ${statusFieldMeta.options
@@ -5383,7 +5384,6 @@ ${statusFieldMeta.options
       `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: summaryKnown ? summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
   )
   .join('\n')}
-    { key: 'matched', label: t('${n.fileBase}.stat.matched'), value: result.total, variant: 'outline' },
   ];
 });
 
@@ -6442,7 +6442,6 @@ ${statusFieldMeta.options
       `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: snapshot.summaryKnown ? snapshot.summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
   )
   .join('\n')}
-    { key: 'matched', label: t('${n.fileBase}.stat.matched'), value: snapshot.result.total, variant: 'outline' },
   ];
 
 ${enumFields

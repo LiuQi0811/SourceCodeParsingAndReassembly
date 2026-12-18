@@ -189,12 +189,6 @@ export default function CustomersPage({
       value: snapshot.summaryKnown ? snapshot.summary['paused'] : '—',
       theme: 'default',
     },
-    {
-      key: 'matched',
-      label: t('customers.stat.matched'),
-      value: snapshot.result.total,
-      variant: 'outline',
-    },
   ];
 
   const levelText = (value: string) =>
