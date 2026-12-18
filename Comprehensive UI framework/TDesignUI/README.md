@@ -1297,6 +1297,7 @@ import '@tdesignui/theme/styles.css';
 | `--tds-radius-sm…2xl`    | 6 / 10 / 14 / 20 / 28px             | 控件 / 输入框 / 卡片 / 登录卡    |
 | `--tds-color-line`       | `#eeeff1`（深色 `#303033`）         | 卡片内的发丝线                   |
 | `--tds-color-raised`     | `#ffffff`（深色 `#3a3a3c`）         | 浮在填充上的那一面（分段选中片） |
+| `--tds-color-track`      | `#e9ebef`（深色 `#2a2a2c`）         | 分段控件的轨道（比页面深一档）   |
 | `--tds-motion-fast…slow` | 120 / 200 / 320ms                   | 悬停 / 进场 / 浮层               |
 
 **面板是页面里唯一的「块」**：概览、筛选、列表都套 `.tds-panel`（自建，不用 TDesign 的 `Card`，免得绑组件内部 DOM）。面板是纯白 + 20px 圆角 + 近乎看不见的 `--tds-shadow-panel`，**不描边**；头 56px、正文 24px，头下也不画分隔线——靠留白分区，线一多整页就碎。概览面板另有 `.tds-panel--stat`：标题只留给读屏（`clip-path` 隐藏），数字条贴顶，整体少占 60px 纵向空间。
@@ -1395,7 +1396,7 @@ import '@tdesignui/theme/styles.css';
 
 第一刀把「块」的形定了（白卡、圆角、发丝线、字重）。这一刀补的是 ColorOS 设置页里另外三样一眼能认出来的东西，仍然全在共享层，两端与 22 个生成物自动继承。
 
-- **筛选变成分段控件**：原来一排选项是 TDesign 的描边标签，排在灰底上像一排按钮；现在是一条 `--tds-color-fill` 的胶囊轨道，选中项是浮在上面的白片，圆角 pill、字号 13、文字转品牌色。轨道就是 `TagPicker` 里那层 `Space` 本身，没有多包一个 DOM，间距从 8 收到 2px。
+- **筛选变成分段控件**：原来一排选项是 TDesign 的描边标签，排在灰底上像一排按钮；现在是一条 `--tds-color-track` 的胶囊轨道，选中项是浮在上面的白片，圆角 pill、字号 13、文字转品牌色。轨道就是 `TagPicker` 里那层 `Space` 本身，没有多包一个 DOM，间距从 8 收到 2px。
 - **表单里的选项也跟着换语言**：去掉描边、换成填充、26px 高、10px 圆角；选中态是 `--tds-color-brand-weak` 底 + 品牌色字。弹层里原来一半白底描边标签、一半灰底输入框，现在同一套。
 - **底色加一层顶部色晕**：`.tds-shell` 在纯底色上叠 `radial-gradient(1200px 520px at 50% -260px, 品牌色 7%, transparent 70%)`，一屏高、滚下去就没有。这是「水生」感的来源，同时不碰表格区的对比。
 - **顶栏滚出第一屏后加深投影**：用滚动驱动动画（`animation-timeline: scroll(root block)`，`animation-range: 0 120px`），没有滚动监听、没有 JS，列表再长也不掉帧；整段包在 `@supports` 里，不支持 `animation-timeline` 的浏览器就保持原来的一条发丝线。
@@ -1406,6 +1407,7 @@ import '@tdesignui/theme/styles.css';
 1. **TDesign 的标签比想象的硬**：`.t-tag--light` 在深色下带 `:root[theme-mode='dark']` 前缀，只写 `.tds-seg .t-tag--light` 会被按加载顺序反盖，选中片一度是块蓝底、圆角退回 10px。写成 `.t-tag.t-tag` 才稳（实测前是 10px，改完是 999px）。
 2. **`TagPicker` 在表单里不在 `.tds-form-field` 里**：它跟输入框是并列的两个分支，自带标签与 `.tds-field`。把标签规则挂到 `.tds-form-field` 上等于没写（探针读到的是 TDesign 原样的 `#f2f3ff` + 1px 描边），改挂 `.tds-form` 才对。
 3. **分段控件与表单标签互相打架**：两条规则特异性相同，谁在后面谁赢，筛选的选中片一度变成表单那种 `brand-weak`。把表单那条收窄到 `.tds-form` 之后，两边各管各的。
+4. **轨道用 `--tds-color-fill` 等于没画**：筛选区本来就排在 `#f2f3f5` 的页面底色上，而 fill 是 `#f5f6f8`，只差三度 —— 截图里整条轨道消失，只剩一块悬空的白片。换成独立的 `--tds-color-track`（`#e9ebef`）才有「槽」的意思；深色对应 `#2a2a2c`，比页面深、比选中片浅。
 
 冒烟加了 2 项（每端各 1）：轨道有底色、选中片与轨道不同色、圆角 `999px`、未选中的标签没有描边 —— 四个条件一起判，少一条都会退回「一排按钮」。
 

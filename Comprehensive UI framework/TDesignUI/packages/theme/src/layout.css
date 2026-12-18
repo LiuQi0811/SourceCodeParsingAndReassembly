@@ -945,7 +945,7 @@ body {
   box-sizing: border-box;
   padding: 3px;
   border-radius: var(--tds-radius-pill);
-  background: var(--tds-color-fill);
+  background: var(--tds-color-track);
 }
 
 /* 这里每一条都写成 `.t-tag.t-tag`：TDesign 的标签把圆角与配色挂在 `--td-tag-*` 上，

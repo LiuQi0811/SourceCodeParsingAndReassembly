@@ -34,6 +34,9 @@
   /* 「浮在填充上的那一面」：分段控件的选中片这类小块。浅色是纯白，
      深色必须比 fill 亮一档才有「浮起来」的意思（surface 反而更暗） */
   --tds-color-raised: #ffffff;
+  /* 分段控件那条轨道的底色：比页面底色再深一点，白片才「陷」在一条槽里。
+     用 fill 会因为和页面只差三度而看不见（实测轨道整条消失） */
+  --tds-color-track: #e9ebef;
 
   /* 圆角：参照 ColorOS 那种「大圆角卡片、圆润控件」的尺度 */
   --tds-radius-sm: 6px;
@@ -114,6 +117,7 @@
   --tds-color-fill-hover: #303033;
   --tds-color-line: #303033;
   --tds-color-raised: #3a3a3c;
+  --tds-color-track: #2a2a2c;
 
   /* 深色下阴影要更重才看得出来 */
   --tds-shadow-panel: 0 1px 3px rgb(0 0 0 / 40%);
