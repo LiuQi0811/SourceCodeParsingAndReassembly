@@ -321,12 +321,13 @@ async function i18nChecks(page, label, base) {
 
   const enPager = await page.getByText('Page 1 / 1 · 14 rows', { exact: false }).count();
   const enColumns = await page.getByText('Columns · 12/12', { exact: false }).count();
-  // 这两句是 TDesign 自己的分页文案 —— 证明 ConfigProvider 的语言包也换了
+  // 「20 / page」是 TDesign 自己的分页文案 —— 证明 ConfigProvider 的语言包也换了。
+  // 总条数（14 items）已经关掉：脚注里已经有一句「14 rows」，两处一起显示就是同一句话说两遍
   const tdsItems = await page.getByText('14 items', { exact: false }).count();
   const tdsPerPage = await page.getByText('20 / page', { exact: false }).count();
   check(
-    `${label} 英文 ui-kit 与 TDesign 分页：脚注 / 列设置 / 14 items / 20 per page`,
-    enPager >= 1 && enColumns >= 1 && tdsItems >= 1 && tdsPerPage >= 1,
+    `${label} 英文 ui-kit 与 TDesign 分页：脚注 / 列设置 / 总条数不重复 / 20 per page`,
+    enPager >= 1 && enColumns >= 1 && tdsItems === 0 && tdsPerPage >= 1,
     `${enPager}/${enColumns}/${tdsItems}/${tdsPerPage}`,
   );
 
@@ -436,6 +437,13 @@ async function visualChecks(page, label, base) {
   await openPage(page, `${base}/tickets?pageSize=20`);
   await page.waitForTimeout(500);
 
+  // 筛选不占一张卡：它排在页面底色上，这一屏只留列表一块白
+  const queryFlat = await page.evaluate(() => {
+    const query = document.querySelector('.tds-panel--query');
+    return query ? getComputedStyle(query).backgroundColor : null;
+  });
+  check(`${label} 筛选区不再是一张卡`, queryFlat === 'rgba(0, 0, 0, 0)', String(queryFlat));
+
   const wide = await page.evaluate(() => {
     const wrap = document.querySelector('.tds-table-wrap');
     if (!wrap) return null;
@@ -506,6 +514,22 @@ async function visualChecks(page, label, base) {
   );
   check(`${label} 弹层：保存与取消吸在滚动区底部`, Boolean(dialog?.actionsInside));
 
+  // 段里只有一个字段、段名又和字段名一样时（「处理备注」），标题不该把同一句话说两遍
+  const repeatedTitles = await page.evaluate(() => {
+    const titles = [...document.querySelectorAll('.tds-form-group-title')].map((node) =>
+      node.textContent.trim(),
+    );
+    const labels = [...document.querySelectorAll('.tds-form-label')].map((node) =>
+      node.textContent.trim(),
+    );
+    return titles.filter((title) => labels.includes(title));
+  });
+  check(
+    `${label} 弹层：段标题不跟字段名重复`,
+    repeatedTitles.length === 0,
+    JSON.stringify(repeatedTitles),
+  );
+
   // 窄窗口：宽度让到视口里，两列并成一列
   await page.setViewportSize({ width: 520, height: 680 });
   await page.waitForTimeout(600);
@@ -550,6 +574,24 @@ async function visualChecks(page, label, base) {
   await page.evaluate(() => localStorage.setItem('tds-theme', 'light'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(700);
+
+  // 详情页同样不该出现「段标题＝字段名」的两行重复
+  await openPage(page, `${base}/tickets/T-1`, '.tds-detail-grid');
+  await page.waitForTimeout(400);
+  const repeatedDetail = await page.evaluate(() => {
+    const titles = [...document.querySelectorAll('.tds-detail-group-title')].map((node) =>
+      node.textContent.trim(),
+    );
+    const labels = [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    );
+    return titles.filter((title) => labels.includes(title));
+  });
+  check(
+    `${label} 详情页：段标题不跟字段名重复`,
+    repeatedDetail.length === 0,
+    JSON.stringify(repeatedDetail),
+  );
 }
 
 async function runVue(browser) {

@@ -1188,9 +1188,9 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **86 项**（Vue 44 / React 42）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **92 项**（Vue 47 / React 45）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
 
-**视觉那三刀也进了冒烟**（`visualChecks`，每端 9 项，共 18 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
+**视觉那几刀也进了冒烟**（`visualChecks`，每端 12 项，共 24 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
 
 | 断言                   | 钉住的东西                                                                       | 失败意味着                                                   |
 | ---------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -1203,6 +1203,9 @@ npm run smoke         # 跑冒烟：默认两端都跑
 | 窄窗口让宽             | 视口 520 时弹层宽 `≤ 488`                                                        | `max-width: calc(100vw - 32px)` 被内联 `width` 顶掉          |
 | 窄窗口并一列           | `grid-template-columns` 只剩 1 列                                                | `auto-fit / minmax(240px)` 被改回固定两列                    |
 | 深色阴影换值           | `theme-mode=dark` 且 `--tds-scroll-shade` 与浅色不同                             | 深色下又出现「看不见的阴影」                                 |
+| 筛选区不再是一张卡     | `.tds-panel--query` 计算出的背景是 `rgba(0, 0, 0, 0)`                            | 筛选又套回面板底，一屏里冒出三块白                           |
+| 弹层段标题不重复       | 没有任何 `.tds-form-group-title` 与同屏字段标签同名                              | 生成器的「段名＝字段名」去重判断被改坏                       |
+| 详情段标题不重复       | 没有任何 `.tds-detail-group-title` 与同屏字段标签同名                            | 同上，只是详情页那条路径                                     |
 
 写的时候踩了两个真问题：一是**读 class 要等框架跑完 scroll 事件**——`scrollTo` 是异步的，同一帧里立刻读 `has-left-scroll` 必然读到旧值（Vue 的 ref 更新还要再等一个 tick），所以先把滚动发出去、`waitForTimeout(250)` 再读；二是 **`page.evaluate` 里的 `window` 过不了 lint**（脚本按 node 环境检查，只有文件头 `/* global */` 里列过的名字可用），`localStorage` 已经在白名单用法里，直接写 `localStorage` 就行。窄窗口那 4 项跑完会 `setViewportSize` 还原，深色那 2 项最后把 `tds-theme` 写回 `light` 并刷新——冒烟是串行复用同一个 page，前一段留下的视口与主题会把后一段（标签页同步那 3 项）读到的文案带歪。
 
@@ -1288,7 +1291,7 @@ import '@tdesignui/theme/styles.css';
 | `--tds-control-height`   | 32px                                | 输入框 / 下拉 / 按钮         |
 | `--tds-table-row-height` | 44px                                | 表格行高                     |
 
-**面板是页面里唯一的「块」**：概览、筛选、列表都套 `.tds-panel`（自建，不用 TDesign 的 `Card`，免得绑组件内部 DOM）。面板头 52px、正文 24px。概览面板另有 `.tds-panel--stat`：标题只留给读屏（`clip-path` 隐藏），数字条贴顶，整体少占 60px 纵向空间。
+**面板是页面里唯一的「块」**：概览、筛选、列表都套 `.tds-panel`（自建，不用 TDesign 的 `Card`，免得绑组件内部 DOM）。面板头 48px、正文 24px，**头下不画分隔线**——靠留白分区，线一多整页就碎。概览面板另有 `.tds-panel--stat`：标题只留给读屏（`clip-path` 隐藏），数字条贴顶，整体少占 60px 纵向空间。
 
 **表格一行一件事**：`table-layout: fixed`，单元格 `nowrap + ellipsis`。列宽由生成器的 `columnWidthOf(field, nameField)` 给默认值 —— 名称列与备注列留空吃剩余宽度，编号 96、数字 110、日期 120、枚举 110、普通文本 130、关联 180。所有列宽加起来作为 `<table>` 的 `min-width`，超出容器交给 `.tds-table-wrap` 横向滚动：**不这样兜一下，fixed 布局会把没写宽度的列压成 0**。
 
@@ -1306,17 +1309,34 @@ import '@tdesignui/theme/styles.css';
 
 **关联字段的候选不再常开**：`SearchSelect` 只在聚焦或已经敲字时展开候选。以前一进弹层两个关联字段就各摊开十几条，能把整个表单推出一屏。
 
-**登录页是两栏，不是一张孤零零的表单**：以前 400px 单栏居中、副标题折成两行断在「密码。」、三行演示账号糊成一团、整页纯白没有构图。现在 `.tds-login-shell` 是一张居中卡片（`max-width: 760px`、`--tds-radius-xl`、`--tds-shadow-overlay`、`overflow: hidden`），左栏 `.tds-login-brand` 是深蓝渐变品牌块（白字 + 产品名 + 一句副标题，底注用绝对定位贴左下），右栏 `.tds-login-card` 只放表单；`720px` 以下收成一列 `max-width: 420px`，品牌块只留标题行。左栏文案不新增字典键，复用已有的 `login.subtitle` 与两个硬编码的拉丁串（`Vue 3 · React 19`），所以两端语言切换照旧。`templates/` 里的脚手架同款页面也一起换了 —— 只改 `apps/` 的话，`gen:app` 长出来的新应用会退回旧登录页。
+**登录页是两栏，不是一张孤零零的表单**：以前 400px 单栏居中、副标题折成两行断在「密码。」、三行演示账号糊成一团、整页纯白没有构图。现在 `.tds-login-shell` 是一张居中卡片（`max-width: 800px`、`--tds-radius-xl`、`--tds-shadow-overlay`、`overflow: hidden`），左栏 `.tds-login-brand` 是深蓝渐变品牌块（白字 + 产品名 + 一句副标题，底注用绝对定位贴左下），右栏 `.tds-login-card` 只放表单；`720px` 以下收成一列 `max-width: 420px`，品牌块只留标题行。左栏副标题复用 `login.subtitle`（本轮改写成产品主张，不再是「登录后才能进入」这种说明书腔），演示账号压成一行「`admin / editor / clerk / viewer`，密码同账号」，`login.hint` 也从「token 存 localStorage」这类实现话改成「登录状态保存在本机，刷新不用重新输入」——同样两端共享一份字典，不用各改。`templates/` 里的脚手架同款页面也一起换了 —— 只改 `apps/` 的话，`gen:app` 长出来的新应用会退回旧登录页。
 
-**首页两栏，页头跟着内容左对齐**：`.tds-page > .tds-hero` 由居中改 `text-align: left` 并压到 `--tds-content-width`：标题居中而卡片左对齐，看起来像悬空。正文收进 `.tds-home`（`minmax(0, 1.3fr) / minmax(0, 1fr)`、`align-items: start`），900px 以下单列；卡片同时从 TDesign `Card` 换成 `.tds-panel` 体系，首页不再和全站两套块。选择器只匹配 `.tds-page` 的直接子元素，包在 `.tds-page-head` 里的页头不受影响。
+**首页两栏，页头跟着内容左对齐**：`.tds-page > .tds-hero` 由居中改 `text-align: left` 并压到 1080px：标题居中而卡片左对齐，看起来像悬空。正文收进 `.tds-home`（`minmax(0, 1.25fr) / minmax(0, 1fr)`、`align-items: start`、同样 1080px），900px 以下单列；首页比列表页窄一档——它只有两小块内容，铺满 1280 会显得两角空荡。卡片同时从 TDesign `Card` 换成 `.tds-panel` 体系，首页不再和全站两套块。选择器只匹配 `.tds-page` 的直接子元素，包在 `.tds-page-head` 里的页头不受影响。
 
-**筛选行的搜索框跟着标签列走**：列表页搜索框没有标签，两个枚举筛选却有 72px 标签列，于是搜索框从 101 起、chips 从 181 起，差出 80px 看着就是歪的。`.tds-query > .t-input__wrap` 补一条 `margin-left: calc(72px + var(--tds-space-2))` 让两边对齐，模板契约不动。
+**筛选行的搜索框跟着标签列走**：列表页搜索框没有标签，两个枚举筛选却有 64px 标签列，于是搜索框会比 chips 左出半个标签宽，看着就是歪的。`.tds-query > .t-input__wrap` 补一条 `margin-left: calc(64px + var(--tds-space-2))` 让两边对齐，模板契约不动（标签列宽度本轮从 72 收到 64，这条偏移量必须跟着改，否则又歪回去）。
 
-**详情页不再留半格空**：两列键值在字段数为奇数时，最后一格会空着（工单「基本信息」的负责人、关联客户段都是）。补平逻辑收进契约层的纯函数 `resolveDetailWide(fields)`：整行字段（`wide`）先把字段切成段，每段内普通字段两两一行，某段普通字段为奇数就把最后那个也提成整行。两端 `DetailPage` 只调这一个函数取 `boolean[]`（Vue 在 computed 里 map，React 在 render 里现算），8 条单测盖住 2 / 3 / 4 个字段、`wide` 分段、`wide` 后落单、native `wide` 保留、空列表与不改入参。为了让 `packages/ui-kit/src/*.test.ts` 真被跑到，`vitest.config.ts` 的 domain 项目把排除范围从 `!packages/ui-kit/**` 收窄到 `!packages/ui-kit/src/{vue,react}/**`。
+**详情页不再留半格空，也不再是一张表格**：两列键值在字段数为奇数时，最后一格会空着（工单「基本信息」的负责人、关联客户段都是）。补平逻辑收进契约层的纯函数 `resolveDetailWide(fields)`：整行字段（`wide`）先把字段切成段，每段内普通字段两两一行，某段普通字段为奇数就把最后那个也提成整行。两端 `DetailPage` 只调这一个函数取 `boolean[]`（Vue 在 computed 里 map，React 在 render 里现算），8 条单测盖住 2 / 3 / 4 个字段、`wide` 分段、`wide` 后落单、native `wide` 保留、空列表与不改入参。为了让 `packages/ui-kit/src/*.test.ts` 真被跑到，`vitest.config.ts` 的 domain 项目把排除范围从 `!packages/ui-kit/**` 收窄到 `!packages/ui-kit/src/{vue,react}/**`。
+
+这一轮又把详情页的外框、格间竖线与分段标题前的品牌色竖条一起拿掉了：只剩每格底下一条细线，段与段之间 28px 留白，段标题降成 13px 600 的灰字。原来四段排下来像四个页签、整页像后台表单，「一页说明」的味道就没了。
 
 **顺手修掉的两个真 bug**：`.tds-note` 原先被定义两次（导航的刷新提示与卡片底部说明），后者覆盖前者；现在导航那条改名 `.tds-nav-note`，两端测试选择器同步。全文引用的 `--tds-color-primary` 在 token 里根本不存在（只有 `--tds-color-brand`），排序箭头、hover、列宽拖拽把手的颜色之前全是失效的，已统一。
 
 **深色不是把颜色反一下**：阴影在深色底上几乎看不见，所以 `.tds-table` 的「右边还有列」除了内阴影（`--tds-scroll-shade`，浅深两值）还压了 1px `--tds-color-border-strong` 内线，冻结列的交界同理；弹层在深色里靠 `border + --tds-shadow-overlay` 浮起来（底色只比页面亮几度，没有描边会糊成一片）。四个应用（Vue / React / billing-vue / billing-react）都在真 Edge 里用深色截过列表、详情、弹层与账单页核对。
+
+### 减法：一屏里只留一条边界
+
+按「简洁大方」这一轮把装饰全往下砍，判据只有一句：**一块面只有一条外边界，内部只用留白分区**。改的都是共享层与生成器，两端与 22 个生成物一次到位。
+
+- **列表页从三张卡变成两块**：筛选不再套 `.tds-panel`，`.tds-panel--query` 把背景、边框、阴影全部透明，条件直接排在页面底色上；标题降成 13px 灰字、头与正文的 padding 归零。于是「概览白条 → 灰底筛选 → 列表白卡」三层关系一眼能认，不再分不清哪块是内容、哪块只是条件。
+- **概览条不画格间竖线**：`.tds-statbar` 的 `gap: 0` 改成 24px，格子自己的 `border-left` 删掉，数字 26 → 24px。四格并排靠间距分开，比四根竖线干净。
+- **表头只留一条底线**：`thead th` 去掉 `border-top`（面板头已经没线了，再加一条就是双线），行高 42px。
+- **视图条只留一个按钮**：没选中视图时，`SavedViews` 里改名 / 置顶 / 上移 / 下移 / 删除五个按钮全是灰的，摆出来只让标题栏变吵 —— 现在它们只在选中视图后出现，没选中时只剩「存为视图」。两端的组件与既有单测同步改（Vue 断言「只有一个按钮」+「选中后六个都在」，React 断言 `queryByText` 为空）。
+- **分页的总条数只说一遍**：脚注已经有「第 1 / 3 页，共 14 条」，TDesign `Pagination` 又自带一句「共 14 条数据」，两行叠在一起。给两端 `Pagination` 传 `totalContent={false}`，并补一条 `width: auto`（它默认 `width: 100%`，会把脚注挤到下一行）。
+- **段标题与字段名同名时省略标题**：工单的「处理备注」既是段名又是字段名，弹层与详情页同屏出现两三次。规则收在生成器里：`title === fields[0].label` 就把段标题置空（空标题的段本来就只平铺不画标题）。两条 spec 重跑，22 个生成物里 4 个弹层 + 2 个详情页真的变了。
+- **表单分段标题不再带下划线**：`.tds-form-group-title` 去掉 `border-bottom`，13px 600 灰字，段与段之间靠 `.tds-form` 的 24px 间距分开。
+- **登录页外壳放宽一档**：卡片 760 → 800px、左栏 260–320px、内边距与品牌块字号各松一档，副标题换行不再断在半个词上。
+
+这一轮加了 3 条 × 2 端的冒烟断言把「不重复」钉住：筛选面板的背景必须是透明的、弹层与详情页都不能有和字段标签同名的段标题。失败信息直接打出重复的那个标题，改回来一眼能看见是哪块。
 
 ## 主题怎么切换（浅色 / 深色）
 
@@ -1451,7 +1471,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 | 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
 | 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
 | 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
-| `npm run smoke` | 86 项；失败时把三个服务的日志当 artifact 传上来                                      |
+| `npm run smoke` | 92 项；失败时把三个服务的日志当 artifact 传上来                                      |
 
 这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52**（当时 52 项） —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
 
@@ -1776,7 +1796,7 @@ useEffect(() => attachLocaleBroadcast(), []);
 
 **双语与账号同步进冒烟：把临时脚本换成回归保护**
 
-前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项、视觉 18 项、概览条不重复报数 4 项，现在 86 项）。
+前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项、视觉 18 项、概览条不重复报数 4 项、去冗余 6 项，现在 92 项）。
 
 断言按「一处文案，一个坑」排：
 
