@@ -413,6 +413,133 @@ async function tabSyncChecks(context, page, label, base) {
   await other.close();
 }
 
+/**
+ * 视觉基线：把上一版调过的几条硬指标变成断言 —— 宽表看不看得出「右边还有列」、
+ * 表头吸不吸顶、首列冻没冻住、弹层在窄窗口会不会溢出、深色下阴影还走不走 token。
+ * 只看布局与计算样式，不截图（截图留给人工核对）。
+ */
+async function visualChecks(page, label, base) {
+  const view = page.viewportSize() ?? { width: 1440, height: 900 };
+
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.waitForTimeout(500);
+
+  const wide = await page.evaluate(() => {
+    const wrap = document.querySelector('.tds-table-wrap');
+    if (!wrap) return null;
+    const th = wrap.querySelector('thead th');
+    const pins = [...wrap.querySelectorAll('.tds-table-pin')];
+    return {
+      scrollable: wrap.scrollWidth > wrap.clientWidth + 2,
+      hasMore: wrap.classList.contains('has-more-right'),
+      sticky: th ? getComputedStyle(th).position : '',
+      pins: pins.length,
+      pinLeft: pins[1] ? getComputedStyle(pins[1]).left : '',
+    };
+  });
+  check(
+    `${label} 宽表：右缘提示「右边还有列」`,
+    Boolean(wide) && wide.scrollable && wide.hasMore,
+    JSON.stringify(wide),
+  );
+  check(`${label} 表头吸顶`, wide?.sticky === 'sticky', String(wide?.sticky));
+  check(
+    `${label} 首列冻结：勾选列与编号列各自钉住`,
+    wide?.pins >= 2 && wide?.pinLeft === '48px',
+    `${wide?.pins} 个冻结单元格 / 编号列 left=${wide?.pinLeft}`,
+  );
+
+  // 滚动位置要等框架把 scroll 事件跑完再读 class（Vue/React 都占一两个 tick）
+  await page.evaluate(() => {
+    document.querySelector('.tds-table-wrap').scrollTo({ left: 320 });
+  });
+  await page.waitForTimeout(250);
+  const leftCut = await page.evaluate(() =>
+    document.querySelector('.tds-table-wrap').classList.contains('has-left-scroll'),
+  );
+  await page.evaluate(() => {
+    document.querySelector('.tds-table-wrap').scrollTo({ left: 0 });
+  });
+  await page.waitForTimeout(200);
+  check(`${label} 横向滚开：冻结列画出分隔`, leftCut);
+
+  // 弹层：常态宽度下整块落在视口里，保存按钮吸在滚动区底部
+  await page
+    .getByRole('button', { name: /新建工单|New ticket/ })
+    .first()
+    .click();
+  await page.locator('.t-dialog').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const dialog = await page.evaluate(() => {
+    const d = document.querySelector('.t-dialog');
+    const body = document.querySelector('.t-dialog__body');
+    const actions = document.querySelector('.t-dialog__body .tds-form-actions');
+    const grid = document.querySelector('.tds-form-fields--grid');
+    if (!d || !body || !actions) return null;
+    const dr = d.getBoundingClientRect();
+    const br = body.getBoundingClientRect();
+    const ar = actions.getBoundingClientRect();
+    return {
+      w: Math.round(dr.width),
+      bottom: Math.round(dr.bottom),
+      vh: innerHeight,
+      cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
+      actionsInside: ar.top >= br.top - 1 && ar.bottom <= br.bottom + 1,
+    };
+  });
+  check(
+    `${label} 弹层：整块落在视口内`,
+    Boolean(dialog) && dialog.bottom <= dialog.vh,
+    `bottom ${dialog?.bottom} / ${dialog?.vh}`,
+  );
+  check(`${label} 弹层：保存与取消吸在滚动区底部`, Boolean(dialog?.actionsInside));
+
+  // 窄窗口：宽度让到视口里，两列并成一列
+  await page.setViewportSize({ width: 520, height: 680 });
+  await page.waitForTimeout(600);
+  const narrow = await page.evaluate(() => {
+    const d = document.querySelector('.t-dialog');
+    const grid = document.querySelector('.tds-form-fields--grid');
+    if (!d) return null;
+    return {
+      w: Math.round(d.getBoundingClientRect().width),
+      vw: innerWidth,
+      cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
+    };
+  });
+  check(
+    `${label} 窄窗口：弹层让到视口内`,
+    Boolean(narrow) && narrow.w <= narrow.vw - 31,
+    `${narrow?.w} ≤ ${narrow?.vw} - 32`,
+  );
+  check(`${label} 窄窗口：两列并成一列`, narrow?.cols === 1, `${narrow?.cols} 列`);
+
+  await page.locator('.t-dialog__close').first().click();
+  await page.waitForTimeout(400);
+  await page.setViewportSize(view);
+
+  // 深色：阴影 token 跟着主题换值（深色底上单靠阴影看不见，值必须不同）
+  const lightShade = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--tds-scroll-shade').trim(),
+  );
+  await page.evaluate(() => localStorage.setItem('tds-theme', 'dark'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(900);
+  const dark = await page.evaluate(() => ({
+    mode: document.documentElement.getAttribute('theme-mode'),
+    shade: getComputedStyle(document.documentElement).getPropertyValue('--tds-scroll-shade').trim(),
+  }));
+  check(`${label} 深色：theme-mode 切到 dark`, dark.mode === 'dark', String(dark.mode));
+  check(
+    `${label} 深色：滚动阴影 token 与浅色不同`,
+    Boolean(lightShade) && Boolean(dark.shade) && lightShade !== dark.shade,
+    `浅 ${lightShade} / 深 ${dark.shade}`,
+  );
+  await page.evaluate(() => localStorage.setItem('tds-theme', 'light'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(700);
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -443,6 +570,7 @@ async function runVue(browser) {
   await datePanelChecks(page, 'Vue', VUE);
   await localeChecks(page, 'Vue', VUE);
   await i18nChecks(page, 'Vue', VUE);
+  await visualChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -466,6 +594,7 @@ async function runReact(browser) {
   await datePanelChecks(page, 'React', REACT);
   await localeChecks(page, 'React', REACT);
   await i18nChecks(page, 'React', REACT);
+  await visualChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }

@@ -1186,7 +1186,23 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **62 项**（Vue 32 / React 30）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **82 项**（Vue 42 / React 40）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+
+**视觉那三刀也进了冒烟**（`visualChecks`，每端 9 项，共 18 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
+
+| 断言                   | 钉住的东西                                                                       | 失败意味着                                                   |
+| ---------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| 右缘提示「右边还有列」 | `.tds-table-wrap` 真的溢出（`scrollWidth > clientWidth`）且挂着 `has-more-right` | 溢出容器忘了加类，或列宽算错到不溢出                         |
+| 表头吸顶               | `thead th` 计算出的 `position` 是 `sticky`                                       | 后来的规则（如给 resizer 的 `position: relative`）把它压掉了 |
+| 首列冻结               | 冻结单元格 ≥ 2 个、编号列 `left` 是 `48px`                                       | 勾选列宽度与 `colgroup` 又对不上                             |
+| 横向滚开画分隔         | 滚到 `left=320` 后出现 `has-left-scroll`                                         | scroll 监听没接上，或阈值写错                                |
+| 弹层整块在视口内       | `.t-dialog` 的 `bottom ≤ innerHeight`                                            | TDesign 的 `padding-top: 20vh` 又被顶上去了                  |
+| 保存按钮吸底           | `.tds-form-actions` 的矩形落在 `.t-dialog__body` 内                              | body 的 `padding-bottom` 又漏出滚动内容                      |
+| 窄窗口让宽             | 视口 520 时弹层宽 `≤ 488`                                                        | `max-width: calc(100vw - 32px)` 被内联 `width` 顶掉          |
+| 窄窗口并一列           | `grid-template-columns` 只剩 1 列                                                | `auto-fit / minmax(240px)` 被改回固定两列                    |
+| 深色阴影换值           | `theme-mode=dark` 且 `--tds-scroll-shade` 与浅色不同                             | 深色下又出现「看不见的阴影」                                 |
+
+写的时候踩了两个真问题：一是**读 class 要等框架跑完 scroll 事件**——`scrollTo` 是异步的，同一帧里立刻读 `has-left-scroll` 必然读到旧值（Vue 的 ref 更新还要再等一个 tick），所以先把滚动发出去、`waitForTimeout(250)` 再读；二是 **`page.evaluate` 里的 `window` 过不了 lint**（脚本按 node 环境检查，只有文件头 `/* global */` 里列过的名字可用），`localStorage` 已经在白名单用法里，直接写 `localStorage` 就行。窄窗口那 4 项跑完会 `setViewportSize` 还原，深色那 2 项最后把 `tds-theme` 写回 `light` 并刷新——冒烟是串行复用同一个 page，前一段留下的视口与主题会把后一段（标签页同步那 3 项）读到的文案带歪。
 
 它**不在五道门禁里**：要三个进程同时活着、要装浏览器，跑一次两分钟上下，不适合塞进 `npm test`。但它**在 CI 里**：单独一个 `smoke` job，跑的是 `vite preview` 的产物（见「门禁靠什么守住」）。冷启动还有个坑：首页要现编译几百个模块，等 `networkidle` 会在第一次跑时超时挂掉，所以页面打开一律「等目标元素出现」（`openPage`），不赌网络静默。但它至少证明过一次自己会红——第一次跑时「客户列表 6 行」和「keyword=T-1 六条」双双失败，因为默认每页 5 条，只数 `tbody tr` 数不到第 6 行；改成带 `pageSize=20` 直接打开才对上。断言写得能被现实打脸，才算真在测。
 
@@ -1423,7 +1439,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 | 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
 | 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
 | 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
-| `npm run smoke` | 62 项；失败时把三个服务的日志当 artifact 传上来                                      |
+| `npm run smoke` | 82 项；失败时把三个服务的日志当 artifact 传上来                                      |
 
 这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52**（当时 52 项） —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
 
@@ -1748,7 +1764,7 @@ useEffect(() => attachLocaleBroadcast(), []);
 
 **双语与账号同步进冒烟：把临时脚本换成回归保护**
 
-前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项，现在 62 项）。
+前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项、视觉 18 项，现在 82 项）。
 
 断言按「一处文案，一个坑」排：
 
