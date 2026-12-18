@@ -74,10 +74,10 @@ const groups = computed<
         <h3 v-if="group.title" class="tds-detail-group-title">{{ group.title }}</h3>
         <dl class="tds-detail-grid">
           <div
-            v-for="(field, index) in group.fields"
+            v-for="(field, fieldIndex) in group.fields"
             :key="field.key"
             class="tds-detail-field"
-            :class="{ 'is-wide': group.wide[index] }"
+            :class="{ 'is-wide': group.wide[fieldIndex] }"
           >
             <dt class="tds-detail-label">{{ field.label }}</dt>
             <dd class="tds-detail-value">
