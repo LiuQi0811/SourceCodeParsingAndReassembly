@@ -17,7 +17,15 @@ body {
 /* ---------- 应用外壳 ---------- */
 .tds-shell {
   min-height: 100vh;
-  background: var(--tds-color-bg);
+  background-color: var(--tds-color-bg);
+  /* 顶上压一层极淡的品牌色晕：ColorOS 壁纸那种「水生」感的来源。
+     只铺一屏高，滚下去就回到纯底色，不影响表格区的对比 */
+  background-image: radial-gradient(
+    1200px 520px at 50% -260px,
+    color-mix(in srgb, var(--tds-color-brand) 7%, transparent),
+    transparent 70%
+  );
+  background-repeat: no-repeat;
   /* 切深浅色时底色跟着过渡一档，不是「啪」地换一张脸 */
   transition: background-color var(--tds-motion-base) var(--tds-ease-out);
 }
@@ -616,6 +624,11 @@ body {
   transform: translateY(-1px);
 }
 
+/* 按下时收回原位并缩一点：卡片本身也是「按得动」的 */
+.tds-item:active {
+  transform: translateY(0) scale(0.995);
+}
+
 .tds-item-head {
   display: flex;
   align-items: center;
@@ -924,6 +937,82 @@ body {
   display: flex;
   align-items: center;
   gap: var(--tds-space-3);
+}
+
+/* 分段控件（筛选区那一排选项）：一条灰底轨道，选中项是浮在上面的白片。
+   原来每个选项都带描边，排在灰底上像一排按钮；现在「哪一组、选了哪个」一眼分得开 */
+.tds-seg {
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-fill);
+}
+
+/* 这里每一条都写成 `.t-tag.t-tag`：TDesign 的标签把圆角与配色挂在 `--td-tag-*` 上，
+   单类选择器会被它按加载顺序盖回去（实测选中片圆角退成了 10px） */
+.tds-seg .t-tag.t-tag {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--tds-radius-pill);
+  background: transparent;
+  font-size: var(--tds-font-label);
+  line-height: 28px;
+  color: var(--tds-color-text-secondary);
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-seg .t-tag.t-tag:hover {
+  background: color-mix(in srgb, var(--tds-color-surface) 60%, transparent);
+  color: var(--tds-color-text);
+}
+
+/* 选中项：白片 + 一层很淡的投影，文字转成品牌色 —— 滑块是「浮」在轨道上的 */
+/* 选择器多压一层 .t-tag：TDesign 自己也用 `.t-tag--light`（深色下还带主题选择器），
+   只写两个类会被它按加载顺序反盖回去，深色里选中项就变回一块蓝底 */
+.tds-seg .t-tag.t-tag--light,
+.tds-seg .t-tag.t-tag--light:hover {
+  background: var(--tds-color-raised);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 10%);
+  color: var(--tds-color-brand);
+  font-weight: 600;
+}
+
+:root[theme-mode='dark'] .tds-seg .t-tag.t-tag--light,
+:root[theme-mode='dark'] .tds-seg .t-tag.t-tag--light:hover {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+/* 表单里的选项还是标签（可能一条占满、可能换行），但同样去掉描边换成填充，
+   与分段控件、输入框保持同一种「圆润无边框」的语言。
+   选择器落在 .tds-form 上而不是 .tds-form-field：TagPicker 自带标签与 .tds-field，
+   它跟输入框那一路是并列的两个分支，不在那层 div 里面 */
+.tds-form .t-tag.t-tag {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
+  font-size: var(--tds-font-label);
+  line-height: 26px;
+  color: var(--tds-color-text-secondary);
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-form .t-tag.t-tag:hover {
+  background: var(--tds-color-fill-hover);
+  color: var(--tds-color-text);
+}
+
+.tds-form .t-tag.t-tag--light {
+  background: var(--tds-color-brand-weak);
+  color: var(--tds-color-brand);
+  font-weight: 500;
 }
 
 /* 区间筛选：一个标签 + 起止两个输入，中间一个短横；窄屏跟着输入框一起换行 */
@@ -1840,5 +1929,33 @@ body {
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+}
+
+/* ---------- 滚动相关：只在支持的浏览器里加，不支持就保持原样 ---------- */
+/* 顶栏滚出第一屏后加深投影：毛玻璃条下面有内容滑过时，靠一层柔和投影说明「它浮在上面」。
+   用滚动驱动动画（Chromium 115+），没有 JS、没有滚动监听，列表再长也不掉帧 */
+@supports (animation-timeline: scroll()) {
+  @keyframes tds-nav-lift {
+    from {
+      box-shadow: 0 1px 0 var(--tds-color-line);
+    }
+    to {
+      box-shadow:
+        0 1px 0 var(--tds-color-line),
+        0 10px 28px -14px var(--tds-nav-lift);
+    }
+  }
+
+  .tds-nav {
+    /* 深色下投影要更重才看得出来，做成变量让关键帧里也能跟随主题 */
+    --tds-nav-lift: rgb(16 24 40 / 22%);
+    animation: tds-nav-lift linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0 120px;
+  }
+
+  :root[theme-mode='dark'] .tds-nav {
+    --tds-nav-lift: rgb(0 0 0 / 55%);
   }
 }

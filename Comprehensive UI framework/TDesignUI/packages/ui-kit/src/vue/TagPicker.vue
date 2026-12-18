@@ -60,7 +60,14 @@ function pick(option: string) {
 <template>
   <div class="tds-field" :class="{ 'tds-field--inline': props.inline }">
     <span :class="props.labelClass ?? 'tds-field-label'">{{ props.label }}</span>
-    <Space align="center" size="8px" break-line>
+    <!-- 筛选区的一排选项做成 ColorOS 那种分段控件：一条灰底轨道，选中项是浮在上面的白片。
+         轨道就是这层 Space 本身，不额外包 DOM；间距收到 2px，白片之间才贴得紧 -->
+    <Space
+      align="center"
+      :size="props.inline ? '2px' : '8px'"
+      break-line
+      :class="{ 'tds-seg': props.inline }"
+    >
       <Tag
         v-for="item in props.options"
         :key="item"

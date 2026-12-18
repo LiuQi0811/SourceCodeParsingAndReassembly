@@ -31,6 +31,9 @@
   --tds-color-fill-hover: #f2f3f5;
   /* 卡片内部的发丝线：比 border 淡一档，只用来分行，不用来分块 */
   --tds-color-line: #eeeff1;
+  /* 「浮在填充上的那一面」：分段控件的选中片这类小块。浅色是纯白，
+     深色必须比 fill 亮一档才有「浮起来」的意思（surface 反而更暗） */
+  --tds-color-raised: #ffffff;
 
   /* 圆角：参照 ColorOS 那种「大圆角卡片、圆润控件」的尺度 */
   --tds-radius-sm: 6px;
@@ -110,6 +113,7 @@
   --tds-color-fill: #2a2a2c;
   --tds-color-fill-hover: #303033;
   --tds-color-line: #303033;
+  --tds-color-raised: #3a3a3c;
 
   /* 深色下阴影要更重才看得出来 */
   --tds-shadow-panel: 0 1px 3px rgb(0 0 0 / 40%);

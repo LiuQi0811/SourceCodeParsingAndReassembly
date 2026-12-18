@@ -1188,9 +1188,9 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **104 项**（Vue 53 / React 51）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **106 项**（Vue 54 / React 52）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
 
-**视觉那几刀也进了冒烟**（`visualChecks`，每端 18 项，共 36 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
+**视觉那几刀也进了冒烟**（`visualChecks`，每端 19 项，共 38 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
 
 | 断言                   | 钉住的东西                                                                       | 失败意味着                                                   |
 | ---------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -1282,22 +1282,22 @@ import '@tdesignui/theme/styles.css';
 
 **字号与间距**：字号走阶梯而不是随手写像素，间距一律 4 的倍数。
 
-| token                    | 值                                  | 用在哪                        |
-| ------------------------ | ----------------------------------- | ----------------------------- |
-| `--tds-font-hero`        | 28px                                | 页头大标题（700 字重）        |
-| `--tds-font-title`       | 22px                                | 兜底页标题                    |
-| `--tds-font-section`     | 16px                                | 面板标题、分段标题            |
-| `--tds-font-body`        | 14px                                | 正文、表格单元格、输入框      |
-| `--tds-font-label`       | 13px                                | 字段标签、副标题              |
-| `--tds-font-meta`        | 12px                                | 表头、说明、单位              |
-| `--tds-space-1..8`       | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 | 全部内外边距                  |
-| `--tds-content-width`    | 1280px                              | 页面内容宽（表格能多露两列）  |
-| `--tds-control-height`   | 36px                                | 输入框 / 下拉 / 按钮          |
-| `--tds-table-row-height` | 54px                                | 表格行高                      |
-| `--tds-radius-sm…2xl`    | 6 / 10 / 14 / 20 / 28px             | 控件 / 输入框 / 卡片 / 登录卡 |
-| `--tds-color-line`       | `#eeeff1`（深色 `#303033`）         | 卡片内的发丝线                |
-
-| `--tds-motion-fast…slow` | 120 / 200 / 320ms | 悬停 / 进场 / 浮层 |
+| token                    | 值                                  | 用在哪                           |
+| ------------------------ | ----------------------------------- | -------------------------------- |
+| `--tds-font-hero`        | 28px                                | 页头大标题（700 字重）           |
+| `--tds-font-title`       | 22px                                | 兜底页标题                       |
+| `--tds-font-section`     | 16px                                | 面板标题、分段标题               |
+| `--tds-font-body`        | 14px                                | 正文、表格单元格、输入框         |
+| `--tds-font-label`       | 13px                                | 字段标签、副标题                 |
+| `--tds-font-meta`        | 12px                                | 表头、说明、单位                 |
+| `--tds-space-1..8`       | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 | 全部内外边距                     |
+| `--tds-content-width`    | 1280px                              | 页面内容宽（表格能多露两列）     |
+| `--tds-control-height`   | 36px                                | 输入框 / 下拉 / 按钮             |
+| `--tds-table-row-height` | 54px                                | 表格行高                         |
+| `--tds-radius-sm…2xl`    | 6 / 10 / 14 / 20 / 28px             | 控件 / 输入框 / 卡片 / 登录卡    |
+| `--tds-color-line`       | `#eeeff1`（深色 `#303033`）         | 卡片内的发丝线                   |
+| `--tds-color-raised`     | `#ffffff`（深色 `#3a3a3c`）         | 浮在填充上的那一面（分段选中片） |
+| `--tds-motion-fast…slow` | 120 / 200 / 320ms                   | 悬停 / 进场 / 浮层               |
 
 **面板是页面里唯一的「块」**：概览、筛选、列表都套 `.tds-panel`（自建，不用 TDesign 的 `Card`，免得绑组件内部 DOM）。面板是纯白 + 20px 圆角 + 近乎看不见的 `--tds-shadow-panel`，**不描边**；头 56px、正文 24px，头下也不画分隔线——靠留白分区，线一多整页就碎。概览面板另有 `.tds-panel--stat`：标题只留给读屏（`clip-path` 隐藏），数字条贴顶，整体少占 60px 纵向空间。
 
@@ -1391,6 +1391,24 @@ import '@tdesignui/theme/styles.css';
 
 冒烟加了 4 项（每端各 2）：`0.2s tds-rise-in` 确实挂在 `.tds-detail-group` 上、链接过渡不为 `0s`；再用 Playwright 的 `emulateMedia({ reducedMotion: 'reduce' })` 把系统开关打开，读回 `0.001s`，最后恢复。这四条钉住的是「该动的在动、该停的能停」，不是只写在注释里。
 
+## ColorOS 形体第二刀：分段控件、底色与顶栏
+
+第一刀把「块」的形定了（白卡、圆角、发丝线、字重）。这一刀补的是 ColorOS 设置页里另外三样一眼能认出来的东西，仍然全在共享层，两端与 22 个生成物自动继承。
+
+- **筛选变成分段控件**：原来一排选项是 TDesign 的描边标签，排在灰底上像一排按钮；现在是一条 `--tds-color-fill` 的胶囊轨道，选中项是浮在上面的白片，圆角 pill、字号 13、文字转品牌色。轨道就是 `TagPicker` 里那层 `Space` 本身，没有多包一个 DOM，间距从 8 收到 2px。
+- **表单里的选项也跟着换语言**：去掉描边、换成填充、26px 高、10px 圆角；选中态是 `--tds-color-brand-weak` 底 + 品牌色字。弹层里原来一半白底描边标签、一半灰底输入框，现在同一套。
+- **底色加一层顶部色晕**：`.tds-shell` 在纯底色上叠 `radial-gradient(1200px 520px at 50% -260px, 品牌色 7%, transparent 70%)`，一屏高、滚下去就没有。这是「水生」感的来源，同时不碰表格区的对比。
+- **顶栏滚出第一屏后加深投影**：用滚动驱动动画（`animation-timeline: scroll(root block)`，`animation-range: 0 120px`），没有滚动监听、没有 JS，列表再长也不掉帧；整段包在 `@supports` 里，不支持 `animation-timeline` 的浏览器就保持原来的一条发丝线。
+- **新增 `--tds-color-raised`**：代表「浮在填充上的那一面」。浅色是纯白，深色是 `#3a3a3c` —— 深色下 `--tds-color-surface`（`#232324`）比填充还暗，直接用它当选中片会「陷进去」。
+
+三处踩到的真问题，都是选择器与层级，不是设计：
+
+1. **TDesign 的标签比想象的硬**：`.t-tag--light` 在深色下带 `:root[theme-mode='dark']` 前缀，只写 `.tds-seg .t-tag--light` 会被按加载顺序反盖，选中片一度是块蓝底、圆角退回 10px。写成 `.t-tag.t-tag` 才稳（实测前是 10px，改完是 999px）。
+2. **`TagPicker` 在表单里不在 `.tds-form-field` 里**：它跟输入框是并列的两个分支，自带标签与 `.tds-field`。把标签规则挂到 `.tds-form-field` 上等于没写（探针读到的是 TDesign 原样的 `#f2f3ff` + 1px 描边），改挂 `.tds-form` 才对。
+3. **分段控件与表单标签互相打架**：两条规则特异性相同，谁在后面谁赢，筛选的选中片一度变成表单那种 `brand-weak`。把表单那条收窄到 `.tds-form` 之后，两边各管各的。
+
+冒烟加了 2 项（每端各 1）：轨道有底色、选中片与轨道不同色、圆角 `999px`、未选中的标签没有描边 —— 四个条件一起判，少一条都会退回「一排按钮」。
+
 ## 主题怎么切换（浅色 / 深色）
 
 深色主题没有各写一套，而是复用 TDesign 自己的开关：在 `<html>` 上设置 `theme-mode` 属性。TDesign 两端组件库的 CSS 里本来就是 `:root[theme-mode='dark']` 这一组变量，我们把自己的 `--tds-*` 暗色覆盖写在**同一个选择器**下，于是切一次属性，自建界面和组件库同时变。
@@ -1476,13 +1494,13 @@ onUnmounted(stop);
 | billing-domain（index / bills）                                                                                                                                  | 235  | 单一来源，账单业务规则只写一次   |
 | ui-kit（13 组件的 Vue + React 两份实现 + contract + texts 默认值）                                                                                               | 3546 | props 契约单一来源，渲染各写一份 |
 | 单测（32 个 test 文件，670 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 8655 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                 | 1967 | 单一来源                         |
+| theme（tokens / layout / index）                                                                                                                                 | 2087 | 单一来源                         |
 | Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3794 | 导航与主题都已进 AppShell        |
 | React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3785 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                                    | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                                  | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 7984 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12043 行 + 8655 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 7984 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12037 行 + 8655 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -1524,7 +1542,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 | 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
 | 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
 | 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
-| `npm run smoke` | 104 项；失败时把三个服务的日志当 artifact 传上来                                     |
+| `npm run smoke` | 106 项；失败时把三个服务的日志当 artifact 传上来                                     |
 
 这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52**（当时 52 项） —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
 
@@ -1849,7 +1867,7 @@ useEffect(() => attachLocaleBroadcast(), []);
 
 **双语与账号同步进冒烟：把临时脚本换成回归保护**
 
-前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项、视觉 18 项、概览条不重复报数 4 项、去冗余 6 项、ColorOS 形体 8 项、动效 4 项，现在 104 项）。
+前面八刀的验证都写在临时 `_probe-*.mjs` 里，跑完就删 —— 等于「当时对，之后没人管」。`npm run smoke` 原本 22 项（主链路 + 语言落盘的 3 项），双语与账号同步一条都没进来。这一刀补上：`scripts/smoke-e2e.mjs` 新增 `i18nChecks`，每端跑一遍，当时 Vue 共 27 项、React 25 项，**合计 52 项**，全绿约 2 分钟（后来又加多标签页 3 项、视图默认名 4 项、视觉 18 项、概览条不重复报数 4 项、去冗余 6 项、ColorOS 形体 10 项、动效 4 项，现在 106 项）。
 
 断言按「一处文案，一个坑」排：
 

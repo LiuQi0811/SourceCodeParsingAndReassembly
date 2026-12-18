@@ -444,6 +444,32 @@ async function visualChecks(page, label, base) {
   });
   check(`${label} 筛选区不再是一张卡`, queryFlat === 'rgba(0, 0, 0, 0)', String(queryFlat));
 
+  // 筛选的选项是分段控件：一条灰底轨道 + 一块浮在上面的选中片，不是一排描边按钮
+  const seg = await page.evaluate(() => {
+    const track = document.querySelector('.tds-seg');
+    const on = track?.querySelector('.t-tag--light');
+    const off = track?.querySelector('.t-tag--outline');
+    if (!track || !on) return null;
+    const t = getComputedStyle(track);
+    const a = getComputedStyle(on);
+    const b = off ? getComputedStyle(off) : null;
+    return {
+      trackBg: t.backgroundColor,
+      onBg: a.backgroundColor,
+      radius: a.borderTopLeftRadius,
+      offBorder: b?.borderTopWidth ?? '',
+    };
+  });
+  check(
+    `${label} 筛选是分段控件：轨道上浮一块选中片`,
+    Boolean(seg) &&
+      seg.trackBg !== 'rgba(0, 0, 0, 0)' &&
+      seg.onBg !== seg.trackBg &&
+      seg.radius === '999px' &&
+      seg.offBorder === '0px',
+    JSON.stringify(seg),
+  );
+
   // 卡片靠底色与圆角浮起来：不描边、20px 圆角；控件是圆头灰底；表格行 54px
   const skin = await page.evaluate(() => {
     const panel = document.querySelector('.tds-panel:not(.tds-panel--query)');
