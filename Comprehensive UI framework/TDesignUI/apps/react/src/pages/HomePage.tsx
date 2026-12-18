@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Divider, Input, Space, Tag } from 'tdesign-react';
+import { Alert, Button, Divider, Input, Space, Tag } from 'tdesign-react';
 import { APP_SPEC, createCounter, formatCount } from '@tdesignui/demo-domain';
 
 export default function HomePage() {
@@ -20,47 +20,57 @@ export default function HomePage() {
         <p>{APP_SPEC.tagline} · React 版 · Fast Refresh 已启用</p>
       </header>
 
-      <div className="tds-stack">
-        <Card title="基础交互" bordered hoverShadow>
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Input
-              label="名字"
-              value={name}
-              clearable
-              placeholder="输入你的名字"
-              onChange={(value) => setName(value)}
-            />
-            <Space align="center">
-              <Button theme="primary" onClick={() => counter.increment()}>
-                点我 +1
-              </Button>
-              <Button variant="outline" onClick={() => counter.increment(5)}>
-                一次 +5
-              </Button>
-              <Button variant="text" onClick={() => counter.reset()}>
-                重置
-              </Button>
-              <Tag theme="primary" variant="light">
-                {formatCount(count)}
-              </Tag>
+      <div className="tds-home">
+        <section className="tds-panel">
+          <div className="tds-panel-head">
+            <h2 className="tds-panel-title">基础交互</h2>
+          </div>
+          <div className="tds-panel-body">
+            <Space direction="vertical" size={16} style={{ width: '100%' }}>
+              <Input
+                label="名字"
+                value={name}
+                clearable
+                placeholder="输入你的名字"
+                onChange={(value) => setName(value)}
+              />
+              <Space align="center">
+                <Button theme="primary" onClick={() => counter.increment()}>
+                  点我 +1
+                </Button>
+                <Button variant="outline" onClick={() => counter.increment(5)}>
+                  一次 +5
+                </Button>
+                <Button variant="text" onClick={() => counter.reset()}>
+                  重置
+                </Button>
+                <Tag theme="primary" variant="light">
+                  {formatCount(count)}
+                </Tag>
+              </Space>
+              <Alert theme="success" message={greeting} />
             </Space>
-            <Alert theme="success" message={greeting} />
-          </Space>
-        </Card>
+          </div>
+        </section>
 
-        <Card title="状态与标记" bordered>
-          <Space>
-            {tags.map((tag) => (
-              <Tag key={tag} variant="outline">
-                {tag}
-              </Tag>
-            ))}
-          </Space>
-          <Divider />
-          <span className="tds-hint">
-            深色主题已改为全站开关：在顶部导航栏切换，同时影响本页、列表页、新建页与 TDesign 组件
-          </span>
-        </Card>
+        <section className="tds-panel">
+          <div className="tds-panel-head">
+            <h2 className="tds-panel-title">状态与标记</h2>
+          </div>
+          <div className="tds-panel-body">
+            <Space>
+              {tags.map((tag) => (
+                <Tag key={tag} variant="outline">
+                  {tag}
+                </Tag>
+              ))}
+            </Space>
+            <Divider />
+            <span className="tds-hint">
+              深色主题已改为全站开关：在顶部导航栏切换，同时影响本页、列表页、新建页与 TDesign 组件
+            </span>
+          </div>
+        </section>
       </div>
     </div>
   );

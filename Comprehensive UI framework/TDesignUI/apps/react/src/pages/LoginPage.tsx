@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isHttpError, signIn } from '@tdesignui/shared';
-import { FormSection, PageHero, type FormField } from '@tdesignui/ui-kit/react';
+import { FormSection, type FormField } from '@tdesignui/ui-kit/react';
 import { authStore } from '../api';
 import { useI18n } from '../i18n';
 import { useAuth } from '../useAuth';
@@ -80,22 +80,34 @@ export default function LoginPage(): ReactNode {
   }
 
   return (
+    // 两栏：左边说清「这是什么」，右边只收凭证。单栏居中会让整页像没做完
     <div className="tds-login">
-      <PageHero title={t('login.title')} subtitle={t('login.subtitle')} />
-      <div className="tds-login-card">
-        {snapshot.reason ? <p className="tds-login-notice">{snapshot.reason}</p> : null}
-        <form onSubmit={onSubmit}>
-          <FormSection
-            fields={fields}
-            submitLabel={t('login.submit')}
-            cancelLabel=""
-            hint={t('login.hint')}
-            error={error}
-            submitting={submitting}
-            onChange={onChange}
-            onSubmit={onSubmit}
-          />
-        </form>
+      <div className="tds-login-shell">
+        <aside className="tds-login-brand">
+          <div className="tds-login-brand-head">
+            <span className="tds-login-brand-dot" aria-hidden="true" />
+            <span className="tds-login-brand-name">TDesign UI</span>
+          </div>
+          <p className="tds-login-brand-text">{t('login.subtitle')}</p>
+          <p className="tds-login-brand-foot">Vue 3 · React 19</p>
+        </aside>
+
+        <div className="tds-login-card">
+          <h1 className="tds-login-title">{t('login.title')}</h1>
+          {snapshot.reason ? <p className="tds-login-notice">{snapshot.reason}</p> : null}
+          <form onSubmit={onSubmit}>
+            <FormSection
+              fields={fields}
+              submitLabel={t('login.submit')}
+              cancelLabel=""
+              hint={t('login.hint')}
+              error={error}
+              submitting={submitting}
+              onChange={onChange}
+              onSubmit={onSubmit}
+            />
+          </form>
+        </div>
       </div>
     </div>
   );

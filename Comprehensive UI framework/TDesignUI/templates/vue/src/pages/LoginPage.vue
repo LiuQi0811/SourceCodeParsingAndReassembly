@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isHttpError, signIn } from '@tdesignui/shared';
-import { FormSection, PageHero, type FormField } from '@tdesignui/ui-kit/vue';
+import { FormSection, type FormField } from '@tdesignui/ui-kit/vue';
 import { authStore } from '../api';
 import { useAuth } from '../useAuth';
 
@@ -69,20 +69,32 @@ async function submit() {
 </script>
 
 <template>
+  <!-- 两栏：左边说清「这是什么」，右边只收凭证。单栏居中会让整页像没做完 -->
   <div class="tds-login">
-    <PageHero title="登录" subtitle="登录后才能进入业务页面；会话存在本地，刷新不用重新输密码。" />
-    <div class="tds-login-card">
-      <p v-if="notice" class="tds-login-notice">{{ notice }}</p>
-      <FormSection
-        :fields="fields"
-        submit-label="登录"
-        cancel-label=""
-        hint="账号密码只发给 /auth/login，token 存 localStorage"
-        :error="error"
-        :submitting="submitting"
-        @change="onChange"
-        @submit="submit"
-      />
+    <div class="tds-login-shell">
+      <aside class="tds-login-brand">
+        <div class="tds-login-brand-head">
+          <span class="tds-login-brand-dot" aria-hidden="true"></span>
+          <span class="tds-login-brand-name">__APP_TITLE__</span>
+        </div>
+        <p class="tds-login-brand-text">登录后才能进入业务页面；会话存在本地，刷新不用重新输密码。</p>
+        <p class="tds-login-brand-foot">Vue 3 · TDesign</p>
+      </aside>
+
+      <div class="tds-login-card">
+        <h1 class="tds-login-title">登录</h1>
+        <p v-if="notice" class="tds-login-notice">{{ notice }}</p>
+        <FormSection
+          :fields="fields"
+          submit-label="登录"
+          cancel-label=""
+          hint="账号密码只发给 /auth/login，token 存 localStorage"
+          :error="error"
+          :submitting="submitting"
+          @change="onChange"
+          @submit="submit"
+        />
+      </div>
     </div>
   </div>
 </template>

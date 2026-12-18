@@ -23,33 +23,43 @@ const greeting = computed(() => (name.value ? `你好，${name.value}！` : '请
       <p>{{ APP_SPEC.tagline }} · Vue 版</p>
     </header>
 
-    <div class="tds-stack">
-      <t-card title="基础交互" :bordered="true" hover-shadow>
-        <t-space direction="vertical" size="16px" style="width: 100%">
-          <t-input v-model="name" label="名字" placeholder="输入你的名字" clearable />
-          <t-space align="center">
-            <t-button theme="primary" @click="counter.increment()">点我 +1</t-button>
-            <t-button theme="default" variant="outline" @click="counter.increment(5)"
-              >一次 +5</t-button
-            >
-            <t-button theme="default" variant="text" @click="counter.reset()">重置</t-button>
-            <t-tag theme="primary" variant="light">{{ formatCount(count) }}</t-tag>
+    <div class="tds-home">
+      <section class="tds-panel">
+        <div class="tds-panel-head">
+          <h2 class="tds-panel-title">基础交互</h2>
+        </div>
+        <div class="tds-panel-body">
+          <t-space direction="vertical" size="16px" style="width: 100%">
+            <t-input v-model="name" label="名字" placeholder="输入你的名字" clearable />
+            <t-space align="center">
+              <t-button theme="primary" @click="counter.increment()">点我 +1</t-button>
+              <t-button theme="default" variant="outline" @click="counter.increment(5)"
+                >一次 +5</t-button
+              >
+              <t-button theme="default" variant="text" @click="counter.reset()">重置</t-button>
+              <t-tag theme="primary" variant="light">{{ formatCount(count) }}</t-tag>
+            </t-space>
+            <t-alert theme="success" :message="greeting" />
           </t-space>
-          <t-alert theme="success" :message="greeting" />
-        </t-space>
-      </t-card>
+        </div>
+      </section>
 
-      <t-card title="状态与标记" :bordered="true">
-        <t-space>
-          <t-tag v-for="tag in tags" :key="tag" variant="outline" theme="default">
-            {{ tag }}
-          </t-tag>
-        </t-space>
-        <t-divider />
-        <span class="tds-hint">
-          深色主题已改为全站开关：在顶部导航栏切换，同时影响本页、列表页、新建页与 TDesign 组件
-        </span>
-      </t-card>
+      <section class="tds-panel">
+        <div class="tds-panel-head">
+          <h2 class="tds-panel-title">状态与标记</h2>
+        </div>
+        <div class="tds-panel-body">
+          <t-space>
+            <t-tag v-for="tag in tags" :key="tag" variant="outline" theme="default">
+              {{ tag }}
+            </t-tag>
+          </t-space>
+          <t-divider />
+          <span class="tds-hint">
+            深色主题已改为全站开关：在顶部导航栏切换，同时影响本页、列表页、新建页与 TDesign 组件
+          </span>
+        </div>
+      </section>
     </div>
   </div>
 </template>

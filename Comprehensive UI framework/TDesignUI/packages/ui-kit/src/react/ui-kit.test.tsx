@@ -1368,7 +1368,13 @@ describe('DetailPage', () => {
     expect(
       Array.from(container.querySelectorAll('.tds-detail-label')).map((node) => node.textContent),
     ).toEqual(['编号', '工单标题', '状态', '备注']);
-    expect(container.querySelectorAll('.tds-detail-field.is-wide')).toHaveLength(1);
+    // 备注本身声明了 wide；状态是第 3 个、独占左格，被补成整行（见 resolveDetailWide），
+    // 否则右半格会空一块
+    expect(
+      Array.from(container.querySelectorAll('.tds-detail-field')).map((node) =>
+        node.classList.contains('is-wide'),
+      ),
+    ).toEqual([false, false, true, true]);
     expect(container.textContent).toContain('待处理');
     expect(container.textContent).toContain('返回列表');
   });

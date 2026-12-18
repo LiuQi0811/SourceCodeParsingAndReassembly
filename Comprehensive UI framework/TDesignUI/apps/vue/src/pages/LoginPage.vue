@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { isHttpError, signIn } from '@tdesignui/shared';
-import { PageHero, FormSection, type FormField } from '@tdesignui/ui-kit/vue';
+import { FormSection, type FormField } from '@tdesignui/ui-kit/vue';
 import { authStore } from '../api';
 import { useI18n } from '../i18n';
 import { useAuth } from '../useAuth';
@@ -77,20 +77,32 @@ async function submit() {
 </script>
 
 <template>
+  <!-- 两栏：左边说清「这是什么」，右边只收凭证。单栏居中会让整页像没做完 -->
   <div class="tds-login">
-    <PageHero :title="t('login.title')" :subtitle="t('login.subtitle')" />
-    <div class="tds-login-card">
-      <p v-if="notice" class="tds-login-notice">{{ notice }}</p>
-      <FormSection
-        :fields="fields"
-        :submit-label="t('login.submit')"
-        cancel-label=""
-        :hint="t('login.hint')"
-        :error="error"
-        :submitting="submitting"
-        @change="onChange"
-        @submit="submit"
-      />
+    <div class="tds-login-shell">
+      <aside class="tds-login-brand">
+        <div class="tds-login-brand-head">
+          <span class="tds-login-brand-dot" aria-hidden="true"></span>
+          <span class="tds-login-brand-name">TDesign UI</span>
+        </div>
+        <p class="tds-login-brand-text">{{ t('login.subtitle') }}</p>
+        <p class="tds-login-brand-foot">Vue 3 · React 19</p>
+      </aside>
+
+      <div class="tds-login-card">
+        <h1 class="tds-login-title">{{ t('login.title') }}</h1>
+        <p v-if="notice" class="tds-login-notice">{{ notice }}</p>
+        <FormSection
+          :fields="fields"
+          :submit-label="t('login.submit')"
+          cancel-label=""
+          :hint="t('login.hint')"
+          :error="error"
+          :submitting="submitting"
+          @change="onChange"
+          @submit="submit"
+        />
+      </div>
     </div>
   </div>
 </template>

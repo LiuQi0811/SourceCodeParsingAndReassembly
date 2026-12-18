@@ -158,34 +158,106 @@ body {
 }
 
 /* ---------- 登录页 ---------- */
-/* 垂直居中：登录页只有一屏内容，贴着顶部会显得整页没做完 */
+/* 两栏卡片：左边说清这是什么，右边只收凭证。原来单栏 400px 居中、标题飘在卡片上方，
+   副标题还要折成两行，整页像没做完；现在一张卡装下全部内容，宽度按窗口收 */
 .tds-login {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   box-sizing: border-box;
   min-height: 100vh;
-  max-width: 400px;
-  margin: 0 auto;
   padding: 40px var(--tds-space-4);
 }
 
-.tds-login .tds-hero--left {
-  margin: 0 0 var(--tds-space-5);
-  text-align: center;
-}
-
-.tds-login-card {
+.tds-login-shell {
+  display: grid;
+  grid-template-columns: minmax(230px, 290px) minmax(0, 1fr);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  overflow: hidden;
   background: var(--tds-color-surface);
   border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-lg);
-  padding: var(--tds-space-6);
+  border-radius: var(--tds-radius-xl);
   box-shadow: var(--tds-shadow-overlay);
 }
 
+/* 左边这档深色在浅色与深色主题下都成立：永远比右侧表单沉一档，不靠主题变量。
+   内容垂直居中、版本号贴底：卡片高度由右边表单决定，左栏堆在顶部会显得头重脚轻 */
+.tds-login-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 30px 26px 58px;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(96 165 250 / 26%), transparent 62%),
+    linear-gradient(158deg, #1d3a8a 0%, #101a33 84%);
+  color: #fff;
+}
+
+.tds-login-brand-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tds-login-brand-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: linear-gradient(140deg, #9cc4ff, #3b82f6);
+}
+
+.tds-login-brand-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.tds-login-brand-text {
+  margin: 0;
+  font-size: var(--tds-font-label);
+  line-height: 1.75;
+  color: rgb(255 255 255 / 72%);
+}
+
+.tds-login-brand-foot {
+  position: absolute;
+  bottom: 24px;
+  left: 26px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgb(255 255 255 / 45%);
+}
+
+.tds-login-card {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 34px 32px 30px;
+}
+
+.tds-login-title {
+  margin: 0 0 18px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
 /* 主按钮占满整张卡片 —— 登录页只有一个动作，不需要并排 */
+.tds-login-card .tds-form-actions {
+  margin-top: 4px;
+}
+
 .tds-login-card .tds-form-actions .t-button:first-child {
   width: 100%;
+}
+
+/* 字段说明（演示账号那几句）在登录页只作补充，压到最小存在感 */
+.tds-login-card .tds-form-tips {
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .tds-login-notice {
@@ -195,6 +267,32 @@ body {
   background: var(--tds-color-warning-weak);
   color: var(--tds-color-warning);
   font-size: var(--tds-font-meta);
+}
+
+/* 窄窗口：品牌区收成一条抬头，只留名字，正文与版本号让位给表单 */
+@media (max-width: 720px) {
+  .tds-login {
+    padding: 24px 16px;
+  }
+
+  .tds-login-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 420px;
+  }
+
+  .tds-login-brand {
+    gap: 8px;
+    padding: 20px 24px;
+  }
+
+  .tds-login-brand-text,
+  .tds-login-brand-foot {
+    display: none;
+  }
+
+  .tds-login-card {
+    padding: 26px 22px 24px;
+  }
 }
 
 .tds-hero {
@@ -253,6 +351,29 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--tds-space-block);
+}
+
+/* 首页：主卡与副卡并排，别把两块内容都挤在 720px 中间、右边空半屏 */
+.tds-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--tds-space-block);
+  max-width: var(--tds-content-width);
+  margin: 0 auto;
+}
+
+/* 首页页头左对齐并与内容同宽：居中标题配左对齐卡片，标题会像悬在空中 */
+.tds-page > .tds-hero {
+  max-width: var(--tds-content-width);
+  margin: 0 auto var(--tds-space-6);
+  text-align: left;
+}
+
+@media (max-width: 900px) {
+  .tds-home {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- 面板：页面里唯一的「块」 ---------- */
@@ -741,10 +862,13 @@ body {
   gap: var(--tds-space-3);
 }
 
-/* 搜索框固定宽度靠左，不再拉满整行 —— 拉满会让右侧一大片空白像是没加载完 */
+/* 搜索框固定宽度靠左，不再拉满整行 —— 拉满会让右侧一大片空白像是没加载完。
+   左边留出标签宽度：这一行没有标签，但下面几行有，不留就会比人家左出 80px */
 .tds-query > .t-input__wrap,
 .tds-query > .t-input {
+  box-sizing: border-box;
   max-width: 320px;
+  margin-left: calc(72px + var(--tds-space-2));
 }
 
 .tds-query-actions {
@@ -1294,11 +1418,11 @@ body {
 .tds-form-group {
   display: flex;
   flex-direction: column;
-  gap: var(--tds-space-3);
+  gap: 10px;
 }
 
 .tds-form-group-title {
-  padding-bottom: var(--tds-space-2);
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--tds-color-border);
   font-size: var(--tds-font-label);
   font-weight: 600;
@@ -1309,7 +1433,7 @@ body {
 .tds-form-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   /* 里面有一句长说明（英文的演示账号提示比中文长得多）：不让它把卡片撑破 */
   min-width: 0;
 }
@@ -1320,7 +1444,7 @@ body {
 .tds-form-fields--grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--tds-space-4) var(--tds-space-5);
+  gap: 12px var(--tds-space-5);
 }
 
 .tds-form-field.is-wide {
@@ -1335,8 +1459,8 @@ body {
 }
 
 .tds-form-tips {
-  font-size: var(--tds-font-meta);
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 1.45;
   color: var(--tds-color-text-tertiary);
   /* 说明里有 `/` 连写的长串，按词换行换不动，允许就地断 */
   overflow-wrap: anywhere;
@@ -1416,7 +1540,7 @@ body {
 /*
  * TDesign 默认把弹层往下推 20vh：900px 高的窗口里就是 180px，
  * 加上表单本身的高度整块会顶出屏幕底边（实测 bottom 954 > 900）。
- * 压到「最多 56px」后，100vh - 240px 的滚动区才真的留在视口里。
+ * 压到「最多 56px」后，顶 56 + 按钮区约 70 + 底 70，滚动区按 100vh - 196px 算才不越过视口。
  */
 .t-dialog__ctx .t-dialog__position.t-dialog--top,
 .t-dialog__ctx > .t-dialog--top {
@@ -1427,7 +1551,9 @@ body {
   padding-top: var(--tds-space-2);
   /* 底部留白交给吸底的按钮区，否则按钮下面会漏出一条滚过去的内容 */
   padding-bottom: 0;
-  /* 字段多的弹层（工单有 9 个）一屏放不下：让内容区自己滚，保存按钮吸在底部 */
-  max-height: calc(100vh - 240px);
+  /* 字段多的弹层（工单有 9 个）一屏放不下：让内容区自己滚，保存按钮吸在底部。
+     240px 的余量太保守，900 高的窗口只给到 660，备注段被挤到折叠线以下；
+     176px 是「顶 56 + 标题区 62 + 底边留白」压出来的上限 */
+  max-height: calc(100vh - 176px);
   overflow-y: auto;
 }

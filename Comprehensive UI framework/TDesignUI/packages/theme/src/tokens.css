@@ -34,6 +34,7 @@
   --tds-radius-sm: 4px;
   --tds-radius-md: 8px;
   --tds-radius-lg: 12px;
+  --tds-radius-xl: 16px;
   --tds-radius-pill: 999px;
 
   /* 间距（4 的倍数，页面只用这几档） */

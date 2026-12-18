@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Button, Loading, Tag } from 'tdesign-vue-next';
 import { computed } from 'vue';
-import type { DetailField, DetailPageProps } from '../contract';
+import { resolveDetailWide, type DetailField, type DetailPageProps } from '../contract';
 import PageHero from './PageHero.vue';
 import EmptyState from './EmptyState.vue';
 import ErrorState from './ErrorState.vue';
@@ -20,12 +20,19 @@ const props = withDefaults(defineProps<DetailPageProps>(), {
 const emit = defineEmits<{ back: []; action: [] }>();
 
 // 分段是可选的：没给 sections 就退化成「一整段、不写标题」，渲染路径只有一条
-const groups = computed<readonly { title: string; fields: readonly DetailField[] }[]>(() => {
+const groups = computed<
+  readonly { title: string; fields: readonly DetailField[]; wide: boolean[] }[]
+>(() => {
   const sections = props.sections;
-  if (sections && sections.length > 0) {
-    return sections.filter((section) => section.fields.length > 0);
-  }
-  return [{ title: '', fields: props.fields }];
+  const list =
+    sections && sections.length > 0
+      ? sections.filter((section) => section.fields.length > 0)
+      : [{ title: '', fields: props.fields }];
+  return list.map((section) => ({
+    title: section.title,
+    fields: section.fields,
+    wide: resolveDetailWide(section.fields),
+  }));
 });
 </script>
 
@@ -67,10 +74,10 @@ const groups = computed<readonly { title: string; fields: readonly DetailField[]
         <h3 v-if="group.title" class="tds-detail-group-title">{{ group.title }}</h3>
         <dl class="tds-detail-grid">
           <div
-            v-for="field in group.fields"
+            v-for="(field, index) in group.fields"
             :key="field.key"
             class="tds-detail-field"
-            :class="{ 'is-wide': field.wide }"
+            :class="{ 'is-wide': group.wide[index] }"
           >
             <dt class="tds-detail-label">{{ field.label }}</dt>
             <dd class="tds-detail-value">

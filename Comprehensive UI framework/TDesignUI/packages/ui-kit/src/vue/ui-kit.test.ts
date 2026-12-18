@@ -1213,7 +1213,13 @@ describe('DetailPage', () => {
       '待处理',
       '第一行\n第二行',
     ]);
-    expect(wrapper.find('.tds-detail-field.is-wide').exists()).toBe(true);
+    // 备注本身声明了 wide；状态是第 3 个、独占左格，被补成整行（见 resolveDetailWide）
+    expect(wrapper.findAll('.tds-detail-field').map((node) => node.classes('is-wide'))).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
     expect(wrapper.text()).toContain('返回列表');
   });
 

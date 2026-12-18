@@ -476,6 +476,33 @@ export interface DetailField {
 export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';
 
 /**
+ * 两列网格里，哪些字段该占满一整行。
+ *
+ * 详情页字段是两列平铺的，一行只落一个字段时右半格会空一块 —— 截图里很扎眼。
+ * 整行字段（wide）自己也把上下切成两段，所以按 wide 分段，每一段里的普通字段两个一行；
+ * 某段的普通字段数是奇数，就说明该段最后一行只落了一个，把它也提到整行。
+ * 返回的数组与 fields 一一对应，调用方只读，不改原数据。
+ */
+export function resolveDetailWide(fields: readonly DetailField[]): boolean[] {
+  const wide = fields.map((field) => Boolean(field.wide));
+
+  // 先按整行字段切段：[start, end) 全是普通字段
+  const segments: [number, number][] = [];
+  let start = 0;
+  for (let i = 0; i < wide.length; i += 1) {
+    if (!wide[i]) continue;
+    if (i > start) segments.push([start, i]);
+    start = i + 1;
+  }
+  if (start < wide.length) segments.push([start, wide.length]);
+
+  for (const [from, to] of segments) {
+    if ((to - from) % 2 === 1) wide[to - 1] = true;
+  }
+  return wide;
+}
+
+/**
  * 详情里的一段：标题 + 这一段的字段。
  * 标题留空就是「不写小标题的那一段」，用于 spec 里没声明 section 的字段。
  */

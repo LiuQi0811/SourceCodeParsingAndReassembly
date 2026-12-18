@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Loading, Tag } from 'tdesign-react';
-import type { DetailField, DetailPageProps } from '../contract';
+import { resolveDetailWide, type DetailField, type DetailPageProps } from '../contract';
 import { PageHero } from './PageHero';
 import { EmptyState } from './EmptyState';
 import { ErrorState } from './ErrorState';
@@ -34,9 +34,9 @@ export function DetailPage({
       ? sections.filter((section) => section.fields.length > 0)
       : [{ title: '', fields }];
 
-  function renderField(field: DetailField): ReactNode {
+  function renderField(field: DetailField, wide: boolean): ReactNode {
     return (
-      <div key={field.key} className={`tds-detail-field${field.wide ? ' is-wide' : ''}`}>
+      <div key={field.key} className={`tds-detail-field${wide ? ' is-wide' : ''}`}>
         <dt className="tds-detail-label">{field.label}</dt>
         <dd className="tds-detail-value">
           {field.tag ? (
@@ -83,12 +83,20 @@ export function DetailPage({
         <EmptyState description={missingText} />
       ) : (
         <div className="tds-detail-sections">
-          {groups.map((group, index) => (
-            <section key={group.title || index} className="tds-detail-group">
-              {group.title ? <h3 className="tds-detail-group-title">{group.title}</h3> : null}
-              <dl className="tds-detail-grid">{group.fields.map(renderField)}</dl>
-            </section>
-          ))}
+          {groups.map((group, index) => {
+            // 两列网格里最后一个字段若独占左格，就让它跨列补平（见 resolveDetailWide）
+            const wide = resolveDetailWide(group.fields);
+            return (
+              <section key={group.title || index} className="tds-detail-group">
+                {group.title ? <h3 className="tds-detail-group-title">{group.title}</h3> : null}
+                <dl className="tds-detail-grid">
+                  {group.fields.map((field, fieldIndex) =>
+                    renderField(field, wide[fieldIndex] ?? false),
+                  )}
+                </dl>
+              </section>
+            );
+          })}
         </div>
       )}
     </section>
