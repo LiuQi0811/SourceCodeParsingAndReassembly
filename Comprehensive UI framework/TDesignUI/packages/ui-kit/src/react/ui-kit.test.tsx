@@ -1456,11 +1456,10 @@ describe('SavedViews', () => {
       />,
     );
     expect(container.querySelector('.t-select')).toBeNull();
-    // 没有选中项时「重命名」「删除视图」都点不动
-    const rename = screen.getByText('重命名').closest('.t-button') as HTMLElement;
-    const remove = screen.getByText('删除视图').closest('.t-button') as HTMLElement;
-    expect(rename.className).toContain('t-is-disabled');
-    expect(remove.className).toContain('t-is-disabled');
+    // 没选中视图时只留「存为视图」：改名 / 置顶 / 上下移 / 删除 都是灰的死按钮，不摆出来
+    expect(container.querySelectorAll('.t-button')).toHaveLength(1);
+    expect(screen.queryByText('重命名')).toBeNull();
+    expect(screen.queryByText('删除视图')).toBeNull();
 
     fireEvent.click(screen.getByText('存为视图'));
     // 存视图改成内联输入：默认名预填好，还没提交

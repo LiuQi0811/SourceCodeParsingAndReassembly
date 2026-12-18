@@ -235,7 +235,7 @@ export function ListPage<T>({
         ) : null}
 
         {query.length > 0 ? (
-          <section className="tds-panel">
+          <section className="tds-panel tds-panel--query">
             <div className="tds-panel-head">
               <h2 className="tds-panel-title">{queryTitle}</h2>
               {/* 重置放在标题栏右侧：筛选条件再多也站在原地，不用滚到底部找 */}
@@ -584,6 +584,7 @@ export function ListPage<T>({
                   total={total}
                   pageSize={pageSize}
                   pageSizeOptions={[...pageSizeOptions]}
+                  totalContent={false}
                   onCurrentChange={(next) => onPageChange?.(next)}
                   onPageSizeChange={(size) => onPageSizeChange?.(size)}
                 />

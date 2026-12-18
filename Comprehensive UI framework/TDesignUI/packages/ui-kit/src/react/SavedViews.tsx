@@ -110,41 +110,37 @@ export function SavedViews({
           <Button size="small" variant="outline" onClick={() => begin('save')}>
             {saveLabel}
           </Button>
-          <Button
-            size="small"
-            variant="outline"
-            disabled={activeId === ''}
-            onClick={() => begin('rename')}
-          >
-            {renameLabel}
-          </Button>
-          <Button
-            size="small"
-            variant="outline"
-            disabled={activeId === ''}
-            onClick={() => onPin(activeId, !activePinned)}
-          >
-            {activePinned ? unpinLabel : pinLabel}
-          </Button>
-          <Button
-            size="small"
-            variant="outline"
-            disabled={activeId === '' || activeIndex <= 0}
-            onClick={() => onMove(activeId, -1)}
-          >
-            {moveUpLabel}
-          </Button>
-          <Button
-            size="small"
-            variant="outline"
-            disabled={activeIndex < 0 || activeIndex >= views.length - 1}
-            onClick={() => onMove(activeId, 1)}
-          >
-            {moveDownLabel}
-          </Button>
-          <Button size="small" variant="outline" disabled={activeId === ''} onClick={onRemove}>
-            {deleteLabel}
-          </Button>
+          {/* 没选中视图时，改名 / 置顶 / 上下移 / 删除 全是灰的死按钮：
+              一排灰按钮只让标题栏显得吵，选中视图后再一起出现 */}
+          {activeId !== '' ? (
+            <>
+              <Button size="small" variant="outline" onClick={() => begin('rename')}>
+                {renameLabel}
+              </Button>
+              <Button size="small" variant="outline" onClick={() => onPin(activeId, !activePinned)}>
+                {activePinned ? unpinLabel : pinLabel}
+              </Button>
+              <Button
+                size="small"
+                variant="outline"
+                disabled={activeIndex <= 0}
+                onClick={() => onMove(activeId, -1)}
+              >
+                {moveUpLabel}
+              </Button>
+              <Button
+                size="small"
+                variant="outline"
+                disabled={activeIndex < 0 || activeIndex >= views.length - 1}
+                onClick={() => onMove(activeId, 1)}
+              >
+                {moveDownLabel}
+              </Button>
+              <Button size="small" variant="outline" onClick={onRemove}>
+                {deleteLabel}
+              </Button>
+            </>
+          ) : null}
         </>
       )}
       {nameError !== '' || hint !== '' ? (

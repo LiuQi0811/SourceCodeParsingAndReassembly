@@ -303,7 +303,7 @@ function visibleActions(row: T) {
         </div>
       </section>
 
-      <section v-if="props.query.length > 0" class="tds-panel">
+      <section v-if="props.query.length > 0" class="tds-panel tds-panel--query">
         <div class="tds-panel-head">
           <h2 class="tds-panel-title">{{ props.queryTitle }}</h2>
           <!-- 重置放在标题栏右侧：筛选条件再多也站在原地，不用滚到底部找 -->
@@ -596,6 +596,7 @@ function visibleActions(row: T) {
               :total="props.total"
               :page-size="props.pageSize"
               :page-size-options="props.pageSizeOptions"
+              :total-content="false"
               @current-change="(next) => emit('pageChange', next)"
               @page-size-change="(size) => emit('pageSizeChange', size)"
             />

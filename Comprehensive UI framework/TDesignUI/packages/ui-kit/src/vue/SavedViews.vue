@@ -117,36 +117,35 @@ function submit() {
     </template>
     <template v-else>
       <Button size="small" variant="outline" @click="begin('save')">{{ props.saveLabel }}</Button>
-      <Button size="small" variant="outline" :disabled="!props.activeId" @click="begin('rename')">
-        {{ props.renameLabel }}
-      </Button>
-      <Button
-        size="small"
-        variant="outline"
-        :disabled="!props.activeId"
-        @click="emit('pin', props.activeId, !activePinned)"
-      >
-        {{ activePinned ? props.unpinLabel : props.pinLabel }}
-      </Button>
-      <Button
-        size="small"
-        variant="outline"
-        :disabled="!props.activeId || activeIndex <= 0"
-        @click="emit('move', props.activeId, -1)"
-      >
-        {{ props.moveUpLabel }}
-      </Button>
-      <Button
-        size="small"
-        variant="outline"
-        :disabled="activeIndex < 0 || activeIndex >= props.views.length - 1"
-        @click="emit('move', props.activeId, 1)"
-      >
-        {{ props.moveDownLabel }}
-      </Button>
-      <Button size="small" variant="outline" :disabled="!props.activeId" @click="emit('remove')">
-        {{ props.deleteLabel }}
-      </Button>
+      <!-- 没选中视图时，改名 / 置顶 / 上下移 / 删除 全是灰的死按钮：
+           一排灰按钮只让标题栏显得吵，选中视图后再一起出现 -->
+      <template v-if="props.activeId">
+        <Button size="small" variant="outline" @click="begin('rename')">
+          {{ props.renameLabel }}
+        </Button>
+        <Button size="small" variant="outline" @click="emit('pin', props.activeId, !activePinned)">
+          {{ activePinned ? props.unpinLabel : props.pinLabel }}
+        </Button>
+        <Button
+          size="small"
+          variant="outline"
+          :disabled="activeIndex <= 0"
+          @click="emit('move', props.activeId, -1)"
+        >
+          {{ props.moveUpLabel }}
+        </Button>
+        <Button
+          size="small"
+          variant="outline"
+          :disabled="activeIndex < 0 || activeIndex >= props.views.length - 1"
+          @click="emit('move', props.activeId, 1)"
+        >
+          {{ props.moveDownLabel }}
+        </Button>
+        <Button size="small" variant="outline" @click="emit('remove')">
+          {{ props.deleteLabel }}
+        </Button>
+      </template>
     </template>
     <span v-if="nameError || props.hint" class="tds-hint" :class="{ 'tds-hint-error': nameError }">
       {{ nameError || props.hint }}

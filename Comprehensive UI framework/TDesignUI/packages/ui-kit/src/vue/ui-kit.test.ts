@@ -1290,7 +1290,14 @@ describe('SavedViews', () => {
     const wrapper = mount(SavedViews, { props: { views: [], defaultName: '全部客户' } });
     expect(wrapper.find('.t-select').exists()).toBe(false);
     const buttons = wrapper.findAll('button');
-    expect(buttons.map((button) => button.text())).toEqual([
+    // 没选中视图时只留「存为视图」：其余五个都是灰的死按钮，摆出来只让标题栏变吵
+    expect(buttons.map((button) => button.text())).toEqual(['存为视图']);
+    // 选中一条视图后，改名 / 置顶 / 上下移 / 删除才一起出现
+    const withView = mount(SavedViews, {
+      props: { views: [{ id: 'v1', name: '我的视图' }], activeId: 'v1' },
+    });
+    const viewButtons = withView.findAll('button');
+    expect(viewButtons.map((button) => button.text())).toEqual([
       '存为视图',
       '重命名',
       '置顶',
@@ -1298,12 +1305,9 @@ describe('SavedViews', () => {
       '下移',
       '删除视图',
     ]);
-    // 没有选中项时「重命名」「置顶」「上移」「下移」「删除视图」都点不动
-    expect(buttons[1]!.attributes('disabled')).toBeDefined();
-    expect(buttons[2]!.attributes('disabled')).toBeDefined();
-    expect(buttons[3]!.attributes('disabled')).toBeDefined();
-    expect(buttons[4]!.attributes('disabled')).toBeDefined();
-    expect(buttons[5]!.attributes('disabled')).toBeDefined();
+    // 只有一条视图，上移没有去处；下移同样到头
+    expect(viewButtons[3]!.attributes('disabled')).toBeDefined();
+    expect(viewButtons[4]!.attributes('disabled')).toBeDefined();
     await buttons[0]!.trigger('click');
     // 存视图改成内联输入：默认名预填好，还没提交
     expect(wrapper.find('input').element.value).toBe('全部客户');
