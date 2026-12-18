@@ -855,9 +855,14 @@ body {
   z-index: 2;
 }
 
-/* 右边还有列：容器右缘压一道内阴影，滚到底就撤掉（类名由页面按 scroll 状态挂） */
+/*
+ * 右边还有列：容器右缘压一道内阴影 + 1px 内线，滚到底就撤掉（类名由页面按 scroll 状态挂）。
+ * 深色主题下阴影几乎看不见，那条边线才是真正起作用的。
+ */
 .tds-table-wrap.has-more-right {
-  box-shadow: inset -22px 0 22px -20px rgb(15 23 42 / 30%);
+  box-shadow:
+    inset -22px 0 22px -20px var(--tds-scroll-shade),
+    inset -1px 0 0 var(--tds-color-border-strong);
 }
 
 /*
@@ -882,7 +887,7 @@ body {
 .tds-table-wrap.has-left-scroll .tds-table .tds-table-pin:not(.tds-table-check) {
   box-shadow:
     1px 0 0 var(--tds-color-border-strong),
-    10px 0 12px -8px rgb(15 23 42 / 34%);
+    10px 0 12px -8px var(--tds-scroll-shade);
 }
 
 /* 滚动条做细、做成常驻一条，列多的时候能一眼看出「右边还有」 */
@@ -1400,9 +1405,12 @@ body {
 
 /* ---------- 弹层里的表单 ---------- */
 /* 760px 是常态宽度（TDesign 写在 .t-dialog 的内联 width 上），
-   小窗口里让到两边各留 16px，不横向溢出；栅格随宽度自动并成一列 */
+   小窗口里让到两边各留 16px，不横向溢出；栅格随宽度自动并成一列。
+   边框 + 阴影是给深色主题用的：那里弹层底色与页面只差几度，没有描边就浮不起来 */
 .t-dialog {
   max-width: calc(100vw - var(--tds-space-8));
+  border: 1px solid var(--tds-color-border);
+  box-shadow: var(--tds-shadow-overlay);
 }
 
 /*

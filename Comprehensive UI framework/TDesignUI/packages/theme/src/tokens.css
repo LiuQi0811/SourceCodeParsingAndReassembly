@@ -68,6 +68,9 @@
   /* 阴影：面板不用阴影，只有浮层用 */
   --tds-shadow-brand: 0 2px 8px rgba(0, 82, 217, 0.12);
   --tds-shadow-overlay: 0 6px 24px rgba(0, 0, 0, 0.12);
+
+  /* 表格滚动边缘的投影：浅色下压深色，深色下只剩一道更黑的暗边（配合 1px 边线才看得出来） */
+  --tds-scroll-shade: rgb(15 23 42 / 30%);
 }
 
 :root[theme-mode='dark'] {
@@ -95,4 +98,5 @@
   /* 深色下阴影要更重才看得出来 */
   --tds-shadow-brand: 0 2px 10px rgba(0, 0, 0, 0.55);
   --tds-shadow-overlay: 0 8px 28px rgba(0, 0, 0, 0.6);
+  --tds-scroll-shade: rgb(0 0 0 / 60%);
 }
