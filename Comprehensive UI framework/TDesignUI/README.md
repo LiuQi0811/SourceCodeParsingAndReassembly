@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，32 个文件 / 670 个用例）
+npm test                          # 跑全部单测（三个 project，33 个文件 / 687 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -1411,6 +1411,25 @@ import '@tdesignui/theme/styles.css';
 
 冒烟加了 2 项（每端各 1）：轨道有底色、选中片与轨道不同色、圆角 `999px`、未选中的标签没有描边 —— 四个条件一起判，少一条都会退回「一排按钮」。
 
+## 概览数字：滚上去，而不是直接换
+
+形体与动效做完之后，概览条还有个说不通的地方：筛选一变，四块数字（共 / 待处理 / 处理中 / 已完成）是**瞬间替换**的，眼睛跟不上哪个数换了。这一刀让它滚上去。
+
+规则写成一个纯函数文件（`packages/ui-kit/src/count-up.ts`），两端共用，不再各写一遍补间：
+
+- `splitCount('14 个工单')` → `{ number: 14, decimals: 0, suffix: ' 个工单' }`。单位、前缀都留在原位，只有中间的数是动的；拆不出数字的展示值（`—`、`N/A`）返回 `null`。
+- `nextDisplay(旧显示, 新值)` —— **加载中的「—」不顶掉手里的数字**。列表页每换一次筛选都会先把概览打成「—」等接口回来，照搬就会「数字 → — → 数字」闪两下，第二个数字还是从「—」直接蹦出来的，补间等于没有。这里让旧数先留着，真值回来再滚过去，顺手把「每次筛选概览闪白」那个旧毛病一起治了。
+- `interpolatedText(from, to, progress)` —— 260ms，`easeOutCubic`（起步快、收尾稳），小数位跟着**终点**走：工时的 `3.5` 补间过程中不会闪成整数。
+- 单位也取**终点**那一边。所以 `6 张 → 14 个工单` 的第一帧是「6 个工单」，不会出现「6 张」滚到一半突然换单位。
+- 起点还不是数字（首屏的「—」）就从 0 起滚，和「数字从空白长出来」的观感对上。
+- 边界都收住：首帧不动（刚挂载直接给终值）、前后一样不跑帧、`prefers-reduced-motion: reduce` 直接给终值。
+- 起点那一帧是同步写下去的（Vue 在 watcher 里、React 在 effect 里），再排 `requestAnimationFrame`。不这么做会先露出一次终值再往回跳。
+- 进度用 `performance.now()` 自己算，不用 `requestAnimationFrame` 回调的时间戳 —— jsdom 的时钟原点和 `performance.now()` 不是同一个，用它会让进度长期是负数、数字卡在起点。这个是补间写进单测时踩到的。
+
+数字本身原本就是 `font-variant-numeric: tabular-nums`（第一刀留下的），所以滚动过程中宽度不抖、旁边文字不跟着推挤。
+
+单测 17 项：纯函数 13 项（拆分 / 缓出两端与越界 / 起点终点 / 中点值 / 单位取终点 / 起点非数字从 0 起滚 / `nextDisplay` 三种情形）+ 两端各 2 项组件（先落在起点、400ms 后落到终值、单位跟着新值走；「—」不抹掉数字）。
+
 ## 主题怎么切换（浅色 / 深色）
 
 深色主题没有各写一套，而是复用 TDesign 自己的开关：在 `<html>` 上设置 `theme-mode` 属性。TDesign 两端组件库的 CSS 里本来就是 `:root[theme-mode='dark']` 这一组变量，我们把自己的 `--tds-*` 暗色覆盖写在**同一个选择器**下，于是切一次属性，自建界面和组件库同时变。
@@ -1494,15 +1513,15 @@ onUnmounted(stop);
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1626 | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4669 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                  | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract + texts 默认值）                                                                                               | 3546 | props 契约单一来源，渲染各写一份 |
-| 单测（32 个 test 文件，670 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 8655 | 只测 packages，两端共用          |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                  | 3703 | props 契约单一来源，渲染各写一份 |
+| 单测（33 个 test 文件，687 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 8784 | 只测 packages，两端共用          |
 | theme（tokens / layout / index）                                                                                                                                 | 2087 | 单一来源                         |
 | Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3794 | 导航与主题都已进 AppShell        |
 | React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3785 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                                    | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                                  | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 7984 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12037 行 + 8655 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 7984 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12194 行 + 8784 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
