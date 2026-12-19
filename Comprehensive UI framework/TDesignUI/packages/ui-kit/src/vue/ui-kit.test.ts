@@ -61,6 +61,33 @@ describe('StatBar', () => {
     expect(block.attributes('data-theme')).toBe('default');
     expect(block.attributes('data-variant')).toBe('outline');
   });
+
+  it('数字会补间：先落在起点，再落到新值，单位跟着新值走', async () => {
+    const wrapper = mount(StatBar, {
+      props: { items: [{ key: 'total', label: '共', value: '6 张' }] },
+    });
+    const value = (): string => wrapper.find('.tds-stat-value').text();
+    expect(value()).toBe('6 张');
+    await wrapper.setProps({ items: [{ key: 'total', label: '共', value: '14 个工单' }] });
+    // 起点这一帧就该换成新值那一边的单位，不能「6 张 → 14 个工单」混着
+    expect(value()).toBe('6 个工单');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await nextTick();
+    expect(value()).toBe('14 个工单');
+  });
+
+  it('加载中的「—」不把数字抹掉：先留着旧值，真值回来再滚过去', async () => {
+    const wrapper = mount(StatBar, {
+      props: { items: [{ key: 'total', label: '共', value: '6' }] },
+    });
+    const value = (): string => wrapper.find('.tds-stat-value').text();
+    await wrapper.setProps({ items: [{ key: 'total', label: '共', value: '—' }] });
+    expect(value()).toBe('6');
+    await wrapper.setProps({ items: [{ key: 'total', label: '共', value: '4' }] });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await nextTick();
+    expect(value()).toBe('4');
+  });
 });
 
 describe('TagPicker', () => {

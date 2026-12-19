@@ -254,7 +254,15 @@ async function i18nChecks(page, label, base) {
   );
 
   const zhHeader = await page.getByRole('columnheader', { name: '工单标题' }).count();
-  const zhStat = await page.getByText('14 个工单', { exact: false }).count();
+  // 概览数字是补间滚上去的：等它落到终值再数，别在读到的半路上判失败
+  const zhStat = await page
+    .getByText('14 个工单', { exact: false })
+    .first()
+    .waitFor({ timeout: 5000 })
+    .then(
+      () => 1,
+      () => 0,
+    );
   const zhFilter = await page.getByText('全部优先级', { exact: false }).count();
   const zhEdit = await page.getByRole('button', { name: '修改' }).count();
   check(
