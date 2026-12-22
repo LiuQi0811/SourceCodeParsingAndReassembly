@@ -824,7 +824,13 @@ function normalize(spec) {
     // 摘要只读手里这一条记录：判关联记录上的字段得先把关联记录取回来，页头没有这件事
     if (when && ruleLeaves(when).some((leaf) => leaf.via !== undefined))
       throw new Error(`${where}.when 只能判本表字段，不能写 via`);
-    return { key: field.key, when };
+    // as: 'daysFromToday' 让这一格说人话（「2026-12-02 · 逾期 20 天」），只对日期字段有意义
+    const as = raw.as ?? null;
+    if (as !== null && as !== 'daysFromToday')
+      throw new Error(`${where}.as 只支持 'daysFromToday'，收到：${String(as)}`);
+    if (as && field.type !== 'date')
+      throw new Error(`${where}.as 只能用在日期字段上：${raw.field} 是 ${field.type}`);
+    return { key: field.key, when, as };
   });
   const factKeys = detailFacts.map((item) => item.key);
   if (new Set(factKeys).size !== factKeys.length)
@@ -7337,18 +7343,33 @@ function statActiveExpr(n) {
 }
 
 /** 页头那排关键事实：spec.detailFacts 点名谁，就按字段本来那套取值规则出「标签 + 值」。
- *  带 when 的事实会包成一句条件展开（`...(cond ? [{...}] : [])`），条件写在渲染处 */
+ *  带 when 的事实会包成一句条件展开（`...(cond ? [{...}] : [])`），条件写在渲染处。
+ *  带 as: 'daysFromToday' 的日期字段改成「原值 · 逾期 N 天」——人不用自己拿今天去减 */
 function detailFactEntries(n, receiver, authExpr) {
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
   return n.detailFacts.map((entry) => {
     const field = n.fields.find((item) => item.key === entry.key);
+    let value = fieldValueExpr(n, field, receiver, authExpr);
+    if (entry.as === 'daysFromToday') {
+      const phrased = `dateWithDelta(${receiver}.${field.key}, t)`;
+      // 读权限先过：没权限的人看到的仍是「无权查看」，不是一句人话加半个日期
+      value =
+        field.access?.read && authExpr
+          ? `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${phrased} : ${key('ui.notAllowed')})`
+          : phrased;
+    }
     return {
       key: entry.key,
       labelExpr: key(`field.${field.key}`),
-      value: fieldValueExpr(n, field, receiver, authExpr),
+      value,
       cond: entry.when ? factConditionTs(entry.when, n.fields, receiver) : '',
     };
   });
+}
+
+/** 有事实用「离今天多远」的写法时，详情页要从 shared 引 dateWithDelta */
+function factNeedsDelta(n) {
+  return n.detailFacts.some((entry) => entry.as === 'daysFromToday');
 }
 
 /** 把一条事实写成对象字面量；有条件的包成数组展开，前后两端共用这一份拼法 */
@@ -7438,9 +7459,14 @@ function vueDetailSource(n) {
   // 关联字段或字段级读权限都要 allows + 登录态：两处都不需要时才只引 safeBackTarget
   const gatedReads = n.fields.filter((field) => field.access?.read);
   const authNeeded = relations.length > 0 || gatedReads.length > 0;
-  const authImportLine = authNeeded
-    ? "import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
-    : "import { isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\n";
+  // 摘要里有人话日期（as: 'daysFromToday'）才把 dateWithDelta 引进来，其余页面不多一行 import
+  const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
+  if (authNeeded) sharedNames.push('allows');
+  if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
+  sharedNames.sort();
+  const authImportLine = `import { ${sharedNames.join(', ')} } from '@tdesignui/shared';\n${
+    authNeeded ? "import { useAuth } from '../useAuth';\n" : ''
+  }`;
   // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
@@ -8542,9 +8568,13 @@ function reactDetailSource(n) {
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
   const gatedReads = n.fields.filter((field) => field.access?.read);
   const authNeeded = relations.length > 0 || gatedReads.length > 0;
-  const authImportLine = authNeeded
-    ? "import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\nimport { useAuth } from '../useAuth';\n"
-    : "import { isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';\n";
+  const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
+  if (authNeeded) sharedNames.push('allows');
+  if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
+  sharedNames.sort();
+  const authImportLine = `import { ${sharedNames.join(', ')} } from '@tdesignui/shared';\n${
+    authNeeded ? "import { useAuth } from '../useAuth';\n" : ''
+  }`;
   const authHook =
     relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
   const relationImports = relationImportLines(relations, n.fields);

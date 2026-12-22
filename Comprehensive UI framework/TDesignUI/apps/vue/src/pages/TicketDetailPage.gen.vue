@@ -25,7 +25,13 @@ import {
   ccCustomerIdsCascadeQuery,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  dateWithDelta,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -71,7 +77,7 @@ const heroFacts = computed<HeroFact[]>(() =>
     ? [
         { label: t('tickets.field.hours'), value: item.value.hours.toLocaleString('zh-CN') },
         ...(['open', 'doing'].includes(item.value.status)
-          ? [{ label: t('tickets.field.dueAt'), value: item.value.dueAt }]
+          ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.value.dueAt, t) }]
           : []),
       ]
     : [],

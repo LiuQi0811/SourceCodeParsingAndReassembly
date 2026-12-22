@@ -29,7 +29,13 @@ import {
   ccCustomerIdsCascadeQuery,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  dateWithDelta,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 /** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
@@ -313,7 +319,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     ? [
         { label: t('tickets.field.hours'), value: item.hours.toLocaleString('zh-CN') },
         ...(['open', 'doing'].includes(item.status)
-          ? [{ label: t('tickets.field.dueAt'), value: item.dueAt }]
+          ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.dueAt, t) }]
           : []),
       ]
     : [];
