@@ -356,6 +356,69 @@ body {
   color: var(--tds-color-text-secondary);
 }
 
+/* 标题行：大标题与状态胶囊同一基线，胶囊掉到第二行也无所谓（窄窗） */
+.tds-hero-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tds-space-2) var(--tds-space-3);
+  margin-bottom: 8px;
+}
+
+.tds-hero--left .tds-hero-line {
+  margin-bottom: 6px;
+}
+
+.tds-hero-line h1 {
+  margin: 0;
+}
+
+/* 胶囊：比标题矮一截，字号与表格里的状态标签对齐（12px / 600 字重 / pill） */
+.tds-hero-badge.t-tag {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--tds-radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+/* 元信息行：编号 T-1 · 更新 2026-11-14。标签浅、值深，中间一颗圆点 */
+.tds-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--tds-space-2);
+  margin: var(--tds-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.tds-hero-meta li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tds-hero-meta li + li::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--tds-color-border-strong);
+}
+
+.tds-hero-meta-label {
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-hero-meta-value {
+  color: var(--tds-color-text-secondary);
+  font-weight: 500;
+  /* 编号 / 日期都是数字：等宽数字让两行元信息左边缘对得齐 */
+  font-variant-numeric: tabular-nums;
+}
+
 .tds-stack {
   max-width: 720px;
   margin: 0 auto;

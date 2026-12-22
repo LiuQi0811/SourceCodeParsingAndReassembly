@@ -55,6 +55,21 @@ const item = ref<TicketItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
 
+// 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+const heroBadge = computed(() =>
+  item.value
+    ? { label: statusText(item.value.status), theme: ticketStatusTheme(item.value.status) }
+    : undefined,
+);
+const heroMeta = computed(() =>
+  item.value
+    ? [
+        { label: t('tickets.ui.id'), value: item.value.id },
+        { label: t('tickets.ui.updatedAtFull'), value: item.value.updatedAt },
+      ]
+    : [],
+);
+
 async function load() {
   status.value = 'loading';
   error.value = '';
@@ -318,6 +333,8 @@ function saveAnyway(input: TicketInput) {
   <DetailPage
     :title="t('tickets.detailTitle')"
     :subtitle="t('tickets.detailSubtitle')"
+    :badge="heroBadge"
+    :meta="heroMeta"
     :back-label="t('tickets.backLabel')"
     :action-label="t('tickets.editLabel')"
     :fields="allFields"

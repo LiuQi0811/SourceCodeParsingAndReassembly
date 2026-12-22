@@ -512,6 +512,21 @@ export interface DetailSectionGroup {
 }
 
 /**
+ * 页头大标题旁的一枚胶囊：详情页用它显示状态（待处理 / 已暂停…）。
+ * 不传就不渲染 —— 加载中、找不到这几种状态下不应该先闪一个空胶囊。
+ */
+export interface HeroBadge {
+  label: string;
+  theme?: TagTheme;
+}
+
+/** 页头标题下的一行元信息（编号 / 更新时间），渲染成「标签 值 · 标签 值」 */
+export interface HeroMeta {
+  label: string;
+  value: string;
+}
+
+/**
  * 只读详情页：标题区 + 字段网格 + 返回。
  * 加载、找不到、加载失败三种状态都由 status 表达，页面不写条件渲染。
  */
@@ -522,6 +537,10 @@ export interface DetailPageProps {
   backLabel: string;
   /** 标题右侧的主操作文案（如「编辑工单」）；留空只显示返回 */
   actionLabel?: string;
+  /** 标题旁边的状态胶囊 */
+  badge?: HeroBadge;
+  /** 标题下方的一行元信息 */
+  meta?: readonly HeroMeta[];
   fields: readonly DetailField[];
   /**
    * 分段展示：给了就按段渲染（每段自带小标题），不给就把 fields 铺成一片。

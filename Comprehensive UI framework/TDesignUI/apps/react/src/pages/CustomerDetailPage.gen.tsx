@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
 import { useI18n } from '../i18n';
-import type { DetailField, DetailStatus } from '@tdesignui/ui-kit/contract';
+import type { DetailField, DetailStatus, HeroBadge, HeroMeta } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
@@ -210,11 +210,24 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
       return { title: redundant ? '' : label, fields };
     });
   })();
+  // 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+  const heroBadge: HeroBadge | undefined = item
+    ? { label: statusText(item.status), theme: customerStatusTheme(item.status) }
+    : undefined;
+  const heroMeta: HeroMeta[] = item
+    ? [
+        { label: t('customers.ui.id'), value: item.id },
+        { label: t('customers.ui.updatedAtFull'), value: item.updatedAt },
+      ]
+    : [];
+
   return (
     <>
       <DetailPage
         title={t('customers.detailTitle')}
         subtitle={t('customers.detailSubtitle')}
+        badge={heroBadge}
+        meta={heroMeta}
         backLabel={t('customers.backLabel')}
         actionLabel={t('customers.editLabel')}
         fields={allFields}

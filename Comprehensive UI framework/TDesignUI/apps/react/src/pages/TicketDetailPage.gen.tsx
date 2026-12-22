@@ -9,6 +9,8 @@ import type {
   FormSelectSearch,
   FormSelectCascade,
   DetailStatus,
+  HeroBadge,
+  HeroMeta,
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_TICKET_FILTER,
@@ -314,11 +316,24 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       return { title: redundant ? '' : label, fields };
     });
   })();
+  // 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+  const heroBadge: HeroBadge | undefined = item
+    ? { label: statusText(item.status), theme: ticketStatusTheme(item.status) }
+    : undefined;
+  const heroMeta: HeroMeta[] = item
+    ? [
+        { label: t('tickets.ui.id'), value: item.id },
+        { label: t('tickets.ui.updatedAtFull'), value: item.updatedAt },
+      ]
+    : [];
+
   return (
     <>
       <DetailPage
         title={t('tickets.detailTitle')}
         subtitle={t('tickets.detailSubtitle')}
+        badge={heroBadge}
+        meta={heroMeta}
         backLabel={t('tickets.backLabel')}
         actionLabel={t('tickets.editLabel')}
         fields={allFields}

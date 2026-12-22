@@ -43,6 +43,21 @@ const item = ref<CustomerItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
 
+// 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+const heroBadge = computed(() =>
+  item.value
+    ? { label: statusText(item.value.status), theme: customerStatusTheme(item.value.status) }
+    : undefined,
+);
+const heroMeta = computed(() =>
+  item.value
+    ? [
+        { label: t('customers.ui.id'), value: item.value.id },
+        { label: t('customers.ui.updatedAtFull'), value: item.value.updatedAt },
+      ]
+    : [],
+);
+
 async function load() {
   status.value = 'loading';
   error.value = '';
@@ -225,6 +240,8 @@ function saveAnyway(input: CustomerInput) {
   <DetailPage
     :title="t('customers.detailTitle')"
     :subtitle="t('customers.detailSubtitle')"
+    :badge="heroBadge"
+    :meta="heroMeta"
     :back-label="t('customers.backLabel')"
     :action-label="t('customers.editLabel')"
     :fields="allFields"

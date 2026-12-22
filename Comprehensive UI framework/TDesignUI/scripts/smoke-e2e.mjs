@@ -681,6 +681,37 @@ async function visualChecks(page, label, base) {
     `${detailSkin.radius} / ${detailSkin.bg} / ${detailSkin.line}`,
   );
 
+  // 详情页页头：标题右边跟一枚状态胶囊，下面一行元信息（编号 · 更新时间）。
+  // 胶囊必须是「挨着标题」而不是另起一行，元信息必须是两条 label/value
+  const hero = await page.evaluate(() => {
+    const line = document.querySelector('.tds-hero-line');
+    const title = line?.querySelector('h1') ?? null;
+    const badge = document.querySelector('.tds-hero-badge.t-tag');
+    const items = [...document.querySelectorAll('.tds-hero-meta li')].map((node) => ({
+      label: node.querySelector('.tds-hero-meta-label')?.textContent?.trim() ?? '',
+      value: node.querySelector('.tds-hero-meta-value')?.textContent?.trim() ?? '',
+    }));
+    const t = title ? title.getBoundingClientRect() : null;
+    const b = badge ? badge.getBoundingClientRect() : null;
+    return {
+      inLine: Boolean(line && title && badge && line.contains(badge)),
+      sameRow: Boolean(t && b && Math.abs(t.top + t.height / 2 - (b.top + b.height / 2)) < 6),
+      height: b ? Math.round(b.height) : 0,
+      badgeText: badge?.textContent?.trim() ?? '',
+      items,
+    };
+  });
+  check(
+    `${label} 详情页：页头有状态胶囊 + 元信息行`,
+    hero.inLine &&
+      hero.sameRow &&
+      hero.height === 24 &&
+      hero.badgeText.length > 0 &&
+      hero.items.length === 2 &&
+      hero.items.every((item) => item.label.length > 0 && item.value.length > 0),
+    JSON.stringify(hero),
+  );
+
   // 动效是设计的一部分，不是「顺手加个 transition」：三档时长必须走 token，
   // 且只碰 opacity / transform。这里钉住两头 —— 该动的地方真的在动、该停的地方真的停
   const motion = await page.evaluate(() => {

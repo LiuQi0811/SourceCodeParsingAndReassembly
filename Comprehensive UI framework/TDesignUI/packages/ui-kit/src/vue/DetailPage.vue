@@ -39,7 +39,13 @@ const groups = computed<
 <template>
   <section class="tds-detail">
     <div class="tds-detail-head">
-      <PageHero :title="props.title" :subtitle="props.subtitle" align="left" />
+      <PageHero
+        :title="props.title"
+        :subtitle="props.subtitle"
+        align="left"
+        :badge="props.badge"
+        :meta="props.meta"
+      />
       <div class="tds-detail-actions">
         <Button v-if="props.actionLabel" theme="primary" @click="emit('action')">
           {{ props.actionLabel }}

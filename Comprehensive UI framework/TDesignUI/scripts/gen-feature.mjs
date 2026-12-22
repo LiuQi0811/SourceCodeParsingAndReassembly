@@ -5012,6 +5012,7 @@ function messagesSource(n) {
     ['ui.listSeparator', '、'],
     ['ui.notAllowed', '无权查看'],
     ['ui.emptyCell', '—'],
+    ['ui.id', '编号'],
     ['ui.updatedAtFull', '更新时间'],
     // 存视图时输入框里预填的名字：这句以前是在领域层拿中文硬拼的
     ['ui.viewNameKeyword', '搜索“{keyword}”'],
@@ -5094,6 +5095,7 @@ function messagesSource(n) {
     ['ui.listSeparator', 'listSeparator'],
     ['ui.notAllowed', 'notAllowed'],
     ['ui.emptyCell', 'emptyCell'],
+    ['ui.id', 'id'],
     ['ui.updatedAtFull', 'updatedAtFull'],
     ['ui.viewNameKeyword', 'viewNameKeyword'],
     ['ui.viewNameAll', 'allLabel'],
@@ -7414,6 +7416,21 @@ ${detailEnumTextBlock(n)}const item = ref<${entity}Item | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
 
+// 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+const heroBadge = computed(() =>
+  item.value
+    ? { label: ${n.statusField}Text(item.value.${n.statusField}), theme: ${statusTheme}(item.value.${n.statusField}) }
+    : undefined,
+);
+const heroMeta = computed(() =>
+  item.value
+    ? [
+        { label: t('${n.fileBase}.ui.id'), value: item.value.id },
+        { label: t('${n.fileBase}.ui.updatedAtFull'), value: item.value.updatedAt },
+      ]
+    : [],
+);
+
 async function load() {
   status.value = 'loading';
   error.value = '';
@@ -7560,6 +7577,8 @@ function saveAnyway(input: ${entity}Input) {
   <DetailPage
     :title="t('${n.fileBase}.detailTitle')"
     :subtitle="t('${n.fileBase}.detailSubtitle')"
+    :badge="heroBadge"
+    :meta="heroMeta"
     :back-label="t('${n.fileBase}.backLabel')"
     :action-label="t('${n.fileBase}.editLabel')"
     :fields="allFields"${n.fields.some((field) => field.section) ? '\n    :sections="detailSections"' : ''}
@@ -8473,6 +8492,8 @@ import { useI18n } from '../i18n';
 import type {
   DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
   DetailStatus,
+  HeroBadge,
+  HeroMeta,
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
@@ -8628,11 +8649,24 @@ ${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
   // 手写层扩展：追加字段排在生成字段之后
   const allFields = [...fields, ...extraFields];
 
-${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'allFields', computed: false }) : ''}  return (
+${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'allFields', computed: false }) : ''}  // 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+  const heroBadge: HeroBadge | undefined = item
+    ? { label: ${n.statusField}Text(item.${n.statusField}), theme: ${statusTheme}(item.${n.statusField}) }
+    : undefined;
+  const heroMeta: HeroMeta[] = item
+    ? [
+        { label: t('${n.fileBase}.ui.id'), value: item.id },
+        { label: t('${n.fileBase}.ui.updatedAtFull'), value: item.updatedAt },
+      ]
+    : [];
+
+  return (
     <>
       <DetailPage
         title={t('${n.fileBase}.detailTitle')}
         subtitle={t('${n.fileBase}.detailSubtitle')}
+        badge={heroBadge}
+        meta={heroMeta}
         backLabel={t('${n.fileBase}.backLabel')}
         actionLabel={t('${n.fileBase}.editLabel')}
         fields={allFields}${n.fields.some((field) => field.section) ? '\n        sections={detailSections}' : ''}

@@ -20,6 +20,8 @@ export function DetailPage({
   subtitle,
   backLabel,
   actionLabel,
+  badge,
+  meta,
   fields,
   sections,
   status,
@@ -54,7 +56,7 @@ export function DetailPage({
   return (
     <section className="tds-detail">
       <div className="tds-detail-head">
-        <PageHero title={title} subtitle={subtitle} align="left" />
+        <PageHero title={title} subtitle={subtitle} align="left" badge={badge} meta={meta} />
         <div className="tds-detail-actions">
           {actionLabel ? (
             <Button theme="primary" onClick={onAction}>
