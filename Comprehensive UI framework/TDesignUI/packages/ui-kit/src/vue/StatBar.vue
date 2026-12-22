@@ -4,8 +4,13 @@ import type { StatItem } from '../contract';
 import { interpolatedText, nextDisplay } from '../count-up';
 
 // 概览条：一行若干块「小标题 + 大数字」，主题色由标签前那颗小圆点点出来。
-// 数字会补间：数据从接口回来时从 0 滚上去，之后筛选变了就从旧值滚到新值
-const props = defineProps<{ items: readonly StatItem[] }>();
+// 数字会补间：数据从接口回来时从 0 滚上去，之后筛选变了就从旧值滚到新值。
+// 带 statusKey 的格子可以点：点它等于把状态筛选设成这个值，正在生效的那格常亮
+const props = defineProps<{
+  items: readonly StatItem[];
+  activeKey?: string;
+  onSelect?: (statusKey: string) => void;
+}>();
 
 const DURATION = 260;
 
@@ -54,6 +59,12 @@ watch(
 );
 
 onUnmounted(cancel);
+
+/** 只有带 statusKey 的格子可点；点完记不记得住由调用方决定（它负责写筛选） */
+function pick(item: StatItem): void {
+  if (!item.statusKey) return;
+  props.onSelect?.(item.statusKey);
+}
 </script>
 
 <template>
@@ -64,6 +75,14 @@ onUnmounted(cancel);
       class="tds-stat"
       :data-theme="item.theme ?? 'default'"
       :data-variant="item.variant ?? 'light'"
+      :data-clickable="item.statusKey ? 'true' : undefined"
+      :data-active="item.statusKey && item.statusKey === props.activeKey ? 'true' : undefined"
+      :role="item.statusKey ? 'button' : undefined"
+      :tabindex="item.statusKey ? 0 : undefined"
+      :aria-pressed="item.statusKey ? item.statusKey === props.activeKey : undefined"
+      @click="pick(item)"
+      @keydown.enter.prevent="pick(item)"
+      @keydown.space.prevent="pick(item)"
     >
       <span class="tds-stat-label">{{ item.label }}</span>
       <!-- 单位前用 &nbsp;：模板里的普通空格会被编译器压缩掉，数字和单位就粘在一起了 -->

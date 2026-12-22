@@ -5,6 +5,10 @@ import { interpolatedText, nextDisplay } from '../count-up';
 
 export interface StatBarProps {
   items: readonly StatItem[];
+  /** 当前生效的状态筛选值：与某一格的 statusKey 相同就点亮那一格 */
+  activeKey?: string;
+  /** 点了某一格（带 statusKey 的那种）；选哪个状态由调用方决定 */
+  onSelect?: (statusKey: string) => void;
 }
 
 const DURATION = 260;
@@ -14,8 +18,9 @@ function sameText(left: readonly string[], right: readonly string[]): boolean {
 }
 
 // 概览条：一行若干块「小标题 + 大数字」，主题色由标签前那颗小圆点点出来。
-// 数字会补间：数据从接口回来时从 0 滚上去，之后筛选变了就从旧值滚到新值
-export function StatBar({ items }: StatBarProps): ReactNode {
+// 数字会补间：数据从接口回来时从 0 滚上去，之后筛选变了就从旧值滚到新值。
+// 带 statusKey 的格子可以点：点它等于把状态筛选设成这个值，正在生效的那格常亮
+export function StatBar({ items, activeKey, onSelect }: StatBarProps): ReactNode {
   // 每一格当前显示到哪：首帧直接是终值，不在首屏先跳一下再动
   const [shown, setShown] = useState<string[]>(() => items.map((item) => String(item.value)));
   // 显示的镜像：effect 里要读「此刻显示到哪」，但不能把它写进依赖，否则每帧重排动画
@@ -62,6 +67,20 @@ export function StatBar({ items }: StatBarProps): ReactNode {
           className="tds-stat"
           data-theme={item.theme ?? 'default'}
           data-variant={item.variant ?? 'light'}
+          data-clickable={item.statusKey ? 'true' : undefined}
+          data-active={item.statusKey && item.statusKey === activeKey ? 'true' : undefined}
+          role={item.statusKey ? 'button' : undefined}
+          tabIndex={item.statusKey ? 0 : undefined}
+          aria-pressed={item.statusKey ? item.statusKey === activeKey : undefined}
+          onClick={() => {
+            if (item.statusKey) onSelect?.(item.statusKey);
+          }}
+          onKeyDown={(event) => {
+            if (!item.statusKey) return;
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            onSelect?.(item.statusKey);
+          }}
         >
           <span className="tds-stat-label">{item.label}</span>
           {/* 单位前留一个空格：JSX 会把行首空白压掉，这里用 {' '} 显式给出来 */}

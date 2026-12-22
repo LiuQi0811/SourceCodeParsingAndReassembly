@@ -30,6 +30,8 @@ export function ListPage<T>({
   subtitle,
   statsTitle = '概览',
   stats = [],
+  statActive,
+  onStatSelect,
   queryTitle = '筛选',
   query = [],
   filterResetLabel,
@@ -229,7 +231,7 @@ export function ListPage<T>({
               <h2 className="tds-panel-title">{statsTitle}</h2>
             </div>
             <div className="tds-panel-body tds-panel-body--tight">
-              <StatBar items={stats} />
+              <StatBar items={stats} activeKey={statActive} onSelect={onStatSelect} />
             </div>
           </section>
         ) : null}

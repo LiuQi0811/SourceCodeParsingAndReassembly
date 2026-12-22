@@ -704,6 +704,40 @@ body {
   color: var(--tds-color-text);
 }
 
+/* 可点的概览格（带 statusKey）：几何一点不动，只让颜色说话 —— 悬停时数字换成这一格的主题色、
+   正在生效的那格常亮。四格并排时加底加框会变成四张卡片，数字反而看不清 */
+.tds-stat[data-clickable='true'] {
+  cursor: pointer;
+  border-radius: var(--tds-radius-sm);
+  transition: color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-stat[data-clickable='true']:hover .tds-stat-value {
+  color: var(--stat-accent);
+}
+
+.tds-stat[data-clickable='true']:hover .tds-stat-label {
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-stat[data-clickable='true']:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 4px;
+}
+
+/* 生效中：数字常亮成主题色，标签前那颗圆点从实心点变成「点 + 环」 */
+.tds-stat[data-active='true'] .tds-stat-value {
+  color: var(--stat-accent);
+}
+
+.tds-stat[data-active='true'] .tds-stat-label {
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-stat[data-active='true'] .tds-stat-label::before {
+  box-shadow: 0 0 0 3px var(--stat-accent-weak);
+}
+
 .tds-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

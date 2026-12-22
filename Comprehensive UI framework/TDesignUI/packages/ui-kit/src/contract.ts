@@ -13,6 +13,8 @@ export interface StatItem {
   unit?: string;
   theme?: TagTheme;
   variant?: TagVariant;
+  /** 点这一格等于把状态筛选设成这个值（概览条与筛选联动）；「总数」格没有这一项，也就不给点 */
+  statusKey?: string;
 }
 
 /**
@@ -215,6 +217,10 @@ export interface ListPageProps<T> {
   subtitle?: string;
   statsTitle?: string;
   stats?: readonly StatItem[];
+  /** 当前生效的状态筛选值：与某一格的 statusKey 相同就点亮那一格 */
+  statActive?: string;
+  /** 点了某一格（带 statusKey 的那种）；选哪个状态由调用方决定，组件不碰筛选 */
+  onStatSelect?: (statusKey: string) => void;
   queryTitle?: string;
   query?: readonly QueryField[];
   /** 查询区右侧的重置按钮文案；不传则不渲染 */

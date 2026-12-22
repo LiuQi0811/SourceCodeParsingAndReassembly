@@ -299,7 +299,11 @@ function visibleActions(row: T) {
           <h2 class="tds-panel-title">{{ props.statsTitle }}</h2>
         </div>
         <div class="tds-panel-body tds-panel-body--tight">
-          <StatBar :items="props.stats" />
+          <StatBar
+            :items="props.stats"
+            :active-key="props.statActive"
+            :on-select="props.onStatSelect"
+          />
         </div>
       </section>
 
