@@ -27,6 +27,7 @@ import {
   fetchCustomers,
   getCustomer,
   ccCustomerIdsCascadeQuery,
+  type CustomerItem,
   type TicketItem,
 } from '@tdesignui/demo-domain';
 import {
@@ -42,6 +43,7 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   title: '基本信息',
   owner: '基本信息',
   priority: '处理安排',
+  dueAt: '处理安排',
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
@@ -173,6 +175,29 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken]);
+  // 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
+  const [factCustomer, setFactCustomer] = useState<CustomerItem | null>(null);
+
+  const factCustomerKey = item?.customerId ?? '';
+  const canReadFactCustomer = allows(auth, CUSTOMER_PERMISSION_READ);
+  // 取页头事实要判的那几条关联记录。取不到（没读权限 / 已被删）就当条件不成立：
+  // 页头说的是「要不要现在处理」，判不准的时候不如不出现。
+  // 没有 id / 没权限时什么都不做：条件表达式自己会拿 id 比对，旧记录对不上就是 null
+  useEffect(() => {
+    let alive = true;
+    if (factCustomerKey !== '' && canReadFactCustomer) {
+      void getCustomer(factCustomerKey)
+        .then((next) => {
+          if (alive) setFactCustomer(next);
+        })
+        .catch(() => {
+          if (alive) setFactCustomer(null);
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [factCustomerKey, canReadFactCustomer]);
 
   /*
    * 编辑：与列表页共用同一个弹层（生成的 TicketFormDialog），字段和校验都没有第二份。
@@ -265,6 +290,12 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         { key: 'title', label: t('tickets.field.title'), value: item.title },
         { key: 'owner', label: t('tickets.field.owner'), value: item.owner },
         { key: 'priority', label: t('tickets.field.priority'), value: priorityText(item.priority) },
+        ...(['open', 'doing'].includes(item.status) &&
+        ['active', 'paused'].includes(
+          (factCustomer?.id === item?.customerId ? factCustomer : null)?.['status'] ?? '',
+        )
+          ? []
+          : [{ key: 'dueAt', label: t('tickets.field.dueAt'), value: item.dueAt }]),
         {
           key: 'customerId',
           label: t('tickets.field.customerId'),
@@ -318,7 +349,10 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   const heroFacts: HeroFact[] = item
     ? [
         { label: t('tickets.field.hours'), value: item.hours.toLocaleString('zh-CN') },
-        ...(['open', 'doing'].includes(item.status)
+        ...(['open', 'doing'].includes(item.status) &&
+        ['active', 'paused'].includes(
+          (factCustomer?.id === item?.customerId ? factCustomer : null)?.['status'] ?? '',
+        )
           ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.dueAt, t) }]
           : []),
       ]

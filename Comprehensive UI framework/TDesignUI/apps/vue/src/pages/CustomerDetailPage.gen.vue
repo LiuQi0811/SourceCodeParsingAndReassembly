@@ -28,6 +28,8 @@ import { useRoute, useRouter } from 'vue-router';
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
   name: '基本信息',
   owner: '基本信息',
+  usedCredit: '商业条款',
+  signedAt: '商业条款',
   note: '备注',
 };
 
@@ -116,6 +118,21 @@ const fields = computed<DetailField[]>(() => {
   return [
     { key: 'name', label: t('customers.field.name'), value: data.name },
     { key: 'owner', label: t('customers.field.owner'), value: data.owner },
+    ...(['active', 'paused'].includes(data.status)
+      ? []
+      : [
+          {
+            key: 'usedCredit',
+            label: t('customers.field.usedCredit'),
+            value:
+              auth.value && allows(auth.value, 'customers:credit')
+                ? data.usedCredit.toLocaleString('zh-CN')
+                : t('customers.ui.notAllowed'),
+          },
+        ]),
+    ...(String(data.status ?? '').trim() === 'active'
+      ? []
+      : [{ key: 'signedAt', label: t('customers.field.signedAt'), value: data.signedAt }]),
     { key: 'note', label: t('customers.field.note'), value: data.note, wide: true },
   ];
 });

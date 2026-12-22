@@ -23,6 +23,7 @@ import {
   fetchCustomers,
   getCustomer,
   ccCustomerIdsCascadeQuery,
+  type CustomerItem,
   type TicketItem,
 } from '@tdesignui/demo-domain';
 import {
@@ -40,6 +41,7 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   title: '基本信息',
   owner: '基本信息',
   priority: '处理安排',
+  dueAt: '处理安排',
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
@@ -71,12 +73,20 @@ const heroMeta = computed(() =>
       ]
     : [],
 );
+// 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
+const factCustomer = ref<CustomerItem | null>(null);
+
 // 页头关键事实：hours / dueAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
 const heroFacts = computed<HeroFact[]>(() =>
   item.value
     ? [
         { label: t('tickets.field.hours'), value: item.value.hours.toLocaleString('zh-CN') },
-        ...(['open', 'doing'].includes(item.value.status)
+        ...(['open', 'doing'].includes(item.value.status) &&
+        ['active', 'paused'].includes(
+          (factCustomer.value?.id === item.value?.customerId ? factCustomer.value : null)?.[
+            'status'
+          ] ?? '',
+        )
           ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.value.dueAt, t) }]
           : []),
       ]
@@ -182,6 +192,27 @@ const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
   }
   return cascades;
 });
+
+// 取页头事实要判的那几条关联记录。取不到（没读权限 / 已被删）就当条件不成立：
+// 页头说的是「要不要现在处理」，判不准的时候不如不出现
+async function loadFactRecords() {
+  const factCustomerKey = item.value?.customerId ?? '';
+  if (factCustomerKey === '' || !allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    factCustomer.value = null;
+  } else {
+    try {
+      factCustomer.value = await getCustomer(factCustomerKey);
+    } catch {
+      factCustomer.value = null;
+    }
+  }
+}
+
+// 换了一条记录、或者刚刷新过权限，都要重新取：能不能读也跟着权限变
+watch(
+  () => [item.value?.customerId ?? '', auth.value.user?.permissions.join('|') ?? ''].join('|'),
+  () => void loadFactRecords(),
+);
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
@@ -189,6 +220,13 @@ const fields = computed<DetailField[]>(() => {
     { key: 'title', label: t('tickets.field.title'), value: data.title },
     { key: 'owner', label: t('tickets.field.owner'), value: data.owner },
     { key: 'priority', label: t('tickets.field.priority'), value: priorityText(data.priority) },
+    ...(['open', 'doing'].includes(data.status) &&
+    ['active', 'paused'].includes(
+      (factCustomer.value?.id === item.value?.customerId ? factCustomer.value : null)?.['status'] ??
+        '',
+    )
+      ? []
+      : [{ key: 'dueAt', label: t('tickets.field.dueAt'), value: data.dueAt }]),
     {
       key: 'customerId',
       label: t('tickets.field.customerId'),

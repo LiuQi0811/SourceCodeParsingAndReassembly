@@ -186,7 +186,7 @@ function relationGroups(relations) {
 }
 
 /** 一个业务包的 import 去重：同一个目标只留一份权限码 / 默认筛选 / 取列表函数 */
-function relationImportLines(relations, fields = []) {
+function relationImportLines(relations, fields = [], factRelations = []) {
   const lines = new Set();
   for (const field of relations) {
     lines.add(`  ${field.related.readPermission},`);
@@ -199,6 +199,12 @@ function relationImportLines(relations, fields = []) {
     if (parent?.related) lines.add(`  ${parent.related.getFn},`);
     // 候选查询形状放在领域层（可单测），页面只调它
     lines.add(`  ${field.key}CascadeQuery,`);
+  }
+  // 页头事实要判关联记录：要「取一条」、目标的读权限码，还有那条记录的类型名
+  for (const relation of factRelations) {
+    lines.add(`  ${relation.readPermission},`);
+    lines.add(`  ${relation.getFn},`);
+    lines.add(`  type ${relation.entity}Item,`);
   }
   return [...lines].join('\n');
 }
@@ -835,9 +841,14 @@ function normalize(spec) {
     if (field.key === statusFields[0].key)
       throw new Error(`${where} 不该包含状态字段（页头胶囊已经表达）：${raw.field}`);
     const when = raw.when === undefined ? null : readRuleCondition(raw.when, `${where}.when`);
-    // 摘要只读手里这一条记录：判关联记录上的字段得先把关联记录取回来，页头没有这件事
-    if (when && ruleLeaves(when).some((leaf) => leaf.via !== undefined))
-      throw new Error(`${where}.when 只能判本表字段，不能写 via`);
+    // 摘要也能判关联记录（when.via）：详情页会把那条记录单独取回来，见 vueDetailSource 的 factLoadBlock。
+    // 只支持单选关联 —— 多选要把每一家都取回来，条件里「任一 / 全部」的语义还没定
+    for (const leaf of when ? ruleLeaves(when) : []) {
+      if (leaf.via === undefined) continue;
+      const relation = fields.find((item) => item.key === leaf.via);
+      if (relation.multiple)
+        throw new Error(`${where}.when 的 via 只能指向单选关联：${leaf.via}（多选摘要还没做）`);
+    }
     // as 有两种写法：'daysFromToday'（日期说人话）、{ percentOf: '<另一个数字字段>' }（占比 / 超额）
     const rawAs = raw.as ?? null;
     let as = null;
@@ -869,6 +880,28 @@ function normalize(spec) {
   if (new Set(factKeys).size !== factKeys.length)
     throw new Error(`detailFacts 里有重复字段：${factKeys.join(' / ')}`);
 
+  // 摘要条件里判到的关联记录：详情页按这张表决定要多取哪几条记录、要哪几个权限码。
+  // 和 ruleRelations 是两件事：那张表给弹层的校验用，这张给页头的事实用
+  const factRelations = [];
+  for (const fact of detailFacts) {
+    for (const leaf of fact.when ? ruleLeaves(fact.when) : []) {
+      if (leaf.via === undefined) continue;
+      const relation = fields.find((item) => item.key === leaf.via);
+      let entry = factRelations.find((item) => item.key === leaf.via);
+      if (!entry) {
+        entry = {
+          key: leaf.via,
+          entity: relation.related.entity,
+          getFn: relation.related.getFn,
+          readPermission: relation.related.readPermission,
+          fields: [],
+        };
+        factRelations.push(entry);
+      }
+      if (!entry.fields.includes(leaf.field)) entry.fields.push(leaf.field);
+    }
+  }
+
   return {
     ...spec,
     entity,
@@ -885,6 +918,7 @@ function normalize(spec) {
     ownerField: spec.ownerField ?? '',
     statusField: statusFields[0].key,
     detailFacts,
+    factRelations,
     fields,
     rules,
     ruleRelations,
@@ -7317,19 +7351,24 @@ function fieldValueExpr(n, field, receiver, authExpr) {
 }
 
 /** 详情页里一行怎么取值：数字带千分位、枚举取文案、关联取名称、备注占整行 */
-function detailFieldEntries(n, receiver, authExpr) {
+function detailFieldEntries(n, receiver, authExpr, viaExpr) {
   const { fields, statusField, detailFacts } = n;
-  const factKeys = detailFacts.map((item) => item.key);
+  // 没条件的事实进了页头就永远在那儿，字段区不必再留一份；
+  // 有条件的事实留着 —— 条件不成立时它得有个地方待着，否则「客户待签约」的工单
+  // 打开来连截止日期都看不见了。两处用的是同一个条件，同一屏只会出现一次
+  const onlyInHero = detailFacts.filter((item) => !item.when).map((item) => item.key);
+  const conditional = detailFacts.filter((item) => item.when);
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
   // 编号、状态、更新时间由页头负责（胶囊 + 元信息行），字段区不再列一遍 ——
-  // 同一句话在一屏里出现两次，读的人会以为它们不是同一件事。
-  // 进了 detailFacts 的字段同理：它们已经在页头那排小胶囊里
+  // 同一句话在一屏里出现两次，读的人会以为它们不是同一件事
   const rows = [];
   for (const field of fields) {
-    if (field.key === statusField || factKeys.includes(field.key)) continue;
+    if (field.key === statusField || onlyInHero.includes(field.key)) continue;
     const entry = { key: field.key, labelExpr: key(`field.${field.key}`) };
     entry.value = fieldValueExpr(n, field, receiver, authExpr);
     if (field.type === 'textarea') entry.wide = true;
+    const fact = conditional.find((item) => item.key === field.key);
+    if (fact) entry.cond = factConditionTs(fact.when, fields, receiver, viaExpr);
     rows.push(entry);
   }
   return rows;
@@ -7337,11 +7376,15 @@ function detailFieldEntries(n, receiver, authExpr) {
 
 /** 页头事实的显示条件：只读手里这一条记录（字段拿的是值，不是表单里的字符串），
  *  数字直接比，其余一律按文本比 —— 与「字段区取值」是同一份数据，不另立一套 */
-function factConditionTs(when, fields, receiver) {
+function factConditionTs(when, fields, receiver, viaExpr) {
   if (when.kind === 'all' || when.kind === 'any') {
     const joiner = when.kind === 'all' ? ' && ' : ' || ';
-    return `(${when.items.map((item) => factConditionTs(item, fields, receiver)).join(joiner)})`;
+    return `(${when.items
+      .map((item) => factConditionTs(item, fields, receiver, viaExpr))
+      .join(joiner)})`;
   }
+  // 跨实体叶子：判的是取回来的那条关联记录（可能还没到，null 就算条件不成立）
+  if (when.via !== undefined) return viaLeafTs(when, viaExpr(when.via));
   const field = fields.find((item) => item.key === when.field);
   const value = `${receiver}.${when.field}`;
   const text = `String(${value} ?? '').trim()`;
@@ -7379,9 +7422,10 @@ function statActiveExpr(n) {
 
 /** 页头那排关键事实：spec.detailFacts 点名谁，就按字段本来那套取值规则出「标签 + 值」。
  *  带 when 的事实会包成一句条件展开（`...(cond ? [{...}] : [])`），条件写在渲染处。
+ *  viaExpr 把「关联记录键」翻成两端各自的表达式（Vue 带 .value，React 不带）。
  *  as 让值说人话：'daysFromToday' → 「2026-12-02 · 逾期 20 天」，
  *  { percentOf } → 「1,200,000 · 占额 60%」——人不用自己拿两个数去除 */
-function detailFactEntries(n, receiver, authExpr) {
+function detailFactEntries(n, receiver, authExpr, viaExpr) {
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
   return n.detailFacts.map((entry) => {
     const field = n.fields.find((item) => item.key === entry.key);
@@ -7408,7 +7452,7 @@ function detailFactEntries(n, receiver, authExpr) {
       key: entry.key,
       labelExpr: key(`field.${field.key}`),
       value,
-      cond: entry.when ? factConditionTs(entry.when, n.fields, receiver) : '',
+      cond: entry.when ? factConditionTs(entry.when, n.fields, receiver, viaExpr) : '',
     };
   });
 }
@@ -7423,6 +7467,20 @@ function factNeedsRatio(n) {
   return n.detailFacts.some((entry) => entry.as?.kind === 'percentOf');
 }
 
+/** 事实里「取回来的关联记录」叫什么：关联字段常叫 customerId，抹掉尾部的 Id 才好读（factCustomer） */
+function factVarName(key) {
+  return `fact${cap(key.replace(/Id$/, ''))}`;
+}
+
+/** 页头事实里「关联记录」的取值写法：Vue 的 ref 要带 .value，React 的变量不用。
+ *  顺手带上 id 校验：换了一条记录、新记录还没取回来时，上一条不能拿去判条件 */
+function factViaExpr(key, vue) {
+  const ref = factVarName(key);
+  const receiver = vue ? 'item.value' : 'item';
+  const value = vue ? `${ref}.value` : ref;
+  return `(${value}?.id === ${receiver}?.${key} ? ${value} : null)`;
+}
+
 /** 把一条事实写成对象字面量；有条件的包成数组展开，前后两端共用这一份拼法 */
 function detailFactItem(row, indent) {
   const literal = `{ label: ${row.labelExpr}, value: ${row.value} }`;
@@ -7433,6 +7491,8 @@ function detailFieldLiteral(row, indent = '    ') {
   const bits = [`key: ${q(row.key)}`, `label: ${row.labelExpr}`, `value: ${row.value}`];
   if (row.tag) bits.push(`tag: ${row.tag}`);
   if (row.wide) bits.push('wide: true');
+  // 有条件的事实：页头出现时这里让位（两边同一句话，一屏只说一次）
+  if (row.cond) return `${indent}...(${row.cond} ? [] : [{ ${bits.join(', ')} }]),`;
   return `${indent}{ ${bits.join(', ')} },`;
 }
 
@@ -7453,10 +7513,11 @@ ${body}
 
 /** 详情页里有没有分段：spec 里至少一个字段写了 section 才算（与弹层同一份声明） */
 function detailSectionMap(n) {
-  // 状态在页头胶囊里、关键事实在页头那排小胶囊里，字段区不再出现，段表里也不登记它们
-  const factKeys = n.detailFacts.map((item) => item.key);
+  // 状态在页头胶囊里、无条件的关键事实在页头那排小胶囊里，字段区不再出现，段表里也不登记它们。
+  // 有条件的事实例外：它们会随着记录落回字段区，得留在段里
+  const onlyInHero = n.detailFacts.filter((item) => !item.when).map((item) => item.key);
   const titled = n.fields.filter(
-    (field) => field.section && field.key !== n.statusField && !factKeys.includes(field.key),
+    (field) => field.section && field.key !== n.statusField && !onlyInHero.includes(field.key),
   );
   if (titled.length === 0) return '';
   const rows = titled.map((field) => `  ${field.key}: ${q(field.section)},`);
@@ -7506,10 +7567,11 @@ function vueDetailSource(n) {
   const { entity } = n;
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
+  const factRelations = n.factRelations ?? [];
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
   // 关联字段或字段级读权限都要 allows + 登录态：两处都不需要时才只引 safeBackTarget
   const gatedReads = n.fields.filter((field) => field.access?.read);
-  const authNeeded = relations.length > 0 || gatedReads.length > 0;
+  const authNeeded = relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0;
   // 摘要里有人话日期（as: 'daysFromToday'）才把 dateWithDelta 引进来，其余页面不多一行 import
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
   if (authNeeded) sharedNames.push('allows');
@@ -7519,10 +7581,53 @@ function vueDetailSource(n) {
   const authImportLine = `import { ${sharedNames.join(', ')} } from '@tdesignui/shared';\n${
     authNeeded ? "import { useAuth } from '../useAuth';\n" : ''
   }`;
-  // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限」的业务需要自己建一份
+  // 有关联字段时 relationBlock 里已经建了 auth，只有「纯读权限 / 只判关联记录」的业务需要自己建一份
   const authHook =
-    relations.length === 0 && gatedReads.length > 0 ? 'const auth = useAuth();\n\n' : '';
-  const relationImports = relationImportLines(relations, n.fields);
+    relations.length === 0 && (gatedReads.length > 0 || factRelations.length > 0)
+      ? 'const auth = useAuth();\n\n'
+      : '';
+  const relationImports = relationImportLines(relations, n.fields, factRelations);
+  // 事实要判关联记录（when.via）时：先占一个位置放取回来的那条记录，再写取它的函数与触发条件
+  const factStateBlock =
+    factRelations.length > 0
+      ? `// 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
+${factRelations.map((rel) => `const ${factVarName(rel.key)} = ref<${rel.entity}Item | null>(null);`).join('\n')}
+
+`
+      : '';
+  const factLoadBlock =
+    factRelations.length > 0
+      ? `
+// 取页头事实要判的那几条关联记录。取不到（没读权限 / 已被删）就当条件不成立：
+// 页头说的是「要不要现在处理」，判不准的时候不如不出现
+async function loadFactRecords() {
+${factRelations
+  .map(
+    (rel) => `  const ${factVarName(rel.key)}Key = item.value?.${rel.key} ?? '';
+  if (${factVarName(rel.key)}Key === '' || !allows(auth.value, ${rel.readPermission})) {
+    ${factVarName(rel.key)}.value = null;
+  } else {
+    try {
+      ${factVarName(rel.key)}.value = await ${rel.getFn}(${factVarName(rel.key)}Key);
+    } catch {
+      ${factVarName(rel.key)}.value = null;
+    }
+  }`,
+  )
+  .join('\n')}
+}
+
+// 换了一条记录、或者刚刷新过权限，都要重新取：能不能读也跟着权限变
+watch(
+  () =>
+    [
+${factRelations.map((rel) => `      item.value?.${rel.key} ?? '',`).join('\n')}
+      auth.value.user?.permissions.join('|') ?? '',
+    ].join('|'),
+  () => void loadFactRecords(),
+);
+`
+      : '';
   const relationState = relations
     .map(
       (field) => `const ${field.key}Options = ref<FormSelectOption[]>([]);
@@ -7584,7 +7689,7 @@ import {
   type ${entity}Input,
   ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${authImportLine}import { useRoute, useRouter } from 'vue-router';
 
@@ -7611,9 +7716,9 @@ const heroMeta = computed(() =>
       ]
     : [],
 );
-${
-  n.detailFacts.length > 0
-    ? `// 页头关键事实：${n.detailFacts.map((item) => (item.when ? `${item.key}（有条件）` : item.key)).join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+${factStateBlock}${
+    n.detailFacts.length > 0
+      ? `// 页头关键事实：${n.detailFacts.map((item) => (item.when ? `${item.key}（有条件）` : item.key)).join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
 const heroFacts = computed<HeroFact[]>(() =>
   item.value
     ? [
@@ -7621,6 +7726,7 @@ ${detailFactEntries(
   n,
   'item.value',
   n.fields.some((field) => field.access?.read) ? 'auth.value' : '',
+  factRelations.length > 0 ? (key) => factViaExpr(key, true) : undefined,
 )
   .map((row) => detailFactItem(row, '        '))
   .join('\n')}
@@ -7628,8 +7734,8 @@ ${detailFactEntries(
     : [],
 );
 `
-    : ''
-}
+      : ''
+  }
 
 async function load() {
   status.value = 'loading';
@@ -7644,7 +7750,7 @@ async function load() {
 }
 
 onMounted(load);
-${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
+${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${factLoadBlock}${
     gatedReads.length > 0
       ? `// 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
 // 旧的 item 里没有这个键，光把列放开只会显示空白
@@ -7658,7 +7764,12 @@ watch(
   const data = item.value;
   if (!data) return [];
   return [
-${detailFieldEntries(n, 'data', n.fields.some((field) => field.access?.read) ? 'auth.value' : '')
+${detailFieldEntries(
+  n,
+  'data',
+  n.fields.some((field) => field.access?.read) ? 'auth.value' : '',
+  factRelations.length > 0 ? (key) => factViaExpr(key, true) : undefined,
+)
   .map((row) => detailFieldLiteral(row))
   .join('\n')}
   ];
@@ -8617,9 +8728,10 @@ function reactDetailSource(n) {
   const { entity, entityLabel } = n;
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
+  const factRelations = n.factRelations ?? [];
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
   const gatedReads = n.fields.filter((field) => field.access?.read);
-  const authNeeded = relations.length > 0 || gatedReads.length > 0;
+  const authNeeded = relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0;
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
@@ -8629,8 +8741,10 @@ function reactDetailSource(n) {
     authNeeded ? "import { useAuth } from '../useAuth';\n" : ''
   }`;
   const authHook =
-    relations.length === 0 && gatedReads.length > 0 ? '  const auth = useAuth();\n' : '';
-  const relationImports = relationImportLines(relations, n.fields);
+    relations.length === 0 && (gatedReads.length > 0 || factRelations.length > 0)
+      ? '  const auth = useAuth();\n'
+      : '';
+  const relationImports = relationImportLines(relations, n.fields, factRelations);
   const relationState = relations
     .map(
       (
@@ -8683,6 +8797,48 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
       : '';
   const relationSearchBlock = reactRelationSearchBlock(n);
   const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
+  // 事实要判关联记录（when.via）时：先占位置放取回来的那条记录，再写取它的 effect
+  const factStateBlock =
+    factRelations.length > 0
+      ? `  // 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
+${factRelations.map((rel) => `  const [${factVarName(rel.key)}, set${cap(factVarName(rel.key))}] = useState<${rel.entity}Item | null>(null);`).join('\n')}
+`
+      : '';
+  const factLoadBlock =
+    factRelations.length > 0
+      ? `
+${factRelations
+  .map(
+    (rel) => `  const ${factVarName(rel.key)}Key = item?.${rel.key} ?? '';
+  const canRead${cap(factVarName(rel.key))} = allows(auth, ${rel.readPermission});`,
+  )
+  .join('\n')}
+  // 取页头事实要判的那几条关联记录。取不到（没读权限 / 已被删）就当条件不成立：
+  // 页头说的是「要不要现在处理」，判不准的时候不如不出现。
+  // 没有 id / 没权限时什么都不做：条件表达式自己会拿 id 比对，旧记录对不上就是 null
+  useEffect(() => {
+    let alive = true;
+${factRelations
+  .map(
+    (rel) => `    if (${factVarName(rel.key)}Key !== '' && canRead${cap(factVarName(rel.key))}) {
+      void ${rel.getFn}(${factVarName(rel.key)}Key)
+        .then((next) => {
+          if (alive) set${cap(factVarName(rel.key))}(next);
+        })
+        .catch(() => {
+          if (alive) set${cap(factVarName(rel.key))}(null);
+        });
+    }`,
+  )
+  .join('\n')}
+    return () => {
+      alive = false;
+    };
+  }, [${factRelations
+    .map((rel) => `${factVarName(rel.key)}Key, canRead${cap(factVarName(rel.key))}`)
+    .join(', ')}]);
+`
+      : '';
   // 详情页的编辑弹层也要拿到候选项与搜索：没有关联字段的业务不传，弹层自己会用空对象兜底
   const relationDialogProps =
     relations.length > 0
@@ -8709,7 +8865,7 @@ import {
   type ${entity}Input,
   ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-${relations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${authImportLine}${detailSectionMap(n)}/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
 export interface ${n.entity}DetailPageProps {
@@ -8755,7 +8911,7 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
     // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken${gatedReads.length > 0 ? ', permissionSig' : ''}]);
-
+${factStateBlock}${factLoadBlock}
   /*
    * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。
    * 保存成功就重新取这一条，页面上看到的是服务端回来的值，不是本地草稿。
@@ -8846,7 +9002,12 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
 
   const fields: DetailField[] = item
     ? [
-${detailFieldEntries(n, 'item', gatedReads.length > 0 ? 'auth' : '')
+${detailFieldEntries(
+  n,
+  'item',
+  gatedReads.length > 0 ? 'auth' : '',
+  factRelations.length > 0 ? (key) => factViaExpr(key, false) : undefined,
+)
   .map((row) => detailFieldLiteral(row, '        '))
   .join('\n')}
       ]
@@ -8870,7 +9031,12 @@ ${
     ? `  // 页头关键事实：${n.detailFacts.map((item) => (item.when ? `${item.key}（有条件）` : item.key)).join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
   const heroFacts: HeroFact[] = item
     ? [
-${detailFactEntries(n, 'item', n.fields.some((field) => field.access?.read) ? 'auth' : '')
+${detailFactEntries(
+  n,
+  'item',
+  n.fields.some((field) => field.access?.read) ? 'auth' : '',
+  factRelations.length > 0 ? (key) => factViaExpr(key, false) : undefined,
+)
   .map((row) => detailFactItem(row, '        '))
   .join('\n')}
       ]

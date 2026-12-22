@@ -33,6 +33,8 @@ import { useAuth } from '../useAuth';
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
   name: '基本信息',
   owner: '基本信息',
+  usedCredit: '商业条款',
+  signedAt: '商业条款',
   note: '备注',
 };
 
@@ -169,6 +171,21 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
     ? [
         { key: 'name', label: t('customers.field.name'), value: item.name },
         { key: 'owner', label: t('customers.field.owner'), value: item.owner },
+        ...(['active', 'paused'].includes(item.status)
+          ? []
+          : [
+              {
+                key: 'usedCredit',
+                label: t('customers.field.usedCredit'),
+                value:
+                  auth && allows(auth, 'customers:credit')
+                    ? item.usedCredit.toLocaleString('zh-CN')
+                    : t('customers.ui.notAllowed'),
+              },
+            ]),
+        ...(String(item.status ?? '').trim() === 'active'
+          ? []
+          : [{ key: 'signedAt', label: t('customers.field.signedAt'), value: item.signedAt }]),
         { key: 'note', label: t('customers.field.note'), value: item.note, wide: true },
       ]
     : [];

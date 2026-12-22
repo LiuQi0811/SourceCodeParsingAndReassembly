@@ -16,8 +16,20 @@ export default {
   // 截止日期只在没做完的时候才值得盯：已完成的工单，这一格自动消失
   detailFacts: [
     'hours',
-    // as 让日期说人话：2026-12-02 · 逾期 20 天；条件让它只在没做完时出现
-    { field: 'dueAt', as: 'daysFromToday', when: { field: 'status', in: ['open', 'doing'] } },
+    // as 让日期说人话：2026-12-02 · 逾期 20 天
+    {
+      field: 'dueAt',
+      as: 'daysFromToday',
+      // 两个条件一起判：① 工单没做完；② 关联客户还在合作（含暂停）。
+      // via 判的是关联记录上的列 —— 详情页会把那家客户单独取回来，
+      // 待签约的客户还没正式合作，它的工单催截止日期没意义
+      when: {
+        all: [
+          { field: 'status', in: ['open', 'doing'] },
+          { via: 'customerId', field: 'status', in: ['active', 'paused'] },
+        ],
+      },
+    },
   ],
   // 英文文案：中文永远取上面那些字段，这里只补英文；缺哪条就在英文界面退回中文
   i18n: {
