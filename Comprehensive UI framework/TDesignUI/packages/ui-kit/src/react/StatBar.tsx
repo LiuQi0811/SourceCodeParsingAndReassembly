@@ -60,7 +60,7 @@ export function StatBar({ items, activeKey, onSelect }: StatBarProps): ReactNode
   }, [items]);
 
   return (
-    <div className="tds-statbar">
+    <div className="tds-statbar" data-has-active={activeKey ? 'true' : undefined}>
       {items.map((item, index) => (
         <div
           key={item.key}

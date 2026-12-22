@@ -68,7 +68,7 @@ function pick(item: StatItem): void {
 </script>
 
 <template>
-  <div class="tds-statbar">
+  <div class="tds-statbar" :data-has-active="props.activeKey ? 'true' : undefined">
     <div
       v-for="(item, index) in props.items"
       :key="item.key"

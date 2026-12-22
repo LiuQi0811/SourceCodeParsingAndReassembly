@@ -712,6 +712,18 @@ body {
   transition: color var(--tds-motion-fast) var(--tds-ease-out);
 }
 
+/* 颜色变化要跟着 --tds-motion-fast 走：直接跳色会像「闪了一下」，滑动才像状态在换 */
+.tds-stat[data-clickable='true'] .tds-stat-value {
+  transition: color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-stat[data-clickable='true'] .tds-stat-label,
+.tds-stat[data-clickable='true'] .tds-stat-label::before {
+  transition:
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    opacity var(--tds-motion-fast) var(--tds-ease-out);
+}
+
 .tds-stat[data-clickable='true']:hover .tds-stat-value {
   color: var(--stat-accent);
 }
@@ -736,6 +748,33 @@ body {
 
 .tds-stat[data-active='true'] .tds-stat-label::before {
   box-shadow: 0 0 0 3px var(--stat-accent-weak);
+}
+
+/* 有一格生效时，其余可点的格子退到背景里：数字降到三级色、圆点半透明。
+   这不是「禁用」——悬停仍然亮回本格主题色，节奏是「一主三让」而不是四格抢话 */
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true'])
+  .tds-stat-value {
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true'])
+  .tds-stat-label::before {
+  opacity: 0.4;
+}
+
+/* 退到背景之后仍要能被指回来：悬停这一格，数字立刻回到本格主题色 */
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true']):hover
+  .tds-stat-value {
+  color: var(--stat-accent);
+}
+
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true']):hover
+  .tds-stat-label::before {
+  opacity: 1;
 }
 
 .tds-grid {
