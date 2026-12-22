@@ -685,24 +685,29 @@ async function visualChecks(page, label, base) {
     JSON.stringify(repeatedDetail),
   );
 
-  // 详情页每段是一张白卡：不铺在灰底上，也不再靠格底线分区
+  // 详情正文整页只留一张白卡，段与段之间靠发丝线分开；字段本身不画线
   const detailSkin = await page.evaluate(() => {
-    const group = document.querySelector('.tds-detail-group');
+    const card = document.querySelector('.tds-detail-sections');
+    const groups = document.querySelectorAll('.tds-detail-group');
+    const second = groups[1] ?? null;
     const field = document.querySelector('.tds-detail-field');
-    const g = group ? getComputedStyle(group) : null;
+    const c = card ? getComputedStyle(card) : null;
+    const s = second ? getComputedStyle(second) : null;
     const f = field ? getComputedStyle(field) : null;
     return {
-      radius: g?.borderTopLeftRadius ?? '',
-      bg: g?.backgroundColor ?? '',
+      radius: c?.borderTopLeftRadius ?? '',
+      bg: c?.backgroundColor ?? '',
+      divider: s?.borderTopWidth ?? '',
       line: f?.borderBottomWidth ?? '',
     };
   });
   check(
-    `${label} 详情页：每段是一张卡片、字段不再画线`,
+    `${label} 详情页：正文是一张卡、段间发丝线、字段不画线`,
     detailSkin.radius === '20px' &&
       detailSkin.bg === 'rgb(255, 255, 255)' &&
+      detailSkin.divider === '1px' &&
       detailSkin.line === '0px',
-    `${detailSkin.radius} / ${detailSkin.bg} / ${detailSkin.line}`,
+    `${detailSkin.radius} / ${detailSkin.bg} / ${detailSkin.divider} / ${detailSkin.line}`,
   );
 
   // 详情页页头：标题右边跟一枚状态胶囊，下面一行元信息（编号 · 更新时间）。
@@ -734,6 +739,32 @@ async function visualChecks(page, label, base) {
       hero.items.length === 2 &&
       hero.items.every((item) => item.label.length > 0 && item.value.length > 0),
     JSON.stringify(hero),
+  );
+
+  // 页头关键事实：标题下面一排小卡（工时 / 截止日期），字段区里不该再出现同样两项
+  const facts = await page.evaluate(() => {
+    const items = [...document.querySelectorAll('.tds-hero-facts li')].map((node) => ({
+      label: node.querySelector('.tds-hero-fact-label')?.textContent?.trim() ?? '',
+      value: node.querySelector('.tds-hero-fact-value')?.textContent?.trim() ?? '',
+    }));
+    const fieldLabels = [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    );
+    const card = document.querySelector('.tds-hero-facts li');
+    const s = card ? getComputedStyle(card) : null;
+    return {
+      items,
+      dup: items.filter((item) => fieldLabels.includes(item.label)).map((item) => item.label),
+      bg: s?.backgroundColor ?? '',
+    };
+  });
+  check(
+    `${label} 详情页：关键事实成一排小卡，字段区不重复`,
+    facts.items.length === 2 &&
+      facts.items.every((item) => item.label.length > 0 && item.value.length > 0) &&
+      facts.dup.length === 0 &&
+      facts.bg !== 'rgba(0, 0, 0, 0)',
+    JSON.stringify(facts),
   );
 
   // 页头已经说了编号 / 状态 / 更新时间，字段区不该再说一遍 —— 同一句话出现两次，

@@ -1188,28 +1188,29 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **112 项**（Vue 57 / React 55）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **114 项**（Vue 58 / React 56）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
 
-**视觉那几刀也进了冒烟**（`visualChecks`，每端 19 项，共 38 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
+**视觉那几刀也进了冒烟**（`visualChecks`，每端 20 项，共 40 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
 
-| 断言                   | 钉住的东西                                                                       | 失败意味着                                                   |
-| ---------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| 右缘提示「右边还有列」 | `.tds-table-wrap` 真的溢出（`scrollWidth > clientWidth`）且挂着 `has-more-right` | 溢出容器忘了加类，或列宽算错到不溢出                         |
-| 表头吸顶               | `thead th` 计算出的 `position` 是 `sticky`                                       | 后来的规则（如给 resizer 的 `position: relative`）把它压掉了 |
-| 首列冻结               | 冻结单元格 ≥ 2 个、编号列 `left` 是 `48px`                                       | 勾选列宽度与 `colgroup` 又对不上                             |
-| 横向滚开画分隔         | 滚到 `left=320` 后出现 `has-left-scroll`                                         | scroll 监听没接上，或阈值写错                                |
-| 弹层整块在视口内       | `.t-dialog` 的 `bottom ≤ innerHeight`                                            | TDesign 的 `padding-top: 20vh` 又被顶上去了                  |
-| 保存按钮吸底           | `.tds-form-actions` 的矩形落在 `.t-dialog__body` 内                              | body 的 `padding-bottom` 又漏出滚动内容                      |
-| 窄窗口让宽             | 视口 520 时弹层宽 `≤ 488`                                                        | `max-width: calc(100vw - 32px)` 被内联 `width` 顶掉          |
-| 窄窗口并一列           | `grid-template-columns` 只剩 1 列                                                | `auto-fit / minmax(240px)` 被改回固定两列                    |
-| 深色阴影换值           | `theme-mode=dark` 且 `--tds-scroll-shade` 与浅色不同                             | 深色下又出现「看不见的阴影」                                 |
-| 筛选区不再是一张卡     | `.tds-panel--query` 计算出的背景是 `rgba(0, 0, 0, 0)`                            | 筛选又套回面板底，一屏里冒出三块白                           |
-| 弹层段标题不重复       | 没有任何 `.tds-form-group-title` 与同屏字段标签同名                              | 生成器的「段名＝字段名」去重判断被改坏                       |
-| 详情段标题不重复       | 没有任何 `.tds-detail-group-title` 与同屏字段标签同名                            | 同上，只是详情页那条路径                                     |
-| 面板不描边、圆角 20px  | `.tds-panel` 的 `borderTopWidth` 是 `0px`、圆角 `20px`                           | 又有人给卡片加回描边，大圆角被改小                           |
-| 搜索框是圆头灰底       | `.tds-query .t-input` 圆角 `999px`、背景不是白                                   | 圆头胶囊被 TDesign 默认描边框盖回去                          |
-| 表头不铺底色、行高 54  | `thead th` 背景是 `surface`、首个 `tbody tr` 高 `54px`                           | 表头又铺一层灰，或行高被别的规则改掉                         |
-| 详情页每段是一张卡片   | `.tds-detail-group` 圆角 `20px`、背景白、`.tds-detail-field` 没有下边线          | 详情又退回「灰底上一排半截线」                               |
+| 断言                   | 钉住的东西                                                                                             | 失败意味着                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| 右缘提示「右边还有列」 | `.tds-table-wrap` 真的溢出（`scrollWidth > clientWidth`）且挂着 `has-more-right`                       | 溢出容器忘了加类，或列宽算错到不溢出                         |
+| 表头吸顶               | `thead th` 计算出的 `position` 是 `sticky`                                                             | 后来的规则（如给 resizer 的 `position: relative`）把它压掉了 |
+| 首列冻结               | 冻结单元格 ≥ 2 个、编号列 `left` 是 `48px`                                                             | 勾选列宽度与 `colgroup` 又对不上                             |
+| 横向滚开画分隔         | 滚到 `left=320` 后出现 `has-left-scroll`                                                               | scroll 监听没接上，或阈值写错                                |
+| 弹层整块在视口内       | `.t-dialog` 的 `bottom ≤ innerHeight`                                                                  | TDesign 的 `padding-top: 20vh` 又被顶上去了                  |
+| 保存按钮吸底           | `.tds-form-actions` 的矩形落在 `.t-dialog__body` 内                                                    | body 的 `padding-bottom` 又漏出滚动内容                      |
+| 窄窗口让宽             | 视口 520 时弹层宽 `≤ 488`                                                                              | `max-width: calc(100vw - 32px)` 被内联 `width` 顶掉          |
+| 窄窗口并一列           | `grid-template-columns` 只剩 1 列                                                                      | `auto-fit / minmax(240px)` 被改回固定两列                    |
+| 深色阴影换值           | `theme-mode=dark` 且 `--tds-scroll-shade` 与浅色不同                                                   | 深色下又出现「看不见的阴影」                                 |
+| 筛选区不再是一张卡     | `.tds-panel--query` 计算出的背景是 `rgba(0, 0, 0, 0)`                                                  | 筛选又套回面板底，一屏里冒出三块白                           |
+| 弹层段标题不重复       | 没有任何 `.tds-form-group-title` 与同屏字段标签同名                                                    | 生成器的「段名＝字段名」去重判断被改坏                       |
+| 详情段标题不重复       | 没有任何 `.tds-detail-group-title` 与同屏字段标签同名                                                  | 同上，只是详情页那条路径                                     |
+| 面板不描边、圆角 20px  | `.tds-panel` 的 `borderTopWidth` 是 `0px`、圆角 `20px`                                                 | 又有人给卡片加回描边，大圆角被改小                           |
+| 搜索框是圆头灰底       | `.tds-query .t-input` 圆角 `999px`、背景不是白                                                         | 圆头胶囊被 TDesign 默认描边框盖回去                          |
+| 表头不铺底色、行高 54  | `thead th` 背景是 `surface`、首个 `tbody tr` 高 `54px`                                                 | 表头又铺一层灰，或行高被别的规则改掉                         |
+| 详情正文一张卡         | `.tds-detail-sections` 圆角 `20px`、背景白，第二个 `.tds-detail-group` 有 `1px` 上边，字段本身无下边线 | 段又散成一张张小卡，或字段又画回格底线                       |
+| 页头关键事实成一排     | 页头胶囊正好两枚、label / value 都非空、字段区没有同名标签、胶囊有底色                                 | 事实退回字段区，或胶囊没上底色、成了透明文字                 |
 
 写的时候踩了两个真问题：一是**读 class 要等框架跑完 scroll 事件**——`scrollTo` 是异步的，同一帧里立刻读 `has-left-scroll` 必然读到旧值（Vue 的 ref 更新还要再等一个 tick），所以先把滚动发出去、`waitForTimeout(250)` 再读；二是 **`page.evaluate` 里的 `window` 过不了 lint**（脚本按 node 环境检查，只有文件头 `/* global */` 里列过的名字可用），`localStorage` 已经在白名单用法里，直接写 `localStorage` 就行。窄窗口那 4 项跑完会 `setViewportSize` 还原，深色那 2 项最后把 `tds-theme` 写回 `light` 并刷新——冒烟是串行复用同一个 page，前一段留下的视口与主题会把后一段（标签页同步那 3 项）读到的文案带歪。
 
@@ -1463,7 +1464,24 @@ import '@tdesignui/theme/styles.css';
 - 结果：`基本信息` 从「编号 / 标题 / 负责人」变成「标题 / 负责人」，`处理安排` 少掉「状态」，`处理备注` 不再拖着一条「更新时间」。字段数少了三项，页面上的状态来源只剩页头那枚胶囊 —— 一屏之内同一句话说两遍，读的人会以为它们不是同一件事。
 - 手写层仍然能补：`extraFields` 排在生成字段之后，要额外展示什么自己加，生成器不管。
 
-冒烟加了 2 项（每端 1）：行内状态是 `999px` 圆角、24px 高、12px / 600；字段区不再出现「编号 / 状态 / 更新时间」这三个标签（现在 112 项）。
+冒烟加了 2 项（每端 1）：行内状态是 `999px` 圆角、24px 高、12px / 600；字段区不再出现「编号 / 状态 / 更新时间」这三个标签（现在 114 项）。
+
+## 详情页页头关键事实：把「要不要现在处理」提到标题下
+
+页头有了状态胶囊和一行注脚，回答的是「这是什么、哪一条、什么时候改的」。但真正决定「现在动不动手」的那几个数——工时、截止日期、客户等级、授信额度——还散在字段区各段里，得往下滚、还得在两列网格里对着标签找。
+
+这一刀在页头加一排**事实胶囊**，两侧仍然是零改页面：
+
+- **契约**：`HeroFact { label; value }`，`DetailPageProps.facts?` 传给 `PageHero`，两端各渲染一份 `<ul class="tds-hero-facts">`。顺序是标题 + 胶囊 → 副标题 → 事实 → 注脚，越靠上越该被先看到。
+- **spec 一句话**：`detailFacts: ['hours', 'dueAt']`（工单）/ `['level', 'creditLimit', 'signedAt']`（客户）。生成器 `detailFactEntries()` 复用字段区那套 `fieldValueExpr()`——数字千分位、枚举走文案函数、关联字段出名字、**读权限照样过 `allows()`**。所以没 `customers:credit` 权限时，授信额度在摘要里同样显示「无权查看」，摘要不是绕开权限的后门。
+- **同一屏不说两遍**：`detailFacts` 里点到的字段会从字段网格和段表里剔掉（`detailFieldEntries()` / `detailSectionMap()` 一起跳），否则标题下一枚「预计工时 6」、下面表格里再一行「预计工时 6」。生成时还会校验：字段必须存在、不能是状态字段（状态已经有胶囊）、不能重复。
+- **CSS 只留底色和发丝线**：胶囊是横躺的（灰 label + 600 字重 tabular-nums 的值），不再是竖排小卡 —— 竖排时它更像字段网格的复制品，横排才像一枚「摘要标签」。
+
+顺带把详情正文从「每段一张白卡」收成**一张卡 + 段间发丝线**：段一多，页头下面就是一列悬空的小方块，页面显得碎；收成一张之后是「一页说明」，而不是「一排抽屉」。
+
+冒烟加 2 项（每端 1）：页头胶囊正好两枚、label / value 非空、字段区没有同名标签、胶囊有底色（不是透明）；原来那条「每段是一张卡片」同步改成「正文一张卡 + 段间 1px 线 + 字段无底线」。
+
+踩到一个很像代码 bug 的坑：改完 `layout.css` 跑冒烟，内容、去重、排版全对，只有胶囊的 `backgroundColor` 读出 `rgba(0, 0, 0, 0)`。原因是 `@tdesignui/theme/styles.css` 指向 `src/index.css`，里面是一串 `@import`——dev server 对这段 `@import` 链的 HMR 不生效，浏览器里还是旧样式表。**改共享层 CSS 之后要重启 5180 / 5190 再看冒烟**，否则会去 CSS 里找一个根本不存在的覆盖规则。
 
 ## 主题怎么切换（浅色 / 深色）
 
@@ -1545,22 +1563,22 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                             | 行数 | 重复情况                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1626 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4673 | 单一来源，换示例时整包丢弃       |
+| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1663 | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4693 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                  | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                  | 3795 | props 契约单一来源，渲染各写一份 |
-| 单测（33 个 test 文件，687 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 8784 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                 | 2155 | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3817 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3803 | 同上                             |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                  | 4146 | props 契约单一来源，渲染各写一份 |
+| 单测（33 个 test 文件，687 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 9030 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                                 | 1930 | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3882 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3838 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                                    | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                                  | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 7620 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12358 行 + 8784 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 8125 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12667 行 + 9030 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
-（数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。）
+（数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。共享层之后每一刀都在加行，表中数字随之重算。）
 
 ## 代码规范与 CI
 
@@ -1976,6 +1994,7 @@ useEffect(() => attachLocaleBroadcast(), []);
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - **CI 只验证过一半**：`push → main` 跑通了（run #13，`4e0f6091`，两个 job 并行、整轮 123 秒双绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进 —— 从 run #3 到 #12 一直红着直推了十轮，就是这条规则的代价。冒烟已经是第二个 job（跑 preview 产物，见「门禁靠什么守住」），首次真跑 108 秒（52 项）；加了多标签页之后整轮 177 秒、冒烟 174 秒。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
+- 详情页页头的关键事实（`detailFacts`）是 spec 里写死的白名单，不随记录内容变：一个「P0 且快到期」的工单和一个「P3 下个月到期」的工单，页头胶囊是同一套标签。要「什么样的记录显示什么样的摘要」，得先把「按记录挑字段」这件事做成契约（现在只有按权限挑：`allows()` 已经在 `fieldValueExpr()` 里过了）。
 
 ## 依赖版本隔离
 
