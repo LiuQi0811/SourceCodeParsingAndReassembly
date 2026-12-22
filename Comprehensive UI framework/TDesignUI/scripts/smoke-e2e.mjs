@@ -482,6 +482,34 @@ async function visualChecks(page, label, base) {
     JSON.stringify(afterOn),
   );
 
+  // 一主三让：生效那格常亮，其余可点的格子退到三级色（圆点半透明），但还能被悬停指回来
+  const dimmed = await page.evaluate(() => {
+    const bar = document.querySelector('.tds-statbar');
+    const active = bar?.querySelector('.tds-stat[data-active="true"] .tds-stat-value');
+    const others = [
+      ...(bar?.querySelectorAll('.tds-stat[data-clickable="true"]:not([data-active])') ?? []),
+    ];
+    return {
+      hasActive: bar?.getAttribute('data-has-active') ?? '',
+      activeColor: active ? getComputedStyle(active).color : '',
+      otherColors: others.map(
+        (node) => getComputedStyle(node.querySelector('.tds-stat-value')).color,
+      ),
+      otherDotOpacity: others.length
+        ? getComputedStyle(others[0].querySelector('.tds-stat-label'), '::before').opacity
+        : '',
+    };
+  });
+  check(
+    `${label} 概览条：生效那格常亮，其余格退到三级色`,
+    dimmed.hasActive === 'true' &&
+      dimmed.activeColor !== dimmed.otherColors[0] &&
+      dimmed.otherColors.length === 2 &&
+      dimmed.otherColors.every((color) => color === 'rgb(134, 144, 156)') &&
+      Number(dimmed.otherDotOpacity) < 1,
+    JSON.stringify(dimmed),
+  );
+
   // 再点一次退回全部：概览条不该是个只能进不能出的开关
   await page.locator('.tds-stat[data-active="true"]').click();
   await page.waitForTimeout(800);
@@ -808,9 +836,18 @@ async function visualChecks(page, label, base) {
     JSON.stringify(facts),
   );
 
+  // 日期说人话：值不该只是一个孤零零的 ISO 串，得带上「逾期 N 天 / 剩 N 天 / 今天到期」这类处境
+  const dueFact = facts.items.find((item) => /截止日期|Due/.test(item.label));
+  check(
+    `${label} 详情页：日期事实说人话（原值 · 逾期 / 剩余）`,
+    Boolean(dueFact) &&
+      /^\d{4}-\d{2}-\d{2} · /.test(dueFact.value) &&
+      /(逾期 \d+ 天|剩 \d+ 天|今天到期|days overdue|days left|Due today)$/.test(dueFact.value),
+    JSON.stringify(dueFact),
+  );
+
   // 条件事实：T-1 是处理中，截止日期该在；T-3 已完成，这一格该自己收起来
   await openPage(page, `${base}/tickets/T-3`, '.tds-hero-facts li');
-  await page.waitForTimeout(500);
   const doneFacts = await page.evaluate(() =>
     [...document.querySelectorAll('.tds-hero-fact-label')].map((node) => node.textContent.trim()),
   );
