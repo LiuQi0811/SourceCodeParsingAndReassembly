@@ -2,6 +2,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
 import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
+import { OPS_COLUMN_WIDTH } from '../contract';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
 import { mergeListPageTexts } from '../texts';
 import { EmptyState } from './EmptyState';
@@ -142,7 +143,7 @@ export function ListPage<T>({
       return sum + (width ? Number.parseFloat(width) : 180);
     }, 0) +
     (selectable ? 48 : 0) +
-    (actions.length > 0 ? 160 : 0);
+    (actions.length > 0 ? OPS_COLUMN_WIDTH : 0);
 
   /*
    * 表格容器右缘：还有被挡住的列时压一道内阴影，滚到最右就撤掉。
@@ -412,7 +413,7 @@ export function ListPage<T>({
                         style={widthOf(column) ? { width: widthOf(column) } : undefined}
                       />
                     ))}
-                    {actions.length > 0 ? <col style={{ width: 160 }} /> : null}
+                    {actions.length > 0 ? <col style={{ width: OPS_COLUMN_WIDTH }} /> : null}
                   </colgroup>
                   <thead>
                     <tr>
@@ -474,7 +475,9 @@ export function ListPage<T>({
                         </th>
                       ))}
                       {actions.length > 0 ? (
-                        <th className="tds-table-actions-head">{copy.operations}</th>
+                        <th className="tds-table-actions-head tds-table-pin-end">
+                          {copy.operations}
+                        </th>
                       ) : null}
                     </tr>
                   </thead>
@@ -527,7 +530,7 @@ export function ListPage<T>({
                         ))}
                         {actions.length > 0 ? (
                           <td
-                            className="tds-table-actions"
+                            className="tds-table-actions tds-table-pin-end"
                             onClick={(event) => event.stopPropagation()}
                           >
                             <div className="tds-row-actions">

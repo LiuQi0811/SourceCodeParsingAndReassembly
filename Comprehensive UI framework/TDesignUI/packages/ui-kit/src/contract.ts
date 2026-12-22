@@ -4,6 +4,13 @@
 export type TagTheme = 'default' | 'primary' | 'success' | 'warning' | 'danger';
 export type TagVariant = 'light' | 'outline';
 
+/**
+ * 操作列的固定宽度：两个文字按钮（修改 / 删除）实测约 96px，加上单元格左右内边距与按钮间距。
+ * 以前写 160，14 列的表在 1440 下正好把这一列推出屏幕 —— 默认视图该是「一眼看全」，
+ * 想看更宽的表交给自己拖列宽。
+ */
+export const OPS_COLUMN_WIDTH = 136;
+
 /** 概览条里的一格：label 是文案，value 是数量（或已拼好的字符串），unit 是跟在数字后面的单位 */
 export interface StatItem {
   key: string;

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Alert, Button, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
 import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
+import { OPS_COLUMN_WIDTH } from '../contract';
 import type { ListColumn, ListPageProps, ListSort } from '../contract';
 import { mergeListPageTexts } from '../texts';
 import EmptyState from './EmptyState.vue';
@@ -134,7 +135,7 @@ const tableMinWidth = computed(() => {
     const width = widthOf(column);
     return sum + (width ? Number.parseFloat(width) : 180);
   }, 0);
-  return total + (props.selectable ? 48 : 0) + (props.actions.length > 0 ? 160 : 0);
+  return total + (props.selectable ? 48 : 0) + (props.actions.length > 0 ? OPS_COLUMN_WIDTH : 0);
 });
 
 let resizing: { key: string; startX: number; startWidth: number } | null = null;
@@ -456,7 +457,7 @@ function visibleActions(row: T) {
                   :key="column.key"
                   :style="widthOf(column) ? { width: widthOf(column) } : undefined"
                 />
-                <col v-if="props.actions.length > 0" style="width: 160px" />
+                <col v-if="props.actions.length > 0" :style="{ width: `${OPS_COLUMN_WIDTH}px` }" />
               </colgroup>
               <thead>
                 <tr>
@@ -506,7 +507,10 @@ function visibleActions(row: T) {
                       @pointerdown="(event) => startResize(event, column)"
                     />
                   </th>
-                  <th v-if="props.actions.length > 0" class="tds-table-actions-head">
+                  <th
+                    v-if="props.actions.length > 0"
+                    class="tds-table-actions-head tds-table-pin-end"
+                  >
                     {{ copy.operations }}
                   </th>
                 </tr>
@@ -547,7 +551,11 @@ function visibleActions(row: T) {
                     </Tag>
                     <span v-else>{{ cellText(column, row) }}</span>
                   </td>
-                  <td v-if="props.actions.length > 0" class="tds-table-actions" @click.stop>
+                  <td
+                    v-if="props.actions.length > 0"
+                    class="tds-table-actions tds-table-pin-end"
+                    @click.stop
+                  >
                     <div class="tds-row-actions">
                       <span
                         v-if="props.savingKeys.includes(props.rowKey(row))"

@@ -1328,6 +1328,28 @@ body {
     10px 0 12px -8px var(--tds-scroll-shade);
 }
 
+/*
+ * 操作列钉在右边：13 列的表一屏放不下，滚到中间时「修改 / 删除」不能跟着跑没。
+ * 左钉表头（编号）与右钉操作是同一件事的两头，所以类名、底色、z-index 都对齐。
+ */
+.tds-table .tds-table-pin-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--tds-color-surface);
+}
+
+.tds-table thead th.tds-table-pin-end {
+  z-index: 3;
+}
+
+/* 右边还有内容时，钉住的这一列左缘压一道线，读的人知道下面还有列被它挡着 */
+.tds-table-wrap.has-more-right .tds-table .tds-table-pin-end {
+  box-shadow:
+    -1px 0 0 var(--tds-color-border-strong),
+    -10px 0 12px -8px var(--tds-scroll-shade);
+}
+
 /* 滚动条做细、做成常驻一条，列多的时候能一眼看出「右边还有」 */
 .tds-table-wrap::-webkit-scrollbar {
   width: 8px;
@@ -1402,11 +1424,20 @@ body {
   text-overflow: ellipsis;
 }
 
+/* 窄列里的表头：文字自己省略成「…」，箭头不能被一起裁掉 —— 排序是这列表头唯一的开关 */
+.tds-sort-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tds-sort-head:hover {
   color: var(--tds-color-brand);
 }
 
 .tds-sort-arrow {
+  flex: none;
   font-size: 10px;
   color: var(--tds-color-brand);
 }
