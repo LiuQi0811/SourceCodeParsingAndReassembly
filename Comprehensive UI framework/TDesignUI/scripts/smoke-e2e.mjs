@@ -452,6 +452,47 @@ async function visualChecks(page, label, base) {
   });
   check(`${label} 筛选区不再是一张卡`, queryFlat === 'rgba(0, 0, 0, 0)', String(queryFlat));
 
+  // 概览条与筛选是同一个状态：点「待处理」那格，那格点亮、链接带上 status、表格只剩待处理的行。
+  // 三件事缺一件都说明它只是个装饰性的数字
+  const statBefore = await page.evaluate(() => ({
+    clickable: document.querySelectorAll('.tds-stat[data-clickable="true"]').length,
+    active: document.querySelectorAll('.tds-stat[data-active="true"]').length,
+  }));
+  await page.locator('.tds-stat[data-clickable="true"]').first().click();
+  await page.waitForTimeout(800);
+  const afterOn = await page.evaluate(() => ({
+    active: document.querySelectorAll('.tds-stat[data-active="true"]').length,
+    rows: document.querySelectorAll('.tds-table tbody tr').length,
+    badges: [...document.querySelectorAll('.tds-table tbody .tds-pill')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  const statUrl = page.url();
+  check(
+    `${label} 概览条点一格：那格点亮、链接带上筛选`,
+    statBefore.clickable === 3 &&
+      statBefore.active === 0 &&
+      afterOn.active === 1 &&
+      /[?&]status=/.test(statUrl),
+    JSON.stringify({ statBefore, afterOn, statUrl }),
+  );
+  check(
+    `${label} 概览条与表格联动：点完只剩那一个状态的行`,
+    afterOn.rows > 0 && new Set(afterOn.badges).size === 1,
+    JSON.stringify(afterOn),
+  );
+
+  // 再点一次退回全部：概览条不该是个只能进不能出的开关
+  await page.locator('.tds-stat[data-active="true"]').click();
+  await page.waitForTimeout(800);
+  const afterOff = await page.evaluate(() => ({
+    active: document.querySelectorAll('.tds-stat[data-active="true"]').length,
+  }));
+  check(`${label} 概览条再点一次退回全部`, afterOff.active === 0, JSON.stringify(afterOff));
+  // 这一段改过筛选与链接，后面的断言仍要从同一个起点跑
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.waitForTimeout(500);
+
   // 筛选的选项是分段控件：一条灰底轨道 + 一块浮在上面的选中片，不是一排描边按钮
   const seg = await page.evaluate(() => {
     const track = document.querySelector('.tds-seg');
@@ -766,6 +807,20 @@ async function visualChecks(page, label, base) {
       facts.bg !== 'rgba(0, 0, 0, 0)',
     JSON.stringify(facts),
   );
+
+  // 条件事实：T-1 是处理中，截止日期该在；T-3 已完成，这一格该自己收起来
+  await openPage(page, `${base}/tickets/T-3`, '.tds-hero-facts li');
+  await page.waitForTimeout(500);
+  const doneFacts = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-fact-label')].map((node) => node.textContent.trim()),
+  );
+  check(
+    `${label} 详情页：条件事实随状态收起（已完成不再提醒截止日期）`,
+    doneFacts.length === 1 && !doneFacts.some((text) => /截止日期|Due/.test(text)),
+    JSON.stringify(doneFacts),
+  );
+  await openPage(page, `${base}/tickets/T-1`, '.tds-detail-label');
+  await page.waitForTimeout(500);
 
   // 页头已经说了编号 / 状态 / 更新时间，字段区不该再说一遍 —— 同一句话出现两次，
   // 读的人会以为它们不是同一件事
