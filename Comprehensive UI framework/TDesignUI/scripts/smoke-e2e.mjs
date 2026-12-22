@@ -909,6 +909,49 @@ async function visualChecks(page, label, base) {
     pausedFacts.length === 2 && pausedFacts.some((text) => /截止日期|Due/.test(text)),
     JSON.stringify(pausedFacts),
   );
+  // 多选关联的 when.via：T-4 抄送的两家里有「杭州拾光文化传媒」（还在待签约），
+  // 任一命中就把抄送名单提到页头。名单要等那几家取回来才比得出来，先等格子数
+  await openPage(page, `${base}/tickets/T-4`, '.tds-hero-facts li');
+  await page
+    .waitForFunction(() => document.querySelectorAll('.tds-hero-facts li').length === 3, {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  const ccOnView = await page.evaluate(() => ({
+    facts: [...document.querySelectorAll('.tds-hero-facts li')].map((node) =>
+      node.textContent.trim(),
+    ),
+    fields: [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  check(
+    `${label} 详情页：多选关联里有一家待签约就提抄送名单`,
+    ccOnView.facts.filter((text) => /抄送客户|CC customers/.test(text)).length === 1,
+    JSON.stringify(ccOnView.facts),
+  );
+  // 同一份名单只在一处说：上了页头，字段区就让位（和单选事实同一条规矩）
+  check(
+    `${label} 详情页：抄送名单上了页头就不在字段区重复`,
+    !ccOnView.fields.some((text) => /抄送客户|CC customers/.test(text)),
+    JSON.stringify(ccOnView.fields),
+  );
+  // T-1 抄送的只有「南京恒晟建材集团」（合作中）→ 页头不提，名单留在字段区
+  await openPage(page, `${base}/tickets/T-1`, '.tds-hero-facts li');
+  const ccOffView = await page.evaluate(() => ({
+    facts: [...document.querySelectorAll('.tds-hero-fact-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+    fields: [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  check(
+    `${label} 详情页：多选关联里都在合作就不提抄送名单`,
+    !ccOffView.facts.some((text) => /抄送客户|CC customers/.test(text)) &&
+      ccOffView.fields.some((text) => /抄送客户|CC customers/.test(text)),
+    JSON.stringify(ccOffView),
+  );
   // 跨字段派生：已用额度这一格不该只报一个「4,200,000」，得顺手说清占了授信多少 ——
   // 金额要人自己去除是设计偷懒。C-1005 是暂停状态，故意超额（140%），演示「超额」这条文案
   await openPage(page, `${base}/customers/C-1005`, '.tds-hero-facts li');
