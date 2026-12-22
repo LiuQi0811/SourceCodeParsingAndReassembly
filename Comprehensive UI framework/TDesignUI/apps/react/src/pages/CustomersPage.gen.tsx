@@ -176,18 +176,21 @@ export default function CustomersPage({
       label: t('customers.enum.status.active'),
       value: snapshot.summaryKnown ? snapshot.summary['active'] : '—',
       theme: 'success',
+      statusKey: 'active',
     },
     {
       key: 'pending',
       label: t('customers.enum.status.pending'),
       value: snapshot.summaryKnown ? snapshot.summary['pending'] : '—',
       theme: 'warning',
+      statusKey: 'pending',
     },
     {
       key: 'paused',
       label: t('customers.enum.status.paused'),
       value: snapshot.summaryKnown ? snapshot.summary['paused'] : '—',
       theme: 'default',
+      statusKey: 'paused',
     },
   ];
 
@@ -777,6 +780,12 @@ export default function CustomersPage({
     store.reset();
   };
 
+  // 概览条与筛选是同一个状态：点「处理中」那格等于把状态筛成处理中，再点一次退回全部
+  const onStatSelect = (statusKey: string) => {
+    const on = (store.get().filter.status as readonly string[]).includes(statusKey);
+    onFilter('status', on ? CUSTOMER_ALL : statusKey);
+  };
+
   const onAction = async (key: string, row: CustomerItem) => {
     if (!canWrite) return;
     if (key === 'edit') openEdit(row);
@@ -831,6 +840,8 @@ export default function CustomersPage({
         subtitle={t('customers.subtitle')}
         stats={stats}
         statsTitle={t('customers.ui.overview')}
+        statActive={snapshot.filter.status.length === 1 ? snapshot.filter.status[0] : ''}
+        onStatSelect={onStatSelect}
         query={filters}
         queryTitle={t('customers.ui.filters')}
         filterResetLabel={t('customers.ui.resetFilters')}

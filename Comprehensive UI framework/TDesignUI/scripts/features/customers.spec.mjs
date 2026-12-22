@@ -12,8 +12,13 @@ export default {
   idStart: 1001,
   pageSize: 5,
   keywordHint: '搜索客户名称 / 负责人 / 备注',
-  // 页头关键事实：等级、授信、签约日期 —— 判断这个客户值不值得跟的三个数，提到标题下面
-  detailFacts: ['level', 'creditLimit', 'signedAt'],
+  // 页头关键事实：等级、授信、签约日期 —— 判断这个客户值不值得跟的三个数，提到标题下面。
+  // 签约日期只对已经在合作的客户有意义：待签约 / 已暂停的不显示
+  detailFacts: [
+    'level',
+    'creditLimit',
+    { field: 'signedAt', when: { field: 'status', eq: 'active' } },
+  ],
   // 英文文案：中文永远取上面那些字段，这里只补英文；缺哪条就在英文界面退回中文
   i18n: {
     enUS: {

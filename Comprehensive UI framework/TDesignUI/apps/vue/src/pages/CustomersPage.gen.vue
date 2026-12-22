@@ -141,18 +141,21 @@ const stats = computed<StatItem[]>(() => {
       label: t('customers.enum.status.active'),
       value: summaryKnown ? summary['active'] : '—',
       theme: 'success',
+      statusKey: 'active',
     },
     {
       key: 'pending',
       label: t('customers.enum.status.pending'),
       value: summaryKnown ? summary['pending'] : '—',
       theme: 'warning',
+      statusKey: 'pending',
     },
     {
       key: 'paused',
       label: t('customers.enum.status.paused'),
       value: summaryKnown ? summary['paused'] : '—',
       theme: 'default',
+      statusKey: 'paused',
     },
   ];
 });
@@ -737,6 +740,12 @@ function onFilterReset() {
   store.reset();
 }
 
+// 概览条与筛选是同一个状态：点「处理中」那格等于把状态筛成处理中，再点一次退回全部
+function onStatSelect(statusKey: string) {
+  const on = (store.get().filter.status as readonly string[]).includes(statusKey);
+  onFilter('status', on ? CUSTOMER_ALL : statusKey);
+}
+
 async function onAction(key: string, row: CustomerItem) {
   if (!canWrite.value) return;
   if (key === 'edit') openEdit(row);
@@ -854,6 +863,7 @@ function saveAnyway(input: CustomerInput) {
     :subtitle="t('customers.subtitle')"
     :stats="stats"
     :stats-title="t('customers.ui.overview')"
+    :stat-active="snapshot.filter.status.length === 1 ? snapshot.filter.status[0] : ''"
     :query="filters"
     :query-title="t('customers.ui.filters')"
     :filter-reset-label="t('customers.ui.resetFilters')"
@@ -895,6 +905,7 @@ function saveAnyway(input: CustomerInput) {
     "
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
+    @stat-select="onStatSelect"
     @page-change="store.setPage"
     @page-size-change="store.setPageSize"
     @retry="store.refresh()"

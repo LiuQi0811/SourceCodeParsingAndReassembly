@@ -308,11 +308,13 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         { label: t('tickets.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
-  // 页头关键事实：hours / dueAt 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  // 页头关键事实：hours / dueAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
   const heroFacts: HeroFact[] = item
     ? [
         { label: t('tickets.field.hours'), value: item.hours.toLocaleString('zh-CN') },
-        { label: t('tickets.field.dueAt'), value: item.dueAt },
+        ...(['open', 'doing'].includes(item.status)
+          ? [{ label: t('tickets.field.dueAt'), value: item.dueAt }]
+          : []),
       ]
     : [];
 

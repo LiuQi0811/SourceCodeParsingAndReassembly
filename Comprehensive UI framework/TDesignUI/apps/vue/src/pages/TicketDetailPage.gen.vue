@@ -4,6 +4,7 @@ import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
   DetailField,
+  HeroFact,
   FormSelectOption,
   FormSelectSearch,
   FormSelectCascade,
@@ -64,12 +65,14 @@ const heroMeta = computed(() =>
       ]
     : [],
 );
-// 页头关键事实：hours / dueAt 这些决定「要不要现在处理」的数字，从字段区提到标题下面
-const heroFacts = computed(() =>
+// 页头关键事实：hours / dueAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+const heroFacts = computed<HeroFact[]>(() =>
   item.value
     ? [
         { label: t('tickets.field.hours'), value: item.value.hours.toLocaleString('zh-CN') },
-        { label: t('tickets.field.dueAt'), value: item.value.dueAt },
+        ...(['open', 'doing'].includes(item.value.status)
+          ? [{ label: t('tickets.field.dueAt'), value: item.value.dueAt }]
+          : []),
       ]
     : [],
 );

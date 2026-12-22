@@ -617,17 +617,6 @@ function normalize(spec) {
   if (statusFields.length !== 1) {
     throw new Error(`必须且只能有一个字段标 status: true（现在是 ${statusFields.length} 个）`);
   }
-  // 页头「关键事实」：spec 里点名的字段提到标题下面一排小卡，字段区就不再列它们。
-  // 状态已经由胶囊表达，再提一次没有意义，所以这里禁掉
-  const detailFacts = (spec.detailFacts ?? []).map((key) => {
-    const field = fields.find((item) => item.key === key);
-    if (!field) throw new Error(`detailFacts 里的字段不存在：${key}`);
-    if (field.key === statusFields[0].key)
-      throw new Error(`detailFacts 不该包含状态字段（页头胶囊已经表达）：${key}`);
-    return field.key;
-  });
-  if (new Set(detailFacts).size !== detailFacts.length)
-    throw new Error(`detailFacts 里有重复字段：${detailFacts.join(' / ')}`);
   const nameField = spec.nameField ?? fields.find((field) => field.type === 'text')?.key;
   if (!nameField) throw new Error('spec 至少要有一个 text 字段作为名称');
   if (!fields.some((field) => field.key === nameField))
@@ -819,6 +808,28 @@ function normalize(spec) {
   }
 
   const pageComponent = `${cap(spec.key)}Page`;
+  // 页头「关键事实」：spec 里点名的字段提到标题下面一排小胶囊，字段区就不再列它们。
+  // 元素可以是字段名，也可以写成 { field, when } —— 后者只在条件成立时才出现在页头
+  // （「未完成的工单才值得看截止日期」这类），字段本身仍会从字段区里摘掉，避免同一屏说两遍。
+  const detailFacts = (spec.detailFacts ?? []).map((entry, index) => {
+    const where = `detailFacts[${index}]`;
+    const raw = typeof entry === 'string' ? { field: entry } : entry;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.field !== 'string')
+      throw new Error(`${where} 要写成字段名，或 { field, when }`);
+    const field = fields.find((item) => item.key === raw.field);
+    if (!field) throw new Error(`${where} 里的字段不存在：${raw.field}`);
+    if (field.key === statusFields[0].key)
+      throw new Error(`${where} 不该包含状态字段（页头胶囊已经表达）：${raw.field}`);
+    const when = raw.when === undefined ? null : readRuleCondition(raw.when, `${where}.when`);
+    // 摘要只读手里这一条记录：判关联记录上的字段得先把关联记录取回来，页头没有这件事
+    if (when && ruleLeaves(when).some((leaf) => leaf.via !== undefined))
+      throw new Error(`${where}.when 只能判本表字段，不能写 via`);
+    return { key: field.key, when };
+  });
+  const factKeys = detailFacts.map((item) => item.key);
+  if (new Set(factKeys).size !== factKeys.length)
+    throw new Error(`detailFacts 里有重复字段：${factKeys.join(' / ')}`);
+
   return {
     ...spec,
     entity,
@@ -5395,7 +5406,7 @@ const stats = computed<StatItem[]>(() => {
 ${statusFieldMeta.options
   .map(
     (option) =>
-      `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: summaryKnown ? summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
+      `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: summaryKnown ? summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')}, statusKey: ${q(option.value)} },`,
   )
   .join('\n')}
   ];
@@ -5975,6 +5986,13 @@ function onFilterReset() {
   store.reset();
 }
 
+// 概览条与筛选是同一个状态：点「处理中」那格等于把状态筛成处理中，再点一次退回全部
+function onStatSelect(statusKey: string) {
+${statSelectOn(n, '  ')}
+  onFilter(${q(n.statusField)}, on ? ${ALL} : statusKey);
+}
+
+
 async function onAction(key: string, row: ${entity}Item) {
   if (!canWrite.value) return;
   if (key === 'edit') openEdit(row);
@@ -6097,6 +6115,7 @@ function saveAnyway(input: ${entity}Input) {
     :subtitle="t('${n.fileBase}.subtitle')"
     :stats="stats"
     :stats-title="t('${n.fileBase}.ui.overview')"
+    :stat-active="${statActiveExpr(n)}"
     :query="filters"
     :query-title="t('${n.fileBase}.ui.filters')"
     :filter-reset-label="t('${n.fileBase}.ui.resetFilters')"
@@ -6136,6 +6155,7 @@ function saveAnyway(input: ${entity}Input) {
     @row-click="(row) => router.push({ path: '/${n.fileBase}/' + row.id, query: { from: route.fullPath } })"
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
+    @stat-select="onStatSelect"
     @page-change="store.setPage"
     @page-size-change="store.setPageSize"
     @retry="store.refresh()"
@@ -6453,7 +6473,7 @@ ${
 ${statusFieldMeta.options
   .map(
     (option) =>
-      `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: snapshot.summaryKnown ? snapshot.summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')} },`,
+      `    { key: ${q(option.value)}, label: t('${n.fileBase}.enum.${statusField}.${option.value}'), value: snapshot.summaryKnown ? snapshot.summary[${q(option.value)}] : '—', theme: ${q(option.theme ?? 'default')}, statusKey: ${q(option.value)} },`,
   )
   .join('\n')}
   ];
@@ -7051,6 +7071,12 @@ ${rangeFields
     store.reset();
   };
 
+  // 概览条与筛选是同一个状态：点「处理中」那格等于把状态筛成处理中，再点一次退回全部
+  const onStatSelect = (statusKey: string) => {
+${statSelectOn(n, '    ')}
+    onFilter(${q(n.statusField)}, on ? ${ALL} : statusKey);
+  };
+
   const onAction = async (key: string, row: ${entity}Item) => {
     if (!canWrite) return;
     if (key === 'edit') openEdit(row);
@@ -7104,6 +7130,8 @@ ${rangeFields
         subtitle={t('${n.fileBase}.subtitle')}
         stats={stats}
         statsTitle={t('${n.fileBase}.ui.overview')}
+        statActive={${statActiveExpr(n)}}
+        onStatSelect={onStatSelect}
         query={filters}
         queryTitle={t('${n.fileBase}.ui.filters')}
         filterResetLabel={t('${n.fileBase}.ui.resetFilters')}
@@ -7250,13 +7278,14 @@ function fieldValueExpr(n, field, receiver, authExpr) {
 /** 详情页里一行怎么取值：数字带千分位、枚举取文案、关联取名称、备注占整行 */
 function detailFieldEntries(n, receiver, authExpr) {
   const { fields, statusField, detailFacts } = n;
+  const factKeys = detailFacts.map((item) => item.key);
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
   // 编号、状态、更新时间由页头负责（胶囊 + 元信息行），字段区不再列一遍 ——
   // 同一句话在一屏里出现两次，读的人会以为它们不是同一件事。
-  // 进了 detailFacts 的字段同理：它们已经在页头那排小卡里
+  // 进了 detailFacts 的字段同理：它们已经在页头那排小胶囊里
   const rows = [];
   for (const field of fields) {
-    if (field.key === statusField || detailFacts.includes(field.key)) continue;
+    if (field.key === statusField || factKeys.includes(field.key)) continue;
     const entry = { key: field.key, labelExpr: key(`field.${field.key}`) };
     entry.value = fieldValueExpr(n, field, receiver, authExpr);
     if (field.type === 'textarea') entry.wide = true;
@@ -7265,17 +7294,67 @@ function detailFieldEntries(n, receiver, authExpr) {
   return rows;
 }
 
-/** 页头那排关键事实：spec.detailFacts 点名谁，就按字段本来那套取值规则出「标签 + 值」 */
+/** 页头事实的显示条件：只读手里这一条记录（字段拿的是值，不是表单里的字符串），
+ *  数字直接比，其余一律按文本比 —— 与「字段区取值」是同一份数据，不另立一套 */
+function factConditionTs(when, fields, receiver) {
+  if (when.kind === 'all' || when.kind === 'any') {
+    const joiner = when.kind === 'all' ? ' && ' : ' || ';
+    return `(${when.items.map((item) => factConditionTs(item, fields, receiver)).join(joiner)})`;
+  }
+  const field = fields.find((item) => item.key === when.field);
+  const value = `${receiver}.${when.field}`;
+  const text = `String(${value} ?? '').trim()`;
+  const { op } = when;
+  if (op === 'in') return `${JSON.stringify(when.value)}.includes(${value})`;
+  if (op === 'eq') {
+    if (field.type === 'number') return `${value} === ${when.value}`;
+    return `${text} === ${q(when.value)}`;
+  }
+  if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+    const symbol = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[op];
+    return `Number(${value}) ${symbol} ${when.value}`;
+  }
+  if (op === 'notEmpty') return `${text} !== ''`;
+  return `${text} === ''`;
+}
+
+/** 「这一格现在是不是生效中」：状态筛选单选时比字符串，多选（spec 里 filterMultiple）时数组 includes。
+ *  概览条只回传一个状态值，多选筛选就把「当前是否包含它」当成点亮条件 */
+function statSelectOn(n, indent) {
+  const field = n.fields.find((item) => item.key === n.statusField);
+  const current = `store.get().filter.${n.statusField}`;
+  if (field.filterMultiple)
+    return `${indent}const on = (${current} as readonly string[]).includes(statusKey);`;
+  return `${indent}const on = (${current} as string) === statusKey;`;
+}
+
+/** 传给概览条的「当前生效值」：多选筛选只有正好选中一个状态时才点亮那一格，其余一律不高亮 */
+function statActiveExpr(n) {
+  const field = n.fields.find((item) => item.key === n.statusField);
+  const current = `snapshot.filter.${n.statusField}`;
+  if (field.filterMultiple) return `${current}.length === 1 ? ${current}[0] : ''`;
+  return current;
+}
+
+/** 页头那排关键事实：spec.detailFacts 点名谁，就按字段本来那套取值规则出「标签 + 值」。
+ *  带 when 的事实会包成一句条件展开（`...(cond ? [{...}] : [])`），条件写在渲染处 */
 function detailFactEntries(n, receiver, authExpr) {
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
-  return n.detailFacts.map((fieldKey) => {
-    const field = n.fields.find((item) => item.key === fieldKey);
+  return n.detailFacts.map((entry) => {
+    const field = n.fields.find((item) => item.key === entry.key);
     return {
-      key: fieldKey,
+      key: entry.key,
       labelExpr: key(`field.${field.key}`),
       value: fieldValueExpr(n, field, receiver, authExpr),
+      cond: entry.when ? factConditionTs(entry.when, n.fields, receiver) : '',
     };
   });
+}
+
+/** 把一条事实写成对象字面量；有条件的包成数组展开，前后两端共用这一份拼法 */
+function detailFactItem(row, indent) {
+  const literal = `{ label: ${row.labelExpr}, value: ${row.value} }`;
+  return row.cond ? `${indent}...(${row.cond} ? [${literal}] : []),` : `${indent}${literal},`;
 }
 
 function detailFieldLiteral(row, indent = '    ') {
@@ -7302,9 +7381,10 @@ ${body}
 
 /** 详情页里有没有分段：spec 里至少一个字段写了 section 才算（与弹层同一份声明） */
 function detailSectionMap(n) {
-  // 状态在页头胶囊里、关键事实在页头那排小卡里，字段区不再出现，段表里也不登记它们
+  // 状态在页头胶囊里、关键事实在页头那排小胶囊里，字段区不再出现，段表里也不登记它们
+  const factKeys = n.detailFacts.map((item) => item.key);
   const titled = n.fields.filter(
-    (field) => field.section && field.key !== n.statusField && !n.detailFacts.includes(field.key),
+    (field) => field.section && field.key !== n.statusField && !factKeys.includes(field.key),
   );
   if (titled.length === 0) return '';
   const rows = titled.map((field) => `  ${field.key}: ${q(field.section)},`);
@@ -7416,7 +7496,7 @@ import { DetailPage } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
-  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
+  DetailField,${n.detailFacts.length > 0 ? '\n  HeroFact,' : ''}${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
@@ -7455,8 +7535,8 @@ const heroMeta = computed(() =>
 );
 ${
   n.detailFacts.length > 0
-    ? `// 页头关键事实：${n.detailFacts.join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
-const heroFacts = computed(() =>
+    ? `// 页头关键事实：${n.detailFacts.map((item) => (item.when ? `${item.key}（有条件）` : item.key)).join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+const heroFacts = computed<HeroFact[]>(() =>
   item.value
     ? [
 ${detailFactEntries(
@@ -7464,7 +7544,7 @@ ${detailFactEntries(
   'item.value',
   n.fields.some((field) => field.access?.read) ? 'auth.value' : '',
 )
-  .map((row) => `        { label: ${row.labelExpr}, value: ${row.value} },`)
+  .map((row) => detailFactItem(row, '        '))
   .join('\n')}
       ]
     : [],
@@ -8704,11 +8784,11 @@ ${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'all
     : [];
 ${
   n.detailFacts.length > 0
-    ? `  // 页头关键事实：${n.detailFacts.join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+    ? `  // 页头关键事实：${n.detailFacts.map((item) => (item.when ? `${item.key}（有条件）` : item.key)).join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
   const heroFacts: HeroFact[] = item
     ? [
 ${detailFactEntries(n, 'item', n.fields.some((field) => field.access?.read) ? 'auth' : '')
-  .map((row) => `        { label: ${row.labelExpr}, value: ${row.value} },`)
+  .map((row) => detailFactItem(row, '        '))
   .join('\n')}
       ]
     : [];

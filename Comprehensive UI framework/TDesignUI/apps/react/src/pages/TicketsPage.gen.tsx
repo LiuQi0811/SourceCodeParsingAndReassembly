@@ -251,18 +251,21 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       label: t('tickets.enum.status.open'),
       value: snapshot.summaryKnown ? snapshot.summary['open'] : '—',
       theme: 'warning',
+      statusKey: 'open',
     },
     {
       key: 'doing',
       label: t('tickets.enum.status.doing'),
       value: snapshot.summaryKnown ? snapshot.summary['doing'] : '—',
       theme: 'primary',
+      statusKey: 'doing',
     },
     {
       key: 'done',
       label: t('tickets.enum.status.done'),
       value: snapshot.summaryKnown ? snapshot.summary['done'] : '—',
       theme: 'success',
+      statusKey: 'done',
     },
   ];
 
@@ -807,6 +810,12 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     store.reset();
   };
 
+  // 概览条与筛选是同一个状态：点「处理中」那格等于把状态筛成处理中，再点一次退回全部
+  const onStatSelect = (statusKey: string) => {
+    const on = (store.get().filter.status as string) === statusKey;
+    onFilter('status', on ? TICKET_ALL : statusKey);
+  };
+
   const onAction = async (key: string, row: TicketItem) => {
     if (!canWrite) return;
     if (key === 'edit') openEdit(row);
@@ -861,6 +870,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         subtitle={t('tickets.subtitle')}
         stats={stats}
         statsTitle={t('tickets.ui.overview')}
+        statActive={snapshot.filter.status}
+        onStatSelect={onStatSelect}
         query={filters}
         queryTitle={t('tickets.ui.filters')}
         filterResetLabel={t('tickets.ui.resetFilters')}

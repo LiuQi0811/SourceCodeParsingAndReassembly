@@ -12,8 +12,9 @@ export default {
   idStart: 3001,
   pageSize: 5,
   keywordHint: '搜索工单标题 / 编号 / 负责人',
-  // 页头关键事实：这两项决定「要不要现在处理」，提到标题下面一排，字段区不再列
-  detailFacts: ['hours', 'dueAt'],
+  // 页头关键事实：这两项决定「要不要现在处理」，提到标题下面一排，字段区不再列。
+  // 截止日期只在没做完的时候才值得盯：已完成的工单，这一格自动消失
+  detailFacts: ['hours', { field: 'dueAt', when: { field: 'status', in: ['open', 'doing'] } }],
   // 英文文案：中文永远取上面那些字段，这里只补英文；缺哪条就在英文界面退回中文
   i18n: {
     enUS: {

@@ -202,7 +202,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         { label: t('customers.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
-  // 页头关键事实：level / creditLimit / signedAt 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  // 页头关键事实：level / creditLimit / signedAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
   const heroFacts: HeroFact[] = item
     ? [
         { label: t('customers.field.level'), value: levelText(item.level) },
@@ -213,7 +213,9 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
               ? item.creditLimit.toLocaleString('zh-CN')
               : t('customers.ui.notAllowed'),
         },
-        { label: t('customers.field.signedAt'), value: item.signedAt },
+        ...(String(item.status ?? '').trim() === 'active'
+          ? [{ label: t('customers.field.signedAt'), value: item.signedAt }]
+          : []),
       ]
     : [];
 

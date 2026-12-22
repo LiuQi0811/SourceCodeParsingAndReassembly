@@ -220,18 +220,21 @@ const stats = computed<StatItem[]>(() => {
       label: t('tickets.enum.status.open'),
       value: summaryKnown ? summary['open'] : '—',
       theme: 'warning',
+      statusKey: 'open',
     },
     {
       key: 'doing',
       label: t('tickets.enum.status.doing'),
       value: summaryKnown ? summary['doing'] : '—',
       theme: 'primary',
+      statusKey: 'doing',
     },
     {
       key: 'done',
       label: t('tickets.enum.status.done'),
       value: summaryKnown ? summary['done'] : '—',
       theme: 'success',
+      statusKey: 'done',
     },
   ];
 });
@@ -751,6 +754,12 @@ function onFilterReset() {
   store.reset();
 }
 
+// 概览条与筛选是同一个状态：点「处理中」那格等于把状态筛成处理中，再点一次退回全部
+function onStatSelect(statusKey: string) {
+  const on = (store.get().filter.status as string) === statusKey;
+  onFilter('status', on ? TICKET_ALL : statusKey);
+}
+
 async function onAction(key: string, row: TicketItem) {
   if (!canWrite.value) return;
   if (key === 'edit') openEdit(row);
@@ -870,6 +879,7 @@ function saveAnyway(input: TicketInput) {
     :subtitle="t('tickets.subtitle')"
     :stats="stats"
     :stats-title="t('tickets.ui.overview')"
+    :stat-active="snapshot.filter.status"
     :query="filters"
     :query-title="t('tickets.ui.filters')"
     :filter-reset-label="t('tickets.ui.resetFilters')"
@@ -911,6 +921,7 @@ function saveAnyway(input: TicketInput) {
     "
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
+    @stat-select="onStatSelect"
     @page-change="store.setPage"
     @page-size-change="store.setPageSize"
     @retry="store.refresh()"
