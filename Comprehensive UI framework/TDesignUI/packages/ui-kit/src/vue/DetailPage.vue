@@ -44,6 +44,7 @@ const groups = computed<
         :subtitle="props.subtitle"
         align="left"
         :badge="props.badge"
+        :facts="props.facts"
         :meta="props.meta"
       />
       <div class="tds-detail-actions">

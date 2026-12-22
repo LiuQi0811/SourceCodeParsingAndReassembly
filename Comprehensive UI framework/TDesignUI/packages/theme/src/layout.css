@@ -373,6 +373,42 @@ body {
   margin: 0;
 }
 
+/* 关键事实：一排横躺的小胶囊，左边灰标签、右边黑数字，一眼扫完。
+   它回答的是「要不要现在处理」，所以值是页头里最重的一档字。
+   不叠阴影、只留底色和发丝线 —— 页头已经有一张主卡，再堆影子就成卡片集市了 */
+.tds-hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: var(--tds-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tds-hero-facts li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--tds-space-2);
+  padding: 7px 14px 8px;
+  border-radius: var(--tds-radius-pill);
+  border: 1px solid var(--tds-color-line);
+  background: var(--tds-color-raised);
+}
+
+.tds-hero-fact-label {
+  font-size: var(--tds-font-meta);
+  line-height: 1.4;
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-hero-fact-value {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--tds-color-text);
+}
+
 /* 状态胶囊：列表的单元格、详情页的字段、页头的标题旁，三处共用这一条。
    尺寸写成一层 `.tds-pill.t-tag`：TDesign 自己按 `.t-tag` 挂高度与内距，深色下还带主题前缀 */
 .tds-pill.t-tag {
@@ -1470,9 +1506,11 @@ body {
   margin: 0 auto;
 }
 
+/* 页头与动作同一行：动作贴着标题的基线，不跟着下面的事实卡往下沉。
+   左侧占满剩余宽度 —— 标题、副标题、事实、元信息都在这一列里排队 */
 .tds-detail-head {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--tds-space-4);
   margin-bottom: var(--tds-space-5);
@@ -1480,15 +1518,17 @@ body {
 
 .tds-detail-head .tds-hero--left {
   margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-/* 详情页头部按钮组：主操作（编辑）在左，返回在右 */
+/* 详情页头部按钮组：主操作（编辑）在左，返回在右。对齐标题首行，不是对齐整块页头 */
 .tds-detail-actions {
   display: flex;
   align-items: center;
   gap: var(--tds-space-2);
   flex-shrink: 0;
-  padding-bottom: 2px;
+  padding-top: 2px;
 }
 
 .tds-detail-loading {
@@ -1515,7 +1555,7 @@ body {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 12px 0;
+  padding: 10px 0;
 }
 
 .tds-detail-label {
@@ -1544,28 +1584,37 @@ body {
   }
 }
 
-/* 详情分段：每段一张白卡，字段在卡里用发丝线分行，段与段之间露出 16px 灰底。
-   页面单列铺字段会显得「没画完」，分组卡片既留住留白，又给了每个字段一个归属 */
+/* 详情正文：整页只留一张卡，分段之间用发丝线隔开。
+   之前每段一张卡，段一多就是一列悬空的白色小方块，页头下面显得碎；
+   收成一张卡以后，一屏是「一页说明」而不是「一排抽屉」 */
 .tds-detail-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--tds-space-4);
+  gap: 0;
+  padding: 2px var(--tds-space-6) 6px;
+  border-radius: var(--tds-radius-xl);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-panel);
 }
 
 .tds-detail-group {
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 4px var(--tds-space-6) 12px;
-  border-radius: var(--tds-radius-xl);
-  background: var(--tds-color-surface);
-  box-shadow: var(--tds-shadow-panel);
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.tds-detail-group + .tds-detail-group {
+  border-top: 1px solid var(--tds-color-line);
 }
 
 /* 详情分段标题：卡片顶端的一句小标题，灰字、不抢字段的视线 */
 .tds-detail-group-title {
   margin: 0;
-  padding: 18px 0 4px;
+  padding: 16px 0 0;
   font-size: var(--tds-font-label);
   font-weight: 600;
   letter-spacing: 0.01em;

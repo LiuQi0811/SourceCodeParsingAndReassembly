@@ -527,6 +527,15 @@ export interface HeroMeta {
 }
 
 /**
+ * 页头的「关键事实」：工时、截止日期这类决定「要不要现在处理」的数字，
+ * 渲染成一排小卡。进了这里就不该再出现在字段网格里 —— 同一句话两遍会被读成两件事。
+ */
+export interface HeroFact {
+  label: string;
+  value: string;
+}
+
+/**
  * 只读详情页：标题区 + 字段网格 + 返回。
  * 加载、找不到、加载失败三种状态都由 status 表达，页面不写条件渲染。
  */
@@ -539,6 +548,8 @@ export interface DetailPageProps {
   actionLabel?: string;
   /** 标题旁边的状态胶囊 */
   badge?: HeroBadge;
+  /** 标题下的一排关键事实；空数组不渲染这一排 */
+  facts?: readonly HeroFact[];
   /** 标题下方的一行元信息 */
   meta?: readonly HeroMeta[];
   fields: readonly DetailField[];
