@@ -33,8 +33,6 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   title: '基本信息',
   owner: '基本信息',
   priority: '处理安排',
-  hours: '处理安排',
-  dueAt: '处理安排',
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
@@ -63,6 +61,15 @@ const heroMeta = computed(() =>
     ? [
         { label: t('tickets.ui.id'), value: item.value.id },
         { label: t('tickets.ui.updatedAtFull'), value: item.value.updatedAt },
+      ]
+    : [],
+);
+// 页头关键事实：hours / dueAt 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+const heroFacts = computed(() =>
+  item.value
+    ? [
+        { label: t('tickets.field.hours'), value: item.value.hours.toLocaleString('zh-CN') },
+        { label: t('tickets.field.dueAt'), value: item.value.dueAt },
       ]
     : [],
 );
@@ -173,8 +180,6 @@ const fields = computed<DetailField[]>(() => {
     { key: 'title', label: t('tickets.field.title'), value: data.title },
     { key: 'owner', label: t('tickets.field.owner'), value: data.owner },
     { key: 'priority', label: t('tickets.field.priority'), value: priorityText(data.priority) },
-    { key: 'hours', label: t('tickets.field.hours'), value: data.hours.toLocaleString('zh-CN') },
-    { key: 'dueAt', label: t('tickets.field.dueAt'), value: data.dueAt },
     {
       key: 'customerId',
       label: t('tickets.field.customerId'),
@@ -324,6 +329,7 @@ function saveAnyway(input: TicketInput) {
     :subtitle="t('tickets.detailSubtitle')"
     :badge="heroBadge"
     :meta="heroMeta"
+    :facts="heroFacts"
     :back-label="t('tickets.backLabel')"
     :action-label="t('tickets.editLabel')"
     :fields="allFields"

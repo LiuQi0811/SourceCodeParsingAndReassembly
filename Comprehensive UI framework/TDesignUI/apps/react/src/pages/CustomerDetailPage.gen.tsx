@@ -3,7 +3,13 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
 import { useI18n } from '../i18n';
-import type { DetailField, DetailStatus, HeroBadge, HeroMeta } from '@tdesignui/ui-kit/contract';
+import type {
+  DetailField,
+  DetailStatus,
+  HeroBadge,
+  HeroFact,
+  HeroMeta,
+} from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
@@ -21,9 +27,6 @@ import { useAuth } from '../useAuth';
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
   name: '基本信息',
   owner: '基本信息',
-  level: '合作状态',
-  creditLimit: '商业条款',
-  signedAt: '商业条款',
   note: '备注',
 };
 
@@ -160,16 +163,6 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
     ? [
         { key: 'name', label: t('customers.field.name'), value: item.name },
         { key: 'owner', label: t('customers.field.owner'), value: item.owner },
-        { key: 'level', label: t('customers.field.level'), value: levelText(item.level) },
-        {
-          key: 'creditLimit',
-          label: t('customers.field.creditLimit'),
-          value:
-            auth && allows(auth, 'customers:credit')
-              ? item.creditLimit.toLocaleString('zh-CN')
-              : t('customers.ui.notAllowed'),
-        },
-        { key: 'signedAt', label: t('customers.field.signedAt'), value: item.signedAt },
         { key: 'note', label: t('customers.field.note'), value: item.note, wide: true },
       ]
     : [];
@@ -209,6 +202,20 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         { label: t('customers.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
+  // 页头关键事实：level / creditLimit / signedAt 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  const heroFacts: HeroFact[] = item
+    ? [
+        { label: t('customers.field.level'), value: levelText(item.level) },
+        {
+          label: t('customers.field.creditLimit'),
+          value:
+            auth && allows(auth, 'customers:credit')
+              ? item.creditLimit.toLocaleString('zh-CN')
+              : t('customers.ui.notAllowed'),
+        },
+        { label: t('customers.field.signedAt'), value: item.signedAt },
+      ]
+    : [];
 
   return (
     <>
@@ -217,6 +224,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         subtitle={t('customers.detailSubtitle')}
         badge={heroBadge}
         meta={heroMeta}
+        facts={heroFacts}
         backLabel={t('customers.backLabel')}
         actionLabel={t('customers.editLabel')}
         fields={allFields}

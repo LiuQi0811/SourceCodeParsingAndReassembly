@@ -22,9 +22,6 @@ import { useRoute, useRouter } from 'vue-router';
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
   name: '基本信息',
   owner: '基本信息',
-  level: '合作状态',
-  creditLimit: '商业条款',
-  signedAt: '商业条款',
   note: '备注',
 };
 
@@ -51,6 +48,22 @@ const heroMeta = computed(() =>
     ? [
         { label: t('customers.ui.id'), value: item.value.id },
         { label: t('customers.ui.updatedAtFull'), value: item.value.updatedAt },
+      ]
+    : [],
+);
+// 页头关键事实：level / creditLimit / signedAt 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+const heroFacts = computed(() =>
+  item.value
+    ? [
+        { label: t('customers.field.level'), value: levelText(item.value.level) },
+        {
+          label: t('customers.field.creditLimit'),
+          value:
+            auth.value && allows(auth.value, 'customers:credit')
+              ? item.value.creditLimit.toLocaleString('zh-CN')
+              : t('customers.ui.notAllowed'),
+        },
+        { label: t('customers.field.signedAt'), value: item.value.signedAt },
       ]
     : [],
 );
@@ -82,16 +95,6 @@ const fields = computed<DetailField[]>(() => {
   return [
     { key: 'name', label: t('customers.field.name'), value: data.name },
     { key: 'owner', label: t('customers.field.owner'), value: data.owner },
-    { key: 'level', label: t('customers.field.level'), value: levelText(data.level) },
-    {
-      key: 'creditLimit',
-      label: t('customers.field.creditLimit'),
-      value:
-        auth.value && allows(auth.value, 'customers:credit')
-          ? data.creditLimit.toLocaleString('zh-CN')
-          : t('customers.ui.notAllowed'),
-    },
-    { key: 'signedAt', label: t('customers.field.signedAt'), value: data.signedAt },
     { key: 'note', label: t('customers.field.note'), value: data.note, wide: true },
   ];
 });
@@ -231,6 +234,7 @@ function saveAnyway(input: CustomerInput) {
     :subtitle="t('customers.detailSubtitle')"
     :badge="heroBadge"
     :meta="heroMeta"
+    :facts="heroFacts"
     :back-label="t('customers.backLabel')"
     :action-label="t('customers.editLabel')"
     :fields="allFields"

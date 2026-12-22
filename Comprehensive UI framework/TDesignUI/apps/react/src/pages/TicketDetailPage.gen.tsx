@@ -10,6 +10,7 @@ import type {
   FormSelectCascade,
   DetailStatus,
   HeroBadge,
+  HeroFact,
   HeroMeta,
 } from '@tdesignui/ui-kit/contract';
 import {
@@ -35,8 +36,6 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   title: '基本信息',
   owner: '基本信息',
   priority: '处理安排',
-  hours: '处理安排',
-  dueAt: '处理安排',
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
@@ -261,12 +260,6 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         { key: 'owner', label: t('tickets.field.owner'), value: item.owner },
         { key: 'priority', label: t('tickets.field.priority'), value: priorityText(item.priority) },
         {
-          key: 'hours',
-          label: t('tickets.field.hours'),
-          value: item.hours.toLocaleString('zh-CN'),
-        },
-        { key: 'dueAt', label: t('tickets.field.dueAt'), value: item.dueAt },
-        {
           key: 'customerId',
           label: t('tickets.field.customerId'),
           value: customerIdLabel(item.customerId),
@@ -315,6 +308,13 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         { label: t('tickets.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
+  // 页头关键事实：hours / dueAt 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  const heroFacts: HeroFact[] = item
+    ? [
+        { label: t('tickets.field.hours'), value: item.hours.toLocaleString('zh-CN') },
+        { label: t('tickets.field.dueAt'), value: item.dueAt },
+      ]
+    : [];
 
   return (
     <>
@@ -323,6 +323,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         subtitle={t('tickets.detailSubtitle')}
         badge={heroBadge}
         meta={heroMeta}
+        facts={heroFacts}
         backLabel={t('tickets.backLabel')}
         actionLabel={t('tickets.editLabel')}
         fields={allFields}

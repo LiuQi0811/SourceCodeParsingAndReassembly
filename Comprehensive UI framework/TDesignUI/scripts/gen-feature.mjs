@@ -617,6 +617,17 @@ function normalize(spec) {
   if (statusFields.length !== 1) {
     throw new Error(`必须且只能有一个字段标 status: true（现在是 ${statusFields.length} 个）`);
   }
+  // 页头「关键事实」：spec 里点名的字段提到标题下面一排小卡，字段区就不再列它们。
+  // 状态已经由胶囊表达，再提一次没有意义，所以这里禁掉
+  const detailFacts = (spec.detailFacts ?? []).map((key) => {
+    const field = fields.find((item) => item.key === key);
+    if (!field) throw new Error(`detailFacts 里的字段不存在：${key}`);
+    if (field.key === statusFields[0].key)
+      throw new Error(`detailFacts 不该包含状态字段（页头胶囊已经表达）：${key}`);
+    return field.key;
+  });
+  if (new Set(detailFacts).size !== detailFacts.length)
+    throw new Error(`detailFacts 里有重复字段：${detailFacts.join(' / ')}`);
   const nameField = spec.nameField ?? fields.find((field) => field.type === 'text')?.key;
   if (!nameField) throw new Error('spec 至少要有一个 text 字段作为名称');
   if (!fields.some((field) => field.key === nameField))
@@ -823,6 +834,7 @@ function normalize(spec) {
     nameField,
     ownerField: spec.ownerField ?? '',
     statusField: statusFields[0].key,
+    detailFacts,
     fields,
     rules,
     ruleRelations,
@@ -7220,34 +7232,50 @@ ${rangeFields
 
 /* -------------------------------- 详情页 -------------------------------- */
 
+/** 字段值怎么取：数字带千分位、枚举取文案、关联取名称，其余原样；有读权限就包一层判断 */
+function fieldValueExpr(n, field, receiver, authExpr) {
+  const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
+  let expr;
+  if (field.type === 'number') expr = `${receiver}.${field.key}.toLocaleString('zh-CN')`;
+  else if (field.type === 'relation') expr = `${field.key}Label(${receiver}.${field.key})`;
+  else if (field.type === 'enum') expr = `${field.key}Text(${receiver}.${field.key})`;
+  else expr = `${receiver}.${field.key}`;
+  // 读权限：没权限的人看到的是「无权查看」，不是空白，也不是把原值摆在那儿
+  if (field.access?.read && authExpr) {
+    expr = `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${expr} : ${key('ui.notAllowed')})`;
+  }
+  return expr;
+}
+
 /** 详情页里一行怎么取值：数字带千分位、枚举取文案、关联取名称、备注占整行 */
 function detailFieldEntries(n, receiver, authExpr) {
-  const { fields, statusField } = n;
+  const { fields, statusField, detailFacts } = n;
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
   // 编号、状态、更新时间由页头负责（胶囊 + 元信息行），字段区不再列一遍 ——
-  // 同一句话在一屏里出现两次，读的人会以为它们不是同一件事
+  // 同一句话在一屏里出现两次，读的人会以为它们不是同一件事。
+  // 进了 detailFacts 的字段同理：它们已经在页头那排小卡里
   const rows = [];
   for (const field of fields) {
-    if (field.key === statusField) continue;
+    if (field.key === statusField || detailFacts.includes(field.key)) continue;
     const entry = { key: field.key, labelExpr: key(`field.${field.key}`) };
-    if (field.type === 'number') entry.value = `${receiver}.${field.key}.toLocaleString('zh-CN')`;
-    else if (field.type === 'relation') entry.value = `${field.key}Label(${receiver}.${field.key})`;
-    else if (field.type === 'enum') entry.value = `${field.key}Text(${receiver}.${field.key})`;
-    else entry.value = `${receiver}.${field.key}`;
-    // 读权限：没权限的人看到的是「无权查看」，不是空白，也不是把原值摆在那儿
-    if (field.access?.read && authExpr) {
-      entry.value = `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${entry.value} : ${key('ui.notAllowed')})`;
-    }
+    entry.value = fieldValueExpr(n, field, receiver, authExpr);
     if (field.type === 'textarea') entry.wide = true;
-    if (field.type === 'enum' && field.key === statusField) {
-      const tag = `{ text: ${field.key}Text(${receiver}.${field.key}), theme: ${lowerFirst(n.entity)}${cap(field.key)}Theme(${receiver}.${field.key}) }`;
-      entry.tag = field.access?.read
-        ? `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${tag} : undefined)`
-        : tag;
-    }
     rows.push(entry);
   }
   return rows;
+}
+
+/** 页头那排关键事实：spec.detailFacts 点名谁，就按字段本来那套取值规则出「标签 + 值」 */
+function detailFactEntries(n, receiver, authExpr) {
+  const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
+  return n.detailFacts.map((fieldKey) => {
+    const field = n.fields.find((item) => item.key === fieldKey);
+    return {
+      key: fieldKey,
+      labelExpr: key(`field.${field.key}`),
+      value: fieldValueExpr(n, field, receiver, authExpr),
+    };
+  });
 }
 
 function detailFieldLiteral(row, indent = '    ') {
@@ -7274,8 +7302,10 @@ ${body}
 
 /** 详情页里有没有分段：spec 里至少一个字段写了 section 才算（与弹层同一份声明） */
 function detailSectionMap(n) {
-  // 状态在页头胶囊里，字段区不再出现，所以段表里也不登记它
-  const titled = n.fields.filter((field) => field.section && field.key !== n.statusField);
+  // 状态在页头胶囊里、关键事实在页头那排小卡里，字段区不再出现，段表里也不登记它们
+  const titled = n.fields.filter(
+    (field) => field.section && field.key !== n.statusField && !n.detailFacts.includes(field.key),
+  );
   if (titled.length === 0) return '';
   const rows = titled.map((field) => `  ${field.key}: ${q(field.section)},`);
   return `/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
@@ -7423,6 +7453,25 @@ const heroMeta = computed(() =>
       ]
     : [],
 );
+${
+  n.detailFacts.length > 0
+    ? `// 页头关键事实：${n.detailFacts.join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+const heroFacts = computed(() =>
+  item.value
+    ? [
+${detailFactEntries(
+  n,
+  'item.value',
+  n.fields.some((field) => field.access?.read) ? 'auth.value' : '',
+)
+  .map((row) => `        { label: ${row.labelExpr}, value: ${row.value} },`)
+  .join('\n')}
+      ]
+    : [],
+);
+`
+    : ''
+}
 
 async function load() {
   status.value = 'loading';
@@ -7571,7 +7620,7 @@ function saveAnyway(input: ${entity}Input) {
     :title="t('${n.fileBase}.detailTitle')"
     :subtitle="t('${n.fileBase}.detailSubtitle')"
     :badge="heroBadge"
-    :meta="heroMeta"
+    :meta="heroMeta"${n.detailFacts.length > 0 ? '\n    :facts="heroFacts"' : ''}
     :back-label="t('${n.fileBase}.backLabel')"
     :action-label="t('${n.fileBase}.editLabel')"
     :fields="allFields"${n.fields.some((field) => field.section) ? '\n    :sections="detailSections"' : ''}
@@ -8486,6 +8535,7 @@ import type {
   DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
   DetailStatus,
   HeroBadge,
+  HeroFact,
   HeroMeta,
 } from '@tdesignui/ui-kit/contract';
 import {
@@ -8652,6 +8702,19 @@ ${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'all
         { label: t('${n.fileBase}.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
+${
+  n.detailFacts.length > 0
+    ? `  // 页头关键事实：${n.detailFacts.join(' / ')} 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  const heroFacts: HeroFact[] = item
+    ? [
+${detailFactEntries(n, 'item', n.fields.some((field) => field.access?.read) ? 'auth' : '')
+  .map((row) => `        { label: ${row.labelExpr}, value: ${row.value} },`)
+  .join('\n')}
+      ]
+    : [];
+`
+    : ''
+}
 
   return (
     <>
@@ -8659,7 +8722,7 @@ ${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'all
         title={t('${n.fileBase}.detailTitle')}
         subtitle={t('${n.fileBase}.detailSubtitle')}
         badge={heroBadge}
-        meta={heroMeta}
+        meta={heroMeta}${n.detailFacts.length > 0 ? '\n        facts={heroFacts}' : ''}
         backLabel={t('${n.fileBase}.backLabel')}
         actionLabel={t('${n.fileBase}.editLabel')}
         fields={allFields}${n.fields.some((field) => field.section) ? '\n        sections={detailSections}' : ''}
