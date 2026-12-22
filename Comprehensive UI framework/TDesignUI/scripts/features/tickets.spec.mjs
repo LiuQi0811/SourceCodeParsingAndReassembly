@@ -30,6 +30,12 @@ export default {
         ],
       },
     },
+    // 多选关联也能判：抄送的那几家里「任一家还在待签约」时，把抄送名单提到页头
+    // —— 合同还没落，名单是这条工单现在最该看的一行；match 不写默认 any，要「全部」就写 'all'
+    {
+      field: 'ccCustomerIds',
+      when: { via: 'ccCustomerIds', field: 'status', in: ['pending'], match: 'any' },
+    },
   ],
   // 英文文案：中文永远取上面那些字段，这里只补英文；缺哪条就在英文界面退回中文
   i18n: {

@@ -842,13 +842,8 @@ function normalize(spec) {
       throw new Error(`${where} 不该包含状态字段（页头胶囊已经表达）：${raw.field}`);
     const when = raw.when === undefined ? null : readRuleCondition(raw.when, `${where}.when`);
     // 摘要也能判关联记录（when.via）：详情页会把那条记录单独取回来，见 vueDetailSource 的 factLoadBlock。
-    // 只支持单选关联 —— 多选要把每一家都取回来，条件里「任一 / 全部」的语义还没定
-    for (const leaf of when ? ruleLeaves(when) : []) {
-      if (leaf.via === undefined) continue;
-      const relation = fields.find((item) => item.key === leaf.via);
-      if (relation.multiple)
-        throw new Error(`${where}.when 的 via 只能指向单选关联：${leaf.via}（多选摘要还没做）`);
-    }
+    // 多选关联同样可以判：readRuleCondition 已经把「任一 / 全部」落在 leaf.match 上，
+    // 详情页会把点名的那几家一起取回来，条件里按 match 取舍（见 factConditionTs）
     // as 有两种写法：'daysFromToday'（日期说人话）、{ percentOf: '<另一个数字字段>' }（占比 / 超额）
     const rawAs = raw.as ?? null;
     let as = null;
@@ -894,6 +889,8 @@ function normalize(spec) {
           entity: relation.related.entity,
           getFn: relation.related.getFn,
           readPermission: relation.related.readPermission,
+          // 多选关联要一次取回好几家：状态是数组，条件里按 match 判任一 / 全部
+          multiple: Boolean(relation.multiple),
           fields: [],
         };
         factRelations.push(entry);
@@ -7384,7 +7381,18 @@ function factConditionTs(when, fields, receiver, viaExpr) {
       .join(joiner)})`;
   }
   // 跨实体叶子：判的是取回来的那条关联记录（可能还没到，null 就算条件不成立）
-  if (when.via !== undefined) return viaLeafTs(when, viaExpr(when.via));
+  if (when.via !== undefined) {
+    const expr = viaExpr(when.via);
+    // 多选关联：先筛出「这条记录点到的、也确实取回来了的那几家」，再按 match 判
+    // 任一命中 / 全部命中；一家都没取回来时 any 不成立，all 也不成立（与 rules 同一套说法）
+    if (when.multiple) {
+      const inner = viaLeafTs(when, 'one');
+      return when.match === 'all'
+        ? `(${expr}.length > 0 && ${expr}.every((one) => ${inner}))`
+        : `${expr}.some((one) => ${inner})`;
+    }
+    return viaLeafTs(when, expr);
+  }
   const field = fields.find((item) => item.key === when.field);
   const value = `${receiver}.${when.field}`;
   const text = `String(${value} ?? '').trim()`;
@@ -7467,17 +7475,21 @@ function factNeedsRatio(n) {
   return n.detailFacts.some((entry) => entry.as?.kind === 'percentOf');
 }
 
-/** 事实里「取回来的关联记录」叫什么：关联字段常叫 customerId，抹掉尾部的 Id 才好读（factCustomer） */
+/** 事实里「取回来的关联记录」叫什么：关联字段常叫 customerId / ccCustomerIds，
+ *  抹掉尾部的 Id、Ids 才好读（factCustomer / factCcCustomer） */
 function factVarName(key) {
-  return `fact${cap(key.replace(/Id$/, ''))}`;
+  return `fact${cap(key.replace(/Ids?$/, ''))}`;
 }
 
 /** 页头事实里「关联记录」的取值写法：Vue 的 ref 要带 .value，React 的变量不用。
- *  顺手带上 id 校验：换了一条记录、新记录还没取回来时，上一条不能拿去判条件 */
-function factViaExpr(key, vue) {
+ *  单选顺手带上 id 校验：换了一条记录、新记录还没取回来时，上一条不能拿去判条件。
+ *  多选是数组，按「当前记录点到的编号」过滤一遍，旧记录同样对不上 */
+function factViaExpr(key, vue, multiple = false) {
   const ref = factVarName(key);
   const receiver = vue ? 'item.value' : 'item';
   const value = vue ? `${ref}.value` : ref;
+  if (multiple)
+    return `(${value} ?? []).filter((one) => (${receiver}?.${key} ?? '').split(',').includes(one.id))`;
   return `(${value}?.id === ${receiver}?.${key} ? ${value} : null)`;
 }
 
@@ -7568,6 +7580,8 @@ function vueDetailSource(n) {
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
   const factRelations = n.factRelations ?? [];
+  // 这条关联是不是多选：多选要取回好几家、条件按 match 判（单选只有一个）
+  const factRelMultiple = (key) => Boolean(factRelations.find((rel) => rel.key === key)?.multiple);
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
   // 关联字段或字段级读权限都要 allows + 登录态：两处都不需要时才只引 safeBackTarget
   const gatedReads = n.fields.filter((field) => field.access?.read);
@@ -7588,10 +7602,17 @@ function vueDetailSource(n) {
       : '';
   const relationImports = relationImportLines(relations, n.fields, factRelations);
   // 事实要判关联记录（when.via）时：先占一个位置放取回来的那条记录，再写取它的函数与触发条件
+  // 多选关联（抄送好几位客户）占的是一个数组：一家一个元素，取不到的就不在数组里
   const factStateBlock =
     factRelations.length > 0
       ? `// 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
-${factRelations.map((rel) => `const ${factVarName(rel.key)} = ref<${rel.entity}Item | null>(null);`).join('\n')}
+${factRelations
+  .map((rel) =>
+    rel.multiple
+      ? `const ${factVarName(rel.key)} = ref<${rel.entity}Item[]>([]);`
+      : `const ${factVarName(rel.key)} = ref<${rel.entity}Item | null>(null);`,
+  )
+  .join('\n')}
 
 `
       : '';
@@ -7602,18 +7623,27 @@ ${factRelations.map((rel) => `const ${factVarName(rel.key)} = ref<${rel.entity}I
 // 页头说的是「要不要现在处理」，判不准的时候不如不出现
 async function loadFactRecords() {
 ${factRelations
-  .map(
-    (rel) => `  const ${factVarName(rel.key)}Key = item.value?.${rel.key} ?? '';
-  if (${factVarName(rel.key)}Key === '' || !allows(auth.value, ${rel.readPermission})) {
-    ${factVarName(rel.key)}.value = null;
-  } else {
-    try {
-      ${factVarName(rel.key)}.value = await ${rel.getFn}(${factVarName(rel.key)}Key);
+  .map((rel) => {
+    const name = factVarName(rel.key);
+    const empty = rel.multiple ? '[]' : 'null';
+    const load = rel.multiple
+      ? `    // 多选关联：点到的几家一起取，一家都没成功也只是一只空数组
+    const rows = await Promise.all(
+      ${name}Key.split(',').map((id) => ${rel.getFn}(id).catch(() => null)),
+    );
+    ${name}.value = rows.filter((row): row is ${rel.entity}Item => row !== null);`
+      : `    try {
+      ${name}.value = await ${rel.getFn}(${name}Key);
     } catch {
-      ${factVarName(rel.key)}.value = null;
-    }
-  }`,
-  )
+      ${name}.value = ${empty};
+    }`;
+    return `  const ${name}Key = item.value?.${rel.key} ?? '';
+  if (${name}Key === '' || !allows(auth.value, ${rel.readPermission})) {
+    ${name}.value = ${empty};
+  } else {
+${load}
+  }`;
+  })
   .join('\n')}
 }
 
@@ -7726,7 +7756,7 @@ ${detailFactEntries(
   n,
   'item.value',
   n.fields.some((field) => field.access?.read) ? 'auth.value' : '',
-  factRelations.length > 0 ? (key) => factViaExpr(key, true) : undefined,
+  factRelations.length > 0 ? (key) => factViaExpr(key, true, factRelMultiple(key)) : undefined,
 )
   .map((row) => detailFactItem(row, '        '))
   .join('\n')}
@@ -7768,7 +7798,7 @@ ${detailFieldEntries(
   n,
   'data',
   n.fields.some((field) => field.access?.read) ? 'auth.value' : '',
-  factRelations.length > 0 ? (key) => factViaExpr(key, true) : undefined,
+  factRelations.length > 0 ? (key) => factViaExpr(key, true, factRelMultiple(key)) : undefined,
 )
   .map((row) => detailFieldLiteral(row))
   .join('\n')}
@@ -8729,6 +8759,8 @@ function reactDetailSource(n) {
   const relations = n.groups.relationFields;
   const enumFields = n.groups.enumFields;
   const factRelations = n.factRelations ?? [];
+  // 这条关联是不是多选：多选要取回好几家、条件按 match 判（单选只有一个）
+  const factRelMultiple = (key) => Boolean(factRelations.find((rel) => rel.key === key)?.multiple);
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
   const gatedReads = n.fields.filter((field) => field.access?.read);
   const authNeeded = relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0;
@@ -8798,10 +8830,17 @@ ${relations.map((field) => `    ${field.key}: ${field.key}Options,`).join('\n')}
   const relationSearchBlock = reactRelationSearchBlock(n);
   const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
   // 事实要判关联记录（when.via）时：先占位置放取回来的那条记录，再写取它的 effect
+  // 多选关联（抄送好几位客户）占的是一个数组：一家一个元素，取不到的就不在数组里
   const factStateBlock =
     factRelations.length > 0
       ? `  // 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
-${factRelations.map((rel) => `  const [${factVarName(rel.key)}, set${cap(factVarName(rel.key))}] = useState<${rel.entity}Item | null>(null);`).join('\n')}
+${factRelations
+  .map((rel) =>
+    rel.multiple
+      ? `  const [${factVarName(rel.key)}, set${cap(factVarName(rel.key))}] = useState<${rel.entity}Item[]>([]);`
+      : `  const [${factVarName(rel.key)}, set${cap(factVarName(rel.key))}] = useState<${rel.entity}Item | null>(null);`,
+  )
+  .join('\n')}
 `
       : '';
   const factLoadBlock =
@@ -8819,17 +8858,29 @@ ${factRelations
   useEffect(() => {
     let alive = true;
 ${factRelations
-  .map(
-    (rel) => `    if (${factVarName(rel.key)}Key !== '' && canRead${cap(factVarName(rel.key))}) {
-      void ${rel.getFn}(${factVarName(rel.key)}Key)
-        .then((next) => {
-          if (alive) set${cap(factVarName(rel.key))}(next);
+  .map((rel) => {
+    const name = factVarName(rel.key);
+    const eager = `canRead${cap(name)}`;
+    const load = rel.multiple
+      ? `      // 多选关联：点到的几家一起取，一家都没成功也只是一只空数组
+      void Promise.all(${name}Key.split(',').map((id) => ${rel.getFn}(id).catch(() => null)))
+        .then((rows) => {
+          if (alive) set${cap(name)}(rows.filter((row): row is ${rel.entity}Item => row !== null));
         })
         .catch(() => {
-          if (alive) set${cap(factVarName(rel.key))}(null);
-        });
-    }`,
-  )
+          if (alive) set${cap(name)}([]);
+        });`
+      : `      void ${rel.getFn}(${name}Key)
+        .then((next) => {
+          if (alive) set${cap(name)}(next);
+        })
+        .catch(() => {
+          if (alive) set${cap(name)}(null);
+        });`;
+    return `    if (${name}Key !== '' && ${eager}) {
+${load}
+    }`;
+  })
   .join('\n')}
     return () => {
       alive = false;
@@ -9006,7 +9057,7 @@ ${detailFieldEntries(
   n,
   'item',
   gatedReads.length > 0 ? 'auth' : '',
-  factRelations.length > 0 ? (key) => factViaExpr(key, false) : undefined,
+  factRelations.length > 0 ? (key) => factViaExpr(key, false, factRelMultiple(key)) : undefined,
 )
   .map((row) => detailFieldLiteral(row, '        '))
   .join('\n')}
@@ -9035,7 +9086,7 @@ ${detailFactEntries(
   n,
   'item',
   n.fields.some((field) => field.access?.read) ? 'auth' : '',
-  factRelations.length > 0 ? (key) => factViaExpr(key, false) : undefined,
+  factRelations.length > 0 ? (key) => factViaExpr(key, false, factRelMultiple(key)) : undefined,
 )
   .map((row) => detailFactItem(row, '        '))
   .join('\n')}

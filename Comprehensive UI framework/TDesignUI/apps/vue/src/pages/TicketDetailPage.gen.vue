@@ -75,8 +75,9 @@ const heroMeta = computed(() =>
 );
 // 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
 const factCustomer = ref<CustomerItem | null>(null);
+const factCcCustomer = ref<CustomerItem[]>([]);
 
-// 页头关键事实：hours / dueAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+// 页头关键事实：hours / dueAt（有条件） / ccCustomerIds（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
 const heroFacts = computed<HeroFact[]>(() =>
   item.value
     ? [
@@ -88,6 +89,16 @@ const heroFacts = computed<HeroFact[]>(() =>
           ] ?? '',
         )
           ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.value.dueAt, t) }]
+          : []),
+        ...((factCcCustomer.value ?? [])
+          .filter((one) => (item.value?.ccCustomerIds ?? '').split(',').includes(one.id))
+          .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+          ? [
+              {
+                label: t('tickets.field.ccCustomerIds'),
+                value: ccCustomerIdsLabel(item.value.ccCustomerIds),
+              },
+            ]
           : []),
       ]
     : [],
@@ -206,11 +217,26 @@ async function loadFactRecords() {
       factCustomer.value = null;
     }
   }
+  const factCcCustomerKey = item.value?.ccCustomerIds ?? '';
+  if (factCcCustomerKey === '' || !allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    factCcCustomer.value = [];
+  } else {
+    // 多选关联：点到的几家一起取，一家都没成功也只是一只空数组
+    const rows = await Promise.all(
+      factCcCustomerKey.split(',').map((id) => getCustomer(id).catch(() => null)),
+    );
+    factCcCustomer.value = rows.filter((row): row is CustomerItem => row !== null);
+  }
 }
 
 // 换了一条记录、或者刚刷新过权限，都要重新取：能不能读也跟着权限变
 watch(
-  () => [item.value?.customerId ?? '', auth.value.user?.permissions.join('|') ?? ''].join('|'),
+  () =>
+    [
+      item.value?.customerId ?? '',
+      item.value?.ccCustomerIds ?? '',
+      auth.value.user?.permissions.join('|') ?? '',
+    ].join('|'),
   () => void loadFactRecords(),
 );
 const fields = computed<DetailField[]>(() => {
@@ -232,11 +258,17 @@ const fields = computed<DetailField[]>(() => {
       label: t('tickets.field.customerId'),
       value: customerIdLabel(data.customerId),
     },
-    {
-      key: 'ccCustomerIds',
-      label: t('tickets.field.ccCustomerIds'),
-      value: ccCustomerIdsLabel(data.ccCustomerIds),
-    },
+    ...((factCcCustomer.value ?? [])
+      .filter((one) => (item.value?.ccCustomerIds ?? '').split(',').includes(one.id))
+      .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+      ? []
+      : [
+          {
+            key: 'ccCustomerIds',
+            label: t('tickets.field.ccCustomerIds'),
+            value: ccCustomerIdsLabel(data.ccCustomerIds),
+          },
+        ]),
     { key: 'note', label: t('tickets.field.note'), value: data.note, wide: true },
   ];
 });

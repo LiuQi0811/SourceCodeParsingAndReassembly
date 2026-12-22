@@ -177,9 +177,12 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   }, [id, reloadToken]);
   // 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
   const [factCustomer, setFactCustomer] = useState<CustomerItem | null>(null);
+  const [factCcCustomer, setFactCcCustomer] = useState<CustomerItem[]>([]);
 
   const factCustomerKey = item?.customerId ?? '';
   const canReadFactCustomer = allows(auth, CUSTOMER_PERMISSION_READ);
+  const factCcCustomerKey = item?.ccCustomerIds ?? '';
+  const canReadFactCcCustomer = allows(auth, CUSTOMER_PERMISSION_READ);
   // 取页头事实要判的那几条关联记录。取不到（没读权限 / 已被删）就当条件不成立：
   // 页头说的是「要不要现在处理」，判不准的时候不如不出现。
   // 没有 id / 没权限时什么都不做：条件表达式自己会拿 id 比对，旧记录对不上就是 null
@@ -194,10 +197,20 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           if (alive) setFactCustomer(null);
         });
     }
+    if (factCcCustomerKey !== '' && canReadFactCcCustomer) {
+      // 多选关联：点到的几家一起取，一家都没成功也只是一只空数组
+      void Promise.all(factCcCustomerKey.split(',').map((id) => getCustomer(id).catch(() => null)))
+        .then((rows) => {
+          if (alive) setFactCcCustomer(rows.filter((row): row is CustomerItem => row !== null));
+        })
+        .catch(() => {
+          if (alive) setFactCcCustomer([]);
+        });
+    }
     return () => {
       alive = false;
     };
-  }, [factCustomerKey, canReadFactCustomer]);
+  }, [factCustomerKey, canReadFactCustomer, factCcCustomerKey, canReadFactCcCustomer]);
 
   /*
    * 编辑：与列表页共用同一个弹层（生成的 TicketFormDialog），字段和校验都没有第二份。
@@ -301,11 +314,17 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           label: t('tickets.field.customerId'),
           value: customerIdLabel(item.customerId),
         },
-        {
-          key: 'ccCustomerIds',
-          label: t('tickets.field.ccCustomerIds'),
-          value: ccCustomerIdsLabel(item.ccCustomerIds),
-        },
+        ...((factCcCustomer ?? [])
+          .filter((one) => (item?.ccCustomerIds ?? '').split(',').includes(one.id))
+          .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+          ? []
+          : [
+              {
+                key: 'ccCustomerIds',
+                label: t('tickets.field.ccCustomerIds'),
+                value: ccCustomerIdsLabel(item.ccCustomerIds),
+              },
+            ]),
         { key: 'note', label: t('tickets.field.note'), value: item.note, wide: true },
       ]
     : [];
@@ -345,7 +364,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         { label: t('tickets.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
-  // 页头关键事实：hours / dueAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  // 页头关键事实：hours / dueAt（有条件） / ccCustomerIds（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
   const heroFacts: HeroFact[] = item
     ? [
         { label: t('tickets.field.hours'), value: item.hours.toLocaleString('zh-CN') },
@@ -354,6 +373,16 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           (factCustomer?.id === item?.customerId ? factCustomer : null)?.['status'] ?? '',
         )
           ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.dueAt, t) }]
+          : []),
+        ...((factCcCustomer ?? [])
+          .filter((one) => (item?.ccCustomerIds ?? '').split(',').includes(one.id))
+          .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+          ? [
+              {
+                label: t('tickets.field.ccCustomerIds'),
+                value: ccCustomerIdsLabel(item.ccCustomerIds),
+              },
+            ]
           : []),
       ]
     : [];
