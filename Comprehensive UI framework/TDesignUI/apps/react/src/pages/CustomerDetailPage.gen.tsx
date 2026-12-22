@@ -17,17 +17,14 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
-/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
-  id: '基本信息',
   name: '基本信息',
   owner: '基本信息',
   level: '合作状态',
-  status: '合作状态',
   creditLimit: '商业条款',
   signedAt: '商业条款',
   note: '备注',
-  updatedAt: '备注',
 };
 
 /** 客户详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getCustomer（后端或样例），404 落到「不存在」 */
@@ -161,16 +158,9 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
 
   const fields: DetailField[] = item
     ? [
-        { key: 'id', label: t('customers.col.id'), value: item.id },
         { key: 'name', label: t('customers.field.name'), value: item.name },
         { key: 'owner', label: t('customers.field.owner'), value: item.owner },
         { key: 'level', label: t('customers.field.level'), value: levelText(item.level) },
-        {
-          key: 'status',
-          label: t('customers.field.status'),
-          value: statusText(item.status),
-          tag: { text: statusText(item.status), theme: customerStatusTheme(item.status) },
-        },
         {
           key: 'creditLimit',
           label: t('customers.field.creditLimit'),
@@ -181,7 +171,6 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         },
         { key: 'signedAt', label: t('customers.field.signedAt'), value: item.signedAt },
         { key: 'note', label: t('customers.field.note'), value: item.note, wide: true },
-        { key: 'updatedAt', label: t('customers.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
 

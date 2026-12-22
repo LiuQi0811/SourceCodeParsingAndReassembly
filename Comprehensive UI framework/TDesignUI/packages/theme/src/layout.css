@@ -373,15 +373,20 @@ body {
   margin: 0;
 }
 
-/* 胶囊：比标题矮一截，字号与表格里的状态标签对齐（12px / 600 字重 / pill） */
-.tds-hero-badge.t-tag {
-  flex-shrink: 0;
+/* 状态胶囊：列表的单元格、详情页的字段、页头的标题旁，三处共用这一条。
+   尺寸写成一层 `.tds-pill.t-tag`：TDesign 自己按 `.t-tag` 挂高度与内距，深色下还带主题前缀 */
+.tds-pill.t-tag {
   height: 24px;
   padding: 0 10px;
   border-radius: var(--tds-radius-pill);
   font-size: 12px;
   font-weight: 600;
   line-height: 22px;
+}
+
+/* 页头里它挨着标题：窗口再窄也不许被挤扁 */
+.tds-hero-badge {
+  flex-shrink: 0;
 }
 
 /* 元信息行：编号 T-1 · 更新 2026-11-14。标签浅、值深，中间一颗圆点 */

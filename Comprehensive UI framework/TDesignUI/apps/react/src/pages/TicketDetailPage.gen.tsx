@@ -30,19 +30,16 @@ import {
 } from '@tdesignui/demo-domain';
 import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
-/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
-  id: '基本信息',
   title: '基本信息',
   owner: '基本信息',
   priority: '处理安排',
-  status: '处理安排',
   hours: '处理安排',
   dueAt: '处理安排',
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
-  updatedAt: '处理备注',
 };
 
 /** 工单详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getTicket（后端或样例），404 落到「不存在」 */
@@ -260,16 +257,9 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
 
   const fields: DetailField[] = item
     ? [
-        { key: 'id', label: t('tickets.col.id'), value: item.id },
         { key: 'title', label: t('tickets.field.title'), value: item.title },
         { key: 'owner', label: t('tickets.field.owner'), value: item.owner },
         { key: 'priority', label: t('tickets.field.priority'), value: priorityText(item.priority) },
-        {
-          key: 'status',
-          label: t('tickets.field.status'),
-          value: statusText(item.status),
-          tag: { text: statusText(item.status), theme: ticketStatusTheme(item.status) },
-        },
         {
           key: 'hours',
           label: t('tickets.field.hours'),
@@ -287,7 +277,6 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           value: ccCustomerIdsLabel(item.ccCustomerIds),
         },
         { key: 'note', label: t('tickets.field.note'), value: item.note, wide: true },
-        { key: 'updatedAt', label: t('tickets.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
 

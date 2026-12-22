@@ -18,17 +18,14 @@ import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
-/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
-  id: '基本信息',
   name: '基本信息',
   owner: '基本信息',
   level: '合作状态',
-  status: '合作状态',
   creditLimit: '商业条款',
   signedAt: '商业条款',
   note: '备注',
-  updatedAt: '备注',
 };
 
 // 详情按路由参数取一条：配了后端走 GET /customers/:id，没配就从样例里找
@@ -83,16 +80,9 @@ const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
-    { key: 'id', label: t('customers.col.id'), value: data.id },
     { key: 'name', label: t('customers.field.name'), value: data.name },
     { key: 'owner', label: t('customers.field.owner'), value: data.owner },
     { key: 'level', label: t('customers.field.level'), value: levelText(data.level) },
-    {
-      key: 'status',
-      label: t('customers.field.status'),
-      value: statusText(data.status),
-      tag: { text: statusText(data.status), theme: customerStatusTheme(data.status) },
-    },
     {
       key: 'creditLimit',
       label: t('customers.field.creditLimit'),
@@ -103,7 +93,6 @@ const fields = computed<DetailField[]>(() => {
     },
     { key: 'signedAt', label: t('customers.field.signedAt'), value: data.signedAt },
     { key: 'note', label: t('customers.field.note'), value: data.note, wide: true },
-    { key: 'updatedAt', label: t('customers.ui.updatedAtFull'), value: data.updatedAt },
   ];
 });
 

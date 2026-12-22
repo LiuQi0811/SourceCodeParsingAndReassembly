@@ -42,7 +42,11 @@ export function DetailPage({
         <dt className="tds-detail-label">{field.label}</dt>
         <dd className="tds-detail-value">
           {field.tag ? (
-            <Tag theme={field.tag.theme ?? 'default'} variant={field.tag.variant ?? 'light'}>
+            <Tag
+              theme={field.tag.theme ?? 'default'}
+              variant={field.tag.variant ?? 'light'}
+              className="tds-pill"
+            >
               {field.tag.text}
             </Tag>
           ) : (

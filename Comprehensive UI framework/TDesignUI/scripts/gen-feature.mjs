@@ -7224,8 +7224,11 @@ ${rangeFields
 function detailFieldEntries(n, receiver, authExpr) {
   const { fields, statusField } = n;
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
-  const rows = [{ key: 'id', labelExpr: key('col.id'), value: `${receiver}.id` }];
+  // 编号、状态、更新时间由页头负责（胶囊 + 元信息行），字段区不再列一遍 ——
+  // 同一句话在一屏里出现两次，读的人会以为它们不是同一件事
+  const rows = [];
   for (const field of fields) {
+    if (field.key === statusField) continue;
     const entry = { key: field.key, labelExpr: key(`field.${field.key}`) };
     if (field.type === 'number') entry.value = `${receiver}.${field.key}.toLocaleString('zh-CN')`;
     else if (field.type === 'relation') entry.value = `${field.key}Label(${receiver}.${field.key})`;
@@ -7244,11 +7247,6 @@ function detailFieldEntries(n, receiver, authExpr) {
     }
     rows.push(entry);
   }
-  rows.push({
-    key: 'updatedAt',
-    labelExpr: key('ui.updatedAtFull'),
-    value: `${receiver}.updatedAt`,
-  });
   return rows;
 }
 
@@ -7276,16 +7274,11 @@ ${body}
 
 /** 详情页里有没有分段：spec 里至少一个字段写了 section 才算（与弹层同一份声明） */
 function detailSectionMap(n) {
-  const titled = n.fields.filter((field) => field.section);
+  // 状态在页头胶囊里，字段区不再出现，所以段表里也不登记它
+  const titled = n.fields.filter((field) => field.section && field.key !== n.statusField);
   if (titled.length === 0) return '';
-  const first = titled[0].section;
-  const last = titled[titled.length - 1].section;
-  const rows = [
-    `  id: ${q(first)},`,
-    ...titled.map((field) => `  ${field.key}: ${q(field.section)},`),
-    `  updatedAt: ${q(last)},`,
-  ];
-  return `/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+  const rows = titled.map((field) => `  ${field.key}: ${q(field.section)},`);
+  return `/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
 ${rows.join('\n')}
 };

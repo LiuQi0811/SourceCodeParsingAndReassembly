@@ -512,6 +512,30 @@ async function visualChecks(page, label, base) {
     `${skin.thBg} / ${skin.rowH}px`,
   );
 
+  // 行内状态与详情页页头、详情字段是同一个胶囊：同高、同圆角、同字号。
+  // 三处只要有一处退回 TDesign 原始的 10px 圆角方标签，这条就红
+  const rowPill = await page.evaluate(() => {
+    const tag = document.querySelector('.tds-table tbody .tds-pill.t-tag');
+    if (!tag) return null;
+    const s = getComputedStyle(tag);
+    const r = tag.getBoundingClientRect();
+    return {
+      radius: s.borderTopLeftRadius,
+      height: Math.round(r.height),
+      fontSize: s.fontSize,
+      weight: s.fontWeight,
+    };
+  });
+  check(
+    `${label} 行内状态是胶囊：24px 高、pill 圆角`,
+    Boolean(rowPill) &&
+      rowPill.radius === '999px' &&
+      rowPill.height === 24 &&
+      rowPill.fontSize === '12px' &&
+      Number(rowPill.weight) >= 600,
+    JSON.stringify(rowPill),
+  );
+
   const wide = await page.evaluate(() => {
     const wrap = document.querySelector('.tds-table-wrap');
     if (!wrap) return null;
@@ -710,6 +734,18 @@ async function visualChecks(page, label, base) {
       hero.items.length === 2 &&
       hero.items.every((item) => item.label.length > 0 && item.value.length > 0),
     JSON.stringify(hero),
+  );
+
+  // 页头已经说了编号 / 状态 / 更新时间，字段区不该再说一遍 —— 同一句话出现两次，
+  // 读的人会以为它们不是同一件事
+  const heroLabels = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-detail-label')].map((node) => node.textContent.trim()),
+  );
+  const repeatedHead = heroLabels.filter((text) => ['编号', '状态', '更新时间'].includes(text));
+  check(
+    `${label} 详情页：编号 / 状态 / 更新时间不在字段区重复`,
+    repeatedHead.length === 0,
+    JSON.stringify(repeatedHead),
   );
 
   // 动效是设计的一部分，不是「顺手加个 transition」：三档时长必须走 token，

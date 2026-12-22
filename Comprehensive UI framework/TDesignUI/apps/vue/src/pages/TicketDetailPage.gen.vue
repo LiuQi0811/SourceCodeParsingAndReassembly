@@ -28,19 +28,16 @@ import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
-/** 详情分段：字段键 → 段标题；编号跟第一段走、更新时间跟最后一段走，免得出现只放编号的空段 */
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
-  id: '基本信息',
   title: '基本信息',
   owner: '基本信息',
   priority: '处理安排',
-  status: '处理安排',
   hours: '处理安排',
   dueAt: '处理安排',
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
-  updatedAt: '处理备注',
 };
 
 // 详情按路由参数取一条：配了后端走 GET /tickets/:id，没配就从样例里找
@@ -173,16 +170,9 @@ const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
-    { key: 'id', label: t('tickets.col.id'), value: data.id },
     { key: 'title', label: t('tickets.field.title'), value: data.title },
     { key: 'owner', label: t('tickets.field.owner'), value: data.owner },
     { key: 'priority', label: t('tickets.field.priority'), value: priorityText(data.priority) },
-    {
-      key: 'status',
-      label: t('tickets.field.status'),
-      value: statusText(data.status),
-      tag: { text: statusText(data.status), theme: ticketStatusTheme(data.status) },
-    },
     { key: 'hours', label: t('tickets.field.hours'), value: data.hours.toLocaleString('zh-CN') },
     { key: 'dueAt', label: t('tickets.field.dueAt'), value: data.dueAt },
     {
@@ -196,7 +186,6 @@ const fields = computed<DetailField[]>(() => {
       value: ccCustomerIdsLabel(data.ccCustomerIds),
     },
     { key: 'note', label: t('tickets.field.note'), value: data.note, wide: true },
-    { key: 'updatedAt', label: t('tickets.ui.updatedAtFull'), value: data.updatedAt },
   ];
 });
 

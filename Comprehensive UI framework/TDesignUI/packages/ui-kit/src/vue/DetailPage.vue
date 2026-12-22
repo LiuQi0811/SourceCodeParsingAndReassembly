@@ -91,6 +91,7 @@ const groups = computed<
                 v-if="field.tag"
                 :theme="field.tag.theme ?? 'default'"
                 :variant="field.tag.variant ?? 'light'"
+                class="tds-pill"
               >
                 {{ field.tag.text }}
               </Tag>

@@ -514,6 +514,7 @@ export function ListPage<T>({
                               <Tag
                                 theme={column.tag(row).theme ?? 'default'}
                                 variant={column.tag(row).variant ?? 'light'}
+                                className="tds-pill"
                               >
                                 {column.tag(row).text}
                               </Tag>

@@ -27,7 +27,7 @@ export function PageHero({
       <div className="tds-hero-line">
         <h1>{title}</h1>
         {badge ? (
-          <Tag className="tds-hero-badge" theme={badge.theme ?? 'default'} variant="light">
+          <Tag className="tds-hero-badge tds-pill" theme={badge.theme ?? 'default'} variant="light">
             {badge.label}
           </Tag>
         ) : null}

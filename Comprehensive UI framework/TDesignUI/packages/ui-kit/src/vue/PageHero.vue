@@ -19,7 +19,7 @@ const props = defineProps<{
       <h1>{{ props.title }}</h1>
       <Tag
         v-if="props.badge"
-        class="tds-hero-badge"
+        class="tds-hero-badge tds-pill"
         :theme="props.badge.theme ?? 'default'"
         variant="light"
       >

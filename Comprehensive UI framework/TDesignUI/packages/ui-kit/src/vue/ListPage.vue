@@ -537,6 +537,7 @@ function visibleActions(row: T) {
                       v-if="column.tag"
                       :theme="column.tag(row).theme ?? 'default'"
                       :variant="column.tag(row).variant ?? 'light'"
+                      class="tds-pill"
                     >
                       {{ column.tag(row).text }}
                     </Tag>
