@@ -1188,15 +1188,16 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **126 项**（Vue 64 / React 62）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **132 项**（Vue 67 / React 65）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
 
-**视觉那几刀也进了冒烟**（`visualChecks`，每端 26 项，共 52 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
+**视觉那几刀也进了冒烟**（`visualChecks`，每端 29 项，共 58 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
 
 | 断言                   | 钉住的东西                                                                                              | 失败意味着                                                   |
 | ---------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | 右缘提示「右边还有列」 | `.tds-table-wrap` 真的溢出（`scrollWidth > clientWidth`）且挂着 `has-more-right`                        | 溢出容器忘了加类，或列宽算错到不溢出                         |
 | 表头吸顶               | `thead th` 计算出的 `position` 是 `sticky`                                                              | 后来的规则（如给 resizer 的 `position: relative`）把它压掉了 |
 | 首列冻结               | 冻结单元格 ≥ 2 个、编号列 `left` 是 `48px`                                                              | 勾选列宽度与 `colgroup` 又对不上                             |
+| 操作列钉右边           | 操作列表头 `position` 是 `sticky`、`right` 是 `0px`、底色不透明                                         | 列一多，宽表滚到中间就找不到「修改 / 删除」了                |
 | 横向滚开画分隔         | 滚到 `left=320` 后出现 `has-left-scroll`                                                                | scroll 监听没接上，或阈值写错                                |
 | 弹层整块在视口内       | `.t-dialog` 的 `bottom ≤ innerHeight`                                                                   | TDesign 的 `padding-top: 20vh` 又被顶上去了                  |
 | 保存按钮吸底           | `.tds-form-actions` 的矩形落在 `.t-dialog__body` 内                                                     | body 的 `padding-bottom` 又漏出滚动内容                      |
@@ -1216,6 +1217,7 @@ npm run smoke         # 跑冒烟：默认两端都跑
 | 概览条再点退回全部     | 同一格再点一次，`data-active` 回到 0                                                                    | 没有「点第二下取消」，用户只能靠重置条件出去                 |
 | 概览条一主三让         | 生效时 `.tds-statbar[data-has-active]` 在，生效格数字是主题色，其余两格数字是三级色、圆点 `opacity < 1` | 点亮只亮了自己，旁边三格仍在抢话                             |
 | 日期事实说人话         | 值匹配 `YYYY-MM-DD · …`，尾巴是「逾期 N 天 / 剩 N 天 / 今天到期」（英文同义）                           | `as: 'daysFromToday'` 没编进生成物，或退回成裸日期串         |
+| 金额事实带占比         | `C-1005` 已用额度是 `420,000 · 超额 140%`、`C-1001` 是 `1,200,000 · 占额 60%`（英文同义）               | `as.percentOf` 没编进生成物，或超额没走「超额」那句文案      |
 
 写的时候踩了两个真问题：一是**读 class 要等框架跑完 scroll 事件**——`scrollTo` 是异步的，同一帧里立刻读 `has-left-scroll` 必然读到旧值（Vue 的 ref 更新还要再等一个 tick），所以先把滚动发出去、`waitForTimeout(250)` 再读；二是 **`page.evaluate` 里的 `window` 过不了 lint**（脚本按 node 环境检查，只有文件头 `/* global */` 里列过的名字可用），`localStorage` 已经在白名单用法里，直接写 `localStorage` 就行。窄窗口那 4 项跑完会 `setViewportSize` 还原，深色那 2 项最后把 `tds-theme` 写回 `light` 并刷新——冒烟是串行复用同一个 page，前一段留下的视口与主题会把后一段（标签页同步那 3 项）读到的文案带歪。
 
@@ -1310,9 +1312,13 @@ import '@tdesignui/theme/styles.css';
 
 **表格一行一件事**：`table-layout: fixed`，单元格 `nowrap + ellipsis`。列宽由生成器的 `columnWidthOf(field, nameField)` 给默认值 —— 名称列与备注列留空吃剩余宽度，编号 96、数字 110、日期 120、枚举 110、普通文本 130、关联 180。所有列宽加起来作为 `<table>` 的 `min-width`，超出容器交给 `.tds-table-wrap` 横向滚动：**不这样兜一下，fixed 布局会把没写宽度的列压成 0**。
 
-**数字列右对齐**：生成器给 `number` 字段的列带 `align: 'right'`，金额与工时可竖直比对。
+**数字列右对齐**：生成器给 `number` 字段的列带 `align: 'right'`，金额与工时可竖直比对。单元格文本走 `formatNumberCell()`（`packages/shared/src/ratio.ts`）：`2000000` 印成 `2,000,000`，空值给空串而不是 `null`。详情页页头一直用 `toLocaleString('zh-CN')`，列表格是同一张表里的同一列数据 —— 两处对同一个数说两种样子，读的人会以为是两个数。
+
+**列宽先够表头，再够数据**：`columnWidthOf()` 给每类字段一个下限（数字 104 / 日期 118 / 关联 172 / 枚举 96 / 其余 130），数字与枚举再跟 `headerWidthOf(label)` 取大 —— 汉字按字号算宽、拉丁字母按 7、加上排序箭头 14 与左右内边距 32。以前数字列一律 110，表头「预计工时（小时）」被裁成「预计工时（小」，而那一列的数字其实只要 104 就装得下九个字符。窄的拉丁表头（英文 `Estimated hours (h)`）交给 CSS 兜底：文字自己省略成「…」，箭头 `flex: none` 不被一起裁掉。
 
 **宽表滚得明白**：`thead th` 相对 `.tds-table-wrap` 吸顶，勾选列与第一列 `position: sticky; left` 钉在左边 —— 横向滚到「操作」列时还认得出这是哪一行。容器高度超过 `min(78vh, 760px)` 才在表格内部纵向滚：十几行整张显示，长列表里页头与分页始终在手边。右缘、冻结列交界各压一道内阴影，滚到底（`has-more-right` 撤掉）/ 还没滚开（`has-left-scroll` 挂上）按 scroll 位置由两端 ListPage 自己切。容器不再留左右 padding：横向滚动时内容会盖住 padding 区，冻结列离边 20px 就会在缝里漏出后面列的文字。
+
+**操作列钉在右边**：13 列的表在 1440 宽的屏幕上也放不下（容器实测 1232），滚到中间时「修改 / 删除」会跟着跑没。所以操作列与左钉编号是同一件事的两头：`tds-table-pin-end` 给最后那列表头与单元格 `position: sticky; right: 0`，底色必须不透明（否则内容从下面穿过去），`has-more-right` 时左缘压一道线 + 一层投影标出「下面还有列被它挡着」。操作列宽度也收成 `OPS_COLUMN_WIDTH = 136`（`ui-kit/src/contract.ts`，以前 160 是给空列留的余量），两端 `colgroup` 与最小宽度计算读同一个常量 —— 这个数以前在两个文件里各写一遍。
 
 **概览要有单位**：`StatItem.unit` 是新字段，`StatBar` 把单位渲染成小一号的灰字。Vue 模板里的普通空格会被编译器吃掉，数字与单位之间用 `&nbsp;`，React 用 `{' '}`。
 
@@ -1469,7 +1475,7 @@ import '@tdesignui/theme/styles.css';
 - 结果：`基本信息` 从「编号 / 标题 / 负责人」变成「标题 / 负责人」，`处理安排` 少掉「状态」，`处理备注` 不再拖着一条「更新时间」。字段数少了三项，页面上的状态来源只剩页头那枚胶囊 —— 一屏之内同一句话说两遍，读的人会以为它们不是同一件事。
 - 手写层仍然能补：`extraFields` 排在生成字段之后，要额外展示什么自己加，生成器不管。
 
-冒烟加了 2 项（每端 1）：行内状态是 `999px` 圆角、24px 高、12px / 600；字段区不再出现「编号 / 状态 / 更新时间」这三个标签（现在 126 项）。
+冒烟加了 2 项（每端 1）：行内状态是 `999px` 圆角、24px 高、12px / 600；字段区不再出现「编号 / 状态 / 更新时间」这三个标签（现在 132 项）。
 
 ## 详情页页头关键事实：把「要不要现在处理」提到标题下
 
@@ -1478,7 +1484,7 @@ import '@tdesignui/theme/styles.css';
 这一刀在页头加一排**事实胶囊**，两侧仍然是零改页面：
 
 - **契约**：`HeroFact { label; value }`，`DetailPageProps.facts?` 传给 `PageHero`，两端各渲染一份 `<ul class="tds-hero-facts">`。顺序是标题 + 胶囊 → 副标题 → 事实 → 注脚，越靠上越该被先看到。
-- **spec 一句话**：`detailFacts: ['hours', 'dueAt']`（工单）/ `['level', 'creditLimit', 'signedAt']`（客户）。生成器 `detailFactEntries()` 复用字段区那套 `fieldValueExpr()`——数字千分位、枚举走文案函数、关联字段出名字、**读权限照样过 `allows()`**。所以没 `customers:credit` 权限时，授信额度在摘要里同样显示「无权查看」，摘要不是绕开权限的后门。
+- **spec 一句话**：`detailFacts: ['hours', 'dueAt']`（工单）/ `['level', 'creditLimit', 'usedCredit', 'signedAt']`（客户）。生成器 `detailFactEntries()` 复用字段区那套 `fieldValueExpr()`——数字千分位、枚举走文案函数、关联字段出名字、**读权限照样过 `allows()`**。所以没 `customers:credit` 权限时，授信额度在摘要里同样显示「无权查看」，摘要不是绕开权限的后门。
 - **同一屏不说两遍**：`detailFacts` 里点到的字段会从字段网格和段表里剔掉（`detailFieldEntries()` / `detailSectionMap()` 一起跳），否则标题下一枚「预计工时 6」、下面表格里再一行「预计工时 6」。生成时还会校验：字段必须存在、不能是状态字段（状态已经有胶囊）、不能重复。
 - **CSS 只留底色和发丝线**：胶囊是横躺的（灰 label + 600 字重 tabular-nums 的值），不再是竖排小卡 —— 竖排时它更像字段网格的复制品，横排才像一枚「摘要标签」。
 
@@ -1535,7 +1541,26 @@ spec 上加一个 `as`：
 - **三种处境各一句话**：`逾期 {n} 天` / `今天到期` / `剩 {n} 天`，键在 `messages.ts`（中英各一份），不是拼字符串。空值不拼一个孤零零的分隔点，直接退回「—」。
 - **权限先过**：没读权限的人看到的仍是「无权查看」，不是一句人话加半个日期 —— 这条和在字段区取值走的是同一个 `allows()`。
 
-`as` 只对日期字段有意义，写成别的字段生成时直接报错；值不是 `'daysFromToday'` 也报错。冒烟加 1 项（每端 1）：`T-1` 的截止日期值必须匹配 `YYYY-MM-DD · …`，且尾巴是三种处境之一。
+`as` 只对日期字段有意义，写成别的字段生成时直接报错；值不是 `'daysFromToday'` 也不是 `{ percentOf }` 也报错。冒烟加 1 项（每端 1）：`T-1` 的截止日期值必须匹配 `YYYY-MM-DD · …`，且尾巴是三种处境之一。
+
+## 跨字段派生：`as: { percentOf }`
+
+同一排胶囊里，`授信额度 2,000,000` 和 `已用额度 1,200,000` 分开放着，读者还得心算「用了多少」。可「用满了没有」才是这条客户该不该催的结论，不该外包给人的心算。
+
+所以 `as` 除了那个字符串，还能接一个对象，指名分母是哪个字段：
+
+```js
+{ field: 'usedCredit', as: { percentOf: 'creditLimit' }, when: { field: 'status', in: ['active', 'paused'] } }
+```
+
+生成出来的值是 `1,200,000 · 占额 60%`；`C-1005` 已用 420,000 / 授信 300,000（暂停状态，故意超额）→ `420,000 · 超额 140%`。四点设计：
+
+- **声明式，不做表达式**：spec 是 JS，函数序列化不进生成物，`eval` 又绝不该出现在生成代码里。所以只给「占某个数字字段的百分比」这一种写法 —— 它覆盖了绝大多数「两个数放一起才看得懂」的场景，且能被静态校验（分母必须存在、必须是数字字段、不能指向自己）。想要更花的东西，就该先想清楚它是不是该由后端算成一个字段。
+- **两种语气**：`ratioOf(part, whole)` 返回 `{ kind: 'usage' | 'over' | 'unknown', percent }`（`packages/shared/src/ratio.ts`，四舍五入到整数，`percent > 100` 判 `over`）；文案分别落 `ratio.usage` = `占额 {n}%`、`ratio.over` = `超额 {n}%`。超额不该和「占额 140%」说同一句话 —— 前者是警报，后者是陈述。
+- **算不出来就说算不出来**：分母 `<= 0`、非有限数、缺一边，一律 `unknown` → 只留金额、尾巴退回 `—`。除零不该长出 `Infinity%`。
+- **两个字段都要过权限**：`usedCredit` 与 `creditLimit` 共用 `customers:credit` 这条读权限，但生成器对**两个字段各做一次 `allows()`**。只挡分子的话，没权限的人会从「已用 / 授信」这个比值反推出授信额度 —— 权限是按字段给的，派生值必须按它用到的所有字段求交。
+
+冒烟加 2 项（每端 2）：`C-1005` 的已用额度必须是 `420,000 · 超额 140%`（超额那条文案），`C-1001` 是 `1,200,000 · 占额 60%`（未超额那条文案）。
 
 ## 主题怎么切换（浅色 / 深色）
 
@@ -1615,20 +1640,20 @@ onUnmounted(stop);
 
 ## 双壳重复率实测（三个页面 + 主题 + 测试到位后）
 
-| 部分                                                                                                                                                             | 行数  | 重复情况                         |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1916  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4982  | 单一来源，换示例时整包丢弃       |
-| billing-domain（index / bills）                                                                                                                                  | 261   | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                  | 4471  | props 契约单一来源，渲染各写一份 |
-| 单测（33 个 test 文件，694 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 10123 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                 | 2281  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 4191  | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 4123  | 同上                             |
-| 账单 Vue 端（App / router / main / 三个页面）                                                                                                                    | 227   | 只多了一个 BillsPage + 一行路由  |
-| 账单 React 端（App / routes / main / 三个页面）                                                                                                                  | 223   | 同上                             |
+| 部分                                                                                                                                                                     | 行数  | 重复情况                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | -------------------------------- |
+| shared（index / subscribe / theme / storage / http / error / paging / date / ratio / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1983  | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 5016  | 单一来源，换示例时整包丢弃       |
+| billing-domain（index / bills）                                                                                                                                          | 261   | 单一来源，账单业务规则只写一次   |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                          | 4489  | props 契约单一来源，渲染各写一份 |
+| 单测（34 个 test 文件，700 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                                    | 10198 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                                         | 2312  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 4234  | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 4164  | 同上                             |
+| 账单 Vue 端（App / router / main / 三个页面）                                                                                                                            | 227   | 只多了一个 BillsPage + 一行路由  |
+| 账单 React 端（App / routes / main / 三个页面）                                                                                                                          | 223   | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 8764 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）13911 行 + 10123 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 8825 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）14061 行 + 10198 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -1670,7 +1695,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 | 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
 | 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
 | 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
-| `npm run smoke` | 126 项；失败时把三个服务的日志当 artifact 传上来                                     |
+| `npm run smoke` | 132 项；失败时把三个服务的日志当 artifact 传上来                                     |
 
 这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52**（当时 52 项） —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
 
@@ -2048,7 +2073,7 @@ useEffect(() => attachLocaleBroadcast(), []);
 - Vue 端 `typecheck` 目前是 `tsc --noEmit`，不校验 `.vue` 模板；`vue-tsc` 与当前 TypeScript 7 尚不兼容，模板层类型错误暂时靠 `vite build` 与浏览器发现。
 - **CI 只验证过一半**：`push → main` 跑通了（run #13，`4e0f6091`，两个 job 并行、整轮 123 秒双绿），PR 触发与 `workflow_dispatch` 还没跑过；分支保护规则没配，所以 CI 现在只报告不拦截，直推 main、红了也照进 —— 从 run #3 到 #12 一直红着直推了十轮，就是这条规则的代价。冒烟已经是第二个 job（跑 preview 产物，见「门禁靠什么守住」），首次真跑 108 秒（52 项）；加了多标签页之后整轮 177 秒、冒烟 174 秒。pre-commit 钩子是 opt-in 且能用 `--no-verify` 绕过。
 - 部署到静态站点要配 history fallback（把 `/apps`、`/create` 这类路径回落到 `index.html`），`vite preview` 已内置该行为。
-- 详情页页头的关键事实已能按记录挑（`detailFacts` 里写 `{ field, when }`，条件语言复用 `readRuleCondition()`，见「摘要按记录挑」）：但摘要只能看当前这条记录，`when` 里的 `via`（按关联记录判断）生成时直接报错，要支持得先让详情页把关联记录一起带进 `facts` 的计算；`as` 目前只有 `'daysFromToday'` 一种，任意派生文案（比如「超预算 12%」这种要跨字段算的）还没有入口。
+- 详情页页头的关键事实已能按记录挑（`detailFacts` 里写 `{ field, when }`，条件语言复用 `readRuleCondition()`，见「摘要按记录挑」）：但摘要只能看当前这条记录，`when` 里的 `via`（按关联记录判断）生成时直接报错，要支持得先让详情页把关联记录一起带进 `facts` 的计算；`as` 现在有 `'daysFromToday'`（日期说人话）与 `{ percentOf }`（金额带上占额 / 超额）两种，都要求能手算成一句固定句式 —— 更自由的派生（「比上季度多 12%」「剩 3 天才到期且金额超 10 万」这种要串条件与历史的）还没有入口，那类东西该在后端先算成一个字段再来展示。
 
 ## 依赖版本隔离
 

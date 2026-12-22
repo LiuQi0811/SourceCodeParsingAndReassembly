@@ -610,12 +610,17 @@ async function visualChecks(page, label, base) {
     if (!wrap) return null;
     const th = wrap.querySelector('thead th');
     const pins = [...wrap.querySelectorAll('.tds-table-pin')];
+    const end = wrap.querySelector('thead th.tds-table-pin-end');
+    const endStyle = end ? getComputedStyle(end) : null;
     return {
       scrollable: wrap.scrollWidth > wrap.clientWidth + 2,
       hasMore: wrap.classList.contains('has-more-right'),
       sticky: th ? getComputedStyle(th).position : '',
       pins: pins.length,
       pinLeft: pins[1] ? getComputedStyle(pins[1]).left : '',
+      endPosition: endStyle?.position ?? '',
+      endRight: endStyle?.right ?? '',
+      endOpaque: endStyle ? endStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' : false,
     };
   });
   check(
@@ -628,6 +633,12 @@ async function visualChecks(page, label, base) {
     `${label} 首列冻结：勾选列与编号列各自钉住`,
     wide?.pins >= 2 && wide?.pinLeft === '48px',
     `${wide?.pins} 个冻结单元格 / 编号列 left=${wide?.pinLeft}`,
+  );
+  // 13 列的表一屏放不下，操作列钉在右边：滚到中间也随时能「修改 / 删除」
+  check(
+    `${label} 操作列钉在右边：宽表滚开也在手边`,
+    wide?.endPosition === 'sticky' && wide?.endRight === '0px' && wide?.endOpaque === true,
+    `${wide?.endPosition} right=${wide?.endRight} 底色=${wide?.endOpaque}`,
   );
 
   // 滚动位置要等框架把 scroll 事件跑完再读 class（Vue/React 都占一两个 tick）
@@ -856,6 +867,40 @@ async function visualChecks(page, label, base) {
     doneFacts.length === 1 && !doneFacts.some((text) => /截止日期|Due/.test(text)),
     JSON.stringify(doneFacts),
   );
+  // 跨字段派生：已用额度这一格不该只报一个「4,200,000」，得顺手说清占了授信多少 ——
+  // 金额要人自己去除是设计偷懒。C-1005 是暂停状态，故意超额（140%），演示「超额」这条文案
+  await openPage(page, `${base}/customers/C-1005`, '.tds-hero-facts li');
+  const overFact = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-facts li')]
+      .map((node) => ({
+        label: node.querySelector('.tds-hero-fact-label')?.textContent?.trim() ?? '',
+        value: node.querySelector('.tds-hero-fact-value')?.textContent?.trim() ?? '',
+      }))
+      .find((item) => /已用额度|Used credit/.test(item.label)),
+  );
+  check(
+    `${label} 详情页：金额事实带占比（超额会说超额）`,
+    /^420,000 · /.test(overFact?.value ?? '') &&
+      /(超额 140%|140% over)$/.test(overFact?.value ?? ''),
+    JSON.stringify(overFact),
+  );
+
+  await openPage(page, `${base}/customers/C-1001`, '.tds-hero-facts li');
+  const useFact = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-facts li')]
+      .map((node) => ({
+        label: node.querySelector('.tds-hero-fact-label')?.textContent?.trim() ?? '',
+        value: node.querySelector('.tds-hero-fact-value')?.textContent?.trim() ?? '',
+      }))
+      .find((item) => /已用额度|Used credit/.test(item.label)),
+  );
+  check(
+    `${label} 详情页：金额事实带占比（未超额说占额）`,
+    /^1,200,000 · /.test(useFact?.value ?? '') &&
+      /(占额 60%|60% of limit)$/.test(useFact?.value ?? ''),
+    JSON.stringify(useFact),
+  );
+
   await openPage(page, `${base}/tickets/T-1`, '.tds-detail-label');
   await page.waitForTimeout(500);
 
