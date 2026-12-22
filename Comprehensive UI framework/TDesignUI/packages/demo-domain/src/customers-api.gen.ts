@@ -54,6 +54,7 @@ export function toCustomerItem(raw: unknown): CustomerItem {
     note: asText(record.note),
     signedAt: asText(record.signedAt),
     creditLimit: asNumber(record.creditLimit),
+    usedCredit: asNumber(record.usedCredit),
     level: asEnum(record.level, CUSTOMER_LEVEL_OPTIONS, 'strategic'),
     status: asEnum(record.status, CUSTOMER_STATUS_OPTIONS, 'active'),
     updatedAt: asText(record.updatedAt),

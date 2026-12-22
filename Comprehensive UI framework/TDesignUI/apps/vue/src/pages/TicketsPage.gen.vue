@@ -56,6 +56,7 @@ import {
   csvStamp,
   defaultStorage,
   downloadCsv,
+  formatNumberCell,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -275,43 +276,43 @@ const filters = computed<QueryField[]>(() => {
 // 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
 // 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
 const columns = computed<ListColumn<TicketItem>[]>(() => [
-  { key: 'id', label: t('tickets.col.id'), width: '96px' },
+  { key: 'id', label: t('tickets.col.id'), width: '92px' },
   { key: 'title', label: t('tickets.field.title') },
   { key: 'owner', label: t('tickets.field.owner'), width: '130px' },
   {
     key: 'priority',
     label: t('tickets.field.priority'),
-    width: '110px',
+    width: '96px',
     text: (row) => priorityText(row.priority),
   },
   {
     key: 'status',
     label: t('tickets.field.status'),
-    width: '110px',
+    width: '96px',
     tag: (row) => ({ text: statusText(row.status), theme: ticketStatusTheme(row.status) }),
   },
   {
     key: 'hours',
     label: t('tickets.field.hours'),
-    width: '110px',
+    width: '154px',
     align: 'right',
-    text: (row) => String(row.hours),
+    text: (row) => formatNumberCell(row.hours),
   },
-  { key: 'dueAt', label: t('tickets.field.dueAt'), width: '120px' },
+  { key: 'dueAt', label: t('tickets.field.dueAt'), width: '118px' },
   {
     key: 'customerId',
     label: t('tickets.field.customerId'),
-    width: '180px',
+    width: '172px',
     text: (row) => customerIdLabel(row.customerId),
   },
   {
     key: 'ccCustomerIds',
     label: t('tickets.field.ccCustomerIds'),
-    width: '180px',
+    width: '172px',
     text: (row) => ccCustomerIdsLabel(row.ccCustomerIds),
   },
   { key: 'note', label: t('tickets.field.note') },
-  { key: 'updatedAt', label: t('tickets.col.updatedAt'), width: '120px' },
+  { key: 'updatedAt', label: t('tickets.col.updatedAt'), width: '112px' },
 ]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）

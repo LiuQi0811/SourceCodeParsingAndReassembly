@@ -21,7 +21,13 @@ import {
   type CustomerStatus,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  amountWithRatio,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 /** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
 const DETAIL_SECTION: Readonly<Record<string, string>> = {
@@ -202,7 +208,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         { label: t('customers.ui.updatedAtFull'), value: item.updatedAt },
       ]
     : [];
-  // 页头关键事实：level / creditLimit / signedAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  // 页头关键事实：level / creditLimit / usedCredit（有条件） / signedAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
   const heroFacts: HeroFact[] = item
     ? [
         { label: t('customers.field.level'), value: levelText(item.level) },
@@ -213,6 +219,17 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
               ? item.creditLimit.toLocaleString('zh-CN')
               : t('customers.ui.notAllowed'),
         },
+        ...(['active', 'paused'].includes(item.status)
+          ? [
+              {
+                label: t('customers.field.usedCredit'),
+                value:
+                  auth && allows(auth, 'customers:credit') && allows(auth, 'customers:credit')
+                    ? amountWithRatio(item.usedCredit, item.creditLimit, t)
+                    : t('customers.ui.notAllowed'),
+              },
+            ]
+          : []),
         ...(String(item.status ?? '').trim() === 'active'
           ? [{ label: t('customers.field.signedAt'), value: item.signedAt }]
           : []),

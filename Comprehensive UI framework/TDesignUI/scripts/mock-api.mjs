@@ -153,6 +153,7 @@ const customerSeed = [
     level: 'strategic',
     status: 'active',
     creditLimit: 2000000,
+    usedCredit: 1200000,
     signedAt: '2024-03-12',
     note: '月结 60 天，季度对账',
     updatedAt: '2026-11-28',
@@ -164,6 +165,7 @@ const customerSeed = [
     level: 'major',
     status: 'active',
     creditLimit: 800000,
+    usedCredit: 560000,
     signedAt: '2025-01-06',
     note: '',
     updatedAt: '2026-11-25',
@@ -175,6 +177,7 @@ const customerSeed = [
     level: 'normal',
     status: 'pending',
     creditLimit: 120000,
+    usedCredit: 30000,
     signedAt: '2026-10-30',
     note: '合同法务审核中',
     updatedAt: '2026-11-20',
@@ -186,6 +189,7 @@ const customerSeed = [
     level: 'strategic',
     status: 'active',
     creditLimit: 5000000,
+    usedCredit: 4850000,
     signedAt: '2023-07-18',
     note: '战略框架协议，年框采购',
     updatedAt: '2026-11-18',
@@ -197,6 +201,7 @@ const customerSeed = [
     level: 'major',
     status: 'paused',
     creditLimit: 300000,
+    usedCredit: 420000,
     signedAt: '2025-05-21',
     note: '回款逾期，暂停发货',
     updatedAt: '2026-11-12',
@@ -208,6 +213,7 @@ const customerSeed = [
     level: 'normal',
     status: 'active',
     creditLimit: 450000,
+    usedCredit: 180000,
     signedAt: '2025-09-09',
     note: '',
     updatedAt: '2026-11-06',
@@ -263,7 +269,7 @@ const collections = {
     // 报「哪条记录删不掉」时用它取人话名字：客户用 name，工单用 title
     nameField: 'name',
     texts: ['name', 'owner', 'note'],
-    numbers: ['creditLimit'],
+    numbers: ['creditLimit', 'usedCredit'],
     enums: [
       { key: 'level', fallback: 'normal', values: ['strategic', 'major', 'normal'] },
       { key: 'status', fallback: 'pending', status: true, values: ['active', 'pending', 'paused'] },
@@ -275,11 +281,15 @@ const collections = {
     // 带 permission 的那条同时受读权限约束——看不见的字段，自己拼链接也筛不了
     ranges: [
       { key: 'creditLimit', type: 'number', permission: 'customers:credit' },
+      { key: 'usedCredit', type: 'number', permission: 'customers:credit' },
       { key: 'signedAt', type: 'date' },
     ],
     searchKeys: ['id', 'name', 'owner', 'note'],
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
-    fieldReadPermissions: { creditLimit: 'customers:credit' },
+    fieldReadPermissions: {
+      creditLimit: 'customers:credit',
+      usedCredit: 'customers:credit',
+    },
     labels: { name: '客户名称' },
     valueLabels: {
       level: { strategic: '战略客户', major: '重点客户', normal: '普通客户' },

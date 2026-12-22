@@ -14,7 +14,13 @@ import {
   type CustomerStatus,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  amountWithRatio,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -51,7 +57,7 @@ const heroMeta = computed(() =>
       ]
     : [],
 );
-// 页头关键事实：level / creditLimit / signedAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+// 页头关键事实：level / creditLimit / usedCredit（有条件） / signedAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
 const heroFacts = computed<HeroFact[]>(() =>
   item.value
     ? [
@@ -63,6 +69,19 @@ const heroFacts = computed<HeroFact[]>(() =>
               ? item.value.creditLimit.toLocaleString('zh-CN')
               : t('customers.ui.notAllowed'),
         },
+        ...(['active', 'paused'].includes(item.value.status)
+          ? [
+              {
+                label: t('customers.field.usedCredit'),
+                value:
+                  auth.value &&
+                  allows(auth.value, 'customers:credit') &&
+                  allows(auth.value, 'customers:credit')
+                    ? amountWithRatio(item.value.usedCredit, item.value.creditLimit, t)
+                    : t('customers.ui.notAllowed'),
+              },
+            ]
+          : []),
         ...(String(item.value.status ?? '').trim() === 'active'
           ? [{ label: t('customers.field.signedAt'), value: item.value.signedAt }]
           : []),

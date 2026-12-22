@@ -83,18 +83,32 @@ const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 const q = (text) => `'${String(text).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 /**
+ * 表头自己有多宽：汉字一个字宽等于字号（13），拉丁字母与标点按 7 估，
+ * 再加上排序箭头 14 与单元格左右内边距 32。列宽不能小于它，否则表头会被裁成
+ * 「预计工时（小」—— 数字本身只要一百来像素，但表头说的是业务，不该被数字的宽度决定。
+ */
+function headerWidthOf(label) {
+  let text = 0;
+  for (const ch of String(label ?? ''))
+    text += /[\u4e00-\u9fa5\u3000-\u303f\uff00-\uffef]/.test(ch) ? 13 : 7;
+  return Math.ceil((text + 14 + 32 + 4) / 2) * 2;
+}
+
+/**
  * 列表列的默认宽度：只有「谁知道该多宽」的列才给死宽，长文本列（名称、备注）留空，
  * 去吃剩下的宽度 —— 表格是 table-layout: fixed，给多少占多少，超了就截断成一行。
  * 这些值只是起点：用户可以拖，拖过的宽度按列 key 存进偏好。
  */
 function columnWidthOf(field, nameField) {
   if (field.key === nameField) return '';
-  if (field.type === 'number') return '110px';
-  if (field.type === 'date') return '120px';
-  if (field.type === 'relation') return '180px';
+  // 数字列要装得下「4,850,000」这种带千分位的九位串（104 是实测下限），
+  // 但表头「授信额度（元）」这类带单位的说法更长，取两者的大头
+  if (field.type === 'number') return `${Math.max(104, headerWidthOf(field.label))}px`;
+  if (field.type === 'date') return '118px';
+  if (field.type === 'relation') return '172px';
   if (field.type === 'textarea') return '';
-  // 枚举 / 状态的取值只有几个字（「P0 紧急」「处理中」），给 150 会让每行都空出一大截
-  if (field.type === 'enum') return '110px';
+  // 枚举 / 状态的取值只有几个字（「P0 紧急」「处理中」「战略客户」），按表头兜底就够
+  if (field.type === 'enum') return `${Math.max(96, headerWidthOf(field.label))}px`;
   return '130px';
 }
 
@@ -824,12 +838,31 @@ function normalize(spec) {
     // 摘要只读手里这一条记录：判关联记录上的字段得先把关联记录取回来，页头没有这件事
     if (when && ruleLeaves(when).some((leaf) => leaf.via !== undefined))
       throw new Error(`${where}.when 只能判本表字段，不能写 via`);
-    // as: 'daysFromToday' 让这一格说人话（「2026-12-02 · 逾期 20 天」），只对日期字段有意义
-    const as = raw.as ?? null;
-    if (as !== null && as !== 'daysFromToday')
-      throw new Error(`${where}.as 只支持 'daysFromToday'，收到：${String(as)}`);
-    if (as && field.type !== 'date')
-      throw new Error(`${where}.as 只能用在日期字段上：${raw.field} 是 ${field.type}`);
+    // as 有两种写法：'daysFromToday'（日期说人话）、{ percentOf: '<另一个数字字段>' }（占比 / 超额）
+    const rawAs = raw.as ?? null;
+    let as = null;
+    if (rawAs !== null) {
+      if (rawAs === 'daysFromToday') {
+        if (field.type !== 'date')
+          throw new Error(`${where}.as 只能用在日期字段上：${raw.field} 是 ${field.type}`);
+        as = { kind: 'daysFromToday' };
+      } else if (rawAs && typeof rawAs === 'object' && typeof rawAs.percentOf === 'string') {
+        if (field.type !== 'number')
+          throw new Error(
+            `${where}.as 的分母用法只能用在数字字段上：${raw.field} 是 ${field.type}`,
+          );
+        const whole = fields.find((item) => item.key === rawAs.percentOf);
+        if (!whole) throw new Error(`${where}.as.percentOf 里的字段不存在：${rawAs.percentOf}`);
+        if (whole.type !== 'number')
+          throw new Error(
+            `${where}.as.percentOf 必须是数字字段：${rawAs.percentOf} 是 ${whole.type}`,
+          );
+        if (whole.key === field.key) throw new Error(`${where}.as.percentOf 不能指向自己`);
+        as = { kind: 'percentOf', of: whole.key };
+      } else {
+        throw new Error(`${where}.as 只支持 'daysFromToday' 或 { percentOf }`);
+      }
+    }
     return { key: field.key, when, as };
   });
   const factKeys = detailFacts.map((item) => item.key);
@@ -5324,6 +5357,7 @@ import {
   csvStamp,
   defaultStorage,
   downloadCsv,
+  formatNumberCell,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -5487,13 +5521,13 @@ ${rangeFields
 // 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
 // 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
 const columns = computed<ListColumn<${entity}Item>[]>(() => [
-  { key: 'id', label: t('${n.fileBase}.col.id'), width: '96px' },
+  { key: 'id', label: t('${n.fileBase}.col.id'), width: '92px' },
 ${fields
   .map((field) => {
     const width = columnWidthOf(field, n.nameField);
     const widthPart = width ? `width: '${width}', ` : '';
     if (field.type === 'number') {
-      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => String(row.${field.key}) },`;
+      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => formatNumberCell(row.${field.key}) },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
@@ -5513,7 +5547,7 @@ ${fields
   },`;
   })
   .join('\n')}
-  { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt'), width: '120px' },
+  { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt'), width: '112px' },
 ]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -6355,6 +6389,7 @@ import {
   csvStamp,
   defaultStorage,
   downloadCsv,
+  formatNumberCell,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -6545,13 +6580,13 @@ ${
   // 列名与枚举标签都走 t()：这份数组每次渲染重建，切语言自然跟着换（不用 useMemo）
   // 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
   const columns: ListColumn<${entity}Item>[] = [
-    { key: 'id', label: t('${n.fileBase}.col.id'), width: '96px' },
+    { key: 'id', label: t('${n.fileBase}.col.id'), width: '92px' },
 ${fields
   .map((field) => {
     const width = columnWidthOf(field, n.nameField);
     const widthPart = width ? `width: '${width}', ` : '';
     if (field.type === 'number') {
-      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => String(row.${field.key}) },`;
+      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => formatNumberCell(row.${field.key}) },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
@@ -6571,7 +6606,7 @@ ${fields
     },`;
   })
   .join('\n')}
-    { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt'), width: '120px' },
+    { key: 'updatedAt', label: t('${n.fileBase}.col.updatedAt'), width: '112px' },
   ];
 
   // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -7344,19 +7379,30 @@ function statActiveExpr(n) {
 
 /** 页头那排关键事实：spec.detailFacts 点名谁，就按字段本来那套取值规则出「标签 + 值」。
  *  带 when 的事实会包成一句条件展开（`...(cond ? [{...}] : [])`），条件写在渲染处。
- *  带 as: 'daysFromToday' 的日期字段改成「原值 · 逾期 N 天」——人不用自己拿今天去减 */
+ *  as 让值说人话：'daysFromToday' → 「2026-12-02 · 逾期 20 天」，
+ *  { percentOf } → 「1,200,000 · 占额 60%」——人不用自己拿两个数去除 */
 function detailFactEntries(n, receiver, authExpr) {
   const key = (suffix) => `t(${q(`${n.fileBase}.${suffix}`)})`;
   return n.detailFacts.map((entry) => {
     const field = n.fields.find((item) => item.key === entry.key);
+    // 读权限先过：没权限的人看到的仍是「无权查看」，不是一句人话加半个数
+    const gate = (expr, gateFields) => {
+      const gated = gateFields.filter((item) => item.access?.read);
+      if (gated.length === 0 || !authExpr) return expr;
+      const checks = gated
+        .map((item) => `allows(${authExpr}, ${q(item.access.read)})`)
+        .join(' && ');
+      return `(${authExpr} && ${checks} ? ${expr} : ${key('ui.notAllowed')})`;
+    };
     let value = fieldValueExpr(n, field, receiver, authExpr);
-    if (entry.as === 'daysFromToday') {
-      const phrased = `dateWithDelta(${receiver}.${field.key}, t)`;
-      // 读权限先过：没权限的人看到的仍是「无权查看」，不是一句人话加半个日期
-      value =
-        field.access?.read && authExpr
-          ? `(${authExpr} && allows(${authExpr}, ${q(field.access.read)}) ? ${phrased} : ${key('ui.notAllowed')})`
-          : phrased;
+    if (entry.as?.kind === 'daysFromToday') {
+      value = gate(`dateWithDelta(${receiver}.${field.key}, t)`, [field]);
+    } else if (entry.as?.kind === 'percentOf') {
+      const whole = n.fields.find((item) => item.key === entry.as.of);
+      value = gate(`amountWithRatio(${receiver}.${field.key}, ${receiver}.${whole.key}, t)`, [
+        field,
+        whole,
+      ]);
     }
     return {
       key: entry.key,
@@ -7369,7 +7415,12 @@ function detailFactEntries(n, receiver, authExpr) {
 
 /** 有事实用「离今天多远」的写法时，详情页要从 shared 引 dateWithDelta */
 function factNeedsDelta(n) {
-  return n.detailFacts.some((entry) => entry.as === 'daysFromToday');
+  return n.detailFacts.some((entry) => entry.as?.kind === 'daysFromToday');
+}
+
+/** 有事实用「占总数的多少」时，详情页要从 shared 引 amountWithRatio */
+function factNeedsRatio(n) {
+  return n.detailFacts.some((entry) => entry.as?.kind === 'percentOf');
 }
 
 /** 把一条事实写成对象字面量；有条件的包成数组展开，前后两端共用这一份拼法 */
@@ -7463,6 +7514,7 @@ function vueDetailSource(n) {
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
+  if (factNeedsRatio(n)) sharedNames.push('amountWithRatio');
   sharedNames.sort();
   const authImportLine = `import { ${sharedNames.join(', ')} } from '@tdesignui/shared';\n${
     authNeeded ? "import { useAuth } from '../useAuth';\n" : ''
@@ -8571,6 +8623,7 @@ function reactDetailSource(n) {
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
+  if (factNeedsRatio(n)) sharedNames.push('amountWithRatio');
   sharedNames.sort();
   const authImportLine = `import { ${sharedNames.join(', ')} } from '@tdesignui/shared';\n${
     authNeeded ? "import { useAuth } from '../useAuth';\n" : ''

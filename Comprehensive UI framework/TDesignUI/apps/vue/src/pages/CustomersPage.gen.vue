@@ -48,6 +48,7 @@ import {
   csvStamp,
   defaultStorage,
   downloadCsv,
+  formatNumberCell,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -234,31 +235,38 @@ const filters = computed<QueryField[]>(() => {
 // 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
 // 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
 const columns = computed<ListColumn<CustomerItem>[]>(() => [
-  { key: 'id', label: t('customers.col.id'), width: '96px' },
+  { key: 'id', label: t('customers.col.id'), width: '92px' },
   { key: 'name', label: t('customers.field.name') },
   { key: 'owner', label: t('customers.field.owner'), width: '130px' },
   {
     key: 'level',
     label: t('customers.field.level'),
-    width: '110px',
+    width: '102px',
     text: (row) => levelText(row.level),
   },
   {
     key: 'status',
     label: t('customers.field.status'),
-    width: '110px',
+    width: '102px',
     tag: (row) => ({ text: statusText(row.status), theme: customerStatusTheme(row.status) }),
   },
   {
     key: 'creditLimit',
     label: t('customers.field.creditLimit'),
-    width: '110px',
+    width: '142px',
     align: 'right',
-    text: (row) => String(row.creditLimit),
+    text: (row) => formatNumberCell(row.creditLimit),
   },
-  { key: 'signedAt', label: t('customers.field.signedAt'), width: '120px' },
+  {
+    key: 'usedCredit',
+    label: t('customers.field.usedCredit'),
+    width: '142px',
+    align: 'right',
+    text: (row) => formatNumberCell(row.usedCredit),
+  },
+  { key: 'signedAt', label: t('customers.field.signedAt'), width: '118px' },
   { key: 'note', label: t('customers.field.note') },
-  { key: 'updatedAt', label: t('customers.col.updatedAt'), width: '120px' },
+  { key: 'updatedAt', label: t('customers.col.updatedAt'), width: '112px' },
 ]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
@@ -270,6 +278,7 @@ const SPEC_COLUMN_KEYS = new Set<string>([
   'level',
   'status',
   'creditLimit',
+  'usedCredit',
   'signedAt',
   'note',
   'updatedAt',
@@ -303,7 +312,10 @@ const props = defineProps<{
 }>();
 // 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
 // 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
-const FIELD_READ_GATES: Readonly<Record<string, string>> = { creditLimit: 'customers:credit' };
+const FIELD_READ_GATES: Readonly<Record<string, string>> = {
+  creditLimit: 'customers:credit',
+  usedCredit: 'customers:credit',
+};
 const readableColumns = computed(() =>
   columns.value.filter((column) => {
     const gate = FIELD_READ_GATES[column.key];

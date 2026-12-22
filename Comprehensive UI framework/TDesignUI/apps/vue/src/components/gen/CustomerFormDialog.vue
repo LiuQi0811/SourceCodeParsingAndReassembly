@@ -26,6 +26,7 @@ const FORM_SECTION: Readonly<Record<string, string>> = {
   level: '合作状态',
   status: '合作状态',
   creditLimit: '商业条款',
+  usedCredit: '商业条款',
   signedAt: '商业条款',
   note: '备注',
 };
@@ -166,6 +167,16 @@ const formFields = computed<FormField[]>(() =>
         placeholder: t('customers.form.creditLimit.placeholder'),
         hint: t('customers.form.creditLimit.hint'),
         error: shown.value.creditLimit,
+      },
+      {
+        key: 'usedCredit',
+        type: 'input',
+        inputType: 'number',
+        label: t('customers.field.usedCredit'),
+        value: draft.value.usedCredit,
+        placeholder: t('customers.form.usedCredit.placeholder'),
+        hint: t('customers.form.usedCredit.hint'),
+        error: shown.value.usedCredit,
       },
       {
         key: 'signedAt',

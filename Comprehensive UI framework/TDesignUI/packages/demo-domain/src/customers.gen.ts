@@ -37,6 +37,7 @@ export interface CustomerItem {
   level: CustomerLevel;
   status: CustomerStatus;
   creditLimit: number;
+  usedCredit: number;
   signedAt: string;
   note: string;
   updatedAt: string;
@@ -47,7 +48,7 @@ export type CustomerInput = Pick<
   CustomerItem,
   'name' | 'owner' | 'level' | 'status' | 'signedAt' | 'note'
 > &
-  Partial<Pick<CustomerItem, 'creditLimit'>>;
+  Partial<Pick<CustomerItem, 'creditLimit' | 'usedCredit'>>;
 
 export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
   {
@@ -57,6 +58,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     level: 'strategic',
     status: 'active',
     creditLimit: 2000000,
+    usedCredit: 1200000,
     signedAt: '2024-03-12',
     note: '月结 60 天，季度对账',
     updatedAt: '2026-11-28',
@@ -68,6 +70,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     level: 'major',
     status: 'active',
     creditLimit: 800000,
+    usedCredit: 560000,
     signedAt: '2025-01-06',
     note: '',
     updatedAt: '2026-11-25',
@@ -79,6 +82,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     level: 'normal',
     status: 'pending',
     creditLimit: 120000,
+    usedCredit: 30000,
     signedAt: '2026-10-30',
     note: '合同法务审核中',
     updatedAt: '2026-11-20',
@@ -90,6 +94,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     level: 'strategic',
     status: 'active',
     creditLimit: 5000000,
+    usedCredit: 4850000,
     signedAt: '2023-07-18',
     note: '战略框架协议，年框采购',
     updatedAt: '2026-11-18',
@@ -101,6 +106,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     level: 'major',
     status: 'paused',
     creditLimit: 300000,
+    usedCredit: 420000,
     signedAt: '2025-05-21',
     note: '回款逾期，暂停发货',
     updatedAt: '2026-11-12',
@@ -112,6 +118,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     level: 'normal',
     status: 'active',
     creditLimit: 450000,
+    usedCredit: 180000,
     signedAt: '2025-09-09',
     note: '',
     updatedAt: '2026-11-06',
@@ -161,7 +168,7 @@ export const DEFAULT_CUSTOMER_FILTER: CustomerFilter = {
 
 /** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
 export type CustomerSortKey =
-  'id' | 'name' | 'owner' | 'level' | 'status' | 'creditLimit' | 'signedAt' | 'note';
+  'id' | 'name' | 'owner' | 'level' | 'status' | 'creditLimit' | 'usedCredit' | 'signedAt' | 'note';
 export const CUSTOMER_SORT_KEYS: readonly CustomerSortKey[] = [
   'id',
   'name',
@@ -169,6 +176,7 @@ export const CUSTOMER_SORT_KEYS: readonly CustomerSortKey[] = [
   'level',
   'status',
   'creditLimit',
+  'usedCredit',
   'signedAt',
   'note',
 ];
@@ -743,6 +751,7 @@ export const CUSTOMER_FIELD_WRITE_PERMISSIONS: Readonly<Record<string, string>> 
 /** 字段级读权限：表里的字段只有拥有对应权限的账号能看到（列表、详情、导出都不给） */
 export const CUSTOMER_FIELD_READ_PERMISSIONS: Readonly<Record<string, string>> = {
   creditLimit: 'customers:credit',
+  usedCredit: 'customers:credit',
 };
 
 /**
@@ -1148,6 +1157,7 @@ export function createCustomerListStore(
         level: input.level,
         status: input.status,
         creditLimit: input.creditLimit ?? 0,
+        usedCredit: input.usedCredit ?? 0,
         signedAt: input.signedAt,
         note: input.note.trim(),
         updatedAt: formatDate(today),
@@ -1182,6 +1192,7 @@ export function createCustomerListStore(
         level: input.level,
         status: input.status,
         creditLimit: input.creditLimit ?? base.creditLimit,
+        usedCredit: input.usedCredit ?? base.usedCredit,
         signedAt: input.signedAt,
         note: input.note.trim(),
         updatedAt: formatDate(new Date()),
@@ -1354,6 +1365,7 @@ export interface CustomerDraft {
   level: CustomerLevel;
   status: CustomerStatus;
   creditLimit: string;
+  usedCredit: string;
   signedAt: string;
   note: string;
 }
@@ -1366,6 +1378,8 @@ export const CUSTOMER_OWNER_MAX = 10;
 export const CUSTOMER_NOTE_MAX = 200;
 export const CUSTOMER_CREDITLIMIT_MIN = 0;
 export const CUSTOMER_CREDITLIMIT_MAX = 5000000;
+export const CUSTOMER_USEDCREDIT_MIN = 0;
+export const CUSTOMER_USEDCREDIT_MAX = 5000000;
 
 export function createEmptyCustomerDraft(): CustomerDraft {
   return {
@@ -1374,6 +1388,7 @@ export function createEmptyCustomerDraft(): CustomerDraft {
     level: 'strategic',
     status: 'active',
     creditLimit: '',
+    usedCredit: '',
     signedAt: '',
     note: '',
   };
@@ -1410,6 +1425,7 @@ const VALIDATION_LABELS: Record<string, string> = {
   level: '客户等级',
   status: '合作状态',
   creditLimit: '授信额度（元）',
+  usedCredit: '已用额度（元）',
   signedAt: '签约日期',
   note: '合作备注',
 };
@@ -1483,6 +1499,17 @@ export function validateCustomerDraft(
       max: 5000000,
     });
   }
+  const usedCredit = draft.usedCredit.trim();
+  if (!invisible.has('usedCredit') && usedCredit === '') {
+    errors.usedCredit = validationMessage(t, 'required', 'usedCredit');
+  } else if (usedCredit !== '' && !Number.isFinite(Number(usedCredit))) {
+    errors.usedCredit = validationMessage(t, 'notNumber', 'usedCredit');
+  } else if (
+    usedCredit !== '' &&
+    (Number(usedCredit) < CUSTOMER_USEDCREDIT_MIN || Number(usedCredit) > CUSTOMER_USEDCREDIT_MAX)
+  ) {
+    errors.usedCredit = validationMessage(t, 'numberRange', 'usedCredit', { min: 0, max: 5000000 });
+  }
   const signedAt = draft.signedAt.trim();
   if (signedAt === '') {
     errors.signedAt = validationMessage(t, 'required', 'signedAt');
@@ -1517,6 +1544,7 @@ export function toCustomerInput(
     level: draft.level,
     status: draft.status,
     creditLimit: draft.creditLimit.trim() === '' ? 0 : Number(draft.creditLimit.trim()),
+    usedCredit: draft.usedCredit.trim() === '' ? 0 : Number(draft.usedCredit.trim()),
     signedAt: draft.signedAt.trim(),
     note: draft.note.trim(),
   };
@@ -1532,6 +1560,7 @@ export function toCustomerDraft(item: CustomerItem): CustomerDraft {
     level: item.level,
     status: item.status,
     creditLimit: String(item.creditLimit ?? ''),
+    usedCredit: String(item.usedCredit ?? ''),
     signedAt: item.signedAt ?? '',
     note: item.note ?? '',
   };

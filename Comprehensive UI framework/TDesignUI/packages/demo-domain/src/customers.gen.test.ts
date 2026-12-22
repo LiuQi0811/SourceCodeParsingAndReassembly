@@ -47,7 +47,10 @@ describe('客户中心领域：字段级权限表', () => {
   });
 
   it('读表只含 access.read 的字段', () => {
-    expect(CUSTOMER_FIELD_READ_PERMISSIONS).toEqual({ creditLimit: 'customers:credit' });
+    expect(CUSTOMER_FIELD_READ_PERMISSIONS).toEqual({
+      creditLimit: 'customers:credit',
+      usedCredit: 'customers:credit',
+    });
   });
 });
 
@@ -132,6 +135,7 @@ describe('客户中心领域：列表状态机', () => {
         level: 'strategic',
         status: 'active',
         creditLimit: '2500000',
+        usedCredit: '2500000',
         signedAt: '2026-12-01',
         note: '合作备注样例',
       }),
@@ -154,6 +158,7 @@ describe('客户中心领域：列表状态机', () => {
         level: 'strategic',
         status: 'active',
         creditLimit: '2500000',
+        usedCredit: '2500000',
         signedAt: '2026-12-01',
         note: '合作备注样例',
       }),
@@ -339,6 +344,7 @@ describe('客户中心领域：列表状态机', () => {
           level: 'strategic',
           status: 'active',
           creditLimit: '2500000',
+          usedCredit: '2500000',
           signedAt: '2026-12-01',
           note: '合作备注样例',
         }),
@@ -362,6 +368,7 @@ describe('客户中心领域：列表状态机', () => {
           level: 'strategic',
           status: 'active',
           creditLimit: '2500000',
+          usedCredit: '2500000',
           signedAt: '2026-12-01',
           note: '合作备注样例',
         }),
@@ -393,6 +400,7 @@ describe('客户中心领域：列表状态机', () => {
       level: 'strategic',
       status: 'active',
       creditLimit: '2500000',
+      usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
     });
@@ -426,6 +434,7 @@ describe('客户中心领域：列表状态机', () => {
       level: 'strategic',
       status: 'active',
       creditLimit: '2500000',
+      usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
     });
@@ -553,6 +562,7 @@ describe('客户中心领域：列表状态机', () => {
       level: 'strategic',
       status: 'active',
       creditLimit: '2500000',
+      usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
     });
@@ -594,6 +604,7 @@ describe('客户中心领域：列表状态机', () => {
       level: 'strategic',
       status: 'active',
       creditLimit: '2500000',
+      usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
     });
@@ -622,7 +633,7 @@ describe('客户中心领域：表单校验', () => {
   it('空草稿必填项全部报错', () => {
     const errors = validateCustomerDraft(createEmptyCustomerDraft());
     expect(isCustomerDraftValid(errors)).toBe(false);
-    for (const key of ['name', 'creditLimit', 'signedAt']) {
+    for (const key of ['name', 'creditLimit', 'usedCredit', 'signedAt']) {
       expect(errors[key as keyof typeof errors]).toBeTruthy();
     }
   });
@@ -702,14 +713,14 @@ describe('客户中心领域：表单校验', () => {
 describe('客户中心领域：看不见的字段', () => {
   it('缺读权限的字段：判定命中，保存时整个键都不发', () => {
     expect(invisibleCustomerFields(() => true)).toEqual([]);
-    expect(invisibleCustomerFields(() => false)).toEqual(['creditLimit']);
+    expect(invisibleCustomerFields(() => false)).toEqual(['creditLimit', 'usedCredit']);
     const draft = toCustomerDraft(CUSTOMER_CATALOG[0]);
     expect(draft.creditLimit).toBe(String(CUSTOMER_CATALOG[0].creditLimit));
     const input = toCustomerInput(
       draft,
       invisibleCustomerFields(() => false),
     );
-    for (const key of ['creditLimit'])
+    for (const key of ['creditLimit', 'usedCredit'])
       expect(key in (input as Record<string, unknown>)).toBe(false);
   });
 
@@ -754,6 +765,7 @@ describe('客户中心数据源：接口回包映射', () => {
       expect(rows[0][field]).toBe('');
     }
     expect(rows[0].creditLimit).toBe(0); // 后端没给数字就兜成 0，别让列表出现 undefined
+    expect(rows[0].usedCredit).toBe(0); // 后端没给数字就兜成 0，别让列表出现 undefined
     expect(rows[0].level).toBe('strategic'); // 非法/缺失取第一个选项
     expect(rows[0].status).toBe('active'); // 非法/缺失取第一个选项
 
