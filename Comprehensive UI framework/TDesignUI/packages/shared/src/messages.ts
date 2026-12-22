@@ -43,6 +43,11 @@ export const zhCN: Messages = {
   'date.overdue': '逾期 {n} 天',
   'date.today': '今天到期',
   'date.upcoming': '剩 {n} 天',
+
+  // 两个数字的比值：授信用了多少、预算超了多少
+  'ratio.none': '—',
+  'ratio.usage': '占额 {n}%',
+  'ratio.over': '超额 {n}%',
 };
 
 export const enUS: Messages = {
@@ -82,4 +87,9 @@ export const enUS: Messages = {
   'date.overdue': '{n} days overdue',
   'date.today': 'Due today',
   'date.upcoming': '{n} days left',
+
+  // how much of a limit is used, how far over a budget we are
+  'ratio.none': '—',
+  'ratio.usage': '{n}% of limit',
+  'ratio.over': '{n}% over',
 };
