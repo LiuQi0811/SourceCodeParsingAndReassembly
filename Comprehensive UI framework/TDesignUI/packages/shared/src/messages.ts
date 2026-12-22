@@ -37,6 +37,12 @@ export const zhCN: Messages = {
   'nav.create': '新建应用',
   'nav.customers': '客户',
   'nav.tickets': '工单',
+
+  // 日期离今天多远：摘要里「2026-12-02 · 逾期 20 天」的后半句
+  'date.none': '—',
+  'date.overdue': '逾期 {n} 天',
+  'date.today': '今天到期',
+  'date.upcoming': '剩 {n} 天',
 };
 
 export const enUS: Messages = {
@@ -70,4 +76,10 @@ export const enUS: Messages = {
   'nav.create': 'New app',
   'nav.customers': 'Customers',
   'nav.tickets': 'Tickets',
+
+  // how far a date is from today: the second half of “2026-12-02 · 20 days overdue”
+  'date.none': '—',
+  'date.overdue': '{n} days overdue',
+  'date.today': 'Due today',
+  'date.upcoming': '{n} days left',
 };
