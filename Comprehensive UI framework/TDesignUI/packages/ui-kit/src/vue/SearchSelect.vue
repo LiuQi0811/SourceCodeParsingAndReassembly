@@ -201,7 +201,9 @@ onBeforeUnmount(() => {
   <div class="tds-field">
     <span class="tds-field-label">{{ props.label }}</span>
     <div class="tds-search-select">
-      <div class="tds-search-current">
+      <!-- 一个还没选中的字段不再留一行占位：搜索框自己的占位已经把该干嘛说清楚了，
+           多这一行只是把同一句话堆两遍，弹层里还会把表单撑高 -->
+      <div v-if="props.value !== ''" class="tds-search-current">
         <template v-if="props.multiple">
           <template v-if="selected.length > 0">
             <span v-for="id in selected" :key="id" class="tds-search-chip">
@@ -223,14 +225,8 @@ onBeforeUnmount(() => {
           <span v-else class="tds-hint">{{ props.placeholder ?? '还没选' }}</span>
         </template>
         <template v-else>
-          <Tag v-if="props.value" theme="primary" variant="light">{{ currentText }}</Tag>
-          <span v-else class="tds-hint">{{ props.placeholder ?? '还没选' }}</span>
-          <button
-            v-if="props.value && !props.readonly"
-            class="tds-search-clear"
-            type="button"
-            @click="clear"
-          >
+          <Tag theme="primary" variant="light">{{ currentText }}</Tag>
+          <button v-if="!props.readonly" class="tds-search-clear" type="button" @click="clear">
             清除
           </button>
         </template>

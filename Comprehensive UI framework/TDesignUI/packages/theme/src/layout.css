@@ -73,6 +73,17 @@ body {
   gap: 2px;
   flex: 1;
   min-width: 0;
+  /* 窗口窄到放不下时让导航自己横向滚动：不留这一步，链接会顶到右边的开关上、
+     两排字直接叠在一起。滚动条隐掉，桌面端看起来还是干净的 */
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* 顶上边缘时用 16px 渐隐收口：不要把一个字硬切一半，看着像坏了 */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+
+.tds-links::-webkit-scrollbar {
+  display: none;
 }
 
 .tds-link {
@@ -339,18 +350,19 @@ body {
 
 .tds-hero--left h1 {
   margin: 0 0 6px;
-  font-size: var(--tds-font-hero);
-  /* 大标题走重字重 + 负字距：字号一大，默认字距会显得松垮 */
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.6px;
+  font-size: 26px;
+  /* 大标题不靠加粗撑气势：600 字重 + 一点点负字距，字面才干净；
+     700 以上在 26px 这个尺度上会糊成一团黑 */
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.4px;
   color: var(--tds-color-text);
 }
 
 .tds-hero--left p {
   margin: 0;
   max-width: 80ch;
-  font-size: var(--tds-font-body);
+  font-size: var(--tds-font-label);
   line-height: var(--tds-line-normal);
   /* 副标题是要读的一句说明，用次级色；三级色在浅底上太淡，等于没写 */
   color: var(--tds-color-text-secondary);
@@ -388,11 +400,24 @@ body {
 .tds-hero-facts li {
   display: flex;
   align-items: baseline;
-  gap: var(--tds-space-2);
-  padding: 7px 14px 8px;
+  gap: 7px;
+  padding: 6px 12px 7px;
   border-radius: var(--tds-radius-pill);
   border: 1px solid var(--tds-color-line);
   background: var(--tds-color-raised);
+  /* 悬停微微浮一点：这一排是给人看的，不是给人点的，所以只给一层极轻的回应 */
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-hero-facts li:hover {
+  border-color: var(--tds-color-border-strong);
+  box-shadow: 0 2px 6px rgb(16 24 40 / 5%);
+}
+
+:root[theme-mode='dark'] .tds-hero-facts li:hover {
+  box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
 }
 
 .tds-hero-fact-label {
@@ -402,7 +427,7 @@ body {
 }
 
 .tds-hero-fact-value {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
@@ -580,11 +605,7 @@ body {
   box-shadow: none;
 }
 
-.tds-panel--query .tds-panel-head {
-  min-height: 0;
-  padding: 0 0 var(--tds-space-3);
-}
-
+/* 标题栏这一层在这块里不占位（display: contents），所以不留内距与最小高度 */
 .tds-panel--query .tds-panel-title {
   font-size: var(--tds-font-label);
   font-weight: 600;
@@ -679,10 +700,10 @@ body {
 }
 
 .tds-stat-value {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 700;
   line-height: 1.15;
-  letter-spacing: -0.8px;
+  letter-spacing: -0.6px;
   font-variant-numeric: tabular-nums;
   color: var(--tds-color-text);
 }
@@ -704,12 +725,22 @@ body {
   color: var(--tds-color-text);
 }
 
-/* 可点的概览格（带 statusKey）：几何一点不动，只让颜色说话 —— 悬停时数字换成这一格的主题色、
-   正在生效的那格常亮。四格并排时加底加框会变成四张卡片，数字反而看不清 */
+/* 可点的概览格（带 statusKey）：几何一点不动，只让颜色与一层淡淡底子说话 ——
+   悬停时数字换成这一格的主题色、底色浅浅托一下，正在生效的那格常亮。
+   四格并排时加底加框会变成四张卡片，数字反而看不清 */
 .tds-stat[data-clickable='true'] {
   cursor: pointer;
-  border-radius: var(--tds-radius-sm);
-  transition: color var(--tds-motion-fast) var(--tds-ease-out);
+  /* 负外边距把内距吃掉：加了可点的底子之后，数字的位置和不可点时一模一样 */
+  margin: -6px -10px;
+  padding: 6px 10px;
+  border-radius: var(--tds-radius-md);
+  transition:
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-stat[data-clickable='true']:hover {
+  background: var(--tds-color-fill);
 }
 
 /* 颜色变化要跟着 --tds-motion-fast 走：直接跳色会像「闪了一下」，滑动才像状态在换 */
@@ -1095,25 +1126,71 @@ body {
 }
 
 /* ---------- 查询区与数据表（QueryBar / ListPage） ---------- */
+/* 条件排成一条工具栏，不摆三行：搜索框、优先级、状态在宽屏上并排，
+   条件越多越往右接，窗口窄了才换行。三行各留一大片空白，看着像没加载完 */
 .tds-query {
   display: flex;
-  flex-direction: column;
-  gap: var(--tds-space-3);
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tds-space-3) var(--tds-space-5);
 }
 
-/* 搜索框固定宽度靠左，不再拉满整行 —— 拉满会让右侧一大片空白像是没加载完。
-   左边留出标签宽度：这一行没有标签，但下面几行有，不留就会比人家左出半个标签 */
+/* 搜索框给固定宽度、不再拉满：拉满会让右侧一大片空白像是没加载完。
+   排成一行之后它自己站第一位，不用再为下面几行的标签让出缩进 */
 .tds-query > .t-input__wrap,
 .tds-query > .t-input {
   box-sizing: border-box;
-  max-width: 320px;
-  margin-left: calc(64px + var(--tds-space-2));
+  flex: 0 1 260px;
+  width: 260px;
+  max-width: 100%;
+}
+
+/* 一行里每个条件自带标签：标签不再固定宽度，跟着字走，组与组之间才贴得紧 */
+.tds-query .tds-filter-label {
+  min-width: 0;
 }
 
 .tds-query-actions {
   display: flex;
   align-items: center;
   gap: var(--tds-space-3);
+}
+
+/* 查询区收成一行工具栏：标题当最前面的前缀，重置钉到右端，条件从中间往右排。
+   原来是「筛选」独占一行标题、条件另起一行，一屏里白吃掉两行高度，看着就散。
+   用三列栅格而不是 flex：窄屏时中间那列自己换行，标题与重置始终留在第一行两端，
+   不会像 flex 那样「整块条件被挤下一行、重置被甩到第三行」 */
+.tds-panel--query {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  /* 按第一行文字基线对齐：条件换行之后，标题与「重置」仍贴着第一排控件，不会飘到两排的正中间 */
+  align-items: baseline;
+  column-gap: var(--tds-space-4);
+  row-gap: var(--tds-space-3);
+}
+
+/* 标题栏这一层只承担布局，不再自己占一行：拆开之后标题、条件、重置同处一排 */
+.tds-panel--query .tds-panel-head {
+  display: contents;
+}
+
+.tds-panel--query .tds-panel-title {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 0;
+}
+
+.tds-panel--query .tds-panel-body {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  padding: 0;
+}
+
+.tds-panel--query .tds-panel-actions {
+  grid-column: 3;
+  grid-row: 1;
 }
 
 /* 分段控件（筛选区那一排选项）：一条灰底轨道，选中项是浮在上面的白片。
@@ -1274,6 +1351,12 @@ body {
   width: 48px;
 }
 
+/* 这一列只放一颗勾选框：TDesign 的标签位即便是空的，也会在勾选框右边留一个省略号，
+   十几行叠下来就是一条竖着的「…」——整列不要标签位 */
+.tds-table-check .t-checkbox__label {
+  display: none;
+}
+
 /*
  * 列多横向滚、行多纵向滚，两种都不把整页拉长。
  * 容器不留左右 padding：横向滚动时内容会盖住 padding 区，
@@ -1378,7 +1461,8 @@ body {
 }
 
 /* 表头不铺底色：白卡上压一层灰反而像另一块面板。只留一条发丝线分界，
-   吸顶时靠不透明底色挡住下面的行 */
+   吸顶时靠不透明底色挡住下面的行。
+   列名用次级色而不是三级色：三级色在浅底上只剩「隐约有字」，扫列时找不到位置 */
 .tds-table th {
   box-sizing: border-box;
   height: 44px;
@@ -1387,8 +1471,8 @@ body {
   border-bottom: 1px solid var(--tds-color-line);
   font-size: var(--tds-font-meta);
   font-weight: 500;
-  letter-spacing: 0.02em;
-  color: var(--tds-color-text-tertiary);
+  letter-spacing: 0.01em;
+  color: var(--tds-color-text-secondary);
   text-align: left;
   white-space: nowrap;
 }
@@ -1745,6 +1829,38 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 2px;
+}
+
+/* 行内操作：平时是安静的次级文字，悬停才亮成「品牌色 / 危险色」并给一层淡底。
+   一屏十几行全是蓝字红字，颜色就不再表示任何东西；红色尤其该留给真要按下去的那一刻 */
+.tds-row-actions .t-button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--tds-radius-sm);
+  font-size: var(--tds-font-label);
+  font-weight: 500;
+  transition:
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-row-actions .t-button.t-button--variant-text {
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-row-actions .t-button.t-button--variant-text:hover {
+  background: var(--tds-color-fill);
+  color: var(--tds-color-text);
+}
+
+.tds-row-actions .t-button.t-button--variant-text.t-button--theme-primary:hover {
+  background: var(--tds-color-brand-weak);
+  color: var(--tds-color-brand);
+}
+
+.tds-row-actions .t-button.t-button--variant-text.t-button--theme-danger:hover {
+  background: var(--tds-color-error-weak);
+  color: var(--tds-color-error);
 }
 
 .tds-list-pager {

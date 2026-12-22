@@ -163,51 +163,51 @@ export function SearchSelect({
     <div className="tds-field">
       <span className="tds-field-label">{label}</span>
       <div className="tds-search-select">
-        <div className="tds-search-current">
-          {multiple ? (
-            selected.length > 0 ? (
+        {/* 一个还没选中的字段不再留一行占位：搜索框自己的占位已经把该干嘛说清楚了，
+            多这一行只是把同一句话堆两遍，弹层里还会把表单撑高 */}
+        {value ? (
+          <div className="tds-search-current">
+            {multiple ? (
+              selected.length > 0 ? (
+                <>
+                  {selected.map((id) => (
+                    <span key={id} className="tds-search-chip">
+                      <span className="tds-search-chip-text">{labelOf(id)}</span>
+                      {readonly ? null : (
+                        <button
+                          className="tds-search-chip-x"
+                          type="button"
+                          aria-label={`移除 ${labelOf(id)}`}
+                          onClick={() => removeValue(id)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                  {readonly ? null : (
+                    <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
+                      清除
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="tds-hint">{placeholder ?? '还没选'}</span>
+              )
+            ) : (
               <>
-                {selected.map((id) => (
-                  <span key={id} className="tds-search-chip">
-                    <span className="tds-search-chip-text">{labelOf(id)}</span>
-                    {readonly ? null : (
-                      <button
-                        className="tds-search-chip-x"
-                        type="button"
-                        aria-label={`移除 ${labelOf(id)}`}
-                        onClick={() => removeValue(id)}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </span>
-                ))}
+                <Tag theme="primary" variant="light">
+                  {labelOf(value)}
+                </Tag>
                 {readonly ? null : (
                   <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
                     清除
                   </button>
                 )}
               </>
-            ) : (
-              <span className="tds-hint">{placeholder ?? '还没选'}</span>
-            )
-          ) : (
-            <>
-              {value ? (
-                <Tag theme="primary" variant="light">
-                  {labelOf(value)}
-                </Tag>
-              ) : (
-                <span className="tds-hint">{placeholder ?? '还没选'}</span>
-              )}
-              {value && !readonly ? (
-                <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
-                  清除
-                </button>
-              ) : null}
-            </>
-          )}
-        </div>
+            )}
+          </div>
+        ) : null}
         {readonly ? (
           <span className="tds-hint">当前账号没有这个字段的写权限，只能查看</span>
         ) : (
