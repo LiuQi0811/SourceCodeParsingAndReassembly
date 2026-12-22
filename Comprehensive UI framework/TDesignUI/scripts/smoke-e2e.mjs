@@ -867,6 +867,48 @@ async function visualChecks(page, label, base) {
     doneFacts.length === 1 && !doneFacts.some((text) => /截止日期|Due/.test(text)),
     JSON.stringify(doneFacts),
   );
+
+  // 条件也能落在关联记录上（when.via）：T-9 是处理中，但它那家客户 C-1003 还在待签约 ——
+  // 催截止日期没意义。收起它的理由和 T-3 的「已完成」不同，走的也是另一条代码
+  await openPage(page, `${base}/tickets/T-9`, '.tds-hero-facts li');
+  const pendingView = await page.evaluate(() => ({
+    facts: [...document.querySelectorAll('.tds-hero-fact-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+    fields: [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  check(
+    `${label} 详情页：条件事实看关联记录（客户待签约不催截止日期）`,
+    pendingView.facts.length === 1 && !pendingView.facts.some((text) => /截止日期|Due/.test(text)),
+    JSON.stringify(pendingView.facts),
+  );
+
+  // 收起不等于删掉：这一格该落回「处理安排」的字段区。条件会随记录变，
+  // 数据不能因为它此刻不适合上页头就从页面上消失
+  check(
+    `${label} 详情页：收起的事实落回字段区，不是消失`,
+    pendingView.fields.some((text) => /截止日期|Due date/.test(text)),
+    JSON.stringify(pendingView.fields),
+  );
+
+  // 已暂停的客户仍算「还在合作」：T-5 待处理 + 客户 C-1005 已暂停，截止日期该留着。
+  // 这条要等关联记录取回来才会多出第二格，所以先等格子数
+  await openPage(page, `${base}/tickets/T-5`, '.tds-hero-facts li');
+  await page
+    .waitForFunction(() => document.querySelectorAll('.tds-hero-facts li').length === 2, {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  const pausedFacts = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-fact-label')].map((node) => node.textContent.trim()),
+  );
+  check(
+    `${label} 详情页：关联客户已暂停仍提截止日期`,
+    pausedFacts.length === 2 && pausedFacts.some((text) => /截止日期|Due/.test(text)),
+    JSON.stringify(pausedFacts),
+  );
   // 跨字段派生：已用额度这一格不该只报一个「4,200,000」，得顺手说清占了授信多少 ——
   // 金额要人自己去除是设计偷懒。C-1005 是暂停状态，故意超额（140%），演示「超额」这条文案
   await openPage(page, `${base}/customers/C-1005`, '.tds-hero-facts li');
