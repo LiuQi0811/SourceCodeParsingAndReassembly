@@ -1188,7 +1188,7 @@ npm run smoke         # 跑冒烟：默认两端都跑
 
 `SMOKE_ONLY=vue npm run smoke` 只跑一端；`SMOKE_VUE_URL` / `SMOKE_REACT_URL` / `SMOKE_API_URL` 可以换地址。它会先核对假后端是不是种子状态（customers 共 6 条），不是就退出并提示先重启 `mock:api`——冒烟必须从一个确定的起点开始跑。
 
-浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **106 项**（Vue 54 / React 52）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
+浏览器优先用本机装的 Edge、其次 Chrome，都没有才退回 playwright 自带的 chromium（那需要先 `npx playwright install chromium`）。当前跑的是 **108 项**（Vue 55 / React 53）：两端各登一次 `admin`、客户列表 6 行、删被引用的 `C-1001` 后横幅给出 5 条去处、第一条指向 `/tickets/T-1`、点完地址真的变成 `/tickets/T-1`、详情页 `h1` 是「工单详情」，Vue 侧 `keyword=T-1` 搜出 6 条（编号进搜索那条），两端再各三条日期面板的：输入框有「请选择日期」、面板完整落在视口内且 `opacity` 是 1、点 15 号写回输入框；剩下的是语言那一条线 —— 落盘生效 3 项、中文/英文各七组文案、TDesign 分页、账号偏好对账与「清库重登」两向验证，再往后是同源第二个标签页不刷新跟着换语言的 3 项（见「语言切换」里「多标签页」），以及英文下存视图默认名的 2 项（`In progress` / `All tickets`）。
 
 **视觉那几刀也进了冒烟**（`visualChecks`，每端 19 项，共 38 项）。它们不是截图比对，只读布局与计算样式——截图会跟着字体渲染与开关差异抖，断言会；所以钉的是「能不能看出右边还有列」这类可由 CSS 结构判定的事实：
 
@@ -1430,6 +1430,24 @@ import '@tdesignui/theme/styles.css';
 
 单测 17 项：纯函数 13 项（拆分 / 缓出两端与越界 / 起点终点 / 中点值 / 单位取终点 / 起点非数字从 0 起滚 / `nextDisplay` 三种情形）+ 两端各 2 项组件（先落在起点、400ms 后落到终值、单位跟着新值走；「—」不抹掉数字）。
 
+## 详情页页头：状态往前挪，编号和更新时间退成一行注脚
+
+列表里「处理中」是一枚带色的标签，一眼能扫；点进详情，同一条状态却被塞进「处理安排」段里，跟优先级、工时、截止日期平级 —— 最该先看到的信息反而要往下找。这一刀改页头，仍然只在共享层：`PageHero` 与 `DetailPage`、契约、一条 CSS。
+
+- **胶囊挨着标题，不另起一行**：`.tds-hero-line` 把 `h1` 和标签放进同一个 flex 行（`gap: 12px`、`flex-wrap: wrap`），窗口窄了标签换到标题下面而不是被裁掉；`h1` 的 `margin` 在这里归零，行距由这层给。
+- **用 TDesign 的 `Tag variant="light"` 而不是自绘**：颜色来自生成器里本来就有 `statusTheme()` 那一套色板，`light` 变体的底与字正好是色板里那对，跟列表、跟「处理安排」里的那一枚完全同色，不需要第二套状态配色。
+- **元信息是一句注脚，不是一排 chip**：编号与更新时间做成 `<ul>`，`li` 之间用 `::before` 输出「·」，label 走三级灰、value 走次级灰 + 500 字重 —— 它是给「想核对是哪条」的人看的，不该跟字段区抢注意力。日期与编号都加了 `tabular-nums`。
+- **契约是可选的**：`DetailPageProps` 加了 `badge?` / `meta?`，生成器只在 `item` 有值时才传（`item ? {...} : undefined`）。加载中或记录不存在时页头就只有标题，不会先闪一个空胶囊再填字 —— 跟概览数字那条「加载中的『—』不顶掉数字」是同一个道理。
+- **生成器只加两行**：状态字段本来就有 `status: true`，直接拿来出 `heroBadge`（文案 `statusText()`、色板 `xxxStatusTheme()`）；`heroMeta` 固定两条，键是 `ui.id` / `ui.updatedAtFull`，跟着字典走。
+
+三处踩到的坑，都不是设计问题：
+
+1. **往模板字符串里插代码时 `$` 被吃掉**：React 侧生成器写成 `$${n.statusField}Text`，生成物里落下字面 `$statusText`，`npm run typecheck` 在 `@tdesignui/react` 报 4 个 `TS2552`；Vue 侧同样的错在模板里不报错（模板变量不做类型检查），只会在运行时渲染成空白。**所以「重生成之后必跑 typecheck」不是形式**：这一刀只有 typecheck 抓得住。
+2. **中文表里没有 `ui.id`**：元信息在中文界面直接显示键名 `tickets.ui.id`。英文表是白名单式映射（zh 键 → `spec.i18n.enUS.ui` 里的键），补中文键时必须同时补英文表那一行，否则英文界面会退回中文。
+3. **生成器是「目标存在即拒绝覆盖」，而且不写半个文件**：一个 spec 有 11 个产物，漏删一个就整批不出 —— 上一批产物被删过的页面直接消失，`tsc` 报 `Cannot find module './TicketsPage.gen'`。删要一次删净（两个 spec 共 22 个），再依次跑两条。
+
+冒烟加了 2 项（每端 1）：胶囊与 `h1` 同属 `.tds-hero-line` 且垂直居中对齐（`|Δy| < 6px`）、胶囊高 24px、文案非空、元信息正好两条且 label / value 都非空。少任何一条都会退回「状态藏在字段区里」。
+
 ## 主题怎么切换（浅色 / 深色）
 
 深色主题没有各写一套，而是复用 TDesign 自己的开关：在 `<html>` 上设置 `theme-mode` 属性。TDesign 两端组件库的 CSS 里本来就是 `:root[theme-mode='dark']` 这一组变量，我们把自己的 `--tds-*` 暗色覆盖写在**同一个选择器**下，于是切一次属性，自建界面和组件库同时变。
@@ -1511,17 +1529,17 @@ onUnmounted(stop);
 | 部分                                                                                                                                                             | 行数 | 重复情况                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1626 | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4669 | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）     | 4673 | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                  | 235  | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                  | 3703 | props 契约单一来源，渲染各写一份 |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                  | 3788 | props 契约单一来源，渲染各写一份 |
 | 单测（33 个 test 文件，687 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                            | 8784 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                 | 2087 | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3794 | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3785 | 同上                             |
+| theme（tokens / layout / index）                                                                                                                                 | 2150 | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                 | 3828 | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                    | 3814 | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                                    | 200  | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                                  | 205  | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 7984 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12194 行 + 8784 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 8047 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）12346 行 + 8784 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
