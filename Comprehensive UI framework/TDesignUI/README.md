@@ -1516,6 +1516,20 @@ detailFacts: ['hours', { field: 'dueAt', when: { field: 'status', in: ['open', '
 
 落地的两条：工单「已完成就不再提醒截止日期」，客户「只有 `active` 才显示签约日期」——签约日期对已暂停的客户同样没有行动价值。
 
+## 形体第三刀：把列表页的几处噪音收掉
+
+前两刀定的是「块」和「控件」。这一刀全在收噪音，仍然只改共享层（`theme/layout.css` + 两端的 `SearchSelect`），两端与 22 个生成物一次到位。
+
+- **勾选列那串「…」不是数据，是 TDesign 的标签位**：列表每行勾选框右边都挂着一竖列淡淡的省略号，十几行叠起来像一列脏字。四分之一的探针都花在这上面——DOM 里根本没有这段文本（`treeWalker` 只找到编号和标题），`td` 上也没有伪元素，最后靠二分定位到 `.t-checkbox__label`：TDesign 即使标签为空也把这个位画出来。一行 `.tds-table-check .t-checkbox__label { display: none }` 收口。
+- **查询区从三行收成一行工具栏**：原来「筛选」独占一行标题、条件另起一行、重置孤零零挂在右上角，一屏里白吃掉两行高度。现在 `display: contents` 把标题栏拆开，整个查询区是三列栅格——`max-content | 1fr | max-content`，标题当最前面的前缀、条件排中间、重置钉右端，按第一行文字**基线**对齐。用栅格而不是 flex 的原因很具体：flex 在 1024 宽时会把整块条件挤到第二行、再把重置甩到第三行；栅格只让中间那列自己内部换行，标题与重置始终留在第一行两端。
+- **行内操作平时是安静的次级文字**：以前一屏十几行全是蓝字「修改」+ 红字「删除」，颜色就不再表示任何东西。现在默认 `text-secondary`、悬停才亮成品牌色 / 危险色并给一层淡底（`brand-weak` / `error-weak`），红色留给真要按下去的那一刻。
+- **概览格可点，但几何一点不动**：加了 `margin: -6px -10px; padding: 6px 10px` 把内距吃掉，数字位置和不可点时一模一样；悬停只是数字换成本格主题色 + 一层 `--tds-color-fill` 的圆角底。四格并排一旦加底加框就变成四张卡片。
+- **页头降一档**：h1 从 700 / 28px 收到 600 / 26px（700 在 26px 上会糊成一团黑），副标题 14 → 13px；事实胶囊内距 7/14 → 6/12、值 15 → 14px，悬停只给一层 `border-strong` + 极轻阴影——这一排是给人看的，不是给人点的。
+- **关联字段没选之前不再留一行占位**：`SearchSelect` 原先在输入框上方渲染一行灰字「选择客户档案」（就是 `placeholder`），下面输入框自己还有一个占位「输入客户名称搜索」，同一句话说两遍，弹层里两个关联字段各多一行。改成 `value` 为空就不渲染那一层（多选仍保留已选 chip 的位置），顺带让「客户」「抄送客户」的 label → 输入 → hint 三行顺序一致。
+- **顶栏窄屏改成横向滚动 + 16px 渐隐收口**：窗口收到 820 时导航会顶到右侧「浅色」开关上、两排字直接叠住；现在 `.tds-links` 自己滚，右边缘用 `mask-image` 渐隐——不要把一个字硬切一半。
+
+验证按老规矩：`npm run verify`（34 文件 / 702 用例）与 `npm run smoke`（144/144）全绿，1440×900 浅色深色 + 1024 + 820 三种宽度真 Edge 实拍逐张核对。**改共享层 CSS 记得重启 dev server**（`@import` 链不吃 HMR，见上一节）。
+
 ## 概览条与筛选是同一个状态
 
 概览条（共 / 待处理 / 处理中 / 已完成）以前只能看：想知道「6 个待处理都是哪些」，得眼睛往下挪到筛选区，再点一次同样的词。现在那几格自己就是入口：
@@ -1696,15 +1710,15 @@ onUnmounted(stop);
 | shared（index / subscribe / theme / storage / http / error / paging / date / ratio / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1983  | 单一来源，任何应用都能用         |
 | demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 5016  | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                          | 261   | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                          | 4489  | props 契约单一来源，渲染各写一份 |
+| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                          | 4485  | props 契约单一来源，渲染各写一份 |
 | 单测（34 个 test 文件，702 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                                    | 10198 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                         | 2312  | 单一来源                         |
+| theme（tokens / layout / index）                                                                                                                                         | 2428  | 单一来源                         |
 | Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 4321  | 导航与主题都已进 AppShell        |
 | React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 4244  | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                                            | 227   | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                                          | 223   | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 9019 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）14061 行 + 10198 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 9019 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）14173 行 + 10198 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
