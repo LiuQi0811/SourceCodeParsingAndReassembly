@@ -3,6 +3,7 @@
 import {
   HttpError,
   formatDate,
+  dayDelta,
   paginate,
   readFieldErrors,
   type PageResult,
@@ -167,6 +168,8 @@ export interface TicketFilter {
   status: TicketStatusFilter;
   /** 客户：只在链接里出现，空串不限 */
   customerId: string;
+  /** 逾期：'' 不限，'1' 只看已过截止日还没做完的 */
+  overdue: string;
 }
 
 export const DEFAULT_TICKET_FILTER: TicketFilter = {
@@ -174,6 +177,7 @@ export const DEFAULT_TICKET_FILTER: TicketFilter = {
   priority: TICKET_ALL,
   status: TICKET_ALL,
   customerId: '',
+  overdue: '',
 };
 
 /** 抄送客户的候选查询：跟主客户的客户等级一致，并且只列合作状态「合作中」 */
@@ -315,6 +319,7 @@ export function readTicketUrlState(query: Record<string, unknown>): TicketUrlSta
       ? (urlText(query.status) as TicketStatusFilter)
       : TICKET_ALL,
     customerId: urlText(query.customerId).trim(),
+    overdue: urlText(query.overdue).trim() === '1' ? '1' : '',
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: normalizeTicketPageSize(Number(urlText(query.pageSize))),
     sorts: parseTicketSorts(urlText(query.sort), urlText(query.order)),
@@ -328,6 +333,7 @@ export function toTicketUrlQuery(state: TicketUrlState): Record<string, string> 
   if (state.priority !== TICKET_ALL) query.priority = state.priority;
   if (state.status !== TICKET_ALL) query.status = state.status;
   if (state.customerId) query.customerId = state.customerId;
+  if (state.overdue) query.overdue = state.overdue;
   if (state.sorts.length > 0) query.sort = toTicketSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
   if (state.pageSize && state.pageSize !== TICKET_PAGE_SIZE) {
@@ -469,6 +475,16 @@ export function ticketStatusTheme(
   return STATUS_META.get(value)?.theme ?? 'default';
 }
 
+/**
+ * dueAt 是否已逾期：早于今天（按日历天，不看时分秒），且 status 不在 done。
+ * 没填日期、或日期不成形一律不算逾期 —— 宁可漏报，也别把一片空值标成红的。
+ * `today` 可注入，单测与截图才不会隔一天变一个结果。
+ */
+export function isTicketOverdue(item: TicketItem, today: Date = new Date()): boolean {
+  if ((['done'] as readonly string[]).includes(item.status)) return false;
+  return dayDelta(item.dueAt, today).kind === 'overdue';
+}
+
 export function matchTicket(item: TicketItem, filter: TicketFilter): boolean {
   const keyword = filter.keyword.trim().toLowerCase();
   const hitKeyword =
@@ -480,7 +496,8 @@ export function matchTicket(item: TicketItem, filter: TicketFilter): boolean {
   const hitPriority = filter.priority === TICKET_ALL || item.priority === filter.priority;
   const hitStatus = filter.status === TICKET_ALL || item.status === filter.status;
   const hitCustomerId = filter.customerId === '' || item.customerId === filter.customerId;
-  return hitKeyword && hitPriority && hitStatus && hitCustomerId;
+  const hitOverdue = filter.overdue === '' || isTicketOverdue(item);
+  return hitKeyword && hitPriority && hitStatus && hitCustomerId && hitOverdue;
 }
 
 export function filterTickets(items: readonly TicketItem[], filter: TicketFilter): TicketItem[] {
@@ -640,6 +657,8 @@ export interface TicketListStore {
   setKeyword: (keyword: string) => void;
   setPriority: (value: TicketPriorityFilter) => void;
   setStatus: (value: TicketStatusFilter) => void;
+  /** 逾期：'' 不限，'1' 只看已过截止日还没做完的 */
+  setOverdue: (value: string) => void;
   setPage: (page: number) => void;
   /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */
   setPageSize: (pageSize: number) => void;
@@ -1019,6 +1038,13 @@ export function createTicketListStore(
       emit();
       reloadNow();
     },
+    setOverdue: (value) => {
+      // 只认 '1'：'2' 之类的脏值当没选，免得链接里手改一个数就把列表筛空
+      filter = { ...filter, overdue: value === '1' ? '1' : '' };
+      resetPage();
+      emit();
+      reloadNow();
+    },
     setPage: (next) => {
       page = next;
       emit();
@@ -1067,6 +1093,7 @@ export function createTicketListStore(
         priority: state.priority,
         status: state.status,
         customerId: state.customerId,
+        overdue: state.overdue,
       };
       page = Math.max(1, state.page);
       if (state.pageSize) size = normalizeTicketPageSize(state.pageSize);

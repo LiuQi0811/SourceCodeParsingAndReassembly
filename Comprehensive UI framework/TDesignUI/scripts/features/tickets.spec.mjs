@@ -89,6 +89,8 @@ export default {
         // 从客户详情点过来时那行上下文：{name} 是客户名
         scopeNote: 'Only tickets for “{name}”',
         scopeClear: 'Show all tickets',
+        overdueAll: 'Any due date',
+        overdueOnly: 'Overdue only',
         create: 'New ticket',
         export: 'Export CSV',
         cancelExport: 'Cancel',
@@ -273,6 +275,8 @@ export default {
       type: 'date',
       required: true,
       hint: '日期选择器，存成 2026-12-01',
+      // 逾期只看这一格：早于今天就逾期，已完成的不算
+      overdue: { label: '只看逾期', statusField: 'status', ignoreStatus: ['done'] },
     },
     {
       key: 'customerId',

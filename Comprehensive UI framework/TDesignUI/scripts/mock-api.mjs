@@ -241,6 +241,9 @@ const collections = {
       { key: 'status', fallback: 'open', status: true, values: ['open', 'doing', 'done'] },
     ],
     filters: ['priority', 'status'],
+    // 逾期筛选：?overdue=1 取「截止日早于今天且状态不是 done」的
+    // 与领域层 isTicketOverdue 同一口径，只是因为假后端不该引日期工具，就地算
+    overdue: { dateKey: 'dueAt', statusKey: 'status', skip: ['done'] },
     // 隐藏筛选：真实后端按 customerId 精确筛，链接 ?customerId=C-1001 才有意义
     extraFilters: ['customerId'],
     // 编号也进搜索：界面写着「搜索工单标题 / 编号 / 负责人」，链接带 ?keyword=T-1 才筛得出那一条
@@ -470,6 +473,13 @@ const statusEnum = (config) => config.enums.find((item) => item.status) ?? confi
 
 const filterRows = (config, rows, params) => {
   const keyword = (params.get('keyword') ?? '').trim().toLowerCase();
+  // 逾期筛选要一个「今天」：取本地日历天，和前端 dayDelta 一样不看时分秒
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  // 逾期不是等值筛选，单独一条规则挂在集合配置上（dateKey / statusKey / skip）
+  const overdue = config.overdue;
+  const onlyOverdue = Boolean(overdue) && params.get('overdue') === '1';
   const multi = config.multiFilters ?? [];
   const wanted = [...config.filters, ...(config.extraFilters ?? [])]
     .map((key) => [key, params.get(key) ?? ALL])
@@ -493,6 +503,12 @@ const filterRows = (config, rows, params) => {
         .join(' ')
         .toLowerCase();
       if (!haystack.includes(keyword)) return false;
+    }
+    // 逾期：做成状态一步就完事的不算逾期；日期不成形的宁可漏报，也不当逾期报
+    if (onlyOverdue) {
+      if ((overdue.skip ?? []).includes(row[overdue.statusKey])) return false;
+      const due = String(row[overdue.dateKey] ?? '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(due) || due >= todayIso) return false;
     }
     return wanted.every(([key, value]) =>
       Array.isArray(value) ? value.includes(row[key]) : row[key] === value,

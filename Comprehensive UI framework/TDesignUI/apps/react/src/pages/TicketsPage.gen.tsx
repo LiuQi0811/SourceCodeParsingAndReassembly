@@ -303,6 +303,18 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       value: snapshot.filter.status,
       text: statusText,
     },
+
+    {
+      // 逾期不是字段等值：两档，'1' 才算筛。放在条件最后一格，因为它筛的是一段时间的结论
+      key: 'overdue',
+      type: 'tags',
+      label: t('tickets.field.dueAt'),
+      // React 这侧 TagPicker 的 options 是值数组，中文由 text 回调给（Vue 那边直接给 {value,label}）
+      options: ['', '1'],
+      value: snapshot.filter.overdue,
+      text: (value: string) =>
+        value === '1' ? t('tickets.ui.overdueOnly') : t('tickets.ui.overdueAll'),
+    },
   ];
 
   // 列名与枚举标签都走 t()：这份数组每次渲染重建，切语言自然跟着换（不用 useMemo）
@@ -809,6 +821,9 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     if (key === 'keyword') store.setKeyword(value);
     else if (key === 'priority') store.setPriority(value as TicketPriorityFilter);
     else if (key === 'status') store.setStatus(value as TicketStatusFilter);
+
+    // 逾期不是字段等值：交给 store 自己认 '1'，脏值在那一层就被挡掉
+    else if (key === 'overdue') store.setOverdue(value);
   };
 
   const onFilterReset = () => {

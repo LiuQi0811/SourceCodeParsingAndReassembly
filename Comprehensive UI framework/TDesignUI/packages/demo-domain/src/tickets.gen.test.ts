@@ -14,6 +14,7 @@ import {
   ccCustomerIdsCascadeQuery,
   describeTicketFilter,
   isTicketDraftValid,
+  isTicketOverdue,
   matchTicket,
   moveTicketView,
   nextTicketId,
@@ -1534,6 +1535,44 @@ describe('工单中心领域：URL 状态', () => {
     expect(readTicketUrlState({}).customerId).toBe('');
     expect(toTicketUrlQuery({ ...base, customerId: 'C-9', page: 1, sorts: [] })).toEqual({
       customerId: 'C-9',
+    });
+  });
+
+  it('逾期判据：早于今天才算，免判状态不算，没填日期也不算', () => {
+    const base = { ...first, dueAt: '2026-12-10' };
+    const today = new Date('2026-12-20T09:30:00');
+    expect(isTicketOverdue(base, today)).toBe(true);
+    // 当天不算逾期：按日历天比，晚上 23:59 提交的也不该被判红
+    expect(isTicketOverdue({ ...base, dueAt: '2026-12-20' }, today)).toBe(false);
+    expect(isTicketOverdue({ ...base, dueAt: '2026-12-31' }, today)).toBe(false);
+    expect(isTicketOverdue({ ...base, dueAt: '' }, today)).toBe(false);
+    // 免判的那几档：已经做完的事，日子过没过都不算逾期
+    for (const safe of ['done'] as const) {
+      expect(isTicketOverdue({ ...base, status: safe }, today)).toBe(false);
+    }
+  });
+
+  it('逾期筛选：空格子等于不限，给了 1 只留逾期，链接只认 1 这一个值', () => {
+    const base = DEFAULT_TICKET_FILTER;
+    // 一条「日子已过、状态还在办」的记录：无论如何都该算逾期
+    const late = {
+      ...first,
+      dueAt: '2026-12-10',
+      status: 'open',
+    };
+    expect(matchTicket(late, { ...base, overdue: '' })).toBe(true);
+    expect(matchTicket(late, { ...base, overdue: '1' })).toBe(true);
+    // 同一条记录把日期推到以后：不逾期，就筛不出来
+    expect(matchTicket({ ...late, dueAt: '2099-01-01' }, { ...base, overdue: '1' })).toBe(false);
+    // 状态拨到免判那一档：日子照样过了，也不该被筛出来
+    expect(matchTicket({ ...late, status: 'done' }, { ...base, overdue: '1' })).toBe(false);
+
+    expect(readTicketUrlState({ overdue: '1' }).overdue).toBe('1');
+    // 坏链接：写了别的值就当没写，别让手改链接把列表带进坏状态
+    expect(readTicketUrlState({ overdue: '2' }).overdue).toBe('');
+    expect(readTicketUrlState({}).overdue).toBe('');
+    expect(toTicketUrlQuery({ ...base, overdue: '1', page: 1, sorts: [] })).toEqual({
+      overdue: '1',
     });
   });
 });

@@ -73,6 +73,8 @@ function toTicketQuery(query: TicketQuery): QueryParams {
   if (query.status !== TICKET_ALL) params.status = query.status;
 
   if (query.customerId) params.customerId = query.customerId;
+  // 逾期：后端按同一口径算（早于今天且没做完），只发 overdue=1 这一种
+  if (query.overdue) params.overdue = query.overdue;
   // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
   // 多列排序用一个参数：sorts=hours:desc,title:asc（与 URL 同一套写法）
   if (query.sorts) params.sorts = query.sorts;

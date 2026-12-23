@@ -132,6 +132,10 @@ function groupFields(fields) {
     rangeFields: fields.filter((field) => field.filterRange),
     // 隐藏筛选：只认链接里带过来的值（「看这个客户的工单」），查询条上没有控件
     hiddenFilterFields: fields.filter((field) => field.filterHidden),
+    // 逾期筛选：spec 里在日期字段上写了 overdue，查询条上多一格「全部 / 只看逾期」。
+    // 它不是字段等值筛选 —— 判据是「日期早于今天，且状态不在免判的那几档」，
+    // 只能在领域层算，所以单列一组
+    overdueFields: fields.filter((field) => field.overdue),
     // 最终在领域里都是 string 的字段（枚举与数字之外的全部）
     stringFields: fields.filter((field) =>
       ['text', 'textarea', 'date', 'relation'].includes(field.type),
@@ -141,8 +145,21 @@ function groupFields(fields) {
   };
 }
 
-/* ----------------------- 关联字段的远程搜索（spec 里声明 search 才有） ----------------------- */
+/**
+ * 逾期筛选只能有一个：链接上只有 `?overdue=1` 这一格，若两个日期都能算逾期，
+ * 筛选就没法表达「按哪一个」。所以这里既取那唯一一个，也顺手把「写了两个」挡在生成期。
+ */
+function resolveOverdue(fields) {
+  const overdueFields = fields.filter((field) => field.overdue);
+  if (overdueFields.length > 1) {
+    throw new Error(
+      `一张表只能有一个字段声明 overdue，现在有：${overdueFields.map((field) => field.key).join(' / ')}`,
+    );
+  }
+  return overdueFields[0] ?? null;
+}
 
+/* ----------------------- 关联字段的远程搜索（spec 里声明 search 才有） ----------------------- */
 /** 声明了 search 的关联字段：只有它们才生成「先搜再选」 */
 function searchableRelations(fields) {
   return fields.filter((field) => field.type === 'relation' && field.search);
@@ -599,6 +616,31 @@ function normalize(spec) {
       if (typeof field.filterHidden !== 'boolean')
         throw new Error(`关联字段 ${field.key} 的 filterHidden 只能是 true / false`);
     }
+    // 逾期筛选：只有日期字段能声明；判据里的「免判状态」必须是本表的枚举取值。
+    // 一个业务只留一个：URL 上只有 `?overdue=1` 这一个参数，两个日期都算逾期就没法表达
+    if (field.overdue !== undefined) {
+      if (field.type !== 'date') throw new Error(`字段 ${field.key} 不是日期，不能声明 overdue`);
+      if (typeof field.overdue !== 'object' || field.overdue === null)
+        throw new Error(`字段 ${field.key} 的 overdue 必须是对象（label / ignoreStatus）`);
+      if (typeof field.overdue.label !== 'string' || field.overdue.label.trim() === '')
+        throw new Error(`字段 ${field.key} 的 overdue.label 必须是非空字符串`);
+      // 此刻 fields 还在初始化中，只能查原始 spec：拿 statusField 对应的那个枚举字段
+      const statusMeta = spec.fields.find((item) => item.key === field.overdue.statusField);
+      if (!statusMeta || statusMeta.type !== 'enum')
+        throw new Error(
+          `字段 ${field.key} 的 overdue.statusField 必须是本表的一个枚举字段：${field.overdue.statusField}`,
+        );
+      const known = statusMeta.options.map((option) => option.value);
+      const ignore = field.overdue.ignoreStatus ?? [];
+      if (!Array.isArray(ignore))
+        throw new Error(`字段 ${field.key} 的 overdue.ignoreStatus 必须是数组`);
+      for (const value of ignore) {
+        if (!known.includes(value))
+          throw new Error(
+            `字段 ${field.key} 的 overdue.ignoreStatus 里 ${value} 不在 ${statusMeta.key} 的取值里`,
+          );
+      }
+    }
     // 分段：只是弹层里的一个小标题，一个词就够，太长会把表单挤窄
     if (field.section !== undefined) {
       if (typeof field.section !== 'string' || field.section.trim() === '')
@@ -999,6 +1041,7 @@ function normalize(spec) {
     rules,
     ruleRelations,
     groups: groupFields(fields),
+    overdue: resolveOverdue(fields),
     // 反向区：这张表的详情页下面要列哪些「别处的记录」（解析结果由 resolveReverses 挂上来）
     reverses: spec.reverses ?? [],
     pageComponent,
@@ -1240,7 +1283,7 @@ function domainSource(n) {
   const { entity, fields, statusField, nameField, pageSize } = n;
   const EXPORT_LIMIT = 2000;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
-  const { enumFields, textLikeFields, rangeFields, hiddenFilterFields } = n.groups;
+  const { enumFields, textLikeFields, rangeFields, hiddenFilterFields, overdueFields } = n.groups;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
   const idPrefixPattern = n.idPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   /** 字段在 TS 里的类型：数字字段是真 number，其余都是字符串 */
@@ -1261,7 +1304,7 @@ function domainSource(n) {
   lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
   lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
   lines.push(
-    `import { HttpError, formatDate, paginate, readFieldErrors, type PageResult, type Translate, type Unsubscribe } from '@tdesignui/shared';`,
+    `import { HttpError, formatDate, ${overdueFields.length > 0 ? 'dayDelta, ' : ''}paginate, readFieldErrors, type PageResult, type Translate, type Unsubscribe } from '@tdesignui/shared';`,
   );
   // 级联的候选查询要目标领域的默认筛选与类型：spec 里写了一句 dependsOn，领域层就多一行 import
   for (const line of cascadeDomainImports(fields)) lines.push(line);
@@ -1362,6 +1405,11 @@ function domainSource(n) {
     lines.push(`  /** ${field.label}的上限，空串不限 */`);
     lines.push(`  ${field.key}To: string;`);
   }
+  // 逾期：'' 不限，'1' 只看逾期。它不是等值筛选，判据在 is<Entity>Overdue 里算
+  if (overdueFields.length > 0) {
+    lines.push(`  /** 逾期：'' 不限，'1' 只看已过截止日还没做完的 */`);
+    lines.push('  overdue: string;');
+  }
   lines.push('}');
 
   lines.push('');
@@ -1376,6 +1424,9 @@ function domainSource(n) {
   }
   for (const field of hiddenFilterFields) {
     lines.push(`  ${field.key}: '',`);
+  }
+  if (overdueFields.length > 0) {
+    lines.push(`  overdue: '',`);
   }
   lines.push('};');
 
@@ -1554,6 +1605,10 @@ function domainSource(n) {
   for (const field of hiddenFilterFields) {
     lines.push(`    ${field.key}: urlText(query.${field.key}).trim(),`);
   }
+  // 只认 '1' 这一个值：手改链接写了 overdue=2 就当没写，坏链接不该进坏状态
+  if (overdueFields.length > 0) {
+    lines.push(`    overdue: urlText(query.overdue).trim() === '1' ? '1' : '',`);
+  }
   lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
   lines.push(`    pageSize: normalize${entity}PageSize(Number(urlText(query.pageSize))),`);
   lines.push(`    sorts: parse${entity}Sorts(urlText(query.sort), urlText(query.order)),`);
@@ -1583,6 +1638,9 @@ function domainSource(n) {
   }
   for (const field of hiddenFilterFields) {
     lines.push(`  if (state.${field.key}) query.${field.key} = state.${field.key};`);
+  }
+  if (overdueFields.length > 0) {
+    lines.push(`  if (state.overdue) query.overdue = state.overdue;`);
   }
   lines.push(`  if (state.sorts.length > 0) query.sort = to${entity}SortsParam(state.sorts);`);
   lines.push('  if (state.page > 1) query.page = String(state.page);');
@@ -1775,6 +1833,29 @@ function domainSource(n) {
     'item.id.toLowerCase().includes(keyword)',
     ...textLikeFields.map((field) => `item.${field.key}.toLowerCase().includes(keyword)`),
   ];
+  // 逾期判据：一个纯函数，列表筛选 / 导出 / 单测都调它，别在页面里再写一遍
+  for (const field of overdueFields) {
+    const ignore = field.overdue.ignoreStatus ?? [];
+    const statusFieldKey = field.overdue.statusField;
+    lines.push('');
+    lines.push('/**');
+    lines.push(
+      ` * ${field.key} 是否已逾期：早于今天（按日历天，不看时分秒）${ignore.length > 0 ? `，且 ${statusFieldKey} 不在 ${ignore.join(' / ')}` : ''}。`,
+    );
+    lines.push(' * 没填日期、或日期不成形一律不算逾期 —— 宁可漏报，也别把一片空值标成红的。');
+    lines.push(' * `today` 可注入，单测与截图才不会隔一天变一个结果。');
+    lines.push(' */');
+    lines.push(
+      `export function is${entity}Overdue(item: ${entity}Item, today: Date = new Date()): boolean {`,
+    );
+    if (ignore.length > 0) {
+      lines.push(
+        `  if (([${ignore.map((value) => q(value)).join(', ')}] as readonly string[]).includes(item.${statusFieldKey})) return false;`,
+      );
+    }
+    lines.push(`  return dayDelta(item.${field.key}, today).kind === 'overdue';`);
+    lines.push('}');
+  }
   lines.push('');
   lines.push(
     `export function match${entity}(item: ${entity}Item, filter: ${entity}Filter): boolean {`,
@@ -1821,8 +1902,12 @@ function domainSource(n) {
       `  const hit${cap(field.key)} = filter.${field.key} === '' || item.${field.key} === filter.${field.key};`,
     );
   }
+  // 逾期：非空就要真的逾期 —— 只有一档，没有「不逾期」这种筛法
+  if (overdueFields.length > 0) {
+    lines.push(`  const hitOverdue = filter.overdue === '' || is${entity}Overdue(item);`);
+  }
   lines.push(
-    `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')}${rangeFields.map((field) => ` && hit${cap(field.key)}`).join('')}${hiddenFilterFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
+    `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')}${rangeFields.map((field) => ` && hit${cap(field.key)}`).join('')}${hiddenFilterFields.map((field) => ` && hit${cap(field.key)}`).join('')}${overdueFields.length > 0 ? ' && hitOverdue' : ''};`,
   );
   lines.push('}');
 
@@ -2033,6 +2118,10 @@ function domainSource(n) {
       `  /** ${field.label}区间：两端一起给，空串等于不限；只改一端时调用方把另一端原样带上 */`,
     );
     lines.push(`  set${cap(field.key)}Range: (from: string, to: string) => void;`);
+  }
+  if (overdueFields.length > 0) {
+    lines.push(`  /** 逾期：'' 不限，'1' 只看已过截止日还没做完的 */`);
+    lines.push(`  setOverdue: (value: string) => void;`);
   }
   lines.push('  setPage: (page: number) => void;');
   lines.push('  /** 换每页条数：只认 5 / 10 / 20 / 50，换档回到第 1 页 */');
@@ -2499,6 +2588,15 @@ function domainSource(n) {
     lines.push('      reloadSoon();');
     lines.push('    },');
   }
+  if (overdueFields.length > 0) {
+    lines.push(`    setOverdue: (value) => {`);
+    lines.push(`      // 只认 '1'：'2' 之类的脏值当没选，免得链接里手改一个数就把列表筛空`);
+    lines.push(`      filter = { ...filter, overdue: value === '1' ? '1' : '' };`);
+    lines.push('      resetPage();');
+    lines.push('      emit();');
+    lines.push('      reloadNow();');
+    lines.push('    },');
+  }
   lines.push('    setPage: (next) => {');
   lines.push('      page = next;');
   lines.push('      emit();');
@@ -2562,6 +2660,9 @@ function domainSource(n) {
   }
   for (const field of hiddenFilterFields) {
     lines.push(`        ${field.key}: state.${field.key},`);
+  }
+  if (overdueFields.length > 0) {
+    lines.push(`        overdue: state.overdue,`);
   }
   lines.push('      };');
   lines.push('      page = Math.max(1, state.page);');
@@ -3173,6 +3274,7 @@ function apiSource(n) {
     relationFields,
     rangeFields,
     hiddenFilterFields,
+    overdueFields,
   } = n.groups;
   const textAndDateFields = [...textLikeFields, ...dateFields, ...relationFields];
   const statusValues = fields
@@ -3252,6 +3354,7 @@ ${rangeFields
   )
   .join('\n')}
 ${hiddenFilterFields.map((field) => `  if (query.${field.key}) params.${field.key} = query.${field.key};`).join('\n')}
+${overdueFields.length > 0 ? `  // 逾期：后端按同一口径算（早于今天且没做完），只发 overdue=1 这一种\n  if (query.overdue) params.overdue = query.overdue;` : ''}
   // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
   // 多列排序用一个参数：sorts=hours:desc,title:asc（与 URL 同一套写法）
   if (query.sorts) params.sorts = query.sorts;
@@ -3589,6 +3692,8 @@ function domainTestSource(n) {
   const { enumFields, textLikeFields, numberFields, dateFields, relationFields, inputFields } =
     n.groups;
   const rangeFields = n.groups.rangeFields;
+  // 逾期筛选：spec 在日期字段上声明了 overdue 才有这一格
+  const overdueField = n.overdue;
   // 隐藏筛选：链接带过来的值只认精确匹配，测试也要覆盖
   const hiddenFilterFields = n.groups.hiddenFilterFields ?? [];
   // 字符串兜底断言覆盖文本、多行文本、日期与关联字段（缺失时都是 ''）
@@ -3710,6 +3815,64 @@ ${rangeFields
 `
     : '';
 
+  // 逾期：判据能注入 today（否则单测隔一天就换答案）、免判状态不算、链接只认 '1'
+  const overdueIgnore = overdueField?.overdue.ignoreStatus ?? [];
+  const overdueStatusMeta = overdueField
+    ? fields.find((field) => field.key === overdueField.overdue.statusField)
+    : null;
+  // 单测里要两个状态样本：一个「还在办」（该被判逾期）、一个「免判」（不该被判）
+  const runningValue =
+    overdueStatusMeta?.options.find((option) => !overdueIgnore.includes(option.value))?.value ??
+    overdueStatusMeta?.options[0]?.value ??
+    '';
+  const skipValue = overdueIgnore[0] ?? '';
+  const overdueTestBlock = overdueField
+    ? `
+  it('逾期判据：早于今天才算，免判状态不算，没填日期也不算', () => {
+    const base = { ...first, ${overdueField.key}: '2026-12-10' };
+    const today = new Date('2026-12-20T09:30:00');
+    expect(is${n.entity}Overdue(base, today)).toBe(true);
+    // 当天不算逾期：按日历天比，晚上 23:59 提交的也不该被判红
+    expect(is${n.entity}Overdue({ ...base, ${overdueField.key}: '2026-12-20' }, today)).toBe(false);
+    expect(is${n.entity}Overdue({ ...base, ${overdueField.key}: '2026-12-31' }, today)).toBe(false);
+    expect(is${n.entity}Overdue({ ...base, ${overdueField.key}: '' }, today)).toBe(false);
+${
+  (overdueField.overdue.ignoreStatus ?? []).length > 0
+    ? `    // 免判的那几档：已经做完的事，日子过没过都不算逾期
+    for (const safe of ${JSON.stringify(overdueField.overdue.ignoreStatus)} as const) {
+      expect(is${n.entity}Overdue({ ...base, ${overdueField.overdue.statusField}: safe }, today)).toBe(false);
+    }\n`
+    : ''
+}  });
+
+  it('逾期筛选：空格子等于不限，给了 1 只留逾期，链接只认 1 这一个值', () => {
+    const base = DEFAULT_${n.entity.toUpperCase()}_FILTER;
+    // 一条「日子已过、状态还在办」的记录：无论如何都该算逾期
+    const late = {
+      ...first,
+      ${overdueField.key}: '2026-12-10',
+      ${overdueField.overdue.statusField}: ${q(runningValue)},
+    };
+    expect(match${entity}(late, { ...base, overdue: '' })).toBe(true);
+    expect(match${entity}(late, { ...base, overdue: '1' })).toBe(true);
+    // 同一条记录把日期推到以后：不逾期，就筛不出来
+    expect(match${entity}({ ...late, ${overdueField.key}: '2099-01-01' }, { ...base, overdue: '1' })).toBe(false);
+${
+  skipValue
+    ? `    // 状态拨到免判那一档：日子照样过了，也不该被筛出来\n    expect(match${entity}({ ...late, ${overdueField.overdue.statusField}: ${q(skipValue)} }, { ...base, overdue: '1' })).toBe(false);\n`
+    : ''
+}
+    expect(read${entity}UrlState({ overdue: '1' }).overdue).toBe('1');
+    // 坏链接：写了别的值就当没写，别让手改链接把列表带进坏状态
+    expect(read${entity}UrlState({ overdue: '2' }).overdue).toBe('');
+    expect(read${entity}UrlState({}).overdue).toBe('');
+    expect(to${entity}UrlQuery({ ...base, overdue: '1', page: 1, sorts: [] })).toEqual({
+      overdue: '1',
+    });
+  });
+`
+    : '';
+
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
     if (field.type === 'enum') return q(field.options[0].value);
@@ -3756,7 +3919,7 @@ import {
   createEmpty${entity}Draft,
 ${cascadeTestImports}  describe${entity}Filter,
   is${entity}DraftValid,
-  match${entity},
+${overdueField ? `  is${entity}Overdue,\n` : ''}  match${entity},
   move${entity}View,
   next${entity}Id,
   parse${entity}Views,
@@ -5123,7 +5286,7 @@ describe('${n.title}领域：URL 状态', () => {
       ),
     ).toBe('Picked');
   });
-${viewMultiBlock}${rangeTestBlock}${hiddenTestBlock}});
+${viewMultiBlock}${rangeTestBlock}${hiddenTestBlock}${overdueTestBlock}});
 ${cascadeTests}`;
 }
 
@@ -5269,6 +5432,13 @@ function messagesSource(n) {
           ['ui.scopeClear', `看全部${n.entityLabel}`],
         ]
       : []),
+    // 逾期筛选那一格：中文两档，'只看逾期' 直接用 spec 写在字段上的 label，不在两处各写一遍
+    ...(n.overdue
+      ? [
+          ['ui.overdueAll', '不限'],
+          ['ui.overdueOnly', n.overdue.overdue.label],
+        ]
+      : []),
     // 反向区：每块一个小标题、一句空态，外加「看全部 N 条」——中文在这，英文查 i18n.enUS.reverse.<key>
     ...(n.reverses ?? []).flatMap((reverse) => [
       [`ui.reverse.${reverse.key}.title`, reverse.title],
@@ -5367,6 +5537,12 @@ function messagesSource(n) {
       ? [
           ['ui.scopeNote', 'scopeNote'],
           ['ui.scopeClear', 'scopeClear'],
+        ]
+      : []),
+    ...(n.overdue
+      ? [
+          ['ui.overdueAll', 'overdueAll'],
+          ['ui.overdueOnly', 'overdueOnly'],
         ]
       : []),
     ['ui.loading', 'loading'],
@@ -5472,6 +5648,8 @@ function vuePageSource(n) {
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
+  // 逾期筛选：spec 在日期字段上声明了 overdue 才有这一格
+  const overdueField = n.overdue;
   // 带读权限门的区间字段：筛选区要按权限整块消失（见「看不见的字段」那一轮的口径）
   const gatedRangeFields = rangeFields.filter((field) => field.access?.read);
   const relations = fields.filter((field) => field.type === 'relation');
@@ -5762,6 +5940,21 @@ ${rangeFields
     },`,
   )
   .join('\n')}
+${
+  overdueField
+    ? `    {
+      // 逾期不是字段等值：两档，'1' 才算筛。放在条件最后一格，因为它筛的是一段时间的结论
+      key: 'overdue',
+      type: 'tags',
+      label: t('${n.fileBase}.field.${overdueField.key}'),
+      // TagPicker 的 options 是值数组，中文由 text 回调给（与枚举筛选同一套写法）
+      options: ['', '1'],
+      value: snapshot.value.filter.overdue,
+      text: (value: string) =>
+        value === '1' ? t('${n.fileBase}.ui.overdueOnly') : t('${n.fileBase}.ui.overdueAll'),
+    },`
+    : ''
+}
   ]${gatedRangeFields.length > 0 ? ')' : ''};
 });
 
@@ -6273,6 +6466,7 @@ ${rangeFields
       `  // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉\n  else if (key === ${q(`${field.key}From`)})\n    store.set${cap(field.key)}Range(value, store.get().filter.${field.key}To);\n  else if (key === ${q(`${field.key}To`)})\n    store.set${cap(field.key)}Range(store.get().filter.${field.key}From, value);`,
   )
   .join('\n')}
+${overdueField ? `  // 逾期不是字段等值：交给 store 自己认 '1'，脏值在那一层就被挡掉\n  else if (key === 'overdue') store.setOverdue(value);` : ''}
 }
 
 function onFilterReset() {
@@ -6542,6 +6736,8 @@ function reactPageSource(n) {
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
   const rangeFields = n.groups.rangeFields;
+  // 逾期筛选：spec 在日期字段上声明了 overdue 才有这一格
+  const overdueField = n.overdue;
   // 带读权限门的区间字段：筛选区要按权限整块消失（见「看不见的字段」那一轮的口径）
   const gatedRangeFields = rangeFields.filter((field) => field.access?.read);
   const relations = fields.filter((field) => field.type === 'relation');
@@ -6860,6 +7056,21 @@ ${rangeFields
     },`,
   )
   .join('\n')}
+${
+  overdueField
+    ? `    {
+      // 逾期不是字段等值：两档，'1' 才算筛。放在条件最后一格，因为它筛的是一段时间的结论
+      key: 'overdue',
+      type: 'tags',
+      label: t('${n.fileBase}.field.${overdueField.key}'),
+      // React 这侧 TagPicker 的 options 是值数组，中文由 text 回调给（Vue 那边直接给 {value,label}）
+      options: ['', '1'],
+      value: snapshot.filter.overdue,
+      text: (value: string) =>
+        value === '1' ? t('${n.fileBase}.ui.overdueOnly') : t('${n.fileBase}.ui.overdueAll'),
+    },`
+    : ''
+}
 ${
   gatedRangeFields.length > 0
     ? `  ];
@@ -7402,6 +7613,7 @@ ${rangeFields
       `    // 区间只改了一头：另一头从当前状态里原样带上，别把已经填好的那端冲掉\n    else if (key === ${q(`${field.key}From`)})\n      store.set${cap(field.key)}Range(value, store.get().filter.${field.key}To);\n    else if (key === ${q(`${field.key}To`)})\n      store.set${cap(field.key)}Range(store.get().filter.${field.key}From, value);`,
   )
   .join('\n')}
+${overdueField ? `    // 逾期不是字段等值：交给 store 自己认 '1'，脏值在那一层就被挡掉\n    else if (key === 'overdue') store.setOverdue(value);` : ''}
   };
 
   const onFilterReset = () => {

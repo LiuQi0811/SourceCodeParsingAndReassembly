@@ -75,9 +75,10 @@ export function TagPicker({
         breakLine
         className={inline ? 'tds-seg' : undefined}
       >
-        {options.map((item) => (
+        {options.map((item, index) => (
           <Tag
-            key={item}
+            // 值里可能有空串（「不限」这种占位选项），光拿值当 key 会撞成同一个
+            key={`${index}:${item}`}
             className={`tds-pickable${disabled ? ' is-disabled' : ''}`}
             theme={isActive(item) ? 'primary' : 'default'}
             variant={isActive(item) ? 'light' : 'outline'}

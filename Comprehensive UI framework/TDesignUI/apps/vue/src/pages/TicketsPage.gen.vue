@@ -277,6 +277,18 @@ const filters = computed<QueryField[]>(() => {
       value: snapshot.value.filter.status,
       text: statusText,
     },
+
+    {
+      // 逾期不是字段等值：两档，'1' 才算筛。放在条件最后一格，因为它筛的是一段时间的结论
+      key: 'overdue',
+      type: 'tags',
+      label: t('tickets.field.dueAt'),
+      // TagPicker 的 options 是值数组，中文由 text 回调给（与枚举筛选同一套写法）
+      options: ['', '1'],
+      value: snapshot.value.filter.overdue,
+      text: (value: string) =>
+        value === '1' ? t('tickets.ui.overdueOnly') : t('tickets.ui.overdueAll'),
+    },
   ];
 });
 
@@ -760,6 +772,9 @@ function onFilter(key: string, value: string) {
   if (key === 'keyword') store.setKeyword(value);
   else if (key === 'priority') store.setPriority(value as TicketPriorityFilter);
   else if (key === 'status') store.setStatus(value as TicketStatusFilter);
+
+  // 逾期不是字段等值：交给 store 自己认 '1'，脏值在那一层就被挡掉
+  else if (key === 'overdue') store.setOverdue(value);
 }
 
 function onFilterReset() {
