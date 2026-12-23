@@ -35,6 +35,73 @@ export function toCsv(rows: ReadonlyArray<ReadonlyArray<string>>): string {
     .join('\r\n');
 }
 
+/**
+ * 读回来时把 askText 补的那个单引号去掉：只认「引号 + 公式字符」这一种组合，
+ * 用户自己写的 `'` 开头文本（如 `'s-Hertogenbosch`）原样保留。
+ */
+function unaskText(cell: string): string {
+  return /^'[=+\-@\t\r]/.test(cell) ? cell.slice(1) : cell;
+}
+
+/**
+ * CSV 文本 → 二维数组，与 toCsv 对称。
+ * - 认 RFC 4180 的引号：格子里的逗号、换行、成对双引号都能读回来
+ * - 行尾 \r\n / \n / \r 都算换行；开头的 BOM 去掉（Excel 另存为就会带）
+ * - 导出时补的前导单引号在这里还原，`导出 → 导入`能原样转一圈
+ * - 全空的行丢掉：文件末尾的空行、手抖多敲的回车、只有几个逗号的残行都不该变成一条记录
+ */
+export function parseCsv(text: string): string[][] {
+  const source = text.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"') {
+        // 引号里的两个双引号是一个字符（RFC 4180 的转义），单个双引号才是收尾
+        if (source[index + 1] === '"') {
+          cell += '"';
+          index += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        cell += char;
+      }
+      continue;
+    }
+    if (char === '"') {
+      quoted = true;
+      continue;
+    }
+    if (char === ',') {
+      row.push(cell);
+      cell = '';
+      continue;
+    }
+    if (char === '\r' || char === '\n') {
+      if (char === '\r' && source[index + 1] === '\n') index += 1;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+      continue;
+    }
+    cell += char;
+  }
+  // 最后一行没有换行结尾：非空才收，否则会在末尾多出一条空行
+  if (cell !== '' || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows
+    .map((line) => line.map(unaskText))
+    .filter((line) => line.some((item) => item.trim() !== ''));
+}
+
 /** 文件名里的时间戳：2026-12-02 → 20261202，避免冒号与斜杠 */
 export function csvStamp(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, '0');
