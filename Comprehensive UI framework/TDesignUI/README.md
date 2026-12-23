@@ -1680,6 +1680,40 @@ activity: {
 
 验证：`npm run typecheck` / `npm run lint` / `npm run format:check` 通过，`npm run verify`（35 文件 / 733 用例 + 双端 build）通过，`npm run smoke` **198/198** 全绿；1440×900 真 Edge 双端实拍核对了空态、预览态、导入后的浅色与深色。
 
+## 附件字段：spec 里一句话，上传到详情一条链
+
+工单要贴截图、贴日志，这一步以前只能写进备注里当文字。现在 spec 里加一段：
+
+```js
+{
+  key: 'attachments',
+  section: '处理备注',
+  label: '附件',
+  type: 'attachment',
+  accept: 'image/*,.pdf,.docx,.xlsx,.zip',
+  maxCount: 3,
+  maxSize: 5242880,
+  hint: '截图、日志、需求文档；单个不超过 5MB，最多 3 个',
+}
+```
+
+一句话带出四处的行为，都不用再写：
+
+- **表单**：`选择文件 / 也可以拖进来` 的虚线框，按 `accept` 与 `maxSize` 先本地筛一遍，选中的文件一排排在框上方（类型色块 + 文件名 + 大小 + 删除 ×）；到 `maxCount` 框转灰。
+- **列表**：这一列只出摘要「2 个附件 / 无附件」，一行里塞文件名会把列撑爆。
+- **详情**：文件行直接是链接，点开就是文件本身。
+- **CSV**：导入不收附件列（表里放不进文件本身）；导出也走摘要，不把 JSON 写进表格。
+
+**值是一段 JSON 数组串**，不用逗号串：附件天然带三四个属性，逗号串要反推文件名、拿不回大小，而库里斯还是一个文本列。`packages/shared/src/attachment.ts` 负责解析 / 序列化 / 摘要 / 类型判定，坏 JSON 一律当空数组，不抛。
+
+**上传走二进制**，不 base64 塞进 JSON：10MB 的文件转 base64 是 13MB 的字符串，进内存、进请求体、进日志都不划算。`packages/shared/src/upload.ts` 的 `uploadFile(file, { path, maxSize, accept })` 把文件本体当 body，文件名放 `x-file-name`（encodeURIComponent 过一遍，中文名不会被 HTTP 头吃掉）。假后端配了 `POST /api/upload` 与 `GET /api/_files/:id/:name`，文件落 `scripts/.mock-state/uploads/`（库里只存 URL），单请求上限 10MB，超了回 413 说清原因；`_reset` 连文件一起清。
+
+**上传不做进度条**：fetch 拿不到上传进度，本地假后端又是瞬间完成，进度条只会是假的。改成「上传中逐条占位行」，失败那一条在下面写明原因（`.pdf 不在允许的类型里` / `超过 5MB` / 网络失败），已经传好的不受影响。
+
+**附件不参与排序**：值是一段 JSON，按字符串排出来的顺序对人没有意义；`<ENTITY>_SORT_KEYS` 里直接不生成它。
+
+验证：`npm run typecheck` / `npm run lint` / `npm run format:check` 通过，`npm run verify`（36 文件 / 762 用例 + 双端 build）通过，`npm run smoke` **210/210** 全绿（每端 5 项：详情空态说「无附件」、表单里有控件、上传后出现这一行、点 × 只去掉这一条、保存后详情能点开、列表列是「1 个附件」）；1440×900 真 Edge 双端实拍了空态、已选两个文件、保存后的详情与列表，浅色与深色各一遍。
+
 ## 跨字段派生：`as: { percentOf }`
 
 同一排胶囊里，`授信额度 2,000,000` 和 `已用额度 1,200,000` 分开放着，读者还得心算「用了多少」。可「用满了没有」才是这条客户该不该催的结论，不该外包给人的心算。

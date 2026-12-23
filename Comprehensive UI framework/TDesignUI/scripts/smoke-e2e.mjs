@@ -406,7 +406,7 @@ async function i18nChecks(page, label, base) {
   );
 
   const zhPager = await page.getByText('第 1 / 1 页，共 14 条', { exact: false }).count();
-  const zhColumns = await page.getByText('列设置 · 12/12', { exact: false }).count();
+  const zhColumns = await page.getByText('列设置 · 13/13', { exact: false }).count();
   const zhOps = await page.getByRole('columnheader', { name: '操作' }).count();
   check(
     `${label} 中文 ui-kit 文案：分页脚注 / 列设置 / 操作列`,
@@ -451,7 +451,7 @@ async function i18nChecks(page, label, base) {
   );
 
   const enPager = await page.getByText('Page 1 / 1 · 14 rows', { exact: false }).count();
-  const enColumns = await page.getByText('Columns · 12/12', { exact: false }).count();
+  const enColumns = await page.getByText('Columns · 13/13', { exact: false }).count();
   // 「20 / page」是 TDesign 自己的分页文案 —— 证明 ConfigProvider 的语言包也换了。
   // 总条数（14 items）已经关掉：脚注里已经有一句「14 rows」，两处一起显示就是同一句话说两遍
   const tdsItems = await page.getByText('14 items', { exact: false }).count();
@@ -1276,6 +1276,92 @@ async function importChecks(page, label, base) {
   check(`${label} 重置后回到 14 行`, total === 14, `${total} 行`);
 }
 
+/**
+ * 附件：一行 JSON 串背后是「上传 → 落值 → 保存 → 读回」四步。
+ * 断言的是这条链路真的通了——上传成功但没存进记录，是这个功能最容易出的错。
+ */
+async function attachmentChecks(page, label, base) {
+  // 详情页没有表格行：等标题出来就算画完了
+  await openPage(page, `${base}/tickets/T-1`, 'h1');
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('h1').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(900);
+
+  // 种子这条本来没有附件：详情里该是一句「无附件」，而不是一个破折号
+  const empty = await page
+    .locator('.tds-attach-none')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 详情：没有附件时说「无附件」`, empty.trim() === '无附件', empty || '没找到空态');
+
+  await page.getByRole('button', { name: /编辑/ }).first().click();
+  const dialog = page.locator('.t-dialog:visible').first();
+  await dialog.waitFor({ timeout: 20000 });
+  check(`${label} 表单里有附件控件`, (await dialog.locator('.tds-attach').count()) === 1);
+
+  // 1x1 的 PNG：只验链路，不验画质
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const pick = async () =>
+    dialog.locator('input[type=file]').setInputFiles({
+      name: '冒烟截图.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+
+  await pick();
+  await page.waitForTimeout(1600);
+  const items = dialog.locator('.tds-attach-item');
+  const firstLine = await items
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 上传后表单里出现这一行`,
+    (await items.count()) === 1 && firstLine.includes('冒烟截图.png'),
+    firstLine || '没有行',
+  );
+
+  // 点 × 只该去掉这一条，而不是清空整列
+  await items.first().locator('.tds-attach-x').click();
+  await page.waitForTimeout(500);
+  check(`${label} 点 × 能去掉附件`, (await dialog.locator('.tds-attach-item').count()) === 0);
+
+  await pick();
+  await page.waitForTimeout(1600);
+  await dialog.getByRole('button', { name: /^保存$/ }).click();
+  await page.waitForTimeout(2200);
+  const rows = page.locator('.tds-attach-list .tds-attach-item');
+  const saved = await rows.count();
+  const href = saved > 0 ? await rows.first().getAttribute('href') : null;
+  check(
+    `${label} 保存后详情页能点开附件`,
+    saved === 1 && /\/api\/_files\//.test(href ?? ''),
+    `${saved} 行 / ${href}`,
+  );
+
+  // 列表那一列是摘要：「1 个附件」，不是一串 JSON
+  await openPage(page, `${base}/tickets?keyword=T-1&pageSize=20`);
+  await page.waitForTimeout(1400);
+  const line = await page
+    .locator('tbody tr')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 列表附件列显示「1 个附件」`,
+    /1 个附件/.test(line),
+    line.replace(/\s+/g, ' ').slice(0, 160),
+  );
+
+  // 收尾：附件与记录都回到种子
+  await fetch(`${API}/_reset`, { method: 'POST' }).catch(() => null);
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -1311,6 +1397,7 @@ async function runVue(browser) {
   await i18nChecks(page, 'Vue', VUE);
   await visualChecks(page, 'Vue', VUE);
   await importChecks(page, 'Vue', VUE);
+  await attachmentChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -1339,6 +1426,7 @@ async function runReact(browser) {
   await i18nChecks(page, 'React', REACT);
   await visualChecks(page, 'React', REACT);
   await importChecks(page, 'React', REACT);
+  await attachmentChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }
