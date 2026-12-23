@@ -47,6 +47,12 @@ function asEnum<T extends string>(
   return options.some((option) => option.value === value) ? (value as T) : fallback;
 }
 
+/** 附件在库里是一段 JSON 串；后端直接给数组也认，统一兜成串，别让页面拿到 [object Object] */
+function asAttachments(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return Array.isArray(value) ? JSON.stringify(value) : '[]';
+}
+
 /** 后端字段名 / 类型对不上时按默认值兜住，别让页面拿到 undefined */
 export function toTicketItem(raw: unknown): TicketItem {
   const record = (raw ?? {}) as Record<string, unknown>;
@@ -58,6 +64,7 @@ export function toTicketItem(raw: unknown): TicketItem {
     dueAt: asText(record.dueAt),
     customerId: asText(record.customerId),
     ccCustomerIds: asText(record.ccCustomerIds),
+    attachments: asAttachments(record.attachments),
     hours: asNumber(record.hours),
     priority: asEnum(record.priority, TICKET_PRIORITY_OPTIONS, 'p0'),
     status: asEnum(record.status, TICKET_STATUS_OPTIONS, 'open'),

@@ -54,6 +54,7 @@ import {
   type TicketStatusFilter,
 } from '@tdesignui/demo-domain';
 import {
+  attachmentSummary,
   allows,
   clearPersisted,
   clearRemotePreference,
@@ -336,6 +337,16 @@ const columns = computed<ListColumn<TicketItem>[]>(() => [
     text: (row) => ccCustomerIdsLabel(row.ccCustomerIds),
   },
   { key: 'note', label: t('tickets.field.note') },
+  {
+    key: 'attachments',
+    label: t('tickets.field.attachments'),
+    width: '118px',
+    text: (row) =>
+      attachmentSummary(row.attachments, {
+        count: (count) => t('tickets.ui.attachmentCount', { count }),
+        empty: t('tickets.ui.noAttachment'),
+      }),
+  },
   { key: 'updatedAt', label: t('tickets.col.updatedAt'), width: '112px' },
 ]);
 
@@ -352,6 +363,7 @@ const SPEC_COLUMN_KEYS = new Set<string>([
   'customerId',
   'ccCustomerIds',
   'note',
+  'attachments',
   'updatedAt',
 ]);
 

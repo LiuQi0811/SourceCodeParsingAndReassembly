@@ -55,6 +55,7 @@ import {
   type TicketStatusFilter,
 } from '@tdesignui/demo-domain';
 import {
+  attachmentSummary,
   allows,
   clearPersisted,
   clearRemotePreference,
@@ -361,6 +362,16 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       text: (row) => ccCustomerIdsLabel(row.ccCustomerIds),
     },
     { key: 'note', label: t('tickets.field.note') },
+    {
+      key: 'attachments',
+      label: t('tickets.field.attachments'),
+      width: '118px',
+      text: (row) =>
+        attachmentSummary(row.attachments, {
+          count: (count) => t('tickets.ui.attachmentCount', { count }),
+          empty: t('tickets.ui.noAttachment'),
+        }),
+    },
     { key: 'updatedAt', label: t('tickets.col.updatedAt'), width: '112px' },
   ];
 
@@ -377,6 +388,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     'customerId',
     'ccCustomerIds',
     'note',
+    'attachments',
     'updatedAt',
   ]);
 

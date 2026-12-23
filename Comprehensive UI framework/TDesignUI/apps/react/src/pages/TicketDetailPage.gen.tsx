@@ -37,6 +37,7 @@ import {
   allows,
   dateWithDelta,
   isHttpError,
+  parseAttachments,
   readFieldErrors,
   safeBackTarget,
 } from '@tdesignui/shared';
@@ -50,6 +51,7 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
+  attachments: '处理备注',
 };
 
 /** 工单详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getTicket（后端或样例），404 落到「不存在」 */
@@ -402,6 +404,14 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
               },
             ]),
         { key: 'note', label: t('tickets.field.note'), value: item.note, wide: true },
+        {
+          key: 'attachments',
+          label: t('tickets.field.attachments'),
+          value: '',
+          attachments: parseAttachments(item.attachments),
+          attachmentsEmpty: t('tickets.ui.noAttachment'),
+          wide: true,
+        },
       ]
     : [];
 

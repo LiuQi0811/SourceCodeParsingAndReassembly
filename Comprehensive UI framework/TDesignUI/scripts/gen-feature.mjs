@@ -107,13 +107,15 @@ function columnWidthOf(field, nameField) {
   if (field.type === 'date') return '118px';
   if (field.type === 'relation') return '172px';
   if (field.type === 'textarea') return '';
+  // 附件列只显示「2 个附件」这种摘要，比表头略宽一点就够
+  if (field.type === 'attachment') return '118px';
   // 枚举 / 状态的取值只有几个字（「P0 紧急」「处理中」「战略客户」），按表头兜底就够
   if (field.type === 'enum') return `${Math.max(96, headerWidthOf(field.label))}px`;
   return '130px';
 }
 
 /** 把 spec 里的简写补全，同时做一遍结构校验 —— 生成器宁可早报错，也不要产出半成品 */
-const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum', 'relation'];
+const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'enum', 'relation', 'attachment'];
 
 /** 把字段按类型分组：领域模块、api、页面、单测都从这几组派生，避免各处重复判断 */
 function groupFields(fields) {
@@ -128,6 +130,8 @@ function groupFields(fields) {
     dateFields: fields.filter((field) => field.type === 'date'),
     // 关联字段：值存的是另一张表的编号，页面上是下拉框
     relationFields: fields.filter((field) => field.type === 'relation'),
+    // 附件：值是一段 JSON 串，列表里只出摘要、详情里出文件行、CSV 里也进不去
+    attachmentFields: fields.filter((field) => field.type === 'attachment'),
     // 区间筛选：spec 里写了 filterRange 的数字 / 日期字段，界面上是一对起止框
     rangeFields: fields.filter((field) => field.filterRange),
     // 隐藏筛选：只认链接里带过来的值（「看这个客户的工单」），查询条上没有控件
@@ -1478,11 +1482,13 @@ function domainSource(n) {
 
   lines.push('');
   lines.push(`/** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */`);
+  // 附件列不参与排序：值是一段 JSON，按字符串排出来的顺序对人没有意义
+  const sortableFields = fields.filter((field) => field.type !== 'attachment');
   lines.push(
-    `export type ${entity}SortKey = ${['id', ...fields.map((field) => field.key)].map((key) => q(key)).join(' | ')};`,
+    `export type ${entity}SortKey = ${['id', ...sortableFields.map((field) => field.key)].map((key) => q(key)).join(' | ')};`,
   );
   lines.push(
-    `export const ${n.entity.toUpperCase()}_SORT_KEYS: readonly ${entity}SortKey[] = [${['id', ...fields.map((field) => field.key)].map((key) => q(key)).join(', ')}];`,
+    `export const ${n.entity.toUpperCase()}_SORT_KEYS: readonly ${entity}SortKey[] = [${['id', ...sortableFields.map((field) => field.key)].map((key) => q(key)).join(', ')}];`,
   );
   lines.push('');
   lines.push(`export type ${entity}SortOrder = 'asc' | 'desc';`);
@@ -3048,6 +3054,9 @@ function domainSource(n) {
   for (const field of fields) {
     let value = `''`;
     if (field.type === 'enum') value = q(field.options[0].value);
+    // 附件存的是 JSON 数组串：空值必须是 `[]` 而不是空串，否则「一个附件都没有」
+    // 与「这个字段不存在」在读的时候分不开
+    else if (field.type === 'attachment') value = `'[]'`;
     else if (field.default !== undefined) value = q(String(field.default));
     lines.push(`    ${field.key}: ${value},`);
   }
@@ -3352,7 +3361,8 @@ export type ${entity}RelatedFacts = Partial<
   /* -------------------------------- CSV 导入 -------------------------------- */
   // 导出是页面拼的（列跟着屏幕走），导入必须回领域层：界面上拦得住的，文件里也得拦住，
   // 否则同一份规则要写两遍、还会越走越偏。读权限门后的字段不入列 —— 从纸上也不该能填进看不见的字段。
-  const importFields = fields.filter((field) => !field.access?.read);
+  // 附件同样不入列：文件里只能放一段文字，放不进文件本身；要传附件得进表单一条条选。
+  const importFields = fields.filter((field) => !field.access?.read && field.type !== 'attachment');
   const importEnumFields = importFields.filter((field) => field.type === 'enum');
   const importRelationFields = importFields.filter((field) => field.type === 'relation');
   const importNameField = n.nameField;
@@ -3667,6 +3677,7 @@ function apiSource(n) {
     rangeFields,
     hiddenFilterFields,
     overdueFields,
+    attachmentFields,
   } = n.groups;
   const textAndDateFields = [...textLikeFields, ...dateFields, ...relationFields];
   const statusValues = fields
@@ -3739,6 +3750,17 @@ function asEnum<T extends string>(
 ): T {
   return options.some((option) => option.value === value) ? (value as T) : fallback;
 }
+${
+  attachmentFields.length > 0
+    ? `
+/** 附件在库里是一段 JSON 串；后端直接给数组也认，统一兜成串，别让页面拿到 [object Object] */
+function asAttachments(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return Array.isArray(value) ? JSON.stringify(value) : '[]';
+}
+`
+    : ''
+}
 
 /** 后端字段名 / 类型对不上时按默认值兜住，别让页面拿到 undefined */
 export function to${entity}Item(raw: unknown): ${entity}Item {
@@ -3746,6 +3768,7 @@ export function to${entity}Item(raw: unknown): ${entity}Item {
   return {
     id: asText(record.id),
 ${textAndDateFields.map((field) => `    ${field.key}: asText(record.${field.key}),`).join('\n')}
+${attachmentFields.map((field) => `    ${field.key}: asAttachments(record.${field.key}),`).join('\n')}
 ${numberFields.map((field) => `    ${field.key}: asNumber(record.${field.key}),`).join('\n')}
 ${enumFields
   .map(
@@ -5950,6 +5973,13 @@ function messagesSource(n) {
     ['ui.relationSearchEmpty', '没搜到{label}'],
     ['ui.listSeparator', '、'],
     ['ui.notAllowed', '无权查看'],
+    // 附件：列表列只出「2 个附件」，详情里空的时候给一句「无附件」而不是一个破折号
+    ...(n.groups.attachmentFields.length > 0
+      ? [
+          ['ui.attachmentCount', '{count} 个附件'],
+          ['ui.noAttachment', '无附件'],
+        ]
+      : []),
     ['ui.emptyCell', '—'],
     ['ui.id', '编号'],
     ['ui.updatedAtFull', '更新时间'],
@@ -6093,6 +6123,12 @@ function messagesSource(n) {
     ['ui.relationSearchEmpty', 'relationSearchEmpty'],
     ['ui.listSeparator', 'listSeparator'],
     ['ui.notAllowed', 'notAllowed'],
+    ...(n.groups.attachmentFields.length > 0
+      ? [
+          ['ui.attachmentCount', 'attachmentCount'],
+          ['ui.noAttachment', 'noAttachment'],
+        ]
+      : []),
     ['ui.emptyCell', 'emptyCell'],
     ['ui.id', 'id'],
     ['ui.updatedAtFull', 'updatedAtFull'],
@@ -6228,6 +6264,8 @@ function vuePageSource(n) {
   // 带读权限门的区间字段：筛选区要按权限整块消失（见「看不见的字段」那一轮的口径）
   const gatedRangeFields = rangeFields.filter((field) => field.access?.read);
   const relations = fields.filter((field) => field.type === 'relation');
+  // 附件列要用 shared 的摘要函数：没有附件字段的实体不该多引一个没用的名字（lint 会报）
+  const hasAttachment = n.groups.attachmentFields.length > 0;
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
   // 链接带过来的隐藏筛选（?customerId=C-1001）：查询条上没有这一格，用一行上下文说清楚，
@@ -6510,7 +6548,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
     .join(',\n  ')}
 } from '@tdesignui/demo-domain';
 import {
-  allows,
+  ${hasAttachment ? 'attachmentSummary,\n  ' : ''}allows,
   clearPersisted,
   clearRemotePreference,
   columnViewPreferenceKey,
@@ -6708,6 +6746,17 @@ ${fields
       return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
     if (field.type === 'relation')
       return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}text: (row) => ${field.key}Label(row.${field.key}) },`;
+    // 附件列只出「2 个附件」：一行里塞文件名会把列撑爆，点进详情才看是哪几个
+    if (field.type === 'attachment')
+      return `  {
+    key: ${q(field.key)},
+    label: t('${n.fileBase}.field.${field.key}'),
+    ${widthPart}text: (row) =>
+      attachmentSummary(row.${field.key}, {
+        count: (count) => t('${n.fileBase}.ui.attachmentCount', { count }),
+        empty: t('${n.fileBase}.ui.noAttachment'),
+      }),
+  },`;
     if (field.key === statusField) {
       return `  {
     key: ${q(field.key)},
@@ -7477,6 +7526,8 @@ function reactPageSource(n) {
   // 带读权限门的区间字段：筛选区要按权限整块消失（见「看不见的字段」那一轮的口径）
   const gatedRangeFields = rangeFields.filter((field) => field.access?.read);
   const relations = fields.filter((field) => field.type === 'relation');
+  // 附件列要用 shared 的摘要函数：没有附件字段的实体不该多引一个没用的名字（lint 会报）
+  const hasAttachment = n.groups.attachmentFields.length > 0;
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
   // 链接带过来的隐藏筛选（React 版）：同一句话、同一条出口，只是换成 JSX 写法
@@ -7790,7 +7841,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
     .join(',\n  ')}
 } from '@tdesignui/demo-domain';
 import {
-  allows,
+  ${hasAttachment ? 'attachmentSummary,\n  ' : ''}allows,
   clearPersisted,
   clearRemotePreference,
   columnViewPreferenceKey,
@@ -8015,6 +8066,17 @@ ${fields
       return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
     if (field.type === 'relation')
       return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}text: (row) => ${field.key}Label(row.${field.key}) },`;
+    // 附件列只出「2 个附件」：一行里塞文件名会把列撑爆，点进详情才看是哪几个
+    if (field.type === 'attachment')
+      return `    {
+      key: ${q(field.key)},
+      label: t('${n.fileBase}.field.${field.key}'),
+      ${widthPart}text: (row) =>
+        attachmentSummary(row.${field.key}, {
+          count: (count) => t('${n.fileBase}.ui.attachmentCount', { count }),
+          empty: t('${n.fileBase}.ui.noAttachment'),
+        }),
+    },`;
     if (field.key === statusField) {
       return `    {
       key: ${q(field.key)},
@@ -8787,6 +8849,22 @@ function detailFieldEntries(n, receiver, authExpr, viaExpr) {
       entry.href = `${id} ? ${q(`/${field.related.key}/`)} + encodeURIComponent(String(${id})) : undefined`;
     }
     if (field.type === 'textarea') entry.wide = true;
+    // 附件：字段值是一段 JSON 串，直接摆出来没人看得懂 —— 解析成文件行交给详情页，
+    // 空的时候给一句「无附件」。这一格必然占整行：文件行挤在半格里，名字全被截断
+    if (field.type === 'attachment') {
+      const gate =
+        field.access?.read && authExpr
+          ? `${authExpr} && allows(${authExpr}, ${q(field.access.read)})`
+          : '';
+      entry.value = `''`;
+      entry.attachments = gate
+        ? `(${gate} ? parseAttachments(${receiver}.${field.key}) : [])`
+        : `parseAttachments(${receiver}.${field.key})`;
+      entry.attachmentsEmpty = gate
+        ? `(${gate} ? ${key('ui.noAttachment')} : ${key('ui.notAllowed')})`
+        : key('ui.noAttachment');
+      entry.wide = true;
+    }
     const fact = conditional.find((item) => item.key === field.key);
     if (fact) entry.cond = factConditionTs(fact.when, fields, receiver, viaExpr);
     rows.push(entry);
@@ -8926,6 +9004,8 @@ function detailFieldLiteral(row, indent = '    ') {
   const bits = [`key: ${q(row.key)}`, `label: ${row.labelExpr}`, `value: ${row.value}`];
   if (row.tag) bits.push(`tag: ${row.tag}`);
   if (row.href) bits.push(`href: ${row.href}`);
+  if (row.attachments) bits.push(`attachments: ${row.attachments}`);
+  if (row.attachmentsEmpty) bits.push(`attachmentsEmpty: ${row.attachmentsEmpty}`);
   if (row.wide) bits.push('wide: true');
   // 有条件的事实：页头出现时这里让位（两边同一句话，一屏只说一次）
   if (row.cond) return `${indent}...(${row.cond} ? [] : [{ ${bits.join(', ')} }]),`;
@@ -9268,6 +9348,8 @@ function vueDetailSource(n) {
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
   if (factNeedsRatio(n)) sharedNames.push('amountWithRatio');
+  // 附件字段的值是一段 JSON 串：详情里得解析成文件行才摆得出来
+  if (n.groups.attachmentFields.length > 0) sharedNames.push('parseAttachments');
   sharedNames.sort();
   const authImportLine = `import { ${sharedNames.join(', ')} } from '@tdesignui/shared';\n${
     authNeeded ? "import { useAuth } from '../useAuth';\n" : ''
@@ -9766,6 +9848,24 @@ ${labelLine}
     error: ${shown}.${field.key},
   },`;
       }
+      if (field.type === 'attachment') {
+        // 附件：值是一段 JSON 串，控件自己解析/序列化；上传动作从这里注入 ——
+        // 组件不认识接口，走哪个路径、上限多少都是 spec 说了算
+        const hintLine = field.hint ? keyT(`form.${field.key}.hint`) : `''`;
+        const acceptLine = field.accept ? `\n    accept: ${q(field.accept)},` : '';
+        const countLine = field.maxCount ? `\n    maxCount: ${field.maxCount},` : '';
+        const sizeLine = field.maxSize ? `\n    maxSize: ${field.maxSize},` : '';
+        return `  {
+    key: ${q(field.key)},
+    type: 'attachment',
+${labelLine}
+    value: ${draft}.${field.key},${acceptLine}${countLine}${sizeLine}
+    upload: (file) =>
+      uploadFile(file, { path: ${q(field.uploadPath ?? '/upload')}${field.accept ? `, accept: ${q(field.accept)}` : ''}${field.maxSize ? `, maxSize: ${field.maxSize}` : ''} }),
+    hint: ${hintLine},${accessLine}
+    error: ${shown}.${field.key},
+  },`;
+      }
       if (field.type !== 'enum') {
         const inputType = field.type === 'text' ? '' : `    inputType: ${q(field.type)},`;
         const placeholderLine = field.placeholder ? keyT(`form.${field.key}.placeholder`) : `''`;
@@ -10003,11 +10103,17 @@ function vueFormDialogSource(n) {
   // 读权限门后的字段：弹层里连控件都不该出现——值根本没拿到，必填还会把保存卡死
   const readGated = n.fields.filter((field) => field.access?.read);
   const needsAuth = gated.length > 0 || readGated.length > 0;
-  const authImport = needsAuth
-    ? `import { allows } from '@tdesignui/shared';
-import { useAuth } from '../../useAuth';
-`
-    : '';
+  // 附件字段的上传动作从这里注入：接口地址与上限由 spec 定，控件只管调用
+  const hasAttachment = n.groups.attachmentFields.length > 0;
+  const sharedImports = [
+    ...(needsAuth ? ['allows'] : []),
+    ...(hasAttachment ? ['uploadFile'] : []),
+  ].sort();
+  const authImport =
+    sharedImports.length > 0
+      ? `import { ${sharedImports.join(', ')} } from '@tdesignui/shared';
+${needsAuth ? `import { useAuth } from '../../useAuth';\n` : ''}`
+      : '';
   const authHook = needsAuth ? `const auth = useAuth();\n` : '';
   // 调 validate / toInput 时多带的一个参数：哪些字段这个账号看不见
   const hiddenArg = readGated.length > 0 ? ', invisible.value' : '';
@@ -10282,11 +10388,17 @@ function reactFormDialogSource(n) {
   // 读权限门后的字段：弹层里连控件都不该出现——值根本没拿到，必填还会把保存卡死
   const readGated = n.fields.filter((field) => field.access?.read);
   const needsAuth = gated.length > 0 || readGated.length > 0;
-  const authImport = needsAuth
-    ? `import { allows } from '@tdesignui/shared';
-import { useAuth } from '../../useAuth';
-`
-    : '';
+  // 附件字段的上传动作从这里注入：接口地址与上限由 spec 定，控件只管调用
+  const hasAttachment = n.groups.attachmentFields.length > 0;
+  const sharedImports = [
+    ...(needsAuth ? ['allows'] : []),
+    ...(hasAttachment ? ['uploadFile'] : []),
+  ].sort();
+  const authImport =
+    sharedImports.length > 0
+      ? `import { ${sharedImports.join(', ')} } from '@tdesignui/shared';
+${needsAuth ? `import { useAuth } from '../../useAuth';\n` : ''}`
+      : '';
   const authHook = needsAuth ? `  const auth = useAuth();\n` : '';
   // 调 validate / toInput 时多带的一个参数：哪些字段这个账号看不见
   const hiddenArg = readGated.length > 0 ? ', invisible' : '';
@@ -10553,6 +10665,8 @@ function reactDetailSource(n) {
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
   if (factNeedsRatio(n)) sharedNames.push('amountWithRatio');
+  // 附件字段的值是一段 JSON 串：详情里得解析成文件行才摆得出来
+  if (n.groups.attachmentFields.length > 0) sharedNames.push('parseAttachments');
   sharedNames.sort();
   const authImportLine = `import { ${sharedNames.join(', ')} } from '@tdesignui/shared';\n${
     authNeeded ? "import { useAuth } from '../useAuth';\n" : ''

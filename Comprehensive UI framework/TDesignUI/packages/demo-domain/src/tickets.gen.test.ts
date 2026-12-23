@@ -114,6 +114,7 @@ describe('工单中心领域：列表状态机', () => {
         customerId: '客户样例',
         ccCustomerIds: '抄送客户样例',
         note: '处理备注样例',
+        attachments: '附件样例',
       }),
       new Date(2026, 0, 2),
     );
@@ -138,6 +139,7 @@ describe('工单中心领域：列表状态机', () => {
         customerId: '客户样例',
         ccCustomerIds: '抄送客户样例',
         note: '处理备注样例',
+        attachments: '附件样例',
       }),
     );
     expect(updated?.id).toBe(target.id);
@@ -325,6 +327,7 @@ describe('工单中心领域：列表状态机', () => {
           customerId: '客户样例',
           ccCustomerIds: '抄送客户样例',
           note: '处理备注样例',
+          attachments: '附件样例',
         }),
       ),
     ).toBeNull();
@@ -350,6 +353,7 @@ describe('工单中心领域：列表状态机', () => {
           customerId: '客户样例',
           ccCustomerIds: '抄送客户样例',
           note: '处理备注样例',
+          attachments: '附件样例',
         }),
       ),
     ).not.toBeNull();
@@ -383,6 +387,7 @@ describe('工单中心领域：列表状态机', () => {
       customerId: '客户样例',
       ccCustomerIds: '抄送客户样例',
       note: '处理备注样例',
+      attachments: '附件样例',
     });
     const saving = store.updateTicket(first.id, draft);
 
@@ -418,6 +423,7 @@ describe('工单中心领域：列表状态机', () => {
       customerId: '客户样例',
       ccCustomerIds: '抄送客户样例',
       note: '处理备注样例',
+      attachments: '附件样例',
     });
 
     expect(await store.updateTicket(first.id, draft)).toBeNull();
@@ -547,6 +553,7 @@ describe('工单中心领域：列表状态机', () => {
       customerId: '客户样例',
       ccCustomerIds: '抄送客户样例',
       note: '处理备注样例',
+      attachments: '附件样例',
     });
     expect(await store.updateTicket(first.id, draft)).toBeNull();
 
@@ -590,6 +597,7 @@ describe('工单中心领域：列表状态机', () => {
       customerId: '客户样例',
       ccCustomerIds: '抄送客户样例',
       note: '处理备注样例',
+      attachments: '附件样例',
     });
 
     const pending = store.updateTicket(first.id, draft);
@@ -1594,6 +1602,7 @@ describe('工单中心领域：URL 状态', () => {
           sample.customerId,
           sample.ccCustomerIds,
           sample.note,
+          sample.attachments,
         ],
       ]),
     );
@@ -1620,6 +1629,7 @@ describe('工单中心领域：URL 状态', () => {
       sample.customerId,
       sample.ccCustomerIds,
       sample.note,
+      sample.attachments,
     ];
     const broken = [...cells];
     // 清掉一个必填格：该拦的只有第 3 行，第 2 行不该被连坐
@@ -1643,6 +1653,7 @@ describe('工单中心领域：URL 状态', () => {
       sample.customerId,
       sample.ccCustomerIds,
       sample.note,
+      sample.attachments,
     ];
     const parsed = parseTicketCsv(toCsv([ticketImportHeaders(), cells, cells]));
     expect(parsed.rows).toHaveLength(1);

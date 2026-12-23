@@ -33,6 +33,7 @@ import {
   allows,
   dateWithDelta,
   isHttpError,
+  parseAttachments,
   readFieldErrors,
   safeBackTarget,
 } from '@tdesignui/shared';
@@ -48,6 +49,7 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
+  attachments: '处理备注',
 };
 
 // 详情按路由参数取一条：配了后端走 GET /tickets/:id，没配就从样例里找
@@ -346,6 +348,14 @@ const fields = computed<DetailField[]>(() => {
           },
         ]),
     { key: 'note', label: t('tickets.field.note'), value: data.note, wide: true },
+    {
+      key: 'attachments',
+      label: t('tickets.field.attachments'),
+      value: '',
+      attachments: parseAttachments(data.attachments),
+      attachmentsEmpty: t('tickets.ui.noAttachment'),
+      wide: true,
+    },
   ];
 });
 

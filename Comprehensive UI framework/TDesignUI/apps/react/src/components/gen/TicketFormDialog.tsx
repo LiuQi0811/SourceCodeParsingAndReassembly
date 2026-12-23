@@ -23,7 +23,7 @@ import {
   type TicketInput,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, uploadFile } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
 import { useI18n } from '../../i18n';
 /** 声明了 dependsOn 的字段：主字段变了按这个清单重算候选 */
@@ -40,6 +40,7 @@ const FORM_SECTION: Readonly<Record<string, string>> = {
   customerId: '关联客户',
   ccCustomerIds: '关联客户',
   note: '处理备注',
+  attachments: '处理备注',
 };
 export interface TicketFormDialogProps {
   visible: boolean;
@@ -308,6 +309,23 @@ export function TicketFormDialog({
       hint: t('tickets.form.note.hint'),
       readonly: !allows(auth, 'tickets:note'),
       error: shown.note,
+    },
+    {
+      key: 'attachments',
+      type: 'attachment',
+      label: t('tickets.field.attachments'),
+      value: draft.attachments,
+      accept: 'image/*,.pdf,.docx,.xlsx,.zip',
+      maxCount: 3,
+      maxSize: 5242880,
+      upload: (file) =>
+        uploadFile(file, {
+          path: '/upload',
+          accept: 'image/*,.pdf,.docx,.xlsx,.zip',
+          maxSize: 5242880,
+        }),
+      hint: t('tickets.form.attachments.hint'),
+      error: shown.attachments,
     },
   ] as FormField[];
 

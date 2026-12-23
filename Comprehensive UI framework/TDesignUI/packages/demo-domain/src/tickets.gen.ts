@@ -50,6 +50,7 @@ export interface TicketItem {
   customerId: string;
   ccCustomerIds: string;
   note: string;
+  attachments: string;
   updatedAt: string;
 }
 
@@ -65,6 +66,7 @@ export type TicketInput = Pick<
   | 'customerId'
   | 'ccCustomerIds'
   | 'note'
+  | 'attachments'
 >;
 
 /** 一条处理流水：谁、在什么时候、把哪个字段从什么改成了什么 */
@@ -97,6 +99,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     customerId: 'C-1001',
     ccCustomerIds: 'C-1004',
     note: '线上复现，导出接口 502',
+    attachments: '',
     updatedAt: '2026-11-28',
   },
   {
@@ -110,6 +113,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     customerId: 'C-1002',
     ccCustomerIds: '',
     note: '',
+    attachments: '',
     updatedAt: '2026-11-27',
   },
   {
@@ -123,6 +127,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     customerId: 'C-1003',
     ccCustomerIds: 'C-1006',
     note: '首屏图片没走 CDN',
+    attachments: '',
     updatedAt: '2026-11-26',
   },
   {
@@ -136,6 +141,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     customerId: 'C-1004',
     ccCustomerIds: 'C-1001',
     note: '已改为「黄金会员」',
+    attachments: '',
     updatedAt: '2026-11-22',
   },
   {
@@ -149,6 +155,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     customerId: 'C-1005',
     ccCustomerIds: '',
     note: 'MQ 重试三次后丢弃',
+    attachments: '',
     updatedAt: '2026-11-25',
   },
   {
@@ -162,6 +169,7 @@ export const TICKET_CATALOG: readonly TicketItem[] = [
     customerId: 'C-1006',
     ccCustomerIds: 'C-1003',
     note: '',
+    attachments: '',
     updatedAt: '2026-11-18',
   },
 ];
@@ -1154,6 +1162,7 @@ export function createTicketListStore(
         customerId: input.customerId,
         ccCustomerIds: input.ccCustomerIds,
         note: input.note.trim(),
+        attachments: input.attachments,
         updatedAt: formatDate(today),
       };
       // 后端给了就以后端那条为准（编号、日期以服务端为准），没给就用本地编号
@@ -1190,6 +1199,7 @@ export function createTicketListStore(
         customerId: input.customerId,
         ccCustomerIds: input.ccCustomerIds,
         note: input.note.trim(),
+        attachments: input.attachments,
         updatedAt: formatDate(new Date()),
       };
       if (source) {
@@ -1402,6 +1412,7 @@ export interface TicketDraft {
   customerId: string;
   ccCustomerIds: string;
   note: string;
+  attachments: string;
 }
 
 export type TicketDraftErrors = Partial<Record<keyof TicketDraft, string>>;
@@ -1424,6 +1435,7 @@ export function createEmptyTicketDraft(): TicketDraft {
     customerId: '',
     ccCustomerIds: '',
     note: '',
+    attachments: '[]',
   };
 }
 
@@ -1473,6 +1485,7 @@ const VALIDATION_LABELS: Record<string, string> = {
   customerId: '客户',
   ccCustomerIds: '抄送客户',
   note: '处理备注',
+  attachments: '附件',
 };
 
 function fillTemplate(template: string, params: Record<string, string | number>): string {
@@ -1625,6 +1638,7 @@ export function toTicketInput(draft: TicketDraft): TicketInput {
     customerId: draft.customerId.trim(),
     ccCustomerIds: draft.ccCustomerIds.trim(),
     note: draft.note.trim(),
+    attachments: draft.attachments.trim(),
   };
 }
 
@@ -1639,6 +1653,7 @@ export function toTicketDraft(item: TicketItem): TicketDraft {
     customerId: item.customerId ?? '',
     ccCustomerIds: item.ccCustomerIds ?? '',
     note: item.note ?? '',
+    attachments: item.attachments ?? '',
   };
 }
 

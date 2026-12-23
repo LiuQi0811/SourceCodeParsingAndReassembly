@@ -70,6 +70,7 @@ export default {
         customerId: 'Customer',
         ccCustomerIds: 'CC customers',
         note: 'Note',
+        attachments: 'Attachments',
       },
       enums: {
         priority: { p0: 'P0 critical', p1: 'P1 high', p2: 'P2 normal' },
@@ -161,6 +162,9 @@ export default {
         relationSearchEmpty: 'No {label} matched',
         listSeparator: ', ',
         notAllowed: 'No access',
+        // 附件列与详情里的两句话
+        attachmentCount: '{count} files',
+        noAttachment: 'No files',
         emptyCell: '—',
         updatedAtFull: 'Last updated',
         // 存视图时输入框里预填的名字：「搜索“x”」/「全部工单」
@@ -357,6 +361,18 @@ export default {
       hint: '多行文本，可不填',
       // 写权限单独收紧：有 tickets:write 的账号也未必能改处理备注
       access: { write: 'tickets:note' },
+    },
+    {
+      key: 'attachments',
+      section: '处理备注',
+      label: '附件',
+      // 一句话就是全部声明：表单里出「选文件 / 拖入」，列表里出「2 个附件」，
+      // 详情里出能点开的文件行。值是一段 JSON 串，文件本身走上传接口
+      type: 'attachment',
+      accept: 'image/*,.pdf,.docx,.xlsx,.zip',
+      maxCount: 3,
+      maxSize: 5242880,
+      hint: '截图、日志、需求文档；单个不超过 5MB，最多 3 个',
     },
   ],
   seed: [
