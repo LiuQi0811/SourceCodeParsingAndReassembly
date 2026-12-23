@@ -48,6 +48,11 @@ export const ticketsMessages: MessagePack = {
     'tickets.ui.editTitle': '编辑工单 · {id}',
     'tickets.ui.loadFailed': '加载失败',
     'tickets.ui.saveFailed': '保存失败，请稍后重试',
+    'tickets.ui.created': '已新建「{name}」',
+    'tickets.ui.saved': '已保存「{name}」',
+    'tickets.ui.deleted': '已删除「{name}」',
+    'tickets.ui.batchUpdated': '已更新 {count} 条',
+    'tickets.ui.batchDeleted': '已删除 {count} 条',
     'tickets.ui.conflictHint':
       '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」',
     'tickets.ui.forceSave': '仍然保存我的',
@@ -186,6 +191,11 @@ export const ticketsMessages: MessagePack = {
     'tickets.ui.editTitle': 'Edit ticket · {id}',
     'tickets.ui.loadFailed': 'Could not load this record',
     'tickets.ui.saveFailed': 'Save failed — try again in a moment',
+    'tickets.ui.created': 'Created “{name}”',
+    'tickets.ui.saved': 'Saved “{name}”',
+    'tickets.ui.deleted': 'Deleted “{name}”',
+    'tickets.ui.batchUpdated': 'Updated {count} records',
+    'tickets.ui.batchDeleted': 'Deleted {count} records',
     'tickets.ui.conflictHint':
       'Someone else changed this row; your version is still here. Pick “Save mine anyway” to overwrite it.',
     'tickets.ui.forceSave': 'Save mine anyway',

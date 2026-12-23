@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage } from '@tdesignui/ui-kit/react';
+import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
 import { useI18n } from '../i18n';
 import type {
@@ -138,6 +138,8 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
       }
       closeDialog();
       setReloadToken((token) => token + 1);
+      // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+      pushToast(t('customers.ui.saved', { name: String(input.name ?? '') }));
     } catch (err) {
       // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
       if (isHttpError(err) && err.status === 409 && !force) {
@@ -288,6 +290,9 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         onSecondary={saveAnyway}
         onCancel={closeDialog}
       />
+
+      {/* 详情页保存成功也回一句，和列表页同一个队列 */}
+      <Toasts />
     </>
   );
 }

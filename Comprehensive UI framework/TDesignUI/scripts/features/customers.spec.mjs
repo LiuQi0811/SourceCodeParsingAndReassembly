@@ -87,6 +87,11 @@ export default {
         editTitle: 'Edit customer · {id}',
         loadFailed: 'Could not load this record',
         saveFailed: 'Save failed — try again in a moment',
+        created: 'Created “{name}”',
+        saved: 'Saved “{name}”',
+        deleted: 'Deleted “{name}”',
+        batchUpdated: 'Updated {count} records',
+        batchDeleted: 'Deleted {count} records',
         conflictHint:
           'Someone else changed this row; your version is still here. Pick “Save mine anyway” to overwrite it.',
         forceSave: 'Save mine anyway',

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
+import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
 import { useI18n } from '../i18n';
 import type {
@@ -649,7 +649,11 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       return;
     }
     const ok = await store.removeTickets(ids);
-    if (ok) setSelectedKeys([]);
+    if (ok) {
+      setSelectedKeys([]);
+      // 批量删除一次动好几条：改完立刻报条数，人不用回表里数少了几个
+      pushToast(t('tickets.ui.batchDeleted', { count: ids.length }));
+    }
   };
 
   /*
@@ -676,6 +680,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     }
     setBatchVisible(false);
     setSelectedKeys([]);
+    pushToast(t('tickets.ui.batchUpdated', { count: batchTargets.length }));
   };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -823,7 +828,11 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     else if (key === 'delete') {
       const ok = await store.removeTicket(row.id);
       // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
-      if (ok) setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
+      if (ok) {
+        setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
+        // 删除不可逆，成没成得当面说清：名字取这一行的名称字段
+        pushToast(t('tickets.ui.deleted', { name: String(row.title ?? '') }));
+      }
     }
   };
 
@@ -856,6 +865,12 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       );
       return;
     }
+    // 成功也得回一句：弹层一关就什么都不说，人分不清是成了还是悄悄失败了
+    pushToast(
+      t(target ? 'tickets.ui.saved' : 'tickets.ui.created', {
+        name: String(input.title ?? ''),
+      }),
+    );
     closeDialog();
   };
 
@@ -997,6 +1012,9 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
           onPick={setBatchValue}
         />
       </Dialog>
+
+      {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}
+      <Toasts />
     </>
   );
 }

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { DetailPage } from '@tdesignui/ui-kit/vue';
+import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
@@ -372,6 +372,8 @@ async function save(input: TicketInput, force = false) {
       saveError.value = t('tickets.ui.saveFailed');
       return;
     }
+    // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+    pushToast(t('tickets.ui.saved', { name: String(input.title ?? '') }));
     closeDialog();
     await load();
   } catch (err) {
@@ -435,4 +437,7 @@ function saveAnyway(input: TicketInput) {
     @secondary="saveAnyway"
     @cancel="closeDialog"
   />
+
+  <!-- 详情页保存成功也回一句，和列表页同一个队列 -->
+  <Toasts />
 </template>

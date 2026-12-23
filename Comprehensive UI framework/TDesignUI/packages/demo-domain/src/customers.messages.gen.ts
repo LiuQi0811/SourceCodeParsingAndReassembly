@@ -48,6 +48,11 @@ export const customersMessages: MessagePack = {
     'customers.ui.editTitle': '编辑客户 · {id}',
     'customers.ui.loadFailed': '加载失败',
     'customers.ui.saveFailed': '保存失败，请稍后重试',
+    'customers.ui.created': '已新建「{name}」',
+    'customers.ui.saved': '已保存「{name}」',
+    'customers.ui.deleted': '已删除「{name}」',
+    'customers.ui.batchUpdated': '已更新 {count} 条',
+    'customers.ui.batchDeleted': '已删除 {count} 条',
     'customers.ui.conflictHint':
       '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」',
     'customers.ui.forceSave': '仍然保存我的',
@@ -168,6 +173,11 @@ export const customersMessages: MessagePack = {
     'customers.ui.editTitle': 'Edit customer · {id}',
     'customers.ui.loadFailed': 'Could not load this record',
     'customers.ui.saveFailed': 'Save failed — try again in a moment',
+    'customers.ui.created': 'Created “{name}”',
+    'customers.ui.saved': 'Saved “{name}”',
+    'customers.ui.deleted': 'Deleted “{name}”',
+    'customers.ui.batchUpdated': 'Updated {count} records',
+    'customers.ui.batchDeleted': 'Deleted {count} records',
     'customers.ui.conflictHint':
       'Someone else changed this row; your version is still here. Pick “Save mine anyway” to overwrite it.',
     'customers.ui.forceSave': 'Save mine anyway',

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { DetailPage } from '@tdesignui/ui-kit/vue';
+import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
 import { useI18n } from '../i18n';
 import type { DetailField, HeroFact } from '@tdesignui/ui-kit/contract';
@@ -236,6 +236,8 @@ async function save(input: CustomerInput, force = false) {
       saveError.value = t('customers.ui.saveFailed');
       return;
     }
+    // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+    pushToast(t('customers.ui.saved', { name: String(input.name ?? '') }));
     closeDialog();
     await load();
   } catch (err) {
@@ -296,4 +298,7 @@ function saveAnyway(input: CustomerInput) {
     @secondary="saveAnyway"
     @cancel="closeDialog"
   />
+
+  <!-- 详情页保存成功也回一句，和列表页同一个队列 -->
+  <Toasts />
 </template>

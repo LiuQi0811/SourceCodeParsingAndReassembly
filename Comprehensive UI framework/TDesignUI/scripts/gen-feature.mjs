@@ -5094,6 +5094,12 @@ function messagesSource(n) {
     ['ui.editTitle', `编辑${n.entityLabel} · {id}`],
     ['ui.loadFailed', '加载失败'],
     ['ui.saveFailed', '保存失败，请稍后重试'],
+    // 成功也要出声：以前写成功就悄悄关弹层，人分不清「成了」和「没反应」
+    ['ui.created', '已新建「{name}」'],
+    ['ui.saved', '已保存「{name}」'],
+    ['ui.deleted', '已删除「{name}」'],
+    ['ui.batchUpdated', '已更新 {count} 条'],
+    ['ui.batchDeleted', '已删除 {count} 条'],
     ['ui.conflictHint', '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」'],
     ['ui.forceSave', '仍然保存我的'],
     ['ui.forceSaveNote', '会覆盖对方先提交的改动'],
@@ -5177,6 +5183,11 @@ function messagesSource(n) {
     ['ui.editTitle', 'editTitle'],
     ['ui.loadFailed', 'loadFailed'],
     ['ui.saveFailed', 'saveFailed'],
+    ['ui.created', 'created'],
+    ['ui.saved', 'saved'],
+    ['ui.deleted', 'deleted'],
+    ['ui.batchUpdated', 'batchUpdated'],
+    ['ui.batchDeleted', 'batchDeleted'],
     ['ui.conflictHint', 'conflictHint'],
     ['ui.forceSave', 'forceSave'],
     ['ui.forceSaveNote', 'forceSaveNote'],
@@ -5338,7 +5349,7 @@ ${relationLoad}
   const relationCascadeBlock = vueRelationCascadeBlock(fields);
 
   return `<script lang="ts" setup>
-import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
+import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
@@ -5919,7 +5930,11 @@ async function onBatchAction(key: string, rows: ${entity}Item[], keys: string[])
     return;
   }
   const ok = await store.remove${entity}s(ids);
-  if (ok) selectedKeys.value = [];
+  if (ok) {
+    selectedKeys.value = [];
+    // 批量删除一次动好几条：改完立刻报条数，人不用回表里数少了几个
+    pushToast(t(${q(`${n.fileBase}.ui.batchDeleted`)}, { count: ids.length }));
+  }
 }
 
 /*
@@ -5946,6 +5961,9 @@ async function applyBatchStatus() {
   }
   batchVisible.value = false;
   selectedKeys.value = [];
+  pushToast(
+    t(${q(`${n.fileBase}.ui.batchUpdated`)}, { count: batchTargets.value.length }),
+  );
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -6070,7 +6088,13 @@ async function onAction(key: string, row: ${entity}Item) {
   else if (key === 'delete') {
     const ok = await store.remove${entity}(row.id);
     // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
-    if (ok) selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+    if (ok) {
+      selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+      // 删除不可逆，成没成得当面说清：名字取这一行的名称字段
+      pushToast(
+        t(${q(`${n.fileBase}.ui.deleted`)}, { name: String(row.${n.nameField} ?? '') }),
+      );
+    }
   }
 }
 
@@ -6171,6 +6195,12 @@ async function save(input: ${entity}Input, force = false) {
       state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : t(${q(`${n.fileBase}.ui.saveFailed`)}));
     return;
   }
+  // 成功也得回一句：弹层一关就什么都不说，人分不清是成了还是悄悄失败了
+  pushToast(
+    t(target ? ${q(`${n.fileBase}.ui.saved`)} : ${q(`${n.fileBase}.ui.created`)}, {
+      name: String(input.${n.nameField} ?? ''),
+    }),
+  );
   closeDialog();
 }
 
@@ -6294,6 +6324,9 @@ function saveAnyway(input: ${entity}Input) {
       @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
+
+  <!-- 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 -->
+  <Toasts />
 </template>
 `;
 }
@@ -6370,7 +6403,7 @@ ${relationLoad}
 
   return `import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/react';
+import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
 import { useI18n } from '../i18n';
 import type {
@@ -6971,7 +7004,11 @@ ${
       return;
     }
     const ok = await store.remove${entity}s(ids);
-    if (ok) setSelectedKeys([]);
+    if (ok) {
+      setSelectedKeys([]);
+      // 批量删除一次动好几条：改完立刻报条数，人不用回表里数少了几个
+      pushToast(t(${q(`${n.fileBase}.ui.batchDeleted`)}, { count: ids.length }));
+    }
   };
 
   /*
@@ -7000,6 +7037,7 @@ ${
     }
     setBatchVisible(false);
     setSelectedKeys([]);
+    pushToast(t(${q(`${n.fileBase}.ui.batchUpdated`)}, { count: batchTargets.length }));
   };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -7155,7 +7193,13 @@ ${statSelectOn(n, '    ')}
     else if (key === 'delete') {
       const ok = await store.remove${entity}(row.id);
       // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
-      if (ok) setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
+      if (ok) {
+        setSelectedKeys((keys) => keys.filter((id) => id !== row.id));
+        // 删除不可逆，成没成得当面说清：名字取这一行的名称字段
+        pushToast(
+          t(${q(`${n.fileBase}.ui.deleted`)}, { name: String(row.${n.nameField} ?? '') }),
+        );
+      }
     }
   };
 
@@ -7187,6 +7231,12 @@ ${statSelectOn(n, '    ')}
       );
       return;
     }
+    // 成功也得回一句：弹层一关就什么都不说，人分不清是成了还是悄悄失败了
+    pushToast(
+      t(target ? ${q(`${n.fileBase}.ui.saved`)} : ${q(`${n.fileBase}.ui.created`)}, {
+        name: String(input.${n.nameField} ?? ''),
+      }),
+    );
     closeDialog();
   };
 
@@ -7324,6 +7374,9 @@ ${statSelectOn(n, '    ')}
           onPick={setBatchValue}
         />
       </Dialog>
+
+      {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}
+      <Toasts />
     </>
   );
 }
@@ -7705,7 +7758,7 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
   const relationCascadeBlock = vueRelationCascadeBlock(n.fields);
 
   return `<script lang="ts" setup>
-import { DetailPage } from '@tdesignui/ui-kit/vue';
+import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
@@ -7884,6 +7937,10 @@ async function save(input: ${entity}Input, force = false) {
       saveError.value = t(${q(`${n.fileBase}.ui.saveFailed`)});
       return;
     }
+    // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+    pushToast(
+      t(${q(`${n.fileBase}.ui.saved`)}, { name: String(input.${n.nameField} ?? '') }),
+    );
     closeDialog();
     await load();
   } catch (err) {
@@ -7942,6 +7999,9 @@ function saveAnyway(input: ${entity}Input) {
     @secondary="saveAnyway"
     @cancel="closeDialog"
   />
+
+  <!-- 详情页保存成功也回一句，和列表页同一个队列 -->
+  <Toasts />
 </template>
 `;
 }
@@ -8898,7 +8958,7 @@ ${load}
 
   return `import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage } from '@tdesignui/ui-kit/react';
+import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
 import { useI18n } from '../i18n';
 import type {
@@ -9022,6 +9082,10 @@ ${factStateBlock}${factLoadBlock}
       }
       closeDialog();
       setReloadToken((token) => token + 1);
+      // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+      pushToast(
+        t(${q(`${n.fileBase}.ui.saved`)}, { name: String(input.${n.nameField} ?? '') }),
+      );
     } catch (err) {
       // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
       if (isHttpError(err) && err.status === 409 && !force) {
@@ -9125,6 +9189,9 @@ ${detailFactEntries(
         onSecondary={saveAnyway}
         onCancel={closeDialog}
       />
+
+      {/* 详情页保存成功也回一句，和列表页同一个队列 */}
+      <Toasts />
     </>
   );
 }

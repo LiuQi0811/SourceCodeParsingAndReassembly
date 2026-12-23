@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
+import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
@@ -627,7 +627,11 @@ async function onBatchAction(key: string, rows: TicketItem[], keys: string[]) {
     return;
   }
   const ok = await store.removeTickets(ids);
-  if (ok) selectedKeys.value = [];
+  if (ok) {
+    selectedKeys.value = [];
+    // 批量删除一次动好几条：改完立刻报条数，人不用回表里数少了几个
+    pushToast(t('tickets.ui.batchDeleted', { count: ids.length }));
+  }
 }
 
 /*
@@ -654,6 +658,7 @@ async function applyBatchStatus() {
   }
   batchVisible.value = false;
   selectedKeys.value = [];
+  pushToast(t('tickets.ui.batchUpdated', { count: batchTargets.value.length }));
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
@@ -767,7 +772,11 @@ async function onAction(key: string, row: TicketItem) {
   else if (key === 'delete') {
     const ok = await store.removeTicket(row.id);
     // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
-    if (ok) selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+    if (ok) {
+      selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+      // 删除不可逆，成没成得当面说清：名字取这一行的名称字段
+      pushToast(t('tickets.ui.deleted', { name: String(row.title ?? '') }));
+    }
   }
 }
 
@@ -865,6 +874,12 @@ async function save(input: TicketInput, force = false) {
       state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : t('tickets.ui.saveFailed'));
     return;
   }
+  // 成功也得回一句：弹层一关就什么都不说，人分不清是成了还是悄悄失败了
+  pushToast(
+    t(target ? 'tickets.ui.saved' : 'tickets.ui.created', {
+      name: String(input.title ?? ''),
+    }),
+  );
   closeDialog();
 }
 
@@ -998,4 +1013,7 @@ function saveAnyway(input: TicketInput) {
       @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
+
+  <!-- 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 -->
+  <Toasts />
 </template>
