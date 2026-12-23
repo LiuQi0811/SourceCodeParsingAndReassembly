@@ -2296,3 +2296,93 @@ body {
     --tds-nav-lift: rgb(0 0 0 / 55%);
   }
 }
+
+/* 写操作的回执：底部居中一条小卡片，3 秒自己退场；点一下就提前关 */
+.tds-toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  /* 只是看和点，不该拦住下面页面的滚动 */
+  pointer-events: none;
+}
+
+.tds-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(520px, calc(100vw - 48px));
+  padding: 10px 18px 10px 15px;
+  border: 1px solid var(--tds-color-line);
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-overlay);
+  color: var(--tds-color-text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: auto;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.tds-toast:hover {
+  border-color: var(--tds-color-border-strong);
+  transform: translateY(-1px);
+}
+
+.tds-toast:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/* 小圆点定调：成功绿、失败红，句子本身不用带「成功」两字 */
+.tds-toast__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tds-color-success);
+  box-shadow: 0 0 0 3px var(--tds-color-success-weak);
+}
+
+.tds-toast--error .tds-toast__dot {
+  background: var(--tds-color-error);
+  box-shadow: 0 0 0 3px var(--tds-color-error-weak);
+}
+
+.tds-toast__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-toast-enter-active,
+.tds-toast-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.tds-toast-enter-from,
+.tds-toast-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+}
+
+/* 关掉动效的人就别看它上下浮了 */
+@media (prefers-reduced-motion: reduce) {
+  .tds-toast,
+  .tds-toast-enter-active,
+  .tds-toast-leave-active {
+    transition: none;
+  }
+}
