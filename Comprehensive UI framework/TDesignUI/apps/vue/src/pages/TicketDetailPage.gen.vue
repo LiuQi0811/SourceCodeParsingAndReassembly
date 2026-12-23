@@ -1,8 +1,10 @@
 <script lang="ts" setup>
-import { DetailPage } from '@tdesignui/ui-kit/vue';
+import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
+import { useI18n } from '../i18n';
 import type {
   DetailField,
+  HeroFact,
   FormSelectOption,
   FormSelectSearch,
   FormSelectCascade,
@@ -13,25 +15,94 @@ import {
   getTicket,
   updateTicket,
   type TicketInput,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   ticketStatusTheme,
+  type TicketPriority,
+  type TicketStatus,
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
   getCustomer,
+  ccCustomerIdsCascadeQuery,
+  type CustomerItem,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  dateWithDelta,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
+
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
+const DETAIL_SECTION: Readonly<Record<string, string>> = {
+  title: '基本信息',
+  owner: '基本信息',
+  priority: '处理安排',
+  dueAt: '处理安排',
+  customerId: '关联客户',
+  ccCustomerIds: '关联客户',
+  note: '处理备注',
+};
 
 // 详情按路由参数取一条：配了后端走 GET /tickets/:id，没配就从样例里找
 const route = useRoute();
 const router = useRouter();
+// 详情页的标题与按钮文案也走字典，切语言时跟着换
+const { t } = useI18n();
+// 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+const priorityText = (value: TicketPriority) => t(`tickets.enum.priority.${value}`);
+const statusText = (value: TicketStatus) => t(`tickets.enum.status.${value}`);
 const item = ref<TicketItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
+
+// 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+const heroBadge = computed(() =>
+  item.value
+    ? { label: statusText(item.value.status), theme: ticketStatusTheme(item.value.status) }
+    : undefined,
+);
+const heroMeta = computed(() =>
+  item.value
+    ? [
+        { label: t('tickets.ui.id'), value: item.value.id },
+        { label: t('tickets.ui.updatedAtFull'), value: item.value.updatedAt },
+      ]
+    : [],
+);
+// 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
+const factCustomer = ref<CustomerItem | null>(null);
+const factCcCustomer = ref<CustomerItem[]>([]);
+
+// 页头关键事实：hours / dueAt（有条件） / ccCustomerIds（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+const heroFacts = computed<HeroFact[]>(() =>
+  item.value
+    ? [
+        { label: t('tickets.field.hours'), value: item.value.hours.toLocaleString('zh-CN') },
+        ...(['open', 'doing'].includes(item.value.status) &&
+        ['active', 'paused'].includes(
+          (factCustomer.value?.id === item.value?.customerId ? factCustomer.value : null)?.[
+            'status'
+          ] ?? '',
+        )
+          ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.value.dueAt, t) }]
+          : []),
+        ...((factCcCustomer.value ?? [])
+          .filter((one) => (item.value?.ccCustomerIds ?? '').split(',').includes(one.id))
+          .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+          ? [
+              {
+                label: t('tickets.field.ccCustomerIds'),
+                value: ccCustomerIdsLabel(item.value.ccCustomerIds),
+              },
+            ]
+          : []),
+      ]
+    : [],
+);
 
 async function load() {
   status.value = 'loading';
@@ -40,7 +111,7 @@ async function load() {
     item.value = await getTicket(String(route.params.id ?? ''));
     status.value = item.value ? 'ready' : 'missing';
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('tickets.ui.loadFailed');
     status.value = 'error';
   }
 }
@@ -50,16 +121,17 @@ onMounted(load);
 // 关联字段的名称：与列表页同一套降级策略，没有读权限就显示编号
 const customerIdOptions = ref<FormSelectOption[]>([]);
 const customerIdLabel = (id: string) =>
-  customerIdOptions.value.find((option) => option.value === id)?.label ?? (id || '—');
+  customerIdOptions.value.find((option) => option.value === id)?.label ??
+  (id || t('tickets.ui.emptyCell'));
 
 const ccCustomerIdsOptions = ref<FormSelectOption[]>([]);
 const ccCustomerIdsLabel = (ids: string) =>
   ids === ''
-    ? '—'
+    ? t('tickets.ui.emptyCell')
     : ids
         .split(',')
         .map((id) => ccCustomerIdsOptions.value.find((option) => option.value === id)?.label ?? id)
-        .join('、');
+        .join(t('tickets.ui.listSeparator'));
 
 const auth = useAuth();
 onMounted(async () => {
@@ -90,8 +162,8 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，如「苏州」',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.customerId.searchPlaceholder'),
+      emptyHint: t('tickets.form.customerId.searchEmpty'),
     };
   }
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
@@ -105,28 +177,23 @@ const relationSearches = computed<Record<string, FormSelectSearch>>(() => {
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，可多选',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.ccCustomerIds.searchPlaceholder'),
+      emptyHint: t('tickets.form.ccCustomerIds.searchEmpty'),
     };
   }
   return searches;
 });
 
-// 级联候选：主字段变了才重新取，按主记录的 level 收窄
+// 级联候选：主字段变了才重新取；收窄条件由 <字段>CascadeQuery 在领域层拼好
 const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
   const cascades: Record<string, FormSelectCascade> = {};
   if (allows(auth.value, CUSTOMER_PERMISSION_READ)) {
     cascades.ccCustomerIds = {
       dependsOn: 'customerId',
       load: async (parentId: string) => {
-        const base = { ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 };
-        if (parentId === '') {
-          const page = await fetchCustomers(base);
-          return page.rows.map((row) => ({ value: row.id, label: row.name }));
-        }
-        const parent = await getCustomer(parentId);
-        if (!parent) return [];
-        const page = await fetchCustomers({ ...base, level: parent.level });
+        const parent = parentId === '' ? null : await getCustomer(parentId);
+        if (parentId !== '' && !parent) return [];
+        const page = await fetchCustomers(ccCustomerIdsCascadeQuery(parent));
         // 主客户自己不算「抄送对象」
         return page.rows
           .filter((row) => row.id !== parentId)
@@ -136,26 +203,76 @@ const relationCascades = computed<Record<string, FormSelectCascade>>(() => {
   }
   return cascades;
 });
+
+// 取页头事实要判的那几条关联记录。取不到（没读权限 / 已被删）就当条件不成立：
+// 页头说的是「要不要现在处理」，判不准的时候不如不出现
+async function loadFactRecords() {
+  const factCustomerKey = item.value?.customerId ?? '';
+  if (factCustomerKey === '' || !allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    factCustomer.value = null;
+  } else {
+    try {
+      factCustomer.value = await getCustomer(factCustomerKey);
+    } catch {
+      factCustomer.value = null;
+    }
+  }
+  const factCcCustomerKey = item.value?.ccCustomerIds ?? '';
+  if (factCcCustomerKey === '' || !allows(auth.value, CUSTOMER_PERMISSION_READ)) {
+    factCcCustomer.value = [];
+  } else {
+    // 多选关联：点到的几家一起取，一家都没成功也只是一只空数组
+    const rows = await Promise.all(
+      factCcCustomerKey.split(',').map((id) => getCustomer(id).catch(() => null)),
+    );
+    factCcCustomer.value = rows.filter((row): row is CustomerItem => row !== null);
+  }
+}
+
+// 换了一条记录、或者刚刷新过权限，都要重新取：能不能读也跟着权限变
+watch(
+  () =>
+    [
+      item.value?.customerId ?? '',
+      item.value?.ccCustomerIds ?? '',
+      auth.value.user?.permissions.join('|') ?? '',
+    ].join('|'),
+  () => void loadFactRecords(),
+);
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
-    { key: 'id', label: '编号', value: data.id },
-    { key: 'title', label: '工单标题', value: data.title },
-    { key: 'owner', label: '负责人', value: data.owner },
-    { key: 'priority', label: '优先级', value: ticketPriorityLabel(data.priority) },
+    { key: 'title', label: t('tickets.field.title'), value: data.title },
+    { key: 'owner', label: t('tickets.field.owner'), value: data.owner },
+    { key: 'priority', label: t('tickets.field.priority'), value: priorityText(data.priority) },
+    ...(['open', 'doing'].includes(data.status) &&
+    ['active', 'paused'].includes(
+      (factCustomer.value?.id === item.value?.customerId ? factCustomer.value : null)?.['status'] ??
+        '',
+    )
+      ? []
+      : [{ key: 'dueAt', label: t('tickets.field.dueAt'), value: data.dueAt }]),
     {
-      key: 'status',
-      label: '状态',
-      value: ticketStatusLabel(data.status),
-      tag: { text: ticketStatusLabel(data.status), theme: ticketStatusTheme(data.status) },
+      key: 'customerId',
+      label: t('tickets.field.customerId'),
+      value: customerIdLabel(data.customerId),
+      href: data.customerId
+        ? '/customers/' + encodeURIComponent(String(data.customerId))
+        : undefined,
     },
-    { key: 'hours', label: '预计工时（小时）', value: data.hours.toLocaleString('zh-CN') },
-    { key: 'dueAt', label: '截止日期', value: data.dueAt },
-    { key: 'customerId', label: '客户', value: customerIdLabel(data.customerId) },
-    { key: 'ccCustomerIds', label: '抄送客户', value: ccCustomerIdsLabel(data.ccCustomerIds) },
-    { key: 'note', label: '处理备注', value: data.note, wide: true },
-    { key: 'updatedAt', label: '更新时间', value: data.updatedAt },
+    ...((factCcCustomer.value ?? [])
+      .filter((one) => (item.value?.ccCustomerIds ?? '').split(',').includes(one.id))
+      .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+      ? []
+      : [
+          {
+            key: 'ccCustomerIds',
+            label: t('tickets.field.ccCustomerIds'),
+            value: ccCustomerIdsLabel(data.ccCustomerIds),
+          },
+        ]),
+    { key: 'note', label: t('tickets.field.note'), value: data.note, wide: true },
   ];
 });
 
@@ -165,9 +282,36 @@ const fields = computed<DetailField[]>(() => {
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
+// 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+const detailSections = computed(() => {
+  const order: string[] = [];
+  const buckets = new Map<string, DetailField[]>();
+  for (const field of allFields.value) {
+    const title = DETAIL_SECTION[field.key] ?? '';
+    const bucket = buckets.get(title);
+    if (bucket) bucket.push(field);
+    else {
+      buckets.set(title, [field]);
+      order.push(title);
+    }
+  }
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+  // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+  return order.map((title) => {
+    const fields = buckets.get(title) ?? [];
+    const label = title === '' ? '' : t(`tickets.section.${title}`);
+    const redundant = label !== '' && label === fields[0]?.label;
+    return { title: redundant ? '' : label, fields };
+  });
+});
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/tickets'));
+}
+
+// 关联字段给的是站内路径（如 /customers/C-1001），照原样推过去
+function follow(href: string) {
+  void router.push(href);
 }
 
 /*
@@ -183,8 +327,11 @@ const saveFieldErrors = ref<Record<string, string>>({});
 const pendingInput = ref<TicketInput | null>(null);
 // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
 const editBase = ref<TicketItem | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t('tickets.ui.forceSave'),
+  note: t('tickets.ui.forceSaveNote'),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
 const dialogNames = ref<readonly string[]>([]);
 
@@ -230,16 +377,18 @@ async function save(input: TicketInput, force = false) {
       force,
     );
     if (!updated) {
-      saveError.value = '保存失败，请稍后重试';
+      saveError.value = t('tickets.ui.saveFailed');
       return;
     }
+    // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+    pushToast(t('tickets.ui.saved', { name: String(input.title ?? '') }));
     closeDialog();
     await load();
   } catch (err) {
     // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
     if (isHttpError(err) && err.status === 409 && !force) {
       pendingInput.value = input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t('tickets.ui.conflictHint');
       await load();
       return;
     }
@@ -251,7 +400,7 @@ async function save(input: TicketInput, force = false) {
         ? ''
         : err instanceof Error
           ? err.message
-          : '保存失败，请稍后重试';
+          : t('tickets.ui.saveFailed');
   } finally {
     saving.value = false;
   }
@@ -265,15 +414,20 @@ function saveAnyway(input: TicketInput) {
 
 <template>
   <DetailPage
-    title="工单详情"
-    subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
-    back-label="返回列表"
-    action-label="编辑工单"
+    :title="t('tickets.detailTitle')"
+    :subtitle="t('tickets.detailSubtitle')"
+    :badge="heroBadge"
+    :meta="heroMeta"
+    :facts="heroFacts"
+    :back-label="t('tickets.backLabel')"
+    :action-label="t('tickets.editLabel')"
     :fields="allFields"
+    :sections="detailSections"
     :status="status"
     :error="error"
     @back="back"
     @action="openEdit"
+    @follow="follow"
   />
 
   <TicketFormDialog
@@ -287,9 +441,12 @@ function saveAnyway(input: TicketInput) {
     :error="saveError"
     :field-errors="saveFieldErrors"
     :secondary="forceAction"
-    hint="保存后会重新读取这一条"
+    :hint="t('tickets.ui.reloadHint')"
     @submit="save"
     @secondary="saveAnyway"
     @cancel="closeDialog"
   />
+
+  <!-- 详情页保存成功也回一句，和列表页同一个队列 -->
+  <Toasts />
 </template>

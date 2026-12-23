@@ -134,8 +134,11 @@ const ticketSeed = ticketTitles.map(([title, owner, priority, status], index) =>
   // 关联字段：存的是 customers 集里的编号，和前端下拉给的值一致
   customerId: `C-${1001 + (index % 6)}`,
   // 多选关联：逗号分隔的客户编号，和表单里多选出来的值同形；
-  // 只挑与主客户同等级的另一家——跟级联候选收窄后的结果是同一套数
-  ccCustomerIds: index % 3 === 0 ? `C-${1001 + (((index % 6) + 3) % 6)}` : '',
+  // 只挑与主客户同等级的另一家——跟级联候选收窄后的结果是同一套数。
+  // 每 6 条里再捎上「杭州拾光文化传媒」（C-1003，还在待签约），
+  // 给页头事实「抄送里有人待签约」的多选判断留一份真实数据（任一命中即算）
+  ccCustomerIds:
+    index % 3 === 0 ? `C-${1001 + (((index % 6) + 3) % 6)}${index % 6 === 3 ? ',C-1003' : ''}` : '',
   // 规则要求「P0 / 工时 ≥12 / 战略客户」必须带备注，种子得自己先合规
   // （strategic 是 C-1001 与 C-1004，即 index % 6 为 0 或 3 的那几条）
   note:
@@ -153,6 +156,7 @@ const customerSeed = [
     level: 'strategic',
     status: 'active',
     creditLimit: 2000000,
+    usedCredit: 1200000,
     signedAt: '2024-03-12',
     note: '月结 60 天，季度对账',
     updatedAt: '2026-11-28',
@@ -164,6 +168,7 @@ const customerSeed = [
     level: 'major',
     status: 'active',
     creditLimit: 800000,
+    usedCredit: 560000,
     signedAt: '2025-01-06',
     note: '',
     updatedAt: '2026-11-25',
@@ -175,6 +180,7 @@ const customerSeed = [
     level: 'normal',
     status: 'pending',
     creditLimit: 120000,
+    usedCredit: 30000,
     signedAt: '2026-10-30',
     note: '合同法务审核中',
     updatedAt: '2026-11-20',
@@ -186,6 +192,7 @@ const customerSeed = [
     level: 'strategic',
     status: 'active',
     creditLimit: 5000000,
+    usedCredit: 4850000,
     signedAt: '2023-07-18',
     note: '战略框架协议，年框采购',
     updatedAt: '2026-11-18',
@@ -197,6 +204,7 @@ const customerSeed = [
     level: 'major',
     status: 'paused',
     creditLimit: 300000,
+    usedCredit: 420000,
     signedAt: '2025-05-21',
     note: '回款逾期，暂停发货',
     updatedAt: '2026-11-12',
@@ -208,6 +216,7 @@ const customerSeed = [
     level: 'normal',
     status: 'active',
     creditLimit: 450000,
+    usedCredit: 180000,
     signedAt: '2025-09-09',
     note: '',
     updatedAt: '2026-11-06',
@@ -221,6 +230,9 @@ const customerSeed = [
 const collections = {
   tickets: {
     idPrefix: 'T-',
+    title: '工单',
+    // 报「哪条记录删不掉」时用它取人话名字：工单用 title，客户用 name
+    nameField: 'title',
     texts: ['title', 'owner', 'note', 'customerId', 'ccCustomerIds'],
     numbers: ['hours'],
     dates: ['dueAt'],
@@ -229,7 +241,10 @@ const collections = {
       { key: 'status', fallback: 'open', status: true, values: ['open', 'doing', 'done'] },
     ],
     filters: ['priority', 'status'],
-    searchKeys: ['title', 'owner', 'note'],
+    // 隐藏筛选：真实后端按 customerId 精确筛，链接 ?customerId=C-1001 才有意义
+    extraFilters: ['customerId'],
+    // 编号也进搜索：界面写着「搜索工单标题 / 编号 / 负责人」，链接带 ?keyword=T-1 才筛得出那一条
+    searchKeys: ['id', 'title', 'owner', 'note'],
     // 字段级写权限：改这几个字段要额外权限，光有 <集合>:write 不够
     // labels 只用于 403 文案，让报错能说出字段的中文名
     fieldPermissions: { note: 'tickets:note' },
@@ -245,14 +260,21 @@ const collections = {
       customerId: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
       ccCustomerIds: { collection: 'customers', labelField: 'name', requires: 'customers:read' },
     },
+    // 关系字段在「删不掉」的文案里要有个中文名：客户 / 抄送客户，别把 customerId 直接甩给用户
+    relationLabels: { customerId: '客户', ccCustomerIds: '抄送客户' },
     // 名称唯一由服务端兜底：前端那份名单可能是旧的，两边同时提交时要能给出字段级 422
     uniqueFields: ['title'],
+    // 同步出口超过这么多行就回 413、改走后台任务：演示里 10 条就能看见两条分支
+    asyncExportAbove: 10,
     seed: ticketSeed,
   },
   customers: {
     idPrefix: 'C-',
+    title: '客户',
+    // 报「哪条记录删不掉」时用它取人话名字：客户用 name，工单用 title
+    nameField: 'name',
     texts: ['name', 'owner', 'note'],
-    numbers: ['creditLimit'],
+    numbers: ['creditLimit', 'usedCredit'],
     enums: [
       { key: 'level', fallback: 'normal', values: ['strategic', 'major', 'normal'] },
       { key: 'status', fallback: 'pending', status: true, values: ['active', 'pending', 'paused'] },
@@ -264,11 +286,15 @@ const collections = {
     // 带 permission 的那条同时受读权限约束——看不见的字段，自己拼链接也筛不了
     ranges: [
       { key: 'creditLimit', type: 'number', permission: 'customers:credit' },
+      { key: 'usedCredit', type: 'number', permission: 'customers:credit' },
       { key: 'signedAt', type: 'date' },
     ],
-    searchKeys: ['name', 'owner', 'note'],
+    searchKeys: ['id', 'name', 'owner', 'note'],
     // 字段级读权限：额度是商业条款，没权限的人在回包里根本看不到这个字段
-    fieldReadPermissions: { creditLimit: 'customers:credit' },
+    fieldReadPermissions: {
+      creditLimit: 'customers:credit',
+      usedCredit: 'customers:credit',
+    },
     labels: { name: '客户名称' },
     valueLabels: {
       level: { strategic: '战略客户', major: '重点客户', normal: '普通客户' },
@@ -291,10 +317,73 @@ const state = Object.fromEntries(
 );
 
 /**
+ * 关系反查：谁还在引用这条记录。
+ * spec 里写了「工单的 customerId 指向 customers」，删客户之前就得先按这张关系表倒着查一遍——
+ * 否则删掉之后，工单上的客户列只剩一个查不到的编号。
+ */
+const referencesOf = (resource, id) => {
+  const found = [];
+  for (const [key, config] of Object.entries(collections)) {
+    for (const [field, relation] of Object.entries(config.relations ?? {})) {
+      if (relation.collection !== resource) continue;
+      const hits = state[key].rows.filter((row) => {
+        const raw = String(row[field] ?? '');
+        if (raw === '') return false;
+        // 多选关联是逗号串：被抄送的客户同样算「有人在用」
+        return raw === id || raw.split(',').some((item) => item.trim() === id);
+      });
+      if (hits.length === 0) continue;
+      found.push({
+        resource: key,
+        resourceTitle: config.title ?? key,
+        // 字段中文名：别把 customerId 直接甩给用户看
+        fieldLabel: config.relationLabels?.[field] ?? config.labels?.[field] ?? field,
+        count: hits.length,
+        ids: hits.map((row) => String(row.id)),
+      });
+    }
+  }
+  return found;
+};
+
+/** 一条记录的人话名字：客户用 name，工单用 title，取不到就退回编号 */
+const displayNameOf = (resource, id) => {
+  const config = collections[resource];
+  const row = state[resource].rows.find((item) => String(item.id) === id);
+  if (!row || !config) return id;
+  const name = String(row[config.nameField ?? 'id'] ?? '').trim();
+  return name === '' ? id : name;
+};
+
+/** 把反查结果拼成一句：3 个工单在用（客户 / 抄送客户），先改掉它们再删 */
+const describeReferences = (parts) =>
+  parts.map((part) => `${part.count} 个${part.resourceTitle}（${part.fieldLabel}）`).join('、');
+
+/**
  * 账号偏好：按 userId 存一份 JSON（列设置这类「我的视角」）。
  * 重启即清空——演示环境不需要持久化，真后端换成一张 preferences 表即可。
  */
 const preferences = new Map();
+/**
+ * 后台导出任务：同步出口嫌大的活转成任务，前端轮询到 done 再来取文件。
+ * 表里只存算好的文本（真后端会落对象存储），重启即清空。
+ */
+const exportJobs = new Map();
+let exportJobSeq = 0;
+/** 任务多久就绪：假后端用一段固定延迟模拟「排队 + 生成」，够前端演示轮询 */
+const exportJobDelay = () => Number(process.env.MOCK_JOB_MS ?? 1500);
+const EXPORT_JOB_TTL = 10 * 60 * 1000;
+/**
+ * 进度按时间线性推进：真后端是「写了多少行」，这里没有真写盘的过程，
+ * 就按已过去的时间比例折算，页面看到的数字照样是从小到大、到点满格。
+ */
+const exportJobProcessed = (job, now) => {
+  if (job.cancelled) return 0;
+  if (now >= job.readyAt) return job.total;
+  const span = Math.max(1, job.readyAt - job.createdAt);
+  const ratio = Math.min(1, Math.max(0, (now - job.createdAt) / span));
+  return Math.min(job.total, Math.floor(job.total * ratio));
+};
 
 const json = (res, status, body) => {
   res.writeHead(status, {
@@ -330,8 +419,17 @@ const toCsvText = (rows) =>
 
 /**
  * 列定义协议：`key:表头` 逗号分隔，顺序就是文件里的顺序。
- * 表头可以带中文与括号，但不能再含逗号（前端拼串时用，页面列名里没有逗号）。
+ * key 与表头都是 encodeURIComponent 之后的，所以表头里带逗号、冒号、引号都不会散；
+ * 解不开的（老客户端直接拼中文）就按原样用，别把请求判成坏的。
  */
+const decodePart = (part) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+
 const parseCsvColumns = (raw) =>
   String(raw ?? '')
     .split(',')
@@ -340,8 +438,8 @@ const parseCsvColumns = (raw) =>
     .map((part) => {
       const at = part.indexOf(':');
       return at < 0
-        ? { key: part, label: part }
-        : { key: part.slice(0, at), label: part.slice(at + 1) };
+        ? { key: decodePart(part), label: decodePart(part) }
+        : { key: decodePart(part.slice(0, at)), label: decodePart(part.slice(at + 1)) };
     });
 
 const readBody = (req) =>
@@ -373,7 +471,7 @@ const statusEnum = (config) => config.enums.find((item) => item.status) ?? confi
 const filterRows = (config, rows, params) => {
   const keyword = (params.get('keyword') ?? '').trim().toLowerCase();
   const multi = config.multiFilters ?? [];
-  const wanted = config.filters
+  const wanted = [...config.filters, ...(config.extraFilters ?? [])]
     .map((key) => [key, params.get(key) ?? ALL])
     .filter(([, value]) => value !== ALL)
     // 多选字段按逗号拆开：与前端数组语义一致（命中其中一个取值就算）
@@ -508,7 +606,7 @@ const pick = (config, body, base = {}) => {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${port}`);
   const path = url.pathname.replace(/^\/api/, '');
-  const [, resource, id] = path.split('/');
+  const [, resource, id, action] = path.split('/');
 
   if (req.method === 'OPTIONS') return json(res, 204, undefined);
 
@@ -610,6 +708,39 @@ const server = createServer(async (req, res) => {
     return json(res, 404, { message: `没有这个接口：${path}` });
   }
 
+  // 后台导出任务不属于任何集合的 CRUD：状态与文件按任务 id 统一回，认登录也认人
+  if (resource === 'export-jobs') {
+    const user = currentUser(req);
+    if (!user) return json(res, 401, { message: '请先登录' });
+    const job = exportJobs.get(id);
+    if (!job || job.userId !== user.id) return json(res, 404, { message: '没有这个导出任务' });
+    const now = Date.now();
+    const ready = now >= job.readyAt;
+    if (req.method === 'GET' && action === 'file') {
+      // 取消掉的任务不会再出文件：410 让前端知道是「没了」，而不是「还没好」
+      if (job.cancelled) return json(res, 410, { message: '任务已取消' });
+      // 文件只在就绪后给：没生成完就取，拿到的是半份表
+      if (!ready) return json(res, 409, { message: '任务还没生成完' });
+      return sendCsv(res, job.text);
+    }
+    // 取消是幂等的：已经停了的任务再删一次也回同样的状态，页面不用区分先后
+    if (req.method === 'DELETE') {
+      job.cancelled = true;
+      job.cancelledAt = now;
+      return json(res, 200, { id: job.id, status: 'cancelled', rows: job.rows });
+    }
+    if (req.method === 'GET') {
+      return json(res, 200, {
+        id: job.id,
+        status: job.cancelled ? 'cancelled' : ready ? 'done' : 'pending',
+        rows: job.rows,
+        total: job.total,
+        processed: exportJobProcessed(job, now),
+      });
+    }
+    return json(res, 404, { message: `没有这个接口：${path}` });
+  }
+
   const config = collections[resource];
   if (!config) return json(res, 404, { message: `没有这个接口：${path}` });
   const store = state[resource];
@@ -619,7 +750,8 @@ const server = createServer(async (req, res) => {
   if (!user) return json(res, 401, { message: '请先登录' });
 
   // 写操作看权限：viewer 只能读，按钮在前端已经藏了，这里再兜一层
-  const needWrite = req.method !== 'GET';
+  // 建导出任务本质是读（有读权限就能导），不该被写权限挡住
+  const needWrite = req.method !== 'GET' && !(req.method === 'POST' && id === 'export-jobs');
   if (needWrite && !user.permissions.includes(`${resource}:write`)) {
     return json(res, 403, { message: `没有 ${resource}:write 权限` });
   }
@@ -671,22 +803,18 @@ const server = createServer(async (req, res) => {
     return copy;
   };
 
-  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
-  // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
-  if (req.method === 'GET' && id === 'export') {
+  // CSV 正文的拼法只有一份：同步出口与后台任务都走它，两份文件逐格一致
+  const buildExportCsv = (searchParams) => {
+    const columns = parseCsvColumns(searchParams.get('columns'));
     const filtered = filterByRanges(
       config,
-      filterRows(config, store.rows, url.searchParams),
-      url.searchParams,
+      filterRows(config, store.rows, searchParams),
+      searchParams,
       hiddenReadFields,
     );
     const sorted = sortRows(filtered, sortableParams());
-    const columns = parseCsvColumns(url.searchParams.get('columns'));
-    if (columns.length === 0) {
-      return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
-    }
     // 只导勾选的那几条：id 也由服务端筛，页面不用先把全量拉下来
-    const ids = (url.searchParams.get('ids') ?? '')
+    const ids = (searchParams.get('ids') ?? '')
       .split(',')
       .map((item) => item.trim())
       .filter((item) => item !== '');
@@ -701,12 +829,12 @@ const server = createServer(async (req, res) => {
     // 关联列按对方记录的名字出（和界面上的列一致），多选用「、」连起来
     const relationCell = (column, row) => {
       const relation = config.relations[column.key];
-      const ids = String(row[column.key] ?? '')
+      const targetIds = String(row[column.key] ?? '')
         .split(',')
         .map((item) => item.trim())
         .filter((item) => item !== '');
-      if (ids.length === 0) return '—';
-      return ids
+      if (targetIds.length === 0) return '—';
+      return targetIds
         .map((targetId) => {
           const hit = state[relation.collection].rows.find((item) => String(item.id) === targetId);
           return hit ? String(hit[relation.labelField] ?? targetId) : targetId;
@@ -722,7 +850,55 @@ const server = createServer(async (req, res) => {
         return labels && labels[String(raw)] !== undefined ? labels[String(raw)] : raw;
       }),
     );
-    return sendCsv(res, toCsvText([header, ...body]));
+    return { text: toCsvText([header, ...body]), rows: sorted.length, columns };
+  };
+
+  // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
+  // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
+  if (req.method === 'GET' && id === 'export') {
+    const built = buildExportCsv(url.searchParams);
+    if (built.columns.length === 0) {
+      const filtered = filterByRanges(
+        config,
+        filterRows(config, store.rows, url.searchParams),
+        url.searchParams,
+        hiddenReadFields,
+      );
+      const sorted = sortRows(filtered, sortableParams());
+      return json(res, 200, { rows: sorted.map(hideUnreadable), total: sorted.length });
+    }
+    // 数据量过了这道线就不再同步出文件：网关会超时，改走后台任务（413 + code 让前端认得出）
+    const asyncAbove = config.asyncExportAbove ?? Number.POSITIVE_INFINITY;
+    if (built.rows > asyncAbove) {
+      return json(res, 413, {
+        code: 'export_too_large',
+        message: `${built.rows} 条超出同步导出的上限（${asyncAbove} 条），请改用后台导出`,
+      });
+    }
+    return sendCsv(res, built.text);
+  }
+
+  // 建后台任务：查询串与同步出口同一套，任务里存的是算好的文本
+  if (req.method === 'POST' && id === 'export-jobs') {
+    const built = buildExportCsv(url.searchParams);
+    const jobId = `job-${++exportJobSeq}`;
+    const now = Date.now();
+    exportJobs.set(jobId, {
+      id: jobId,
+      userId: user.id,
+      resource,
+      text: built.text,
+      rows: built.rows,
+      total: built.rows,
+      cancelled: false,
+      createdAt: now,
+      readyAt: now + exportJobDelay(),
+    });
+    // 顺手清掉过期任务：演示环境没人做清理线程
+    for (const [key, job] of exportJobs) {
+      if (now - job.createdAt > EXPORT_JOB_TTL) exportJobs.delete(key);
+    }
+    return json(res, 202, { id: jobId, status: 'pending', total: built.rows });
   }
 
   if (req.method === 'GET' && !id) {
@@ -748,12 +924,30 @@ const server = createServer(async (req, res) => {
     });
   }
 
-  // 批量删除：DELETE /<集合> + body { ids }，一次删一批；不存在的编号只体现在 missing 里
+  // 批量删除：DELETE /<集合> + body { ids }，一次删一批；不存在的编号只体现在 missing 里。
+  // 只要有一条还被引用就整批不动：删一半留一半，用户还得再猜哪条成了
   if (req.method === 'DELETE' && !id) {
     const body = await readBody(req);
     const ids = Array.isArray(body.ids) ? body.ids.map((item) => String(item)) : [];
     if (ids.length === 0) return json(res, 400, { message: 'ids 不能为空' });
     const wanted = new Set(ids);
+    const blocked = ids
+      .map((item) => ({ id: item, references: referencesOf(resource, item) }))
+      .filter((entry) => entry.references.length > 0);
+    if (blocked.length > 0) {
+      const parts = blocked
+        .slice(0, 3)
+        .map(
+          (entry) =>
+            `${displayNameOf(resource, entry.id)} 被 ${describeReferences(entry.references)} 用着`,
+        );
+      const rest = blocked.length > 3 ? ` 等 ${blocked.length} 条` : '';
+      return json(res, 409, {
+        code: 'record_referenced',
+        message: `${parts.join('；')}${rest}，先改掉这些记录的关联字段再删`,
+        references: blocked,
+      });
+    }
     const before = store.rows.length;
     store.rows = store.rows.filter((row) => !wanted.has(row.id));
     const deleted = before - store.rows.length;
@@ -877,6 +1071,16 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'DELETE') {
+    // 还有别人指着这条：删了就是断链，说清谁在用，让前端把这句话原样显示
+    const target = String(store.rows[index].id);
+    const references = referencesOf(resource, target);
+    if (references.length > 0) {
+      return json(res, 409, {
+        code: 'record_referenced',
+        message: `${displayNameOf(resource, target)} 还被 ${describeReferences(references)} 用着，先改掉这些记录的关联字段再删`,
+        references,
+      });
+    }
     store.rows = store.rows.filter((_, i) => i !== index);
     return json(res, 204, undefined);
   }

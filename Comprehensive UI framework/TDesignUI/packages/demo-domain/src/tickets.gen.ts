@@ -6,8 +6,15 @@ import {
   paginate,
   readFieldErrors,
   type PageResult,
+  type Translate,
   type Unsubscribe,
 } from '@tdesignui/shared';
+import {
+  DEFAULT_CUSTOMER_FILTER,
+  type CustomerFilter,
+  type CustomerItem,
+  type CustomerQuery,
+} from './customers.gen';
 
 export const TICKET_ALL = '全部' as const;
 
@@ -158,13 +165,30 @@ export interface TicketFilter {
   keyword: string;
   priority: TicketPriorityFilter;
   status: TicketStatusFilter;
+  /** 客户：只在链接里出现，空串不限 */
+  customerId: string;
 }
 
 export const DEFAULT_TICKET_FILTER: TicketFilter = {
   keyword: '',
   priority: TICKET_ALL,
   status: TICKET_ALL,
+  customerId: '',
 };
+
+/** 抄送客户的候选查询：跟主客户的客户等级一致，并且只列合作状态「合作中」 */
+export function ccCustomerIdsCascadeQuery(
+  parent: Pick<CustomerItem, 'level'> | null,
+): CustomerQuery {
+  const filter: CustomerFilter = {
+    ...DEFAULT_CUSTOMER_FILTER,
+    status: ['active'],
+  };
+  if (parent) {
+    filter.level = parent.level;
+  }
+  return { ...filter, page: 1, pageSize: 100 };
+}
 
 /** 可排序的列：编号与每个字段都能排，表头点一下循环 升序 → 降序 → 取消 */
 export type TicketSortKey =
@@ -290,6 +314,7 @@ export function readTicketUrlState(query: Record<string, unknown>): TicketUrlSta
     status: (TICKET_STATUS_FILTER_OPTIONS as readonly string[]).includes(urlText(query.status))
       ? (urlText(query.status) as TicketStatusFilter)
       : TICKET_ALL,
+    customerId: urlText(query.customerId).trim(),
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: normalizeTicketPageSize(Number(urlText(query.pageSize))),
     sorts: parseTicketSorts(urlText(query.sort), urlText(query.order)),
@@ -302,6 +327,7 @@ export function toTicketUrlQuery(state: TicketUrlState): Record<string, string> 
   if (state.keyword) query.keyword = state.keyword;
   if (state.priority !== TICKET_ALL) query.priority = state.priority;
   if (state.status !== TICKET_ALL) query.status = state.status;
+  if (state.customerId) query.customerId = state.customerId;
   if (state.sorts.length > 0) query.sort = toTicketSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
   if (state.pageSize && state.pageSize !== TICKET_PAGE_SIZE) {
@@ -330,6 +356,8 @@ export interface TicketView {
   name: string;
   /** 查询串，不带问号；应用视图就是把它塞回路由 */
   search: string;
+  /** 置顶：排在最前面、上移下移不跨这条线；旧数据里没有这个键就是未置顶 */
+  pinned: boolean;
 }
 
 /** 读账号上的视图：不是数组、条目不成形、名字为空或太长的一律丢掉 */
@@ -347,15 +375,29 @@ export function parseTicketViews(raw: unknown): TicketView[] {
     if (seen.has(id)) continue;
     seen.add(id);
     const search = typeof record.search === 'string' ? record.search.replace(/^\?/, '') : '';
-    views.push({ id, name, search });
+    views.push({ id, name, search, pinned: record.pinned === true });
   }
   return views;
 }
 
-/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面 */
+/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面（置顶状态沿用旧的） */
 export function upsertTicketView(views: readonly TicketView[], view: TicketView): TicketView[] {
+  const existing = views.find((item) => item.id === view.id);
   const others = views.filter((item) => item.id !== view.id);
-  return [view, ...others].slice(0, TICKET_VIEW_LIMIT);
+  const saved = { ...view, pinned: existing?.pinned ?? view.pinned };
+  return [saved, ...others].slice(0, TICKET_VIEW_LIMIT);
+}
+
+/** 置顶 / 取消置顶：置顶的排前面，组内保持原顺序；本来就是这个状态、id 不存在时原样返回 */
+export function pinTicketView(
+  views: readonly TicketView[],
+  id: string,
+  pinned: boolean,
+): TicketView[] {
+  const found = views.find((item) => item.id === id);
+  if (!found || found.pinned === pinned) return [...views];
+  const next = views.map((item) => (item.id === id ? { ...item, pinned } : item));
+  return [...next.filter((item) => item.pinned), ...next.filter((item) => !item.pinned)];
 }
 
 export function removeTicketView(views: readonly TicketView[], id: string): TicketView[] {
@@ -375,7 +417,7 @@ export function renameTicketView(
   return views.map((item) => (item.id === id ? { ...item, name: trimmed } : item));
 }
 
-/** 挪一位：-1 上移、+1 下移；到边界或找不到 id 就原样返回 */
+/** 挪一位：-1 上移、+1 下移；到边界、跨置顶线或找不到 id 就原样返回 */
 export function moveTicketView(
   views: readonly TicketView[],
   id: string,
@@ -384,19 +426,26 @@ export function moveTicketView(
   const from = views.findIndex((item) => item.id === id);
   const to = from + Math.sign(offset);
   if (from < 0 || to < 0 || to >= views.length || offset === 0) return [...views];
+  // 不跨「置顶 / 未置顶」这条线：跨过去等于顺序跟分组打架，看着像丢了置顶
+  if (views[from].pinned !== views[to].pinned) return [...views];
   const next = [...views];
   [next[from], next[to]] = [next[to], next[from]];
   return next;
 }
 
-/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么 */
-export function describeTicketFilter(filter: TicketFilter): string {
+/** 拿当前筛选拼一个视图名：「合作中、已暂停」这种，一眼能认出存的是什么。传 t 就出当前语言，不传按中文兜底 */
+export function describeTicketFilter(filter: TicketFilter, t?: Translate): string {
   const parts: string[] = [];
   const keyword = filter.keyword.trim();
-  if (keyword !== '') parts.push(`搜索“${keyword}”`);
-  if (filter.priority !== TICKET_ALL) parts.push(ticketPriorityLabel(filter.priority));
-  if (filter.status !== TICKET_ALL) parts.push(ticketStatusLabel(filter.status));
-  return parts.length > 0 ? parts.join(' · ') : '全部工单';
+  if (keyword !== '')
+    parts.push(t ? t('tickets.ui.viewNameKeyword', { keyword }) : `搜索“${keyword}”`);
+  if (filter.priority !== TICKET_ALL)
+    parts.push(
+      t ? t('tickets.enum.priority.' + filter.priority) : ticketPriorityLabel(filter.priority),
+    );
+  if (filter.status !== TICKET_ALL)
+    parts.push(t ? t('tickets.enum.status.' + filter.status) : ticketStatusLabel(filter.status));
+  return parts.length > 0 ? parts.join(' · ') : t ? t('tickets.ui.viewNameAll') : '全部工单';
 }
 
 const PRIORITY_META = new Map(
@@ -430,7 +479,8 @@ export function matchTicket(item: TicketItem, filter: TicketFilter): boolean {
     item.note.toLowerCase().includes(keyword);
   const hitPriority = filter.priority === TICKET_ALL || item.priority === filter.priority;
   const hitStatus = filter.status === TICKET_ALL || item.status === filter.status;
-  return hitKeyword && hitPriority && hitStatus;
+  const hitCustomerId = filter.customerId === '' || item.customerId === filter.customerId;
+  return hitKeyword && hitPriority && hitStatus && hitCustomerId;
 }
 
 export function filterTickets(items: readonly TicketItem[], filter: TicketFilter): TicketItem[] {
@@ -473,11 +523,19 @@ export type TicketExportQuery = Omit<TicketQuery, 'page' | 'pageSize'>;
 export type TicketExportSource = (query: TicketExportQuery) => Promise<TicketItem[]>;
 /** 一列：key 是字段名，label 是屏幕上的中文表头 */
 export type TicketCsvColumn = { key: string; label: string };
-/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null */
+/** 后台导出的进度：总行数与已经处理到第几条，页面拿它显示「正在导出 320 / 1400」 */
+export type TicketExportProgress = { processed: number; total: number };
+/** 页面在导出这段时间里能听能停：进度回报、以及「取消」只在这一个任务的生命周期里有效 */
+export interface TicketExportJobHooks {
+  onProgress?: (progress: TicketExportProgress) => void;
+  shouldCancel?: () => boolean;
+}
+/** 服务端出 CSV：列与顺序由页面给，跟屏幕一致；返回文件正文，出不了文件就回 null（取消也是 null） */
 export type TicketCsvSource = (
   query: TicketExportQuery,
   columns: readonly TicketCsvColumn[],
   ids: readonly string[],
+  hooks?: TicketExportJobHooks,
 ) => Promise<string | null>;
 /** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */
 export type TicketBatchPatch = Partial<Pick<TicketInput, 'priority' | 'status'>>;
@@ -521,6 +579,8 @@ export interface TicketSnapshot {
   status: TicketListStatus;
   /** 仅 status === 'error' 时有值，直接可展示 */
   error: string;
+  /** 错误旁边给去处：被谁引用着就列出那几条（「工单 T-1」→ 对面列表按编号筛），空数组就不显示 */
+  errorLinks: { label: string; href: string }[];
   /** 单条编辑撞上 409 时记下是哪条、服务端怎么说；页面据此自动重读，成功写一次就清掉 */
   conflict: { id: string; message: string } | null;
   /** 冲突行：单条 409 是这一条，批量里被服务端拒掉的可能有几条；列表拿它给行加标记 */
@@ -529,6 +589,48 @@ export interface TicketSnapshot {
   savingIds: string[];
   /** 服务端 422 的字段级错误：弹层按字段标红，改动哪个字段就把哪个清掉 */
   fieldErrors: Record<string, string>;
+}
+
+/**
+ * 删不掉的 409：服务端带着 `code: "record_referenced"` 和一句「谁还在用」，这句话要原样给人看；
+ * 不是这种 409（版本撞车、别的冲突）就当没有，交给上层按「可以覆盖」处理。
+ */
+function readReferencedMessage(cause: unknown): string {
+  if (!(cause instanceof HttpError) || cause.status !== 409) return '';
+  const body = cause.body as { code?: unknown; message?: unknown } | null;
+  if (!body || body.code !== 'record_referenced') return '';
+  return typeof body.message === 'string' ? body.message : '';
+}
+
+/**
+ * 同一个 409 里的 `references`：谁在用、各自哪几条。这里把它翻成「可点的去处」——
+ * 文案只告诉你「3 个工单在用」，点进去才知道是哪 3 个；链接按编号走对面列表的搜索参数。
+ * 只认结构完整的段（有 resource 与 ids），最多列 8 条，再多就靠那句总述。
+ */
+function readReferencedLinks(cause: unknown): { label: string; href: string }[] {
+  if (!(cause instanceof HttpError) || cause.status !== 409) return [];
+  const body = cause.body as {
+    code?: unknown;
+    references?: { resource?: unknown; resourceTitle?: unknown; ids?: unknown }[];
+  } | null;
+  if (!body || body.code !== 'record_referenced') return [];
+  if (!Array.isArray(body.references)) return [];
+  const links: { label: string; href: string }[] = [];
+  for (const part of body.references) {
+    if (!part || typeof part.resource !== 'string' || !Array.isArray(part.ids)) continue;
+    const title = typeof part.resourceTitle === 'string' ? part.resourceTitle : part.resource;
+    for (const raw of part.ids) {
+      if (typeof raw !== 'string' && typeof raw !== 'number') continue;
+      const id = String(raw);
+      links.push({
+        label: `${title} ${id}`,
+        // 直接进对面那条记录的详情：引用通常就写在这个页面的关联字段上，改完就能删
+        href: `/${part.resource}/${encodeURIComponent(id)}`,
+      });
+      if (links.length >= 8) return links;
+    }
+  }
+  return links;
 }
 
 export interface TicketListStore {
@@ -576,11 +678,12 @@ export interface TicketListStore {
   exportRows: () => Promise<TicketItem[]>;
   /**
    * 服务端出 CSV：把「列与顺序」一起发给后端，拿回文件正文。
-   * 没配后端、后端不给文本、或者请求失败都返回 null —— 页面退回自己拼。
+   * 没配后端、后端不给文本、请求失败、或者人按了取消都返回 null —— 页面退回自己拼。
    */
   exportCsv: (
     columns: readonly TicketCsvColumn[],
     ids?: readonly string[],
+    hooks?: TicketExportJobHooks,
   ) => Promise<string | null>;
 }
 
@@ -642,6 +745,8 @@ export function createTicketListStore(
   const sortQuery = () => (sort.length > 0 ? { sorts: toTicketSortsParam(sort) } : {});
   let status: TicketListStatus = source ? 'loading' : 'ready';
   let error = '';
+  // 错误旁边的去处：被引用的那几条记录的链接，只在「删不掉」时才有内容
+  let errorLinks: { label: string; href: string }[] = [];
   // 最近一次单条编辑的 409：页面拿它决定「刷新到最新」还是只报一句错
   let conflict: { id: string; message: string } | null = null;
   // 冲突行：单条 409 是这一条，批量可能几条一起；列表据此给行加标记
@@ -682,6 +787,7 @@ export function createTicketListStore(
         conflictIds: [...conflictIds],
         savingIds: [...savingIds],
         fieldErrors: { ...fieldErrors },
+        errorLinks: errorLinks.map((link) => ({ ...link })),
       };
     }
     const filtered = filterTickets(list, filter);
@@ -702,6 +808,7 @@ export function createTicketListStore(
       conflictIds: [...conflictIds],
       savingIds: [...savingIds],
       fieldErrors: { ...fieldErrors },
+      errorLinks: errorLinks.map((link) => ({ ...link })),
     };
   };
 
@@ -722,6 +829,7 @@ export function createTicketListStore(
     const current = ticket;
     status = 'loading';
     error = '';
+    errorLinks = [];
     emit();
     try {
       const next = await source({
@@ -745,6 +853,7 @@ export function createTicketListStore(
       if (current !== ticket) return false;
       status = 'error';
       error = cause instanceof Error ? cause.message : String(cause);
+      errorLinks = [];
       emit();
       return false;
     }
@@ -772,6 +881,7 @@ export function createTicketListStore(
   // 远端写成功：清掉上一次的失败提示与冲突标记，界面回到可用状态
   const okWrite = () => {
     error = '';
+    errorLinks = [];
     conflict = null;
     conflictIds = [];
     savingIds = [];
@@ -783,8 +893,13 @@ export function createTicketListStore(
     // 422：服务端逐字段说哪里不合格，弹层直接标在对应输入框上（改哪个字段就清哪个）
     fieldErrors =
       cause instanceof HttpError && cause.status === 422 ? readFieldErrors(cause.body) : {};
-    // 409 的原始文案里带着方法与地址（PUT http://… 失败：HTTP 409），给用户看不如说人话
-    if (cause instanceof HttpError && cause.status === 409) {
+    // 409 有两种：版本撞车（可以覆盖），和「这条还被别的记录引用」（覆盖不了，得先改引用方）
+    const referenced = readReferencedMessage(cause);
+    errorLinks = referenced ? readReferencedLinks(cause) : [];
+    if (referenced) {
+      // 服务端已经说清是谁在用，原样交给用户；这时候弹「仍然保存我的」只会帮倒忙
+      error = referenced;
+    } else if (cause instanceof HttpError && cause.status === 409) {
       error = '这条已被别人改过；可以点「仍然保存我的」覆盖，或刷新后再改';
     } else if (Object.keys(fieldErrors).length > 0) {
       // 逐字段都写清楚了，就别在顶部再喊一遍方法和地址
@@ -939,7 +1054,8 @@ export function createTicketListStore(
       reloadNow();
     },
     reset: () => {
-      filter = { ...DEFAULT_TICKET_FILTER };
+      // 隐藏筛选是「你正在看哪家的工单」这层上下文，重置筛选不该把它一起抹掉
+      filter = { ...DEFAULT_TICKET_FILTER, customerId: filter.customerId };
       sort = [];
       resetPage();
       emit();
@@ -950,6 +1066,7 @@ export function createTicketListStore(
         keyword: state.keyword,
         priority: state.priority,
         status: state.status,
+        customerId: state.customerId,
       };
       page = Math.max(1, state.page);
       if (state.pageSize) size = normalizeTicketPageSize(state.pageSize);
@@ -1170,10 +1287,10 @@ export function createTicketListStore(
       }
       return picked.slice(0, TICKET_EXPORT_LIMIT);
     },
-    exportCsv: async (columns, ids = []) => {
+    exportCsv: async (columns, ids = [], hooks) => {
       if (!csvSource) return null;
       try {
-        return await csvSource({ ...filter, ...sortQuery() }, columns, ids);
+        return await csvSource({ ...filter, ...sortQuery() }, columns, ids, hooks);
       } catch {
         // 后端不给文件（404 / 旧版仍回 JSON / 网络抖动）都不算失败：页面会自己拼
         return null;
@@ -1232,46 +1349,109 @@ export type TicketRelatedFacts = Partial<
   Record<'customerId' | 'ccCustomerIds', Record<string, Record<string, string>>>
 >;
 
+/** 校验消息的中文兜底模版：{label} / {min} / {max} / {value} 由参数填 */
+const VALIDATION_FALLBACK = {
+  required: '{label}不能为空',
+  lengthRange: '{label}需要 {min}-{max} 个字',
+  tooLong: '{label}最多 {max} 个字',
+  tooShort: '{label}至少 {min} 个字',
+  notNumber: '{label}得填数字',
+  numberRange: '{label}需要在 {min}-{max} 之间',
+  numberTooBig: '{label}不能大于 {max}',
+  numberTooSmall: '{label}不能小于 {min}',
+  dateFormat: '{label}要写成 2026-12-01 这种格式',
+  duplicate: '{label}「{value}」已存在',
+} as const;
+
+export type TicketValidationKey = keyof typeof VALIDATION_FALLBACK;
+/** 只要「键 + 参数 → 句子」这一种翻译函数；shared 的 Translator 天然兼容，不引它免得循环依赖 */
+export type TicketValidationTranslator = (
+  key: string,
+  params?: Record<string, string | number>,
+) => string;
+
+const VALIDATION_LABELS: Record<string, string> = {
+  title: '工单标题',
+  owner: '负责人',
+  priority: '优先级',
+  status: '状态',
+  hours: '预计工时（小时）',
+  dueAt: '截止日期',
+  customerId: '客户',
+  ccCustomerIds: '抄送客户',
+  note: '处理备注',
+};
+
+function fillTemplate(template: string, params: Record<string, string | number>): string {
+  // 只替换 {name} 这样的占位；参数里没有的原样留着，漏了参数一眼看得出来
+  return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in params ? String(params[name]) : whole,
+  );
+}
+
+/**
+ * 一条校验消息：句子在字典里（<key>.validation.<键>），字段名也在字典里（<key>.field.<字段>），
+ * 领域层只负责说「哪一句、带什么参数」。没给 translator 就用中文兜底模版。
+ */
+function validationMessage(
+  t: TicketValidationTranslator | undefined,
+  key: TicketValidationKey,
+  labelKey: string,
+  params: Record<string, string | number> = {},
+): string {
+  const data = {
+    label: t ? t(`tickets.field.${labelKey}`) : VALIDATION_LABELS[labelKey],
+    ...params,
+  };
+  return t ? t(`tickets.validation.${key}`, data) : fillTemplate(VALIDATION_FALLBACK[key], data);
+}
+
+/** 跨字段规则的那句话：spec 写什么就说什么，传了 t 按原句（<key>.rule.<原句>）查译文 */
+function ruleMessage(t: TicketValidationTranslator | undefined, zh: string): string {
+  return t ? t(`tickets.rule.${zh}`) : zh;
+}
+
 export function validateTicketDraft(
   draft: TicketDraft,
   existingNames: readonly string[] = [],
   related: TicketRelatedFacts = {},
+  t?: TicketValidationTranslator,
 ): TicketDraftErrors {
   const errors: TicketDraftErrors = {};
   const title = draft.title.trim();
   if (title === '') {
-    errors.title = '工单标题不能为空';
+    errors.title = validationMessage(t, 'required', 'title');
   } else if (title.length < TICKET_TITLE_MIN || title.length > TICKET_TITLE_MAX) {
-    errors.title = '工单标题需要 2-30 个字';
+    errors.title = validationMessage(t, 'lengthRange', 'title', { min: 2, max: 30 });
   } else if (existingNames.includes(title)) {
-    errors.title = `工单标题「${title}」已存在`;
+    errors.title = validationMessage(t, 'duplicate', 'title', { value: title });
   }
   const owner = draft.owner.trim();
   if (owner === '') {
-    errors.owner = '负责人不能为空';
+    errors.owner = validationMessage(t, 'required', 'owner');
   } else if (owner.length > TICKET_OWNER_MAX) {
-    errors.owner = '负责人最多 10 个字';
+    errors.owner = validationMessage(t, 'tooLong', 'owner', { max: 10 });
   }
   const note = draft.note.trim();
   if (note.length > TICKET_NOTE_MAX) {
-    errors.note = '处理备注最多 200 个字';
+    errors.note = validationMessage(t, 'tooLong', 'note', { max: 200 });
   }
   const hours = draft.hours.trim();
   if (hours === '') {
-    errors.hours = '预计工时（小时）不能为空';
+    errors.hours = validationMessage(t, 'required', 'hours');
   } else if (hours !== '' && !Number.isFinite(Number(hours))) {
-    errors.hours = '预计工时（小时）得填数字';
+    errors.hours = validationMessage(t, 'notNumber', 'hours');
   } else if (
     hours !== '' &&
     (Number(hours) < TICKET_HOURS_MIN || Number(hours) > TICKET_HOURS_MAX)
   ) {
-    errors.hours = '预计工时（小时）需要在 0.5-999 之间';
+    errors.hours = validationMessage(t, 'numberRange', 'hours', { min: 0.5, max: 999 });
   }
   const dueAt = draft.dueAt.trim();
   if (dueAt === '') {
-    errors.dueAt = '截止日期不能为空';
+    errors.dueAt = validationMessage(t, 'required', 'dueAt');
   } else if (dueAt !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(dueAt)) {
-    errors.dueAt = '截止日期要写成 2026-12-01 这种格式';
+    errors.dueAt = validationMessage(t, 'dateFormat', 'dueAt');
   }
   // 超过 8 小时的工单要写清楚处理备注
   if (
@@ -1280,7 +1460,7 @@ export function validateTicketDraft(
     draft.hours.trim() !== '' &&
     Number(draft.hours) > 8
   ) {
-    errors.note = '超过 8 小时的工单要写清楚处理备注';
+    errors.note = ruleMessage(t, '超过 8 小时的工单要写清楚处理备注');
   }
   // P0 工单或工时超过 12 小时，要写清楚处理备注
   if (
@@ -1288,7 +1468,7 @@ export function validateTicketDraft(
     draft.note.trim() === '' &&
     (draft.priority === 'p0' || (draft.hours.trim() !== '' && Number(draft.hours) >= 12))
   ) {
-    errors.note = 'P0 工单或工时超过 12 小时，要写清楚处理备注';
+    errors.note = ruleMessage(t, 'P0 工单或工时超过 12 小时，要写清楚处理备注');
   }
   // 战略客户的工单要写清楚交付风险
   if (
@@ -1296,7 +1476,7 @@ export function validateTicketDraft(
     draft.note.trim() === '' &&
     related.customerId?.[draft.customerId]?.['level'] === 'strategic'
   ) {
-    errors.note = '战略客户的工单要写清楚交付风险';
+    errors.note = ruleMessage(t, '战略客户的工单要写清楚交付风险');
   }
   // 抄送了战略客户，要写清楚对客户的交代
   if (
@@ -1304,7 +1484,7 @@ export function validateTicketDraft(
     draft.note.trim() === '' &&
     Object.values(related.ccCustomerIds ?? {}).some((item) => item?.['level'] === 'strategic')
   ) {
-    errors.note = '抄送了战略客户，要写清楚对客户的交代';
+    errors.note = ruleMessage(t, '抄送了战略客户，要写清楚对客户的交代');
   }
   // 抄送的客户全是战略客户，截止日期不能晚于 2026-12-15
   if (
@@ -1313,16 +1493,16 @@ export function validateTicketDraft(
     Object.values(related.ccCustomerIds ?? {}).every((item) => item?.['level'] === 'strategic')
   ) {
     if (dueAt === '' || dueAt > '2026-12-15')
-      errors.dueAt = '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15';
+      errors.dueAt = ruleMessage(t, '抄送的客户全是战略客户，截止日期不能晚于 2026-12-15');
   }
   // P0 工单至少排 3 小时
   if (!errors.hours && draft.priority === 'p0') {
-    if (hours === '' || Number(hours) < 3) errors.hours = 'P0 工单至少排 3 小时';
+    if (hours === '' || Number(hours) < 3) errors.hours = ruleMessage(t, 'P0 工单至少排 3 小时');
   }
   // 已完成的工单截止日期不能晚于 2026-12-20
   if (!errors.dueAt && draft.status === 'done') {
     if (dueAt === '' || dueAt > '2026-12-20')
-      errors.dueAt = '已完成的工单截止日期不能晚于 2026-12-20';
+      errors.dueAt = ruleMessage(t, '已完成的工单截止日期不能晚于 2026-12-20');
   }
   // 已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注
   if (
@@ -1331,7 +1511,7 @@ export function validateTicketDraft(
     ((draft.status === 'done' && draft.priority === 'p1') ||
       (draft.status === 'done' && draft.hours.trim() !== '' && Number(draft.hours) <= 2))
   ) {
-    errors.note = '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注';
+    errors.note = ruleMessage(t, '已完成的工单如果是 P1、或者排期不到 2 小时，要写清楚处理备注');
   }
   return errors;
 }

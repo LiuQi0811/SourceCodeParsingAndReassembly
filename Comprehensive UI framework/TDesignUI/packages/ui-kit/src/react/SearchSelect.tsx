@@ -48,6 +48,8 @@ export function SearchSelect({
   const [results, setResults] = useState<readonly FormSelectOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** 候选列表只在「正在这个字段上操作」时展开（聚焦或已经敲了字） */
+  const [active, setActive] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** 只认最后一次请求的回包：慢的旧请求回来不能盖掉新结果 */
   const seq = useRef(0);
@@ -161,51 +163,51 @@ export function SearchSelect({
     <div className="tds-field">
       <span className="tds-field-label">{label}</span>
       <div className="tds-search-select">
-        <div className="tds-search-current">
-          {multiple ? (
-            selected.length > 0 ? (
+        {/* 一个还没选中的字段不再留一行占位：搜索框自己的占位已经把该干嘛说清楚了，
+            多这一行只是把同一句话堆两遍，弹层里还会把表单撑高 */}
+        {value ? (
+          <div className="tds-search-current">
+            {multiple ? (
+              selected.length > 0 ? (
+                <>
+                  {selected.map((id) => (
+                    <span key={id} className="tds-search-chip">
+                      <span className="tds-search-chip-text">{labelOf(id)}</span>
+                      {readonly ? null : (
+                        <button
+                          className="tds-search-chip-x"
+                          type="button"
+                          aria-label={`移除 ${labelOf(id)}`}
+                          onClick={() => removeValue(id)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                  {readonly ? null : (
+                    <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
+                      清除
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="tds-hint">{placeholder ?? '还没选'}</span>
+              )
+            ) : (
               <>
-                {selected.map((id) => (
-                  <span key={id} className="tds-search-chip">
-                    <span className="tds-search-chip-text">{labelOf(id)}</span>
-                    {readonly ? null : (
-                      <button
-                        className="tds-search-chip-x"
-                        type="button"
-                        aria-label={`移除 ${labelOf(id)}`}
-                        onClick={() => removeValue(id)}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </span>
-                ))}
+                <Tag theme="primary" variant="light">
+                  {labelOf(value)}
+                </Tag>
                 {readonly ? null : (
                   <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
                     清除
                   </button>
                 )}
               </>
-            ) : (
-              <span className="tds-hint">{placeholder ?? '还没选'}</span>
-            )
-          ) : (
-            <>
-              {value ? (
-                <Tag theme="primary" variant="light">
-                  {labelOf(value)}
-                </Tag>
-              ) : (
-                <span className="tds-hint">{placeholder ?? '还没选'}</span>
-              )}
-              {value && !readonly ? (
-                <button className="tds-search-clear" type="button" onClick={() => onPick('')}>
-                  清除
-                </button>
-              ) : null}
-            </>
-          )}
-        </div>
+            )}
+          </div>
+        ) : null}
         {readonly ? (
           <span className="tds-hint">当前账号没有这个字段的写权限，只能查看</span>
         ) : (
@@ -215,31 +217,40 @@ export function SearchSelect({
               type="text"
               value={keyword}
               placeholder={inputPlaceholder}
+              onFocus={() => setActive(true)}
+              onBlur={() => {
+                // 失焦稍等一下再收起：点候选时先 mousedown 再 blur，立刻收起会让那一下落空
+                window.setTimeout(() => setActive(false), 120);
+              }}
               onChange={(event) => {
                 setKeyword(event.target.value);
                 schedule(event.target.value);
               }}
             />
-            {loading ? (
-              <span className="tds-hint">搜索中…</span>
-            ) : candidates.length > 0 ? (
-              <ul className="tds-search-list">
-                {candidates.map((option) => (
-                  <li key={option.value}>
-                    <button
-                      className="tds-search-option"
-                      type="button"
-                      onClick={() => pickValue(option.value)}
-                    >
-                      <span>{option.label}</span>
-                      <span className="tds-search-code">{option.value}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="tds-hint">{emptyText}</span>
-            )}
+            {/* 候选只在聚焦或已经敲字时展开，否则弹层里两个关联字段就占掉一整屏 */}
+            {active || keyword.trim() !== '' ? (
+              loading ? (
+                <span className="tds-hint">搜索中…</span>
+              ) : candidates.length > 0 ? (
+                <ul className="tds-search-list">
+                  {candidates.map((option) => (
+                    <li key={option.value}>
+                      <button
+                        className="tds-search-option"
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => pickValue(option.value)}
+                      >
+                        <span>{option.label}</span>
+                        <span className="tds-search-code">{option.value}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span className="tds-hint">{emptyText}</span>
+              )
+            ) : null}
           </>
         )}
       </div>

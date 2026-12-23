@@ -4,13 +4,24 @@
 export type TagTheme = 'default' | 'primary' | 'success' | 'warning' | 'danger';
 export type TagVariant = 'light' | 'outline';
 
-/** 概览条里的一格：label 是文案，value 是数量或已经拼好的字符串 */
+/**
+ * 操作列的固定宽度：两个文字按钮（修改 / 删除）实测约 96px，加上单元格左右内边距与按钮间距。
+ * 以前写 160，14 列的表在 1440 下正好把这一列推出屏幕 —— 默认视图该是「一眼看全」，
+ * 想看更宽的表交给自己拖列宽。
+ */
+export const OPS_COLUMN_WIDTH = 136;
+
+/** 概览条里的一格：label 是文案，value 是数量（或已拼好的字符串），unit 是跟在数字后面的单位 */
 export interface StatItem {
   key: string;
   label: string;
   value: number | string;
+  /** 单位（个工单 / tickets）：小一号字跟在数字后面，不再和数字一样大 */
+  unit?: string;
   theme?: TagTheme;
   variant?: TagVariant;
+  /** 点这一格等于把状态筛选设成这个值（概览条与筛选联动）；「总数」格没有这一项，也就不给点 */
+  statusKey?: string;
 }
 
 /**
@@ -122,11 +133,13 @@ export type QueryField = QueryInputField | QueryTagsField | QueryRangeField;
 
 /**
  * 存下来的视图：名字 + 一段查询串（筛选 / 排序 / 列设置全在里面）。
- * 存到哪儿、跟谁走是页面的事，组件只负责「列出、选一个、存一个、删一个」。
+ * 存到哪儿、跟谁走是页面的事，组件只负责「列出、选一个、存一个、置顶、删一个」。
  */
 export interface SavedView {
   id: string;
   name: string;
+  /** 置顶：排在最前面，跟着账号走；不给按「未置顶」处理 */
+  pinned?: boolean;
 }
 
 export interface SavedViewsProps {
@@ -138,6 +151,8 @@ export interface SavedViewsProps {
   defaultName?: string;
   saveLabel?: string;
   renameLabel?: string;
+  pinLabel?: string;
+  unpinLabel?: string;
   moveUpLabel?: string;
   moveDownLabel?: string;
   deleteLabel?: string;
@@ -157,6 +172,50 @@ export interface ListBatchAction {
 }
 
 /**
+ * 错误旁边的去处：错误文案说「还有 3 个工单在用」，链接说「是哪 3 个」。
+ * href 是完整路径（含查询串），组件只渲染 <a>，不认路由实现。
+ */
+export interface ErrorLink {
+  label: string;
+  href: string;
+}
+
+/**
+ * 列表页自带的零碎文案：加载中、重试、已选几条、列设置计数、分页脚注这些。
+ * 打包成一个对象而不是十几个 prop，是因为它们总是一起换语言；
+ * 页面只传要改的那几条，没传的用默认（见 texts.ts，默认中文）。
+ * 带 {占位} 的串由组件填值，翻译里多写一个占位不会被吞掉，原样留在页面上。
+ */
+export interface ListPageTexts {
+  /** 首次加载的提示条 */
+  loading: string;
+  /** 请求失败、页面又没给具体错误时的兜底 */
+  loadFailed: string;
+  retry: string;
+  /** 错误里说「还有几条在用」，这里引出具体编号 */
+  usedByPrefix: string;
+  /** 批量栏：已选 N 条，占位 n */
+  selectedCount: string;
+  clearSelection: string;
+  /** 列设置摘要：占位 visible / total */
+  columnSettings: string;
+  moveUp: string;
+  moveDown: string;
+  columnReset: string;
+  /** 列宽手柄的悬停提示 */
+  columnResize: string;
+  /** 操作列的表头 */
+  operations: string;
+  /** 分页脚注：占位 page / pages / total */
+  pager: string;
+  /** 行内保存中 */
+  saving: string;
+  /** 行内冲突标记与它的悬停说明 */
+  conflict: string;
+  conflictTitle: string;
+}
+
+/**
  * 列表页：标题区 + 概览条 + 查询区 + 表格 + 分页 + 空态/错误态 + 底部说明。
  * 页面只声明「有哪些列、哪些操作、哪些筛选」，排列组合归组件。
  */
@@ -165,6 +224,10 @@ export interface ListPageProps<T> {
   subtitle?: string;
   statsTitle?: string;
   stats?: readonly StatItem[];
+  /** 当前生效的状态筛选值：与某一格的 statusKey 相同就点亮那一格 */
+  statActive?: string;
+  /** 点了某一格（带 statusKey 的那种）；选哪个状态由调用方决定，组件不碰筛选 */
+  onStatSelect?: (statusKey: string) => void;
   queryTitle?: string;
   query?: readonly QueryField[];
   /** 查询区右侧的重置按钮文案；不传则不渲染 */
@@ -182,6 +245,8 @@ export interface ListPageProps<T> {
   status?: ListStatus;
   /** 仅 status === 'error' 时有值 */
   error?: string;
+  /** 错误旁边的去处：被谁引用着就列出那几条；空数组（或不传）不渲染 */
+  errorLinks?: readonly ErrorLink[];
   emptyText?: string;
   note?: string;
   noteAction?: string;
@@ -207,6 +272,8 @@ export interface ListPageProps<T> {
   columnWidths?: Readonly<Record<string, number>>;
   /** 列设置面板底部的状态说明（「已同步到账号」/「仅保存在本机」）；不传就不显示 */
   columnHint?: string;
+  /** 组件自带的零碎文案；不传就是中文默认，页面按当前语言整包覆盖 */
+  texts?: Partial<ListPageTexts>;
 }
 
 /** 列表页的交互回调；Vue 端对应的 emit 名去掉 on 前缀（filterChange / filterReset / ...） */
@@ -216,6 +283,8 @@ export interface ListPageHandlers<T> {
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
   onRetry?: () => void;
+  /** 点了错误旁边的一条去处：href 交给页面用自家路由跳，组件不认路由实现 */
+  onErrorLink?: (link: ErrorLink) => void;
   onAction?: (key: string, row: T) => void;
   onNoteAction?: () => void;
   onRowClick?: (row: T) => void;
@@ -266,6 +335,11 @@ export interface FormInputField {
   error?: string;
   /** 字段级只读：当前账号没有这个字段的写权限，控件禁用、值原样带回 */
   readonly?: boolean;
+  /**
+   * 两列栅格下这个字段占满整行。
+   * 长文本（textarea）本来就默认占满，这里给单行字段留一个「我这行想独占」的口子。
+   */
+  wide?: boolean;
 }
 
 export interface FormTagsField {
@@ -278,6 +352,8 @@ export interface FormTagsField {
   error?: string;
   /** 字段级只读：标签只展示、点了不改 */
   readonly?: boolean;
+  /** 两列栅格下占满整行 */
+  wide?: boolean;
 }
 
 /** 下拉选择用的一组候选项：值是远端记录的编号，文案是给人看的名称 */
@@ -328,6 +404,8 @@ export interface FormSelectField {
    * 真正的重新加载由弹层（持有草稿的那一层）按这个函数去做。
    */
   cascade?: FormSelectCascade;
+  /** 两列栅格下占满整行 */
+  wide?: boolean;
 }
 
 /**
@@ -343,9 +421,20 @@ export interface FormSelectCascade {
 
 export type FormField = FormInputField | FormTagsField | FormSelectField;
 
+/** 表单区自带的占位文案：字段没声明 placeholder 时用它，不传就是中文默认 */
+export interface FormSectionTexts {
+  datePlaceholder: string;
+  selectPlaceholder: string;
+}
+
 /** 表单区：字段列表 + 保存/取消 + 一句说明；弹层与页面共用 */
 export interface FormSectionProps {
   fields: readonly FormField[];
+  /**
+   * 分段：给了就按段渲染（每段一个小组标题），顺序即数组顺序；
+   * 标题为空串的那段不加标题，等于原来的平铺。不传 / 传空数组就是平铺。
+   */
+  sections?: readonly FormSectionGroup[];
   submitLabel?: string;
   cancelLabel?: string;
   hint?: string;
@@ -355,6 +444,16 @@ export interface FormSectionProps {
   submitting?: boolean;
   /** 备用动作：只在需要时出现（如 409 之后「仍然保存我的」），不传就不渲染 */
   secondary?: FormSecondaryAction;
+  /** 字段排几列：1 = 通栏（默认），2 = 两列栅格（弹层里的长表单用） */
+  columns?: 1 | 2;
+  /** 组件自带的占位文案；不传就是中文默认 */
+  texts?: Partial<FormSectionTexts>;
+}
+
+/** 表单的一段：标题 + 这一段里的字段（渲染顺序与数组一致） */
+export interface FormSectionGroup {
+  title: string;
+  fields: readonly FormField[];
 }
 
 /** 备用动作：按钮文案 + 一句后果说明（比如「会覆盖对方的改动」） */
@@ -385,9 +484,100 @@ export interface DetailField {
   value: string;
   tag?: { text: string; theme?: TagTheme; variant?: TagVariant };
   wide?: boolean;
+  /**
+   * 指向另一个业务的站内路径（如 /customers/C-1001）。
+   * 组件只负责把它画成链接，真跳转由页面接 follow / onFollow —— 组件不认识路由。
+   */
+  href?: string;
 }
 
 export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';
+
+/** 反向区里的一行：一句标题、一条去哪儿的路径，可选的半句说明与状态胶囊 */
+export interface RelatedRow {
+  key: string;
+  title: string;
+  /** 站内路径（如 /tickets/T-1）；组件不认识路由，点下去交给页面 */
+  href: string;
+  meta?: string;
+  tag?: { text: string; theme?: TagTheme; variant?: TagVariant };
+}
+
+/** 详情页下面的「跟这条有关的其它业务」：只读、少量、按条数截断 */
+export interface RelatedListProps {
+  title: string;
+  rows: readonly RelatedRow[];
+  /** 那个业务一共多少条：比 rows 多才出「看全部」，否则这条入口是纯噪音 */
+  total: number;
+  loading?: boolean;
+  emptyText: string;
+  /** 「看全部 14 条」这类整句，组件不拼文案 */
+  moreLabel: string;
+  /** 取反向数据失败时的一句话；有它就不显示空态 */
+  error?: string;
+  onFollow?: (href: string) => void;
+  onMore?: () => void;
+}
+
+/**
+ * 两列网格里，哪些字段该占满一整行。
+ *
+ * 详情页字段是两列平铺的，一行只落一个字段时右半格会空一块 —— 截图里很扎眼。
+ * 整行字段（wide）自己也把上下切成两段，所以按 wide 分段，每一段里的普通字段两个一行；
+ * 某段的普通字段数是奇数，就说明该段最后一行只落了一个，把它也提到整行。
+ * 返回的数组与 fields 一一对应，调用方只读，不改原数据。
+ */
+export function resolveDetailWide(fields: readonly DetailField[]): boolean[] {
+  const wide = fields.map((field) => Boolean(field.wide));
+
+  // 先按整行字段切段：[start, end) 全是普通字段
+  const segments: [number, number][] = [];
+  let start = 0;
+  for (let i = 0; i < wide.length; i += 1) {
+    if (!wide[i]) continue;
+    if (i > start) segments.push([start, i]);
+    start = i + 1;
+  }
+  if (start < wide.length) segments.push([start, wide.length]);
+
+  for (const [from, to] of segments) {
+    if ((to - from) % 2 === 1) wide[to - 1] = true;
+  }
+  return wide;
+}
+
+/**
+ * 详情里的一段：标题 + 这一段的字段。
+ * 标题留空就是「不写小标题的那一段」，用于 spec 里没声明 section 的字段。
+ */
+export interface DetailSectionGroup {
+  title: string;
+  fields: readonly DetailField[];
+}
+
+/**
+ * 页头大标题旁的一枚胶囊：详情页用它显示状态（待处理 / 已暂停…）。
+ * 不传就不渲染 —— 加载中、找不到这几种状态下不应该先闪一个空胶囊。
+ */
+export interface HeroBadge {
+  label: string;
+  theme?: TagTheme;
+}
+
+/** 页头标题下的一行元信息（编号 / 更新时间），渲染成「标签 值 · 标签 值」 */
+export interface HeroMeta {
+  label: string;
+  value: string;
+}
+
+/**
+ * 页头的「关键事实」：工时、截止日期这类决定「要不要现在处理」的数字，
+ * 渲染成一排小卡。进了这里就不该再出现在字段网格里 —— 同一句话两遍会被读成两件事。
+ */
+export interface HeroFact {
+  label: string;
+  value: string;
+}
 
 /**
  * 只读详情页：标题区 + 字段网格 + 返回。
@@ -400,7 +590,18 @@ export interface DetailPageProps {
   backLabel: string;
   /** 标题右侧的主操作文案（如「编辑工单」）；留空只显示返回 */
   actionLabel?: string;
+  /** 标题旁边的状态胶囊 */
+  badge?: HeroBadge;
+  /** 标题下的一排关键事实；空数组不渲染这一排 */
+  facts?: readonly HeroFact[];
+  /** 标题下方的一行元信息 */
+  meta?: readonly HeroMeta[];
   fields: readonly DetailField[];
+  /**
+   * 分段展示：给了就按段渲染（每段自带小标题），不给就把 fields 铺成一片。
+   * 段内顺序就是数组顺序，空段（fields 为空）不渲染。
+   */
+  sections?: readonly DetailSectionGroup[];
   status: DetailStatus;
   /** 仅 status === 'error' 时有值 */
   error?: string;
@@ -428,12 +629,25 @@ export interface AppShellProps {
   refreshLabel?: string;
   /** 刷新进行中：按钮置灰并显示「刷新中…」，防连点 */
   refreshing?: boolean;
+  /** 刷新进行中的按钮文案；不传就用默认中文 */
+  refreshingLabel?: string;
   /** 刷新结果的一行小字（成功或失败都写这儿）；留空则不显示 */
   refreshNote?: string;
+  /**
+   * 语言按钮上写的名字（用那门语言自己写，如「中文」/「English」）。
+   * 传了才有这个按钮；点了只回传意图，切到哪种语言由调用方决定。
+   */
+  localeLabel?: string;
+  /** 当前主题名（「浅色」/「深色」）；不传就用默认中文，接了 i18n 的应用传自己那份 */
+  themeLabel?: string;
+  /** 页脚那句主题说明的整句（如「当前主题：深色」）；不传就内部拼默认中文 */
+  footerTheme?: string;
 }
 
-/** 壳的交互回调：Vue 端 emit 名为 logout / refresh */
+/** 壳的交互回调：Vue 端 emit 名为 logout / refresh / toggle-locale */
 export interface AppShellHandlers {
   onLogout?: () => void;
   onRefresh?: () => void;
+  /** 点了语言按钮：只表示「要换一种语言」，换成哪种由调用方按自己的顺序决定 */
+  onToggleLocale?: () => void;
 }

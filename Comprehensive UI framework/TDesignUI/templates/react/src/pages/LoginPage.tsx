@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isHttpError, signIn } from '@tdesignui/shared';
-import { FormSection, PageHero, type FormField } from '@tdesignui/ui-kit/react';
+import { FormSection, type FormField } from '@tdesignui/ui-kit/react';
 import { authStore } from '../api';
 import { useAuth } from '../useAuth';
 
@@ -74,22 +74,34 @@ export default function LoginPage(): ReactNode {
   }
 
   return (
+    // 两栏：左边说清「这是什么」，右边只收凭证
     <div className="tds-login">
-      <PageHero title="登录" subtitle="登录后才能进入业务页面；会话存在本地，刷新不用重新输密码。" />
-      <div className="tds-login-card">
-        {snapshot.reason ? <p className="tds-login-notice">{snapshot.reason}</p> : null}
-        <form onSubmit={onSubmit}>
-          <FormSection
-            fields={fields}
-            submitLabel="登录"
-            cancelLabel=""
-            hint="账号密码只发给 /auth/login，token 存 localStorage"
-            error={error}
-            submitting={submitting}
-            onChange={onChange}
-            onSubmit={onSubmit}
-          />
-        </form>
+      <div className="tds-login-shell">
+        <aside className="tds-login-brand">
+          <div className="tds-login-brand-head">
+            <span className="tds-login-brand-dot" aria-hidden="true" />
+            <span className="tds-login-brand-name">__APP_TITLE__</span>
+          </div>
+          <p className="tds-login-brand-text">登录后才能进入业务页面；会话存在本地，刷新不用重新输密码。</p>
+          <p className="tds-login-brand-foot">React 19 · TDesign</p>
+        </aside>
+
+        <div className="tds-login-card">
+          <h1 className="tds-login-title">登录</h1>
+          {snapshot.reason ? <p className="tds-login-notice">{snapshot.reason}</p> : null}
+          <form onSubmit={onSubmit}>
+            <FormSection
+              fields={fields}
+              submitLabel="登录"
+              cancelLabel=""
+              hint="账号密码只发给 /auth/login，token 存 localStorage"
+              error={error}
+              submitting={submitting}
+              onChange={onChange}
+              onSubmit={onSubmit}
+            />
+          </form>
+        </div>
       </div>
     </div>
   );

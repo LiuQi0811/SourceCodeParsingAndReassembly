@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage } from '@tdesignui/ui-kit/react';
+import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
+import { useI18n } from '../i18n';
 import type {
   DetailField,
   FormSelectOption,
   FormSelectSearch,
   FormSelectCascade,
   DetailStatus,
+  HeroBadge,
+  HeroFact,
+  HeroMeta,
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_TICKET_FILTER,
@@ -15,17 +19,36 @@ import {
   getTicket,
   updateTicket,
   type TicketInput,
-  ticketPriorityLabel,
-  ticketStatusLabel,
   ticketStatusTheme,
+  type TicketPriority,
+  type TicketStatus,
   CUSTOMER_PERMISSION_READ,
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
   getCustomer,
+  ccCustomerIdsCascadeQuery,
+  type CustomerItem,
   type TicketItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  dateWithDelta,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
+const DETAIL_SECTION: Readonly<Record<string, string>> = {
+  title: '基本信息',
+  owner: '基本信息',
+  priority: '处理安排',
+  dueAt: '处理安排',
+  customerId: '关联客户',
+  ccCustomerIds: '关联客户',
+  note: '处理备注',
+};
+
 /** 工单详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getTicket（后端或样例），404 落到「不存在」 */
 export interface TicketDetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
@@ -33,6 +56,11 @@ export interface TicketDetailPageProps {
 }
 
 export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageProps) {
+  // 详情页的标题与按钮文案也走字典，切语言时跟着换
+  const { t } = useI18n();
+  // 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+  const priorityText = (value: TicketPriority) => t(`tickets.enum.priority.${value}`);
+  const statusText = (value: TicketStatus) => t(`tickets.enum.status.${value}`);
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -46,15 +74,16 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   const auth = useAuth();
   const [customerIdOptions, setCustomerIdOptions] = useState<FormSelectOption[]>([]);
   const customerIdLabel = (id: string) =>
-    customerIdOptions.find((option) => option.value === id)?.label ?? (id || '—');
+    customerIdOptions.find((option) => option.value === id)?.label ??
+    (id || t('tickets.ui.emptyCell'));
   const [ccCustomerIdsOptions, setCcCustomerIdsOptions] = useState<FormSelectOption[]>([]);
   const ccCustomerIdsLabel = (ids: string) =>
     ids === ''
-      ? '—'
+      ? t('tickets.ui.emptyCell')
       : ids
           .split(',')
           .map((id) => ccCustomerIdsOptions.find((option) => option.value === id)?.label ?? id)
-          .join('、');
+          .join(t('tickets.ui.listSeparator'));
   const canReadCustomerId = allows(auth, CUSTOMER_PERMISSION_READ);
   const canReadCcCustomerIds = allows(auth, CUSTOMER_PERMISSION_READ);
   useEffect(() => {
@@ -91,8 +120,8 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，如「苏州」',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.customerId.searchPlaceholder'),
+      emptyHint: t('tickets.form.customerId.searchEmpty'),
     };
   }
   if (allows(auth, CUSTOMER_PERMISSION_READ)) {
@@ -106,25 +135,20 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         });
         return page.rows.map((row) => ({ value: row.id, label: row.name }));
       },
-      placeholder: '输入客户名称搜索，可多选',
-      emptyHint: '没搜到这个客户',
+      placeholder: t('tickets.form.ccCustomerIds.searchPlaceholder'),
+      emptyHint: t('tickets.form.ccCustomerIds.searchEmpty'),
     };
   }
 
-  // 级联候选：主字段变了才重新取，按主记录的 level 收窄
+  // 级联候选：主字段变了才重新取；收窄条件由 <字段>CascadeQuery 在领域层拼好
   const relationCascades: Record<string, FormSelectCascade> = {};
   if (allows(auth, CUSTOMER_PERMISSION_READ)) {
     relationCascades.ccCustomerIds = {
       dependsOn: 'customerId',
       load: async (parentId: string) => {
-        const base = { ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 100 };
-        if (parentId === '') {
-          const page = await fetchCustomers(base);
-          return page.rows.map((row) => ({ value: row.id, label: row.name }));
-        }
-        const parent = await getCustomer(parentId);
-        if (!parent) return [];
-        const page = await fetchCustomers({ ...base, level: parent.level });
+        const parent = parentId === '' ? null : await getCustomer(parentId);
+        if (parentId !== '' && !parent) return [];
+        const page = await fetchCustomers(ccCustomerIdsCascadeQuery(parent));
         // 主客户自己不算「抄送对象」
         return page.rows
           .filter((row) => row.id !== parentId)
@@ -142,13 +166,51 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
       })
       .catch((err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : '加载失败');
+        setError(err instanceof Error ? err.message : t('tickets.ui.loadFailed'));
         setStatus('error');
       });
     return () => {
       alive = false;
     };
+    // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken]);
+  // 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
+  const [factCustomer, setFactCustomer] = useState<CustomerItem | null>(null);
+  const [factCcCustomer, setFactCcCustomer] = useState<CustomerItem[]>([]);
+
+  const factCustomerKey = item?.customerId ?? '';
+  const canReadFactCustomer = allows(auth, CUSTOMER_PERMISSION_READ);
+  const factCcCustomerKey = item?.ccCustomerIds ?? '';
+  const canReadFactCcCustomer = allows(auth, CUSTOMER_PERMISSION_READ);
+  // 取页头事实要判的那几条关联记录。取不到（没读权限 / 已被删）就当条件不成立：
+  // 页头说的是「要不要现在处理」，判不准的时候不如不出现。
+  // 没有 id / 没权限时什么都不做：条件表达式自己会拿 id 比对，旧记录对不上就是 null
+  useEffect(() => {
+    let alive = true;
+    if (factCustomerKey !== '' && canReadFactCustomer) {
+      void getCustomer(factCustomerKey)
+        .then((next) => {
+          if (alive) setFactCustomer(next);
+        })
+        .catch(() => {
+          if (alive) setFactCustomer(null);
+        });
+    }
+    if (factCcCustomerKey !== '' && canReadFactCcCustomer) {
+      // 多选关联：点到的几家一起取，一家都没成功也只是一只空数组
+      void Promise.all(factCcCustomerKey.split(',').map((id) => getCustomer(id).catch(() => null)))
+        .then((rows) => {
+          if (alive) setFactCcCustomer(rows.filter((row): row is CustomerItem => row !== null));
+        })
+        .catch(() => {
+          if (alive) setFactCcCustomer([]);
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [factCustomerKey, canReadFactCustomer, factCcCustomerKey, canReadFactCcCustomer]);
 
   /*
    * 编辑：与列表页共用同一个弹层（生成的 TicketFormDialog），字段和校验都没有第二份。
@@ -202,16 +264,18 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         force,
       );
       if (!updated) {
-        setSaveError('保存失败，请稍后重试');
+        setSaveError(t('tickets.ui.saveFailed'));
         return;
       }
       closeDialog();
       setReloadToken((token) => token + 1);
+      // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+      pushToast(t('tickets.ui.saved', { name: String(input.title ?? '') }));
     } catch (err) {
       // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
       if (isHttpError(err) && err.status === 409 && !force) {
         setPendingInput(input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t('tickets.ui.conflictHint'));
         setReloadToken((token) => token + 1);
         return;
       }
@@ -224,7 +288,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           ? ''
           : err instanceof Error
             ? err.message
-            : '保存失败，请稍后重试',
+            : t('tickets.ui.saveFailed'),
       );
     } finally {
       setSaving(false);
@@ -238,40 +302,113 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
 
   const fields: DetailField[] = item
     ? [
-        { key: 'id', label: '编号', value: item.id },
-        { key: 'title', label: '工单标题', value: item.title },
-        { key: 'owner', label: '负责人', value: item.owner },
-        { key: 'priority', label: '优先级', value: ticketPriorityLabel(item.priority) },
+        { key: 'title', label: t('tickets.field.title'), value: item.title },
+        { key: 'owner', label: t('tickets.field.owner'), value: item.owner },
+        { key: 'priority', label: t('tickets.field.priority'), value: priorityText(item.priority) },
+        ...(['open', 'doing'].includes(item.status) &&
+        ['active', 'paused'].includes(
+          (factCustomer?.id === item?.customerId ? factCustomer : null)?.['status'] ?? '',
+        )
+          ? []
+          : [{ key: 'dueAt', label: t('tickets.field.dueAt'), value: item.dueAt }]),
         {
-          key: 'status',
-          label: '状态',
-          value: ticketStatusLabel(item.status),
-          tag: { text: ticketStatusLabel(item.status), theme: ticketStatusTheme(item.status) },
+          key: 'customerId',
+          label: t('tickets.field.customerId'),
+          value: customerIdLabel(item.customerId),
+          href: item.customerId
+            ? '/customers/' + encodeURIComponent(String(item.customerId))
+            : undefined,
         },
-        { key: 'hours', label: '预计工时（小时）', value: item.hours.toLocaleString('zh-CN') },
-        { key: 'dueAt', label: '截止日期', value: item.dueAt },
-        { key: 'customerId', label: '客户', value: customerIdLabel(item.customerId) },
-        { key: 'ccCustomerIds', label: '抄送客户', value: ccCustomerIdsLabel(item.ccCustomerIds) },
-        { key: 'note', label: '处理备注', value: item.note, wide: true },
-        { key: 'updatedAt', label: '更新时间', value: item.updatedAt },
+        ...((factCcCustomer ?? [])
+          .filter((one) => (item?.ccCustomerIds ?? '').split(',').includes(one.id))
+          .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+          ? []
+          : [
+              {
+                key: 'ccCustomerIds',
+                label: t('tickets.field.ccCustomerIds'),
+                value: ccCustomerIdsLabel(item.ccCustomerIds),
+              },
+            ]),
+        { key: 'note', label: t('tickets.field.note'), value: item.note, wide: true },
       ]
     : [];
 
   // 手写层扩展：追加字段排在生成字段之后
   const allFields = [...fields, ...extraFields];
 
+  // 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+  const detailSections = (() => {
+    const order: string[] = [];
+    const buckets = new Map<string, DetailField[]>();
+    for (const field of allFields) {
+      const title = DETAIL_SECTION[field.key] ?? '';
+      const bucket = buckets.get(title);
+      if (bucket) bucket.push(field);
+      else {
+        buckets.set(title, [field]);
+        order.push(title);
+      }
+    }
+    // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+    // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+    return order.map((title) => {
+      const fields = buckets.get(title) ?? [];
+      const label = title === '' ? '' : t(`tickets.section.${title}`);
+      const redundant = label !== '' && label === fields[0]?.label;
+      return { title: redundant ? '' : label, fields };
+    });
+  })();
+  // 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+  const heroBadge: HeroBadge | undefined = item
+    ? { label: statusText(item.status), theme: ticketStatusTheme(item.status) }
+    : undefined;
+  const heroMeta: HeroMeta[] = item
+    ? [
+        { label: t('tickets.ui.id'), value: item.id },
+        { label: t('tickets.ui.updatedAtFull'), value: item.updatedAt },
+      ]
+    : [];
+  // 页头关键事实：hours / dueAt（有条件） / ccCustomerIds（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  const heroFacts: HeroFact[] = item
+    ? [
+        { label: t('tickets.field.hours'), value: item.hours.toLocaleString('zh-CN') },
+        ...(['open', 'doing'].includes(item.status) &&
+        ['active', 'paused'].includes(
+          (factCustomer?.id === item?.customerId ? factCustomer : null)?.['status'] ?? '',
+        )
+          ? [{ label: t('tickets.field.dueAt'), value: dateWithDelta(item.dueAt, t) }]
+          : []),
+        ...((factCcCustomer ?? [])
+          .filter((one) => (item?.ccCustomerIds ?? '').split(',').includes(one.id))
+          .some((one) => ['pending'].includes(one?.['status'] ?? ''))
+          ? [
+              {
+                label: t('tickets.field.ccCustomerIds'),
+                value: ccCustomerIdsLabel(item.ccCustomerIds),
+              },
+            ]
+          : []),
+      ]
+    : [];
+
   return (
     <>
       <DetailPage
-        title="工单详情"
-        subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
-        backLabel="返回列表"
-        actionLabel="编辑工单"
+        title={t('tickets.detailTitle')}
+        subtitle={t('tickets.detailSubtitle')}
+        badge={heroBadge}
+        meta={heroMeta}
+        facts={heroFacts}
+        backLabel={t('tickets.backLabel')}
+        actionLabel={t('tickets.editLabel')}
         fields={allFields}
+        sections={detailSections}
         status={status}
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/tickets'))}
         onAction={openEdit}
+        onFollow={(href) => navigate(href)}
       />
 
       <TicketFormDialog
@@ -285,13 +422,18 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         error={saveError}
         fieldErrors={saveFieldErrors}
         secondary={
-          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+          pendingInput
+            ? { label: t('tickets.ui.forceSave'), note: t('tickets.ui.forceSaveNote') }
+            : undefined
         }
-        hint="保存后会重新读取这一条"
+        hint={t('tickets.ui.reloadHint')}
         onSubmit={save}
         onSecondary={saveAnyway}
         onCancel={closeDialog}
       />
+
+      {/* 详情页保存成功也回一句，和列表页同一个队列 */}
+      <Toasts />
     </>
   );
 }

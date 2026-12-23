@@ -1,49 +1,112 @@
-/* 布局与页面样式：Vue 与 React 共用同一份，类名统一 tds- 前缀避免与 TDesign 内部类名冲突 */
+/* 布局与页面样式：Vue 与 React 共用同一份，类名统一 tds- 前缀避免与 TDesign 内部类名冲突。
+ *
+ * 视觉参照 ColorOS 15（水生设计）：浅灰底 + 大圆角纯白卡片，卡片内只画发丝线，
+ * 大标题重字重、正文大片留白、控件圆润。落到这里的四条硬约定：
+ *   - 一个区块（tds-panel）只用底色与圆角浮起来，不描边、不投影；内部只用 --tds-color-line 分行
+ *   - 圆角尺度统一走 --tds-radius-*，卡片 lg/xl、浮层 xl、按钮与搜索框 pill
+ *   - 纵向节奏只用 --tds-space-1..8；页面 24、区块之间 16、区块内部 24
+ *   - 表格固定布局（table-layout: fixed），列宽由 colgroup 决定，单元格只显示一行、超出截断
+ */
+
+body {
+  font-family: var(--tds-font-family);
+  color: var(--tds-color-text);
+  -webkit-font-smoothing: antialiased;
+}
 
 /* ---------- 应用外壳 ---------- */
 .tds-shell {
   min-height: 100vh;
-  background: var(--tds-color-bg);
-  transition: background 0.25s ease;
+  background-color: var(--tds-color-bg);
+  /* 顶上压一层极淡的品牌色晕：ColorOS 壁纸那种「水生」感的来源。
+     只铺一屏高，滚下去就回到纯底色，不影响表格区的对比 */
+  background-image: radial-gradient(
+    1200px 520px at 50% -260px,
+    color-mix(in srgb, var(--tds-color-brand) 7%, transparent),
+    transparent 70%
+  );
+  background-repeat: no-repeat;
+  /* 切深浅色时底色跟着过渡一档，不是「啪」地换一张脸 */
+  transition: background-color var(--tds-motion-base) var(--tds-ease-out);
 }
 
+/* 顶栏半透明 + 背景模糊：内容滚到它下面时透出一点底色，比一条实心白条轻 */
 .tds-nav {
   display: flex;
   align-items: center;
-  gap: var(--tds-space-page);
+  gap: var(--tds-space-2);
   padding: 0 var(--tds-space-page);
   height: var(--tds-nav-height);
-  background: var(--tds-color-surface);
-  border-bottom: 1px solid var(--tds-color-border);
+  background: color-mix(in srgb, var(--tds-color-surface) 76%, transparent);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  box-shadow: 0 1px 0 var(--tds-color-line);
   position: sticky;
   top: 0;
   z-index: 10;
 }
 
 .tds-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  margin-right: var(--tds-space-3);
   font-weight: 600;
   font-size: 16px;
+  letter-spacing: -0.01em;
   color: var(--tds-color-text);
+  white-space: nowrap;
+}
+
+/* 品牌标记：一个 20px 的圆角方块，不引入图片，深浅色都成立 */
+.tds-brand::before {
+  content: '';
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, var(--tds-color-brand), var(--tds-color-brand-hover));
 }
 
 .tds-links {
   display: flex;
-  gap: var(--tds-radius-sm);
+  align-items: center;
+  gap: 2px;
   flex: 1;
+  min-width: 0;
+  /* 窗口窄到放不下时让导航自己横向滚动：不留这一步，链接会顶到右边的开关上、
+     两排字直接叠在一起。滚动条隐掉，桌面端看起来还是干净的 */
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* 顶上边缘时用 16px 渐隐收口：不要把一个字硬切一半，看着像坏了 */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+
+.tds-links::-webkit-scrollbar {
+  display: none;
 }
 
 .tds-link {
-  padding: 6px 12px;
-  border-radius: var(--tds-radius-sm);
+  padding: 7px 12px;
+  border-radius: var(--tds-radius-pill);
   font-size: var(--tds-font-body);
   color: var(--tds-color-text-secondary);
   text-decoration: none;
-  transition: all 0.2s ease;
+  white-space: nowrap;
+  transition:
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    transform var(--tds-motion-fast) var(--tds-ease-out);
 }
 
 .tds-link:hover {
-  color: var(--tds-color-brand);
-  background: var(--tds-color-brand-surface);
+  color: var(--tds-color-text);
+  background: var(--tds-color-fill);
+}
+
+/* 按下时缩一点：导航是最常点的地方，没有回弹就像点了张图片 */
+.tds-link:active {
+  transform: scale(0.96);
 }
 
 .tds-link--active {
@@ -54,31 +117,38 @@
 
 .tds-badge {
   font-size: var(--tds-font-meta);
-  color: var(--tds-color-brand);
-  background: var(--tds-color-brand-weak);
+  line-height: 18px;
+  color: var(--tds-color-text-secondary);
+  background: var(--tds-color-fill);
   border-radius: var(--tds-radius-pill);
-  padding: 2px 10px;
+  padding: 0 8px;
+  white-space: nowrap;
 }
 
 .tds-theme-label {
+  margin-left: auto;
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
+  white-space: nowrap;
 }
 
 .tds-user {
+  margin-left: var(--tds-space-3);
+  padding-left: var(--tds-space-3);
+  border-left: 1px solid var(--tds-color-line);
   font-size: var(--tds-font-body);
-  color: var(--tds-color-text-secondary);
-  max-width: 120px;
+  color: var(--tds-color-text);
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /* 刷新权限的结果小字：成功与失败同一行，失败了也看得见原因 */
-.tds-note {
+.tds-nav-note {
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
-  max-width: 220px;
+  max-width: 200px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -90,41 +160,180 @@
 
 /* ---------- 页面通用 ---------- */
 .tds-page {
-  padding: 12px 0 32px;
+  padding: 12px 0 48px;
+}
+
+/* 页头：标题在左、页面级动作在右，两者底边对齐 */
+.tds-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--tds-space-6);
+  max-width: var(--tds-content-width);
+  margin: 0 auto var(--tds-space-6);
+}
+
+.tds-page-head .tds-hero--left {
+  max-width: none;
+  margin: 0;
+}
+
+.tds-page-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  flex-shrink: 0;
+  padding-bottom: 2px;
 }
 
 /* ---------- 登录页 ---------- */
+/* 两栏卡片：左边说清这是什么，右边只收凭证。原来单栏 400px 居中、标题飘在卡片上方，
+   副标题还要折成两行，整页像没做完；现在一张卡装下全部内容，宽度按窗口收 */
 .tds-login {
-  max-width: 420px;
-  margin: 8vh auto 0;
-  padding: 0 16px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 40px var(--tds-space-4);
+}
+
+.tds-login-shell {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 800px;
+  overflow: hidden;
+  background: var(--tds-color-surface);
+  border-radius: var(--tds-radius-2xl);
+  box-shadow: 0 24px 64px rgb(16 24 40 / 16%);
+}
+
+/* 左边这档深色在浅色与深色主题下都成立：永远比右侧表单沉一档，不靠主题变量。
+   内容垂直居中、版本号贴底：卡片高度由右边表单决定，左栏堆在顶部会显得头重脚轻 */
+.tds-login-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: 36px 32px 64px;
+  background:
+    radial-gradient(95% 75% at 0% 0%, rgb(140 190 255 / 42%), transparent 62%),
+    radial-gradient(85% 65% at 100% 100%, rgb(56 189 248 / 22%), transparent 60%),
+    linear-gradient(158deg, #2a55c8 0%, #14224a 82%);
+  color: #fff;
+}
+
+.tds-login-brand-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tds-login-brand-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: linear-gradient(140deg, #9cc4ff, #3b82f6);
+}
+
+.tds-login-brand-name {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.tds-login-brand-text {
+  margin: 0;
+  font-size: var(--tds-font-label);
+  line-height: 1.7;
+  color: rgb(255 255 255 / 74%);
+}
+
+.tds-login-brand-foot {
+  position: absolute;
+  bottom: 28px;
+  left: 32px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: rgb(255 255 255 / 45%);
 }
 
 .tds-login-card {
-  background: var(--tds-color-surface);
-  border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-md);
-  padding: 24px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 44px 40px 36px;
+}
+
+.tds-login-title {
+  margin: 0 0 24px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+
+/* 主按钮占满整张卡片 —— 登录页只有一个动作，不需要并排 */
+.tds-login-card .tds-form-actions {
+  margin-top: 4px;
+}
+
+.tds-login-card .tds-form-actions .t-button:first-child {
+  width: 100%;
+}
+
+/* 字段说明（演示账号那几句）在登录页只作补充，压到最小存在感 */
+.tds-login-card .tds-form-tips {
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .tds-login-notice {
-  margin: 0 0 16px;
-  padding: 8px 12px;
-  border-radius: var(--tds-radius-sm);
+  margin: 0 0 var(--tds-space-4);
+  padding: 10px 14px;
+  border-radius: var(--tds-radius-md);
   background: var(--tds-color-warning-weak);
   color: var(--tds-color-warning);
-  font-size: var(--tds-font-meta);
+  font-size: var(--tds-font-label);
+}
+
+/* 窄窗口：品牌区收成一条抬头，只留名字，正文与版本号让位给表单 */
+@media (max-width: 720px) {
+  .tds-login {
+    padding: 24px 16px;
+  }
+
+  .tds-login-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 420px;
+  }
+
+  .tds-login-brand {
+    gap: 8px;
+    padding: 20px 24px;
+  }
+
+  .tds-login-brand-text,
+  .tds-login-brand-foot {
+    display: none;
+  }
+
+  .tds-login-card {
+    padding: 26px 22px 24px;
+  }
 }
 
 .tds-hero {
   max-width: 720px;
-  margin: 0 auto 32px;
+  margin: 0 auto var(--tds-space-8);
   text-align: center;
 }
 
 .tds-hero h1 {
   margin: 0 0 8px;
   font-size: var(--tds-font-hero);
+  line-height: var(--tds-line-tight);
   color: var(--tds-color-text);
 }
 
@@ -134,21 +343,146 @@
 }
 
 .tds-hero--left {
-  max-width: 960px;
-  margin: 0 auto 24px;
+  max-width: var(--tds-content-width);
+  margin: 0 auto var(--tds-space-5);
   text-align: left;
 }
 
 .tds-hero--left h1 {
-  margin: 0 0 8px;
-  font-size: var(--tds-font-title);
+  margin: 0 0 6px;
+  font-size: 26px;
+  /* 大标题不靠加粗撑气势：600 字重 + 一点点负字距，字面才干净；
+     700 以上在 26px 这个尺度上会糊成一团黑 */
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.4px;
   color: var(--tds-color-text);
 }
 
 .tds-hero--left p {
   margin: 0;
+  max-width: 80ch;
+  font-size: var(--tds-font-label);
+  line-height: var(--tds-line-normal);
+  /* 副标题是要读的一句说明，用次级色；三级色在浅底上太淡，等于没写 */
   color: var(--tds-color-text-secondary);
-  font-size: var(--tds-font-body);
+}
+
+/* 标题行：大标题与状态胶囊同一基线，胶囊掉到第二行也无所谓（窄窗） */
+.tds-hero-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tds-space-2) var(--tds-space-3);
+  margin-bottom: 8px;
+}
+
+.tds-hero--left .tds-hero-line {
+  margin-bottom: 6px;
+}
+
+.tds-hero-line h1 {
+  margin: 0;
+}
+
+/* 关键事实：一排横躺的小胶囊，左边灰标签、右边黑数字，一眼扫完。
+   它回答的是「要不要现在处理」，所以值是页头里最重的一档字。
+   不叠阴影、只留底色和发丝线 —— 页头已经有一张主卡，再堆影子就成卡片集市了 */
+.tds-hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: var(--tds-space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tds-hero-facts li {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 6px 12px 7px;
+  border-radius: var(--tds-radius-pill);
+  border: 1px solid var(--tds-color-line);
+  background: var(--tds-color-raised);
+  /* 悬停微微浮一点：这一排是给人看的，不是给人点的，所以只给一层极轻的回应 */
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-hero-facts li:hover {
+  border-color: var(--tds-color-border-strong);
+  box-shadow: 0 2px 6px rgb(16 24 40 / 5%);
+}
+
+:root[theme-mode='dark'] .tds-hero-facts li:hover {
+  box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+}
+
+.tds-hero-fact-label {
+  font-size: var(--tds-font-meta);
+  line-height: 1.4;
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-hero-fact-value {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--tds-color-text);
+}
+
+/* 状态胶囊：列表的单元格、详情页的字段、页头的标题旁，三处共用这一条。
+   尺寸写成一层 `.tds-pill.t-tag`：TDesign 自己按 `.t-tag` 挂高度与内距，深色下还带主题前缀 */
+.tds-pill.t-tag {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--tds-radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+/* 页头里它挨着标题：窗口再窄也不许被挤扁 */
+.tds-hero-badge {
+  flex-shrink: 0;
+}
+
+/* 元信息行：编号 T-1 · 更新 2026-11-14。标签浅、值深，中间一颗圆点 */
+.tds-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--tds-space-2);
+  margin: var(--tds-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.tds-hero-meta li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tds-hero-meta li + li::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--tds-color-border-strong);
+}
+
+.tds-hero-meta-label {
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-hero-meta-value {
+  color: var(--tds-color-text-secondary);
+  font-weight: 500;
+  /* 编号 / 日期都是数字：等宽数字让两行元信息左边缘对得齐 */
+  font-variant-numeric: tabular-nums;
 }
 
 .tds-stack {
@@ -156,21 +490,138 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--tds-space-page);
+  gap: var(--tds-space-block);
 }
 
 .tds-stack--wide {
-  max-width: 960px;
+  max-width: var(--tds-content-width);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--tds-space-block);
 }
 
+/* 首页：主卡与副卡并排，别把两块内容都挤在 720px 中间、右边空半屏。
+   内容比列表页窄一档：首页只有两小块，铺满 1280 会显得两角空荡 */
+.tds-home {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--tds-space-block);
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+/* 首页页头左对齐并与内容同宽：居中标题配左对齐卡片，标题会像悬在空中 */
+.tds-page > .tds-hero {
+  max-width: 1080px;
+  margin: 0 auto var(--tds-space-6);
+  text-align: left;
+}
+
+@media (max-width: 900px) {
+  .tds-home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- 面板：页面里唯一的「块」 ---------- */
+/* 纯白 + 大圆角浮在灰底上，不描边、不投影 —— 层级靠底色对比，不靠线条 */
+.tds-panel {
+  background: var(--tds-color-surface);
+  border-radius: var(--tds-radius-xl);
+  box-shadow: var(--tds-shadow-panel);
+  overflow: hidden;
+  /* 主题切换时白卡跟着底色一起走，深色下不会「卡片先变、底板后变」 */
+  transition: background-color var(--tds-motion-base) var(--tds-ease-out);
+}
+
+/* 面板内部不画分隔线：标题与正文靠留白分区，线一多整页就碎 */
+.tds-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tds-space-4);
+  min-height: 56px;
+  padding: 0 var(--tds-space-6);
+}
+
+.tds-panel-title {
+  margin: 0;
+  font-size: var(--tds-font-section);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--tds-color-text);
+  white-space: nowrap;
+}
+
+/* 面板右上角的动作：主按钮在左，次按钮跟在后面，始终一行（窄屏才换行） */
+.tds-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--tds-space-2);
+}
+
+.tds-panel-body {
+  padding: var(--tds-space-6);
+}
+
+/* 概览面板：数字条自己有间距，外包一层只留 16px */
+.tds-panel-body--tight {
+  padding: var(--tds-space-4) var(--tds-space-6);
+}
+
+/* 概览面板：「概览」这两个字在屏幕上是多余的（下面就是「共 / 待处理 / …」），
+   但在语义上仍该有个标题，所以只做视觉隐藏，读屏还能读到。 */
+.tds-panel--stat .tds-panel-head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tds-panel--stat .tds-panel-body--tight {
+  padding: var(--tds-space-4) var(--tds-space-5);
+}
+
+/* 概览面板里没有分隔线，第一格也不必再靠 border 对齐，保持左边缘与标题同一条 */
+.tds-panel--stat .tds-statbar {
+  align-items: flex-end;
+}
+
 /* ---------- 列表页 ---------- */
-.tds-filter-label {
-  font-size: 13px;
+/* 筛选不占一张卡：条件直接排在页面底色上，这一屏的主体是列表。
+   卡片一多，反而分不清哪块是内容、哪块只是条件 */
+.tds-panel--query {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* 标题栏这一层在这块里不占位（display: contents），所以不留内距与最小高度 */
+.tds-panel--query .tds-panel-title {
+  font-size: var(--tds-font-label);
+  font-weight: 600;
   color: var(--tds-color-text-tertiary);
+}
+
+.tds-panel--query .tds-panel-body {
+  padding: 0;
+}
+
+.tds-filter-label {
+  flex-shrink: 0;
+  min-width: 64px;
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-secondary);
+  white-space: nowrap;
 }
 
 .tds-pickable {
@@ -184,28 +635,94 @@
 }
 
 .tds-hint {
-  font-size: 13px;
+  font-size: var(--tds-font-label);
   color: var(--tds-color-text-tertiary);
 }
 
-/* ---------- 概览条（StatBar）：小标题 + 大数字，主题色只用在左边框和数字上 ---------- */
+/*
+ * 链接带过来的上下文：一行，左侧一个小圆点 + 一句「只看这一家的工单」，右侧「看全部」。
+ * 贴在两块面板之间——它不是筛选控件，所以不放进查询条的格子里。
+ */
+.tds-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-3);
+  padding: 10px var(--tds-space-5);
+  border-radius: var(--tds-radius-card);
+  background: var(--tds-color-brand-weak);
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-secondary);
+  animation: tds-scope-in 0.18s ease;
+}
+
+.tds-scope::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tds-color-brand);
+}
+
+.tds-scope__clear {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--tds-color-brand);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.tds-scope__clear:hover {
+  text-decoration: underline;
+}
+
+.tds-scope__clear:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/* 深色下 brand-weak 是一块很实的蓝，通栏铺开像条横幅：压到一层薄雾，只留一个边 */
+:root[theme-mode='dark'] .tds-scope {
+  background: rgb(77 139 240 / 14%);
+}
+
+@keyframes tds-scope-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-scope {
+    animation: none;
+  }
+}
+
+/* ---------- 概览条（StatBar）：一排放开，标题在上数字在下，格间只留白不画线 ---------- */
 .tds-statbar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: var(--tds-space-6);
 }
 
 .tds-stat {
-  --stat-accent: var(--tds-color-text-secondary);
-  --stat-accent-weak: var(--tds-color-brand-surface);
+  --stat-accent: var(--tds-color-text);
+  --stat-accent-weak: var(--tds-color-fill);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 14px;
-  border: 1px solid var(--tds-color-border);
-  border-left: 3px solid var(--stat-accent);
-  border-radius: var(--tds-radius-md);
-  background: var(--tds-color-surface);
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .tds-stat[data-theme='primary'] {
@@ -228,7 +745,46 @@
   --stat-accent-weak: var(--tds-color-error-weak);
 }
 
-/* variant='outline' 表示「弱化的次要指标」：灰色边框、数字回归正文色 */
+.tds-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--tds-font-label);
+  line-height: var(--tds-line-tight);
+  color: var(--tds-color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 彩色只留一个小圆点：数字本身用正文色，四格排开才不像四块仪表盘 */
+.tds-stat-label::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--stat-accent);
+}
+
+.tds-stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tds-color-text);
+}
+
+/* 单位小一号、颜色降一档，数字才是这一格的主角（单位和数字之间留一个空格，读屏也顺） */
+.tds-stat-unit {
+  font-size: var(--tds-font-label);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--tds-color-text-tertiary);
+}
+
+/* variant='outline' 表示「弱化的次要指标」：数字回归正文色 */
 .tds-stat[data-variant='outline'] {
   --stat-accent: var(--tds-color-text-tertiary);
 }
@@ -237,51 +793,129 @@
   color: var(--tds-color-text);
 }
 
-.tds-stat-label {
-  font-size: var(--tds-font-meta);
+/* 可点的概览格（带 statusKey）：几何一点不动，只让颜色与一层淡淡底子说话 ——
+   悬停时数字换成这一格的主题色、底色浅浅托一下，正在生效的那格常亮。
+   四格并排时加底加框会变成四张卡片，数字反而看不清 */
+.tds-stat[data-clickable='true'] {
+  cursor: pointer;
+  /* 负外边距把内距吃掉：加了可点的底子之后，数字的位置和不可点时一模一样 */
+  margin: -6px -10px;
+  padding: 6px 10px;
+  border-radius: var(--tds-radius-md);
+  transition:
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-stat[data-clickable='true']:hover {
+  background: var(--tds-color-fill);
+}
+
+/* 颜色变化要跟着 --tds-motion-fast 走：直接跳色会像「闪了一下」，滑动才像状态在换 */
+.tds-stat[data-clickable='true'] .tds-stat-value {
+  transition: color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-stat[data-clickable='true'] .tds-stat-label,
+.tds-stat[data-clickable='true'] .tds-stat-label::before {
+  transition:
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    opacity var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-stat[data-clickable='true']:hover .tds-stat-value {
+  color: var(--stat-accent);
+}
+
+.tds-stat[data-clickable='true']:hover .tds-stat-label {
   color: var(--tds-color-text-secondary);
 }
 
-.tds-stat-value {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
+.tds-stat[data-clickable='true']:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 4px;
+}
+
+/* 生效中：数字常亮成主题色，标签前那颗圆点从实心点变成「点 + 环」 */
+.tds-stat[data-active='true'] .tds-stat-value {
   color: var(--stat-accent);
+}
+
+.tds-stat[data-active='true'] .tds-stat-label {
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-stat[data-active='true'] .tds-stat-label::before {
+  box-shadow: 0 0 0 3px var(--stat-accent-weak);
+}
+
+/* 有一格生效时，其余可点的格子退到背景里：数字降到三级色、圆点半透明。
+   这不是「禁用」——悬停仍然亮回本格主题色，节奏是「一主三让」而不是四格抢话 */
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true'])
+  .tds-stat-value {
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true'])
+  .tds-stat-label::before {
+  opacity: 0.4;
+}
+
+/* 退到背景之后仍要能被指回来：悬停这一格，数字立刻回到本格主题色 */
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true']):hover
+  .tds-stat-value {
+  color: var(--stat-accent);
+}
+
+.tds-statbar[data-has-active='true']
+  .tds-stat[data-clickable='true']:not([data-active='true']):hover
+  .tds-stat-label::before {
+  opacity: 1;
 }
 
 .tds-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  gap: var(--tds-space-3);
 }
 
 .tds-item {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-md);
-  padding: 12px 14px;
+  border-radius: var(--tds-radius-xl);
+  padding: var(--tds-space-5);
   background: var(--tds-color-surface);
-  transition: all 0.2s ease;
+  transition:
+    box-shadow var(--tds-motion-base) var(--tds-ease-out),
+    transform var(--tds-motion-base) var(--tds-ease-out),
+    background-color var(--tds-motion-base) var(--tds-ease-out);
 }
 
+/* 悬停抬一像素：不描边也能看出这块可点 */
 .tds-item:hover {
-  border-color: var(--tds-color-brand);
   box-shadow: var(--tds-shadow-brand);
+  transform: translateY(-1px);
+}
+
+/* 按下时收回原位并缩一点：卡片本身也是「按得动」的 */
+.tds-item:active {
+  transform: translateY(0) scale(0.995);
 }
 
 .tds-item-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--tds-space-2);
+  margin-bottom: var(--tds-space-2);
 }
 
 .tds-item-name {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: var(--tds-font-section);
+  font-weight: 600;
   color: var(--tds-color-text);
 }
 
@@ -289,7 +923,7 @@
 .tds-item-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-shrink: 0;
 }
 
@@ -298,26 +932,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--tds-space-2);
   margin-bottom: 6px;
 }
 
 .tds-item-amount {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--tds-color-text);
 }
 
-/* 卡片底部的一句说明 + 一个轻操作（如「恢复示例数据」） */
+/* 面板底部的一句说明 + 一个轻操作（如「恢复示例数据」） */
 .tds-note {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--tds-color-border);
+  gap: var(--tds-space-3);
+  margin-top: var(--tds-space-3);
+  padding-top: 12px;
+  border-top: 1px solid var(--tds-color-line);
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
 }
@@ -332,7 +966,7 @@
 }
 
 .tds-empty {
-  padding: var(--tds-space-page) 0;
+  padding: var(--tds-space-8) 0;
 }
 
 /* ---------- 出错兜底（ErrorState / ErrorBoundary / 404 共用） ---------- */
@@ -380,11 +1014,11 @@
   text-align: left;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-family: var(--tds-font-mono);
   font-size: var(--tds-font-meta);
   line-height: 1.6;
   color: var(--tds-color-text-tertiary);
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-fill);
   border: 1px solid var(--tds-color-border);
   border-radius: var(--tds-radius-md);
 }
@@ -399,13 +1033,16 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  max-width: var(--tds-content-width);
+  margin: 0 auto;
+  padding: 0 0 var(--tds-space-5);
 }
 
 /* ---------- 表单页 ---------- */
 .tds-field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--tds-space-2);
 }
 
 /* 筛选区用一行：标签与选项并排，错误文案另起一行占满 */
@@ -433,14 +1070,14 @@
 .tds-search-select {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--tds-space-2);
 }
 
 .tds-search-current {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
 }
 
 /* 多选：每个已选项一个小胶囊，× 只去掉这一项 */
@@ -450,7 +1087,7 @@
   gap: 4px;
   padding: 2px 8px;
   border-radius: var(--tds-radius-pill);
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-brand-weak);
   color: var(--tds-color-brand);
   font-size: var(--tds-font-meta);
 }
@@ -485,11 +1122,11 @@
 .tds-search-input {
   box-sizing: border-box;
   width: 100%;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm, 4px);
-  background: var(--tds-color-surface);
+  height: var(--tds-control-height);
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
   color: var(--tds-color-text);
   font-size: var(--tds-font-body);
 }
@@ -497,29 +1134,33 @@
 .tds-search-input:focus {
   outline: none;
   border-color: var(--tds-color-brand);
+  background: var(--tds-color-surface);
+  box-shadow: 0 0 0 2px var(--tds-color-brand-weak);
 }
 
 .tds-search-list {
   display: flex;
   flex-direction: column;
-  max-height: 180px;
+  /* 三行半：再多就滚，免得弹层里两个关联字段各摊开一整屏候选 */
+  max-height: 156px;
   margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
   border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm, 4px);
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-surface);
 }
 
 .tds-search-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--tds-space-3);
   width: 100%;
-  padding: 8px 12px;
+  padding: 9px 14px;
   border: 0;
-  border-bottom: 1px solid var(--tds-color-border);
+  border-bottom: 1px solid var(--tds-color-line);
   background: var(--tds-color-surface);
   color: var(--tds-color-text);
   font-size: var(--tds-font-body);
@@ -532,7 +1173,7 @@
 }
 
 .tds-search-option:hover {
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-fill);
   color: var(--tds-color-brand);
 }
 
@@ -553,23 +1194,154 @@
 }
 
 /* ---------- 查询区与数据表（QueryBar / ListPage） ---------- */
+/* 条件排成一条工具栏，不摆三行：搜索框、优先级、状态在宽屏上并排，
+   条件越多越往右接，窗口窄了才换行。三行各留一大片空白，看着像没加载完 */
 .tds-query {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tds-space-3) var(--tds-space-5);
+}
+
+/* 搜索框给固定宽度、不再拉满：拉满会让右侧一大片空白像是没加载完。
+   排成一行之后它自己站第一位，不用再为下面几行的标签让出缩进 */
+.tds-query > .t-input__wrap,
+.tds-query > .t-input {
+  box-sizing: border-box;
+  flex: 0 1 260px;
+  width: 260px;
+  max-width: 100%;
+}
+
+/* 一行里每个条件自带标签：标签不再固定宽度，跟着字走，组与组之间才贴得紧 */
+.tds-query .tds-filter-label {
+  min-width: 0;
 }
 
 .tds-query-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--tds-space-3);
+}
+
+/* 查询区收成一行工具栏：标题当最前面的前缀，重置钉到右端，条件从中间往右排。
+   原来是「筛选」独占一行标题、条件另起一行，一屏里白吃掉两行高度，看着就散。
+   用三列栅格而不是 flex：窄屏时中间那列自己换行，标题与重置始终留在第一行两端，
+   不会像 flex 那样「整块条件被挤下一行、重置被甩到第三行」 */
+.tds-panel--query {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  /* 按第一行文字基线对齐：条件换行之后，标题与「重置」仍贴着第一排控件，不会飘到两排的正中间 */
+  align-items: baseline;
+  column-gap: var(--tds-space-4);
+  row-gap: var(--tds-space-3);
+}
+
+/* 标题栏这一层只承担布局，不再自己占一行：拆开之后标题、条件、重置同处一排 */
+.tds-panel--query .tds-panel-head {
+  display: contents;
+}
+
+.tds-panel--query .tds-panel-title {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 0;
+}
+
+.tds-panel--query .tds-panel-body {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  padding: 0;
+}
+
+.tds-panel--query .tds-panel-actions {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+/* 分段控件（筛选区那一排选项）：一条灰底轨道，选中项是浮在上面的白片。
+   原来每个选项都带描边，排在灰底上像一排按钮；现在「哪一组、选了哪个」一眼分得开 */
+.tds-seg {
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-track);
+}
+
+/* 这里每一条都写成 `.t-tag.t-tag`：TDesign 的标签把圆角与配色挂在 `--td-tag-*` 上，
+   单类选择器会被它按加载顺序盖回去（实测选中片圆角退成了 10px） */
+.tds-seg .t-tag.t-tag {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--tds-radius-pill);
+  background: transparent;
+  font-size: var(--tds-font-label);
+  line-height: 28px;
+  color: var(--tds-color-text-secondary);
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-seg .t-tag.t-tag:hover {
+  background: color-mix(in srgb, var(--tds-color-surface) 60%, transparent);
+  color: var(--tds-color-text);
+}
+
+/* 选中项：白片 + 一层很淡的投影，文字转成品牌色 —— 滑块是「浮」在轨道上的 */
+/* 选择器多压一层 .t-tag：TDesign 自己也用 `.t-tag--light`（深色下还带主题选择器），
+   只写两个类会被它按加载顺序反盖回去，深色里选中项就变回一块蓝底 */
+.tds-seg .t-tag.t-tag--light,
+.tds-seg .t-tag.t-tag--light:hover {
+  background: var(--tds-color-raised);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 10%);
+  color: var(--tds-color-brand);
+  font-weight: 600;
+}
+
+:root[theme-mode='dark'] .tds-seg .t-tag.t-tag--light,
+:root[theme-mode='dark'] .tds-seg .t-tag.t-tag--light:hover {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+/* 表单里的选项还是标签（可能一条占满、可能换行），但同样去掉描边换成填充，
+   与分段控件、输入框保持同一种「圆润无边框」的语言。
+   选择器落在 .tds-form 上而不是 .tds-form-field：TagPicker 自带标签与 .tds-field，
+   它跟输入框那一路是并列的两个分支，不在那层 div 里面 */
+.tds-form .t-tag.t-tag {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
+  font-size: var(--tds-font-label);
+  line-height: 26px;
+  color: var(--tds-color-text-secondary);
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-form .t-tag.t-tag:hover {
+  background: var(--tds-color-fill-hover);
+  color: var(--tds-color-text);
+}
+
+.tds-form .t-tag.t-tag--light {
+  background: var(--tds-color-brand-weak);
+  color: var(--tds-color-brand);
+  font-weight: 500;
 }
 
 /* 区间筛选：一个标签 + 起止两个输入，中间一个短横；窄屏跟着输入框一起换行 */
 .tds-query-range {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-wrap: wrap;
 }
 
@@ -585,17 +1357,17 @@
 .tds-views {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-wrap: wrap;
 }
 
 .tds-views .t-select {
-  width: 190px;
+  width: 180px;
 }
 
 /* 改名 / 存视图的内联输入与下拉同宽，一行放得下 */
 .tds-views .tds-views-input {
-  width: 190px;
+  width: 180px;
 }
 
 .tds-views .tds-hint-error {
@@ -606,8 +1378,28 @@
 .tds-alert-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: var(--tds-space-3);
+  margin-bottom: var(--tds-space-3);
+}
+
+/* 错误下面的「在哪」：一行小链接，跟着 Alert 走，紧贴不留大间距 */
+.tds-alert-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tds-space-2);
+  margin: -4px 0 var(--tds-space-3);
+}
+
+.tds-alert-link {
+  color: var(--tds-color-brand);
+  font-size: var(--tds-font-label);
+  text-decoration: none;
+  border-bottom: 1px dashed currentcolor;
+}
+
+.tds-alert-link:hover {
+  border-bottom-style: solid;
 }
 
 /* 选中一条之后出现的批量栏：数字在左，按钮跟着，清空在最后 */
@@ -615,44 +1407,157 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border-radius: var(--tds-radius-md);
-  background: var(--tds-color-brand-surface);
+  gap: var(--tds-space-2);
+  margin-bottom: var(--tds-space-3);
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-brand-weak);
 }
 
-/* 勾选列只占一个控件宽，不参与内容对齐 */
+/* 勾选列只占一个控件宽，不参与内容对齐（与 colgroup 的 48px 保持一致，冻结列偏移才对得上） */
 .tds-table-check {
-  width: 44px;
+  width: 48px;
 }
 
-/* 窄屏时横向滚动，列不被压扁 */
+/* 这一列只放一颗勾选框：TDesign 的标签位即便是空的，也会在勾选框右边留一个省略号，
+   十几行叠下来就是一条竖着的「…」——整列不要标签位 */
+.tds-table-check .t-checkbox__label {
+  display: none;
+}
+
+/*
+ * 列多横向滚、行多纵向滚，两种都不把整页拉长。
+ * 容器不留左右 padding：横向滚动时内容会盖住 padding 区，
+ * 冻结列离边 20px 就会在缝里漏出后面列的文字。
+ */
 .tds-table-wrap {
-  overflow-x: auto;
+  overflow: auto;
+  /* 表格区最高占屏幕七成多：一屏 14 行左右照常整张显示，再长就在表格里滚，页头和分页始终在手边 */
+  max-height: min(78vh, 760px);
+  scrollbar-width: thin;
+}
+
+/* 表头吸顶：滚动看下面几十行时，还知道每一列是什么 */
+.tds-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/*
+ * 右边还有列：容器右缘压一道内阴影 + 1px 内线，滚到底就撤掉（类名由页面按 scroll 状态挂）。
+ * 深色主题下阴影几乎看不见，那条边线才是真正起作用的。
+ */
+.tds-table-wrap.has-more-right {
+  box-shadow:
+    inset -22px 0 22px -20px var(--tds-scroll-shade),
+    inset -1px 0 0 var(--tds-color-border-strong);
+}
+
+/*
+ * 勾选列与第一列冻结在左边：横向滚到「操作」列时，
+ * 还能看出这一行是哪条记录。left 由页面按列宽算（有勾选列时是 48px）。
+ * 底色必须不透明，否则内容会从冻结列下面穿过去；
+ * hover / 冲突行的底色不走这里，交给上面的 tr 规则覆盖。
+ */
+.tds-table .tds-table-pin {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--tds-color-surface);
+}
+
+/* 吸顶表头压住冻结列，两者交叉的单元格放到最上面 */
+.tds-table thead th.tds-table-pin {
+  z-index: 3;
+}
+
+/* 已经横向滚开时，冻结列右缘压一道细线和一层投影，标出「这一列是钉住的」 */
+.tds-table-wrap.has-left-scroll .tds-table .tds-table-pin:not(.tds-table-check) {
+  box-shadow:
+    1px 0 0 var(--tds-color-border-strong),
+    10px 0 12px -8px var(--tds-scroll-shade);
+}
+
+/*
+ * 操作列钉在右边：13 列的表一屏放不下，滚到中间时「修改 / 删除」不能跟着跑没。
+ * 左钉表头（编号）与右钉操作是同一件事的两头，所以类名、底色、z-index 都对齐。
+ */
+.tds-table .tds-table-pin-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--tds-color-surface);
+}
+
+.tds-table thead th.tds-table-pin-end {
+  z-index: 3;
+}
+
+/* 右边还有内容时，钉住的这一列左缘压一道线，读的人知道下面还有列被它挡着 */
+.tds-table-wrap.has-more-right .tds-table .tds-table-pin-end {
+  box-shadow:
+    -1px 0 0 var(--tds-color-border-strong),
+    -10px 0 12px -8px var(--tds-scroll-shade);
+}
+
+/* 滚动条做细、做成常驻一条，列多的时候能一眼看出「右边还有」 */
+.tds-table-wrap::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.tds-table-wrap::-webkit-scrollbar-thumb {
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-border-strong);
+}
+
+.tds-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: var(--tds-color-text-tertiary);
+}
+
+.tds-table-wrap::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .tds-table {
   width: 100%;
-  border-collapse: collapse;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--tds-font-body);
 }
 
+/* 表头不铺底色：白卡上压一层灰反而像另一块面板。只留一条发丝线分界，
+   吸顶时靠不透明底色挡住下面的行。
+   列名用次级色而不是三级色：三级色在浅底上只剩「隐约有字」，扫列时找不到位置 */
 .tds-table th {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--tds-color-border);
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 var(--tds-space-4);
+  background: var(--tds-color-surface);
+  border-bottom: 1px solid var(--tds-color-line);
   font-size: var(--tds-font-meta);
   font-weight: 500;
-  color: var(--tds-color-text-tertiary);
+  letter-spacing: 0.01em;
+  color: var(--tds-color-text-secondary);
   text-align: left;
   white-space: nowrap;
 }
 
+/* 行高含那条 1px 发丝线：不写 box-sizing 的话 td 的 54px 会把线加在外面，实际 55px */
 .tds-table td {
-  padding: 12px;
-  border-bottom: 1px solid var(--tds-color-border);
+  box-sizing: border-box;
+  height: var(--tds-table-row-height);
+  padding: 0 var(--tds-space-4);
+  border-bottom: 1px solid var(--tds-color-line);
   color: var(--tds-color-text);
   vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* 悬停底色淡入：12 行一起跳色会很闪，过渡一档就安静了 */
+  transition: background-color var(--tds-motion-fast) var(--tds-ease-out);
 }
 
 /* 可排序表头：整块可点，箭头只在悬停或已排序时明显 */
@@ -660,21 +1565,33 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   padding: 0;
   border: none;
   background: none;
   font: inherit;
   color: inherit;
   cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 窄列里的表头：文字自己省略成「…」，箭头不能被一起裁掉 —— 排序是这列表头唯一的开关 */
+.tds-sort-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tds-sort-head:hover {
-  color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
 }
 
 .tds-sort-arrow {
+  flex: none;
   font-size: 10px;
-  color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
 }
 
 /* 多列排序：次要列带 1/2 序号，一眼看出哪列先比 */
@@ -686,7 +1603,7 @@
   height: 14px;
   padding: 0 3px;
   border-radius: 7px;
-  background: var(--tds-color-primary);
+  background: var(--tds-color-brand);
   color: #fff;
   font-size: 10px;
   line-height: 1;
@@ -703,13 +1620,13 @@
 }
 
 .tds-table th.is-sorted {
-  color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
 }
 
 /* 列设置：原生 details 下拉，不依赖弹层组件，键盘也能开 */
 .tds-column-settings {
   position: relative;
-  margin: 0 0 8px;
+  margin: 0 0 var(--tds-space-2);
   font-size: var(--tds-font-meta);
   color: var(--tds-color-text-tertiary);
 }
@@ -718,12 +1635,21 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm);
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-fill);
   cursor: pointer;
   list-style: none;
   user-select: none;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tds-column-settings > summary:hover {
+  border-color: var(--tds-color-border-strong);
+  color: var(--tds-color-text-secondary);
 }
 
 .tds-column-settings > summary::-webkit-details-marker {
@@ -731,8 +1657,8 @@
 }
 
 .tds-column-settings[open] > summary {
-  color: var(--tds-color-primary);
-  border-color: var(--tds-color-primary);
+  color: var(--tds-color-brand);
+  border-color: var(--tds-color-brand);
 }
 
 .tds-column-menu {
@@ -743,12 +1669,11 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 160px;
+  min-width: 180px;
   padding: 10px 12px;
-  border: 1px solid var(--tds-color-border);
-  border-radius: var(--tds-radius-sm);
+  border-radius: var(--tds-radius-lg);
   background: var(--tds-color-surface);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+  box-shadow: var(--tds-shadow-overlay);
 }
 
 /* 一行 = 勾选框 + 上移/下移；箭头常驻但两端置灰，位置不跳 */
@@ -756,7 +1681,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--tds-space-3);
 }
 
 /* 面板底部：恢复默认（左）+ 同步状态（右）；状态不换行，免得把面板撑宽 */
@@ -764,15 +1689,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--tds-space-3);
   margin-top: 2px;
   padding-top: 8px;
-  border-top: 1px solid var(--tds-color-border);
+  border-top: 1px solid var(--tds-color-line);
 }
 
 .tds-column-hint {
   color: var(--tds-color-text-tertiary);
-  font-size: 12px;
+  font-size: var(--tds-font-meta);
   white-space: nowrap;
 }
 
@@ -796,8 +1721,9 @@
   cursor: pointer;
 }
 
-.tds-table tbody tr.is-clickable:hover td {
-  background: var(--tds-color-brand-surface);
+.tds-table tbody tr.is-clickable:hover td,
+.tds-table tbody tr:hover td {
+  background: var(--tds-color-fill-hover);
 }
 
 /* 冲突行：服务端说这条被别人改过，左边给一条警示色，行内挂一句说明 */
@@ -807,8 +1733,8 @@
 
 .tds-row-flag {
   padding: 0 6px;
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--tds-radius-sm);
+  font-size: var(--tds-font-meta);
   line-height: 20px;
   white-space: nowrap;
   color: var(--tds-color-warning);
@@ -822,73 +1748,239 @@
 
 .tds-row-saving {
   padding: 0 6px;
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--tds-radius-sm);
+  font-size: var(--tds-font-meta);
   line-height: 20px;
   white-space: nowrap;
   color: var(--tds-color-text-secondary);
-  background: var(--tds-color-brand-surface);
+  background: var(--tds-color-fill);
 }
 
 /* 详情页：标题与返回同一行，字段两列网格，长文本占满 */
+.tds-detail {
+  max-width: var(--tds-content-width);
+  margin: 0 auto;
+}
+
+/* 页头与动作同一行：动作贴着标题的基线，不跟着下面的事实卡往下沉。
+   左侧占满剩余宽度 —— 标题、副标题、事实、元信息都在这一列里排队 */
 .tds-detail-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 24px;
+  gap: var(--tds-space-4);
+  margin-bottom: var(--tds-space-5);
 }
 
-/* 详情页头部按钮组：主操作（编辑）在左，返回在右 */
+.tds-detail-head .tds-hero--left {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 详情页头部按钮组：主操作（编辑）在左，返回在右。对齐标题首行，不是对齐整块页头 */
 .tds-detail-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
   flex-shrink: 0;
+  padding-top: 2px;
 }
 
 .tds-detail-loading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tds-space-2);
+  padding: var(--tds-space-8) 0;
   color: var(--tds-color-text-secondary);
 }
 
+/* 字段网格：两列等宽，只在每格底下留一条细线；不再套外框、不画竖线，
+   否则一屏里全是格子，读起来像后台表单而不是「一页说明」 */
 .tds-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  padding: 1px;
+  gap: 4px var(--tds-space-7);
   margin: 0;
-  background: var(--tds-color-border);
-  border-radius: var(--tds-radius-md);
-  overflow: hidden;
 }
 
+/* 字段之间不画线：两列排下来，行数是奇数时段内的最后一行只有半条线，
+   反而像没画完。靠 12px 上下留白 + 左对齐的标签分区就够了 */
 .tds-detail-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px 20px;
-  background: var(--tds-color-surface);
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 0;
+}
+
+.tds-detail-label {
+  font-size: var(--tds-font-meta);
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  color: var(--tds-color-text-tertiary);
 }
 
 .tds-detail-field.is-wide {
   grid-column: 1 / -1;
 }
 
-.tds-detail-label {
-  font-size: var(--tds-font-meta);
-  color: var(--tds-color-text-tertiary);
-}
-
 .tds-detail-value {
   margin: 0;
   font-size: var(--tds-font-body);
   color: var(--tds-color-text);
-  line-height: 1.6;
+  line-height: var(--tds-line-normal);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/*
+ * 能跳去别的业务的那一格：正文色 + 一条淡淡的虚线，悬停才亮成品牌色。
+ * 不直接染蓝 —— 字段区一整片正文里跳出一个蓝字，比不加链接还扎眼。
+ */
+.tds-detail-link {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--tds-color-border-strong);
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.tds-detail-link:hover {
+  color: var(--tds-color-brand);
+  border-bottom-color: var(--tds-color-brand);
+}
+
+.tds-detail-link:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ---------- 反向区（RelatedList）：详情页下面「跟这条有关的其它业务」 ---------- */
+/*
+ * 它长在详情页下面，得跟上面那张字段卡同宽、同左缘、同圆角 ——
+ * 宽度交给这里的 max-width + auto，内缩进跟字段卡的 padding 对齐（左右各 space-6）。
+ */
+.tds-related {
+  box-sizing: border-box;
+  max-width: var(--tds-content-width);
+  margin: var(--tds-space-4) auto 0;
+  padding: var(--tds-space-4) var(--tds-space-6) var(--tds-space-3);
+  border-radius: var(--tds-radius-xl);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-panel);
+}
+
+.tds-related-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--tds-space-3);
+  margin-bottom: var(--tds-space-2);
+}
+
+.tds-related-title {
+  margin: 0;
+  font-size: var(--tds-font-section);
+  font-weight: 600;
+  color: var(--tds-color-text);
+}
+
+.tds-related-more {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-brand);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.tds-related-more:hover {
+  text-decoration: underline;
+}
+
+.tds-related-more:focus-visible,
+.tds-related-row:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+.tds-related-note {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  margin: 0;
+  padding: var(--tds-space-4) 0;
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-related-note--error {
+  color: var(--tds-color-error);
+}
+
+.tds-related-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tds-related-rows li + li {
+  border-top: 1px solid var(--tds-color-line);
+}
+
+/*
+ * 整行是一颗按钮：左标题右尾注，hover 只把底色提一点点。
+ * 不做整块高亮块 —— 这一区是详情页的脚注，不该比主体更抢眼。
+ */
+.tds-related-row {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-4);
+  width: 100%;
+  padding: 10px var(--tds-space-2);
+  border: 0;
+  border-radius: var(--tds-radius-md);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.tds-related-row:hover {
+  background: var(--tds-color-bg);
+}
+
+.tds-related-row-title {
+  min-width: 0;
+  font-size: var(--tds-font-body);
+  color: var(--tds-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-related-row:hover .tds-related-row-title {
+  color: var(--tds-color-brand);
+}
+
+.tds-related-row-tail {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-3);
+  margin-left: auto;
+  flex: none;
+}
+
+.tds-related-row-meta {
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 768px) {
@@ -897,8 +1989,42 @@
   }
 }
 
-.tds-table tbody tr:hover td {
-  background: var(--tds-color-brand-surface);
+/* 详情正文：整页只留一张卡，分段之间用发丝线隔开。
+   之前每段一张卡，段一多就是一列悬空的白色小方块，页头下面显得碎；
+   收成一张卡以后，一屏是「一页说明」而不是「一排抽屉」 */
+.tds-detail-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 2px var(--tds-space-6) 6px;
+  border-radius: var(--tds-radius-xl);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-panel);
+}
+
+.tds-detail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.tds-detail-group + .tds-detail-group {
+  border-top: 1px solid var(--tds-color-line);
+}
+
+/* 详情分段标题：卡片顶端的一句小标题，灰字、不抢字段的视线 */
+.tds-detail-group-title {
+  margin: 0;
+  padding: 16px 0 0;
+  font-size: var(--tds-font-label);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  color: var(--tds-color-text-secondary);
 }
 
 .tds-table [data-align='center'] {
@@ -919,49 +2045,134 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 2px;
+}
+
+/* 行内操作：平时是安静的次级文字，悬停才亮成「品牌色 / 危险色」并给一层淡底。
+   一屏十几行全是蓝字红字，颜色就不再表示任何东西；红色尤其该留给真要按下去的那一刻 */
+.tds-row-actions .t-button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--tds-radius-sm);
+  font-size: var(--tds-font-label);
+  font-weight: 500;
+  transition:
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-row-actions .t-button.t-button--variant-text {
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-row-actions .t-button.t-button--variant-text:hover {
+  background: var(--tds-color-fill);
+  color: var(--tds-color-text);
+}
+
+.tds-row-actions .t-button.t-button--variant-text.t-button--theme-primary:hover {
+  background: var(--tds-color-brand-weak);
+  color: var(--tds-color-brand);
+}
+
+.tds-row-actions .t-button.t-button--variant-text.t-button--theme-danger:hover {
+  background: var(--tds-color-error-weak);
+  color: var(--tds-color-error);
 }
 
 .tds-list-pager {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--tds-space-4);
   flex-wrap: wrap;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--tds-color-border);
+  margin-top: var(--tds-space-4);
+  padding-top: var(--tds-space-4);
+  border-top: 1px solid var(--tds-color-line);
 }
 
-/* ---------- 表单区（FormSection）：字段竖排，操作行与说明同一行 ---------- */
+/* 分页器自带 width: 100%，会把脚注挤到下一行；让它只占自己的宽 */
+.tds-list-pager > .t-pagination {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+/* ---------- 表单区（FormSection）：标签在框上方，字段竖排，操作行与说明同一行 ---------- */
 .tds-form {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--tds-space-6);
 }
 
 .tds-form-fields {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--tds-space-4);
 }
 
-/* 多行文本（textarea）：TDesign 的 Textarea 不带 label，这里自己排一行标签 + 说明 */
+/* 分段：一段一个竖排容器，标题在上、字段在下。段与段之间靠留白分开，不再画线 */
+.tds-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tds-form-group-title {
+  font-size: var(--tds-font-label);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--tds-color-text-secondary);
+}
+
+/* 一个字段：标签在上、控件在下、说明垫底（框里不再放标签，免得填上内容就看不见字段名） */
 .tds-form-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  /* 里面有一句长说明（英文的演示账号提示比中文长得多）：不让它把卡片撑破 */
+  min-width: 0;
+}
+
+/* 两列栅格：弹层里的长表单用，一行两个字段，省掉一半纵向长度。
+   列宽自己算（auto-fit）：760px 弹层是两列，窗口窄到放不下两列就自动并成一列，
+   不用再靠视口断点猜弹层实际有多宽。 */
+.tds-form-fields--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px var(--tds-space-6);
+}
+
+.tds-form-field.is-wide {
+  grid-column: 1 / -1;
 }
 
 .tds-form-label {
-  font-size: 13px;
+  font-size: var(--tds-font-label);
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--tds-color-text-secondary);
 }
 
 .tds-form-tips {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--tds-color-text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--tds-color-text-tertiary);
+  /* 说明里有 `/` 连写的长串，按词换行换不动，允许就地断 */
+  overflow-wrap: anywhere;
+}
+
+/*
+ * TDesign 把输入框说明做成绝对定位、宽度按内容撑开（实测父容器 370px、
+ * 这一层 825px），一句长文案就把登录卡片戳穿 —— 英文的演示账号提示比中文长一倍。
+ * 收回文档流，宽度跟着输入框走，长了就地断词。
+ */
+.t-input__tips,
+.t-textarea__tips {
+  position: static;
+  width: 100%;
+  overflow-wrap: anywhere;
+  /* 说明贴着输入框底边太挤，留 6px 才像一句话而不是框的一部分 */
+  margin-top: 6px;
 }
 
 .tds-form-tips.is-error {
@@ -971,8 +2182,25 @@
 .tds-form-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--tds-space-3);
   flex-wrap: wrap;
+}
+
+/*
+ * 弹层里的保存 / 取消吸在滚动区底部：
+ * 表单长到要滚（工单 9 个字段）时，按钮不会跟着沉到最下面，
+ * 不用先滚到底才能看见「保存」。登录页那些按钮不在弹层里，不受影响。
+ * 弹性底边靠 actions 自己的 padding 撑（body 的 padding-bottom 清掉），
+ * 否则按钮下面会漏出一条滚动内容。
+ */
+.t-dialog__body .tds-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: var(--tds-space-2);
+  padding: var(--tds-space-3) 0 var(--tds-space-5);
+  border-top: 1px solid var(--tds-color-line);
+  background: var(--tds-color-surface);
 }
 
 /* 表头右缘的拖拽把手：宽 6px，落点在边框上，拖的时候整列跟着走 */
@@ -992,6 +2220,386 @@
 }
 
 .tds-col-resizer:hover {
-  background: var(--tds-color-primary);
+  background: var(--tds-color-brand);
   opacity: 0.35;
+}
+
+/* ---------- 弹层里的表单 ---------- */
+/* 760px 是常态宽度（TDesign 写在 .t-dialog 的内联 width 上），
+   小窗口里让到两边各留 16px，不横向溢出；栅格随宽度自动并成一列。
+   边框 + 阴影是给深色主题用的：那里弹层底色与页面只差几度，没有描边就浮不起来 */
+.t-dialog {
+  max-width: calc(100vw - var(--tds-space-8));
+  border: 0;
+  border-radius: var(--tds-radius-xl);
+  box-shadow: var(--tds-shadow-overlay);
+  overflow: hidden;
+  /* TDesign 只淡入遮罩，弹层本体是「突然出现」的；补一段从下往上落定 */
+  animation: tds-pop-in var(--tds-motion-slow) var(--tds-ease-spring) both;
+}
+
+/*
+ * TDesign 默认把弹层往下推 20vh：900px 高的窗口里就是 180px，
+ * 加上表单本身的高度整块会顶出屏幕底边（实测 bottom 954 > 900）。
+ * 压到「最多 56px」后，顶 56 + 按钮区约 70 + 底 70，滚动区按 100vh - 196px 算才不越过视口。
+ */
+.t-dialog__ctx .t-dialog__position.t-dialog--top,
+.t-dialog__ctx > .t-dialog--top {
+  padding-top: min(20vh, 56px);
+}
+
+.t-dialog__body {
+  padding-top: var(--tds-space-2);
+  /* 底部留白交给吸底的按钮区，否则按钮下面会漏出一条滚过去的内容 */
+  padding-bottom: 0;
+  /* 字段多的弹层（工单有 9 个）一屏放不下：让内容区自己滚，保存按钮吸在底部。
+     240px 的余量太保守，900 高的窗口只给到 660，备注段被挤到折叠线以下；
+     176px 是「顶 56 + 标题区 62 + 底边留白」压出来的上限 */
+  max-height: calc(100vh - 176px);
+  overflow-y: auto;
+}
+
+/* ---------- TDesign 控件的外形：与卡片共用一套圆角语言 ---------- */
+/* TDesign 自己的圆角档位（2 / 3 / 6 / 9 / 12px）对现在的卡片太尖，
+   整体抬一档：输入框、下拉、分页、标签页都跟着圆起来，不必逐个组件去点 */
+:root {
+  --td-radius-small: 6px;
+  --td-radius-default: 8px;
+  --td-radius-medium: 10px;
+  --td-radius-large: 14px;
+  --td-radius-extraLarge: 20px;
+  --td-radius-round: 999px;
+}
+
+/* 按钮做成胶囊：文字按钮只有悬停底色，圆角看不出来；
+   主按钮、次按钮与下面那个圆头搜索框保持同一种语言 */
+.t-button {
+  border-radius: var(--tds-radius-pill);
+  transition:
+    transform var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-base) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+/* 整页只有按钮有「按下去」的手感：浮动按钮缩 3%，文字按钮不缩（它没有形） */
+.t-button:not(.t-button--variant-text):not(.t-button--variant-outline):active {
+  transform: scale(0.97);
+}
+
+/* 主按钮悬停浮一点：胶囊本来就靠颜色区分，加一层淡蓝投影才算「抬起来了」 */
+.t-button--theme-primary.t-button--variant-base:hover {
+  box-shadow: var(--tds-shadow-brand);
+}
+
+/* 卡片里的散装输入框（首页那种直接放的 <t-input>）：同样给灰底与高度，
+   否则白卡上会突然出现一条 32px 的描边细框 */
+.tds-panel-body .t-input {
+  height: var(--tds-control-height);
+  border-color: transparent;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
+}
+
+/* 筛选区的搜索框是这一屏最显眼的「一个控件」，做成 ColorOS 那种圆头灰底：
+   白卡上少一圈描边，空态也不会像没填完 */
+.tds-query .t-input,
+.tds-query .t-select-input .t-input {
+  height: var(--tds-control-height);
+  border-color: transparent;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-fill);
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-query .t-input:hover,
+.tds-query .t-select-input .t-input:hover {
+  border-color: var(--tds-color-border-strong);
+  background: var(--tds-color-fill);
+}
+
+.tds-query .t-input.t-is-focused,
+.tds-query .t-select-input .t-input.t-is-focused {
+  border-color: var(--tds-color-brand);
+  background: var(--tds-color-surface);
+  /* 聚焦时一圈淡蓝光：比把边框加粗一档更容易看清「现在在这里输入」 */
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tds-color-brand) 16%, transparent);
+}
+
+/* 表单里的输入框同一套做法：浅灰填充、不描边、36px 高。
+   弹层里原来一半是白底描边框、一半是灰底胶囊，两种语言放在一起很明显 */
+.tds-form-field .t-input {
+  height: var(--tds-control-height);
+  border-color: transparent;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-form-field .t-textarea__inner {
+  border-color: transparent;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-form-field .t-input:hover,
+.tds-form-field .t-textarea__inner:hover {
+  border-color: var(--tds-color-border-strong);
+}
+
+.tds-form-field .t-input.t-is-focused,
+.tds-form-field .t-textarea__inner.t-is-focused {
+  border-color: var(--tds-color-brand);
+  background: var(--tds-color-surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tds-color-brand) 16%, transparent);
+}
+
+/* 弹层标题：比正文重一档，一眼知道这一层在干什么 */
+.t-dialog__header-content {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+/* ---------- 动效：进场有顺序，按下去有回应 ---------- */
+/* 只用三条关键帧、三档时长。原则是「动的地方不超过三处」：
+   换页整块上浮、数字依次落位、浮层落定；其余一律只做颜色与阴影的过渡。
+   所有动画只碰 opacity / transform，不碰宽高与定位，免得每次交互都触发重排 */
+@keyframes tds-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tds-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 浮层用这一条：落下来时轻微过冲，收尾比线性缓动有分量 */
+@keyframes tds-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 换页：整块淡入上浮。路由一切换，眼睛就知道「这是新的一页」而不是内容忽然换了 */
+.tds-page {
+  animation: tds-rise-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+/* 概览数字逐个落位：四格同时出现会像刷新了一下，依次差 40ms 才读得出「数据到了」 */
+.tds-stat {
+  animation: tds-fade-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+.tds-stat:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.tds-stat:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.tds-stat:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.tds-stat:nth-child(n + 5) {
+  animation-delay: 160ms;
+}
+
+/* 详情页每段一张卡，落位也错开：四张卡一起浮起来反而像整页在晃 */
+.tds-detail-group {
+  animation: tds-rise-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+.tds-detail-group:nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.tds-detail-group:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.tds-detail-group:nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+
+/* 批量操作条：勾了第一行才出现，从下往上推出来，而不是凭空压住表格 */
+.tds-batch-bar {
+  animation: tds-rise-in var(--tds-motion-base) var(--tds-ease-out) both;
+}
+
+/* 关联字段的候选列表同理：展开是一次「弹出」，不是一块 DOM 忽然有了高度 */
+.tds-search-list {
+  animation: tds-pop-in var(--tds-motion-fast) var(--tds-ease-out) both;
+}
+
+/* 键盘走到哪儿要看得见：只在 :focus-visible（键盘 / 读屏）出环，
+   鼠标点不出现，不干扰鼠标用户的地毯式浏览 */
+.tds-link:focus-visible,
+.tds-brand:focus-visible,
+.tds-item:focus-visible,
+.tds-search-option:focus-visible,
+.tds-column-settings > summary:focus-visible,
+.t-button:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/* 系统里关掉动效的人（前庭功能敏感、或只是嫌晃）拿到的是「立刻到位」：
+   时长压到 1ms 而不是 0，动画收尾事件照常触发，代码里的等待不会挂住 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ---------- 滚动相关：只在支持的浏览器里加，不支持就保持原样 ---------- */
+/* 顶栏滚出第一屏后加深投影：毛玻璃条下面有内容滑过时，靠一层柔和投影说明「它浮在上面」。
+   用滚动驱动动画（Chromium 115+），没有 JS、没有滚动监听，列表再长也不掉帧 */
+@supports (animation-timeline: scroll()) {
+  @keyframes tds-nav-lift {
+    from {
+      box-shadow: 0 1px 0 var(--tds-color-line);
+    }
+    to {
+      box-shadow:
+        0 1px 0 var(--tds-color-line),
+        0 10px 28px -14px var(--tds-nav-lift);
+    }
+  }
+
+  .tds-nav {
+    /* 深色下投影要更重才看得出来，做成变量让关键帧里也能跟随主题 */
+    --tds-nav-lift: rgb(16 24 40 / 22%);
+    animation: tds-nav-lift linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0 120px;
+  }
+
+  :root[theme-mode='dark'] .tds-nav {
+    --tds-nav-lift: rgb(0 0 0 / 55%);
+  }
+}
+
+/* 写操作的回执：底部居中一条小卡片，3 秒自己退场；点一下就提前关 */
+.tds-toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  /* 只是看和点，不该拦住下面页面的滚动 */
+  pointer-events: none;
+}
+
+.tds-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(520px, calc(100vw - 48px));
+  padding: 10px 18px 10px 15px;
+  border: 1px solid var(--tds-color-line);
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-overlay);
+  color: var(--tds-color-text);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: auto;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.tds-toast:hover {
+  border-color: var(--tds-color-border-strong);
+  transform: translateY(-1px);
+}
+
+.tds-toast:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/* 小圆点定调：成功绿、失败红，句子本身不用带「成功」两字 */
+.tds-toast__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tds-color-success);
+  box-shadow: 0 0 0 3px var(--tds-color-success-weak);
+}
+
+.tds-toast--error .tds-toast__dot {
+  background: var(--tds-color-error);
+  box-shadow: 0 0 0 3px var(--tds-color-error-weak);
+}
+
+.tds-toast__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-toast-enter-active,
+.tds-toast-leave-active {
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.tds-toast-enter-from,
+.tds-toast-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+}
+
+/* 关掉动效的人就别看它上下浮了 */
+@media (prefers-reduced-motion: reduce) {
+  .tds-toast,
+  .tds-toast-enter-active,
+  .tds-toast-leave-active {
+    transition: none;
+  }
 }

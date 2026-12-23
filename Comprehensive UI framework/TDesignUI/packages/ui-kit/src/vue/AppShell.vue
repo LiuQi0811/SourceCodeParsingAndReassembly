@@ -12,10 +12,14 @@ const props = withDefaults(defineProps<AppShellProps>(), {
   logoutLabel: '退出登录',
   refreshLabel: '刷新权限',
   refreshing: false,
+  refreshingLabel: '',
   refreshNote: '',
+  localeLabel: '',
+  themeLabel: '',
+  footerTheme: '',
 });
 
-const emit = defineEmits<{ logout: []; refresh: [] }>();
+const emit = defineEmits<{ logout: []; refresh: []; 'toggle-locale': [] }>();
 
 // 主题状态来自 shared 的共享单例，壳里订阅一次，导航、页脚、组件库同时变
 const theme = ref(themeStore.get());
@@ -39,8 +43,18 @@ function toggleTheme(dark: boolean) {
         <!-- 导航由调用方给：壳不知道路由库是 vue-router 还是 react-router -->
         <slot name="nav" />
       </nav>
-      <span class="tds-theme-label">{{ themeLabel(theme) }}</span>
+      <span class="tds-theme-label">{{ props.themeLabel || themeLabel(theme) }}</span>
       <Switch :value="isDark" @change="toggleTheme" />
+      <!-- 语言按钮：壳只回传「要换语言」，切成哪种归调用方 -->
+      <Button
+        v-if="props.localeLabel"
+        theme="default"
+        variant="text"
+        size="small"
+        @click="emit('toggle-locale')"
+      >
+        {{ props.localeLabel }}
+      </Button>
       <span v-if="props.stackLabel" class="tds-badge">{{ props.stackLabel }}</span>
       <template v-if="props.user">
         <span class="tds-user">{{ props.user }}</span>
@@ -52,9 +66,9 @@ function toggleTheme(dark: boolean) {
           :disabled="props.refreshing"
           @click="emit('refresh')"
         >
-          {{ props.refreshing ? '刷新中…' : props.refreshLabel }}
+          {{ props.refreshing ? props.refreshingLabel || '刷新中…' : props.refreshLabel }}
         </Button>
-        <span v-if="props.refreshNote" class="tds-note">{{ props.refreshNote }}</span>
+        <span v-if="props.refreshNote" class="tds-nav-note">{{ props.refreshNote }}</span>
         <Button theme="default" variant="text" size="small" @click="emit('logout')">
           {{ props.logoutLabel }}
         </Button>
@@ -69,7 +83,9 @@ function toggleTheme(dark: boolean) {
     </main>
 
     <footer v-if="props.hint" class="tds-footer">
-      <span class="tds-hint">当前主题：{{ themeLabel(theme) }} · {{ props.hint }}</span>
+      <span class="tds-hint"
+        >{{ props.footerTheme || `当前主题：${themeLabel(theme)}` }} · {{ props.hint }}</span
+      >
     </footer>
   </div>
 </template>

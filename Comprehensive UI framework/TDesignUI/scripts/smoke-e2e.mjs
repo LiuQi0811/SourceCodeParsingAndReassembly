@@ -1,0 +1,1224 @@
+/**
+ * 端到端冒烟：真浏览器把两端的主链路各走一遍。
+ *
+ * 它不进门禁（`npm test` 只跑 packages），因为是「真开浏览器、真连假后端」的慢测试：
+ * 需要三个进程同时在跑（mock 8099 + Vue 5180 + React 5190），且本机要装 Edge 或 Chrome。
+ * 用法：先 `npm run mock:api` / `npm run dev:vue` / `npm run dev:react`，再 `npm run smoke`。
+ */
+import { chromium } from 'playwright';
+
+/* page.evaluate 的入参会被序列化到浏览器里执行：这几个名字在那边是全局 */
+/* global document, getComputedStyle, innerWidth, innerHeight */
+
+const VUE = process.env.SMOKE_VUE_URL ?? 'http://localhost:5180';
+const REACT = process.env.SMOKE_REACT_URL ?? 'http://localhost:5190';
+const API = process.env.SMOKE_API_URL ?? 'http://localhost:8099/api';
+const ONLY = process.env.SMOKE_ONLY ?? '';
+const ACCOUNT = { user: 'admin', pass: 'admin' };
+
+const results = [];
+let failed = 0;
+
+function check(name, ok, detail = '') {
+  results.push({ name, ok });
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  —— ${detail}` : ''}`);
+}
+
+/** 先找本机装的 Edge / Chrome，都没有再退回 playwright 自带的 chromium（需要先 `npx playwright install`） */
+async function launchBrowser() {
+  for (const channel of ['msedge', 'chrome']) {
+    try {
+      const browser = await chromium.launch({ channel, headless: true });
+      return { browser, channel };
+    } catch {
+      // 这个通道没装，试下一个
+    }
+  }
+  const browser = await chromium.launch({ headless: true });
+  return { browser, channel: 'chromium' };
+}
+
+/**
+ * 首访要先现编译几百个模块，等 networkidle 很容易在冷启动时超时；
+ * 改成「等到页面真的画出目标元素」，慢一点但稳定。
+ */
+async function openPage(page, url, selector = 'tbody tr') {
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.locator(selector).first().waitFor({ timeout: 60000 });
+}
+
+/** 配了 VITE_API_BASE 就要登录：进受保护页会被踢到 /login，用演示账号登进去 */
+async function login(page, base) {
+  await openPage(page, `${base}/customers?pageSize=20`, 'input, tbody tr');
+  if (!page.url().includes('/login')) return false;
+  const inputs = page.locator('input');
+  await inputs.nth(0).fill(ACCOUNT.user);
+  await inputs.nth(1).fill(ACCOUNT.pass);
+  // 登录页文案可能已经是英文（本机存过 en-US，或 CI 的浏览器语言就是 en），两种都认
+  await page.getByRole('button', { name: /登录|Sign in/ }).click();
+  await page.waitForTimeout(900);
+  await openPage(page, `${base}/customers?pageSize=20`);
+  return true;
+}
+
+/** 删 C-1001：种子里它被 5 个工单引用，一定删不掉，正好用来验「删不掉 + 去处」这条链路 */
+async function deleteReferencedCustomer(page) {
+  const row = page.locator('tbody tr', { hasText: 'C-1001' }).first();
+  // 两端都认：起点被账号偏好拽成英文时，这一步也不该先挂（那不是它要验的东西）
+  await row.getByRole('button', { name: /^(删除|Delete)$/ }).click();
+  await page
+    .locator('.t-popconfirm')
+    .getByRole('button', { name: /^(确定|OK)$/ })
+    .click();
+  await page.waitForTimeout(1000);
+}
+
+async function readErrorLinks(page) {
+  const links = await page
+    .locator('.tds-alert-link')
+    .evaluateAll((els) => els.map((a) => [a.textContent.trim(), a.getAttribute('href')]));
+  return links;
+}
+
+/**
+ * 反向区：客户详情页下面的「该客户的工单」。
+ * 验四件事：只取前两条、点一行能到那条工单、点「看全部」带着客户上下文回列表、
+ * 回到列表后那一行上下文说得清「你在看哪家」—— 这是关联双向打通的另一半。
+ */
+async function reverseChecks(page, label, base) {
+  await openPage(page, `${base}/customers/C-1001`, '.tds-related');
+  // 卡壳先到、行后到（React 得等一次请求）：先等第一行出来，再数
+  await page.waitForSelector('.tds-related-row', { timeout: 15000 }).catch(() => null);
+  const title = await page.locator('.tds-related-title').first().innerText();
+  check(`${label} 反向区标题`, title === '该客户的工单', title);
+  const rows = await page.locator('.tds-related-row').count();
+  check(`${label} 反向区只取前 2 条`, rows === 2, `${rows} 行`);
+  const tags = await page.locator('.tds-related .tds-pill').allInnerTexts();
+  check(`${label} 反向区带状态胶囊`, tags.join(',') === '处理中,待处理', tags.join(','));
+  const more = await page.locator('.tds-related-more').innerText();
+  check(`${label} 反向区给出「看全部 3 条」`, more === '看全部 3 条', more);
+
+  // 这一块长在字段卡下面，宽度与左缘必须跟上面那张卡一致，否则一眼就看出是两块拼的
+  const aligned = await page.evaluate(() => {
+    const card = document.querySelector('.tds-detail-sections')?.getBoundingClientRect();
+    const related = document.querySelector('.tds-related')?.getBoundingClientRect();
+    if (!card || !related) return null;
+    return (
+      Math.round(card.left) === Math.round(related.left) &&
+      Math.round(card.width) === Math.round(related.width)
+    );
+  });
+  check(`${label} 反向区与字段卡同宽同左缘`, aligned === true, String(aligned));
+
+  await page.locator('.tds-related-row').first().click();
+  await page.waitForTimeout(800);
+  check(`${label} 点反向区一行落到工单详情`, page.url().endsWith('/tickets/T-1'), page.url());
+
+  await openPage(page, `${base}/customers/C-1001`, '.tds-related');
+  await page.locator('.tds-related-more').click();
+  await page.waitForTimeout(900);
+  const url = new URL(page.url());
+  check(
+    `${label} 看全部带上客户上下文`,
+    url.pathname === '/tickets' && url.searchParams.get('customerId') === 'C-1001',
+    page.url(),
+  );
+  const scope = await page.locator('.tds-scope').innerText();
+  check(
+    `${label} 列表页认这个上下文`,
+    scope.includes('徐州云仓供应链有限公司') && scope.includes('看全部工单'),
+    scope.replace(/\n/g, ' / '),
+  );
+  const listRows = await page.locator('tbody tr').count();
+  check(`${label} 上下文只筛出 3 条`, listRows === 3, `${listRows} 行`);
+}
+
+/** 日期面板：弹层里点开日期框，看面板在不在视口内、点一格有没有写回输入框 */
+async function datePanelChecks(page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.getByRole('button', { name: '新建工单' }).click();
+  await page.waitForTimeout(500);
+
+  const input = page.locator('.t-dialog .t-date-picker input').first();
+  const placeholder = await input.getAttribute('placeholder');
+  check(`${label} 日期框有占位文案`, placeholder === '请选择日期', String(placeholder));
+
+  await input.scrollIntoViewIfNeeded();
+  await input.click();
+  await page.waitForTimeout(500);
+
+  const panel = await page.evaluate(() => {
+    const node = [...document.querySelectorAll('[class*="date-picker__panel"]')].find(
+      (n) => n.getBoundingClientRect().height > 0,
+    );
+    if (!node) return null;
+    const rect = node.getBoundingClientRect();
+    return {
+      y: Math.round(rect.y),
+      bottom: Math.round(rect.bottom),
+      right: Math.round(rect.right),
+      opacity: getComputedStyle(node).opacity,
+      vw: innerWidth,
+      vh: innerHeight,
+    };
+  });
+  check(
+    `${label} 日期面板在视口内、不是透明壳`,
+    Boolean(panel) &&
+      panel.opacity === '1' &&
+      panel.y >= 0 &&
+      panel.bottom <= panel.vh &&
+      panel.right <= panel.vw,
+    JSON.stringify(panel),
+  );
+
+  await page.locator('.t-date-picker__cell', { hasText: /^15$/ }).first().click();
+  await page.waitForTimeout(400);
+  const value = await input.inputValue();
+  check(`${label} 点日期格写回输入框`, /-15$/.test(value), value);
+  await page.keyboard.press('Escape');
+}
+
+/**
+ * 语言开关：壳上的「中文 / English」按钮。
+ * 起始语言跟着 `navigator.language` 走（playwright 的 Edge 多半是 en-US），
+ * 所以先把 localStorage 定死成 zh-CN 再 reload，从同一个起点看它怎么变。
+ */
+async function localeChecks(page, label, base) {
+  await openPage(page, `${base}/customers?pageSize=20`);
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+
+  const zhSwitch = await page.getByRole('button', { name: '中文' }).count();
+  const zhLogout = await page.getByRole('button', { name: '退出登录' }).count();
+  check(
+    `${label} 壳上有语言开关、中文文案是默认`,
+    zhSwitch === 1 && zhLogout === 1,
+    `语言 ${zhSwitch} / 退出 ${zhLogout}`,
+  );
+
+  await page.getByRole('button', { name: '中文' }).click();
+  await page.waitForTimeout(400);
+  const enSwitch = await page.getByRole('button', { name: 'English' }).count();
+  const enLogout = await page.getByRole('button', { name: 'Log out' }).count();
+  check(
+    `${label} 切到英文：语言按钮与壳文案一起换`,
+    enSwitch === 1 && enLogout === 1,
+    `语言 ${enSwitch} / 退出 ${enLogout}`,
+  );
+
+  const stored = await page.evaluate(() => localStorage.getItem('tds-locale'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  const stillEn = await page.getByRole('button', { name: 'Log out' }).count();
+  check(
+    `${label} 刷新后还是英文（落盘生效）`,
+    stored === 'en-US' && stillEn === 1,
+    `${stored} / 退出 ${stillEn}`,
+  );
+
+  // 收尾：切回中文并清掉键，别把状态留给后面的断言
+  await page.getByRole('button', { name: 'English' }).click();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => localStorage.removeItem('tds-locale'));
+}
+
+/** 导航栏五项：中文一套、英文一套，缺一项就是字典里少了 nav.<key> */
+async function navTexts(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.tds-app-shell a.tds-link, nav a.tds-link')].map((a) =>
+      a.textContent.trim(),
+    ),
+  );
+}
+
+/** 账号里那份语言偏好：直接从 localStorage 拿 token 打接口，别信界面自己的说法 */
+async function remoteLocale(page) {
+  return page.evaluate(
+    async ({ api }) => {
+      const raw = localStorage.getItem('tds-auth');
+      let token;
+      try {
+        const parsed = JSON.parse(raw ?? '{}');
+        token = parsed.token ?? parsed.value?.token ?? '';
+      } catch {
+        token = '';
+      }
+      const res = await fetch(`${api}/me/preferences/tds-locale`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return { status: res.status, body: await res.text() };
+    },
+    { api: API },
+  );
+}
+
+/** 弹层里的日期占位与保存/取消按钮 —— 两端共用同一个 FormSection，问法一样 */
+async function dialogChecks(page, label, lang) {
+  const zh = lang === 'zh';
+  await page.getByRole('button', { name: zh ? '新建工单' : 'New ticket' }).click();
+  const dialog = page.locator('.t-dialog:visible').first();
+  await dialog.waitFor({ timeout: 20000 });
+
+  const title = await dialog.getByText(zh ? '新建工单' : 'New ticket', { exact: true }).count();
+  const field = await dialog.getByText(zh ? '工单标题' : 'Ticket title', { exact: true }).count();
+  const dateHint = await dialog
+    .locator('input[placeholder="' + (zh ? '请选择日期' : 'Pick a date') + '"]')
+    .count();
+  const save = await dialog
+    .getByRole('button', { name: zh ? '保存' : 'Save', exact: true })
+    .count();
+  const cancel = await dialog
+    .getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true })
+    .count();
+  check(
+    `${label} ${zh ? '中文' : '英文'}弹层：标题 / 字段名 / 日期占位 / 保存取消`,
+    title === 1 && field === 1 && dateHint === 1 && save === 1 && cancel === 1,
+    `${title}/${field}/${dateHint}/${save}/${cancel}`,
+  );
+
+  await dialog.getByRole('button', { name: zh ? '保存' : 'Save', exact: true }).click();
+  await page.waitForTimeout(500);
+  const message = zh ? '工单标题不能为空' : 'Ticket title is required';
+  const hits = await dialog.getByText(message, { exact: false }).count();
+  check(`${label} ${zh ? '中文' : '英文'}校验消息`, hits >= 1, message);
+
+  await dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true }).click();
+  await page.waitForTimeout(400);
+}
+
+/**
+ * 写操作的回执：保存成功要在底部出声音，3 秒后自己退场。
+ * 只测保存不测删除 —— 删除会动种子行数，后面对 total 的断言就全得跟着改。
+ */
+async function toastChecks(page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  const row = page.locator('tbody tr').first();
+  await row.getByRole('button', { name: /^(修改|Edit)$/ }).click();
+  const dialog = page.locator('.t-dialog:visible').first();
+  await dialog.waitFor({ timeout: 20000 });
+  // 标题写成固定的一句：连跑几轮也不会越接越长
+  await dialog.locator('input').first().fill('冒烟：保存回执');
+  await dialog.getByRole('button', { name: /^(保存|Save)$/ }).click();
+  await page.waitForTimeout(700);
+  const text = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 保存成功出回执`, /已保存|Saved/.test(text), text || '没有 toast');
+  // TTL：等它自己走，别一直堆在屏幕底部
+  await page.waitForTimeout(3200);
+  const left = await page.locator('.tds-toast').count();
+  check(`${label} 回执 3 秒后退场`, left === 0, `还剩 ${left} 条`);
+}
+
+/**
+ * 双语文案与账号同步：第三到第九刀搬进字典的东西，在这里各留一条回归断言。
+ * 起点先钉中文（浏览器语言不可控），再靠点按钮切，最后用「清空本机 + 重登」验账号同步。
+ */
+async function i18nChecks(page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+
+  const zhNav = await navTexts(page);
+  check(
+    `${label} 中文导航五项`,
+    ['首页', '应用列表', '新建应用', '客户', '工单'].every((t) => zhNav.includes(t)),
+    zhNav.join(' | '),
+  );
+
+  const zhHeader = await page.getByRole('columnheader', { name: '工单标题' }).count();
+  // 概览数字是补间滚上去的：等它落到终值再数，别在读到的半路上判失败
+  const zhStat = await page
+    .getByText('14 个工单', { exact: false })
+    .first()
+    .waitFor({ timeout: 5000 })
+    .then(
+      () => 1,
+      () => 0,
+    );
+  const zhFilter = await page.getByText('全部优先级', { exact: false }).count();
+  const zhEdit = await page.getByRole('button', { name: '修改' }).count();
+  check(
+    `${label} 中文：表头 / 统计 / 筛选 / 行内按钮`,
+    zhHeader === 1 && zhStat >= 1 && zhFilter >= 1 && zhEdit >= 14,
+    `${zhHeader}/${zhStat}/${zhFilter}/${zhEdit}`,
+  );
+
+  const zhToolbar = await Promise.all(
+    ['概览', '筛选', '重置条件', '新建工单', '导出 CSV', '存为视图'].map(
+      async (t) => await page.getByText(t, { exact: true }).count(),
+    ),
+  );
+  check(
+    `${label} 中文：区块标题与工具栏`,
+    zhToolbar.every((n) => n >= 1),
+    zhToolbar.join('/'),
+  );
+
+  const zhPager = await page.getByText('第 1 / 1 页，共 14 条', { exact: false }).count();
+  const zhColumns = await page.getByText('列设置 · 12/12', { exact: false }).count();
+  const zhOps = await page.getByRole('columnheader', { name: '操作' }).count();
+  check(
+    `${label} 中文 ui-kit 文案：分页脚注 / 列设置 / 操作列`,
+    zhPager >= 1 && zhColumns >= 1 && zhOps >= 1,
+    `${zhPager}/${zhColumns}/${zhOps}`,
+  );
+
+  // 概览条不再报「匹配结果 N」：远端模式下它就是筛选后的总数，和后一块「共 N 个」是同一个数字
+  const zhMatchedIdle = await page.getByText('匹配结果', { exact: false }).count();
+  check(`${label} 中文概览条：不报重复的「匹配结果」`, zhMatchedIdle === 0, `${zhMatchedIdle}`);
+
+  // TDesign 的复选框点击会被内部 span 拦住，直接点外壳并忽略命中检测
+  const rowBox = page.locator('tbody tr').first().locator('.t-checkbox').first();
+  await rowBox.scrollIntoViewIfNeeded();
+  await rowBox.click({ force: true });
+  await page.waitForTimeout(300);
+  const zhSelected = await page.getByText('已选 1 条', { exact: false }).count();
+  check(`${label} 中文批量栏：已选 1 条`, zhSelected >= 1, `${zhSelected}`);
+  await rowBox.click({ force: true });
+  await page.waitForTimeout(300);
+
+  await dialogChecks(page, label, 'zh');
+
+  // 切英文：导航、正文、弹层一起换
+  await page.getByRole('button', { name: '中文' }).click();
+  await page.waitForTimeout(600);
+  const enNav = await navTexts(page);
+  check(
+    `${label} 英文导航五项`,
+    ['Home', 'Apps', 'New app', 'Customers', 'Tickets'].every((t) => enNav.includes(t)),
+    enNav.join(' | '),
+  );
+
+  const enHeader = await page.getByRole('columnheader', { name: 'Ticket title' }).count();
+  const enStat = await page.getByText('14 tickets', { exact: false }).count();
+  const enFilter = await page.getByText('All Priority', { exact: false }).count();
+  const enEdit = await page.getByRole('button', { name: 'Edit', exact: true }).count();
+  check(
+    `${label} 英文：表头 / 统计 / 筛选 / 行内按钮`,
+    enHeader === 1 && enStat >= 1 && enFilter >= 1 && enEdit >= 14,
+    `${enHeader}/${enStat}/${enFilter}/${enEdit}`,
+  );
+
+  const enPager = await page.getByText('Page 1 / 1 · 14 rows', { exact: false }).count();
+  const enColumns = await page.getByText('Columns · 12/12', { exact: false }).count();
+  // 「20 / page」是 TDesign 自己的分页文案 —— 证明 ConfigProvider 的语言包也换了。
+  // 总条数（14 items）已经关掉：脚注里已经有一句「14 rows」，两处一起显示就是同一句话说两遍
+  const tdsItems = await page.getByText('14 items', { exact: false }).count();
+  const tdsPerPage = await page.getByText('20 / page', { exact: false }).count();
+  check(
+    `${label} 英文 ui-kit 与 TDesign 分页：脚注 / 列设置 / 总条数不重复 / 20 per page`,
+    enPager >= 1 && enColumns >= 1 && tdsItems === 0 && tdsPerPage >= 1,
+    `${enPager}/${enColumns}/${tdsItems}/${tdsPerPage}`,
+  );
+
+  await dialogChecks(page, label, 'en');
+
+  // 存视图的默认名也得跟着语言走：这句以前是领域层按中文硬拼的
+  await openPage(page, `${base}/tickets?status=doing`);
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(400);
+  // 筛出子集后也不该多冒一块「Matched」—— 概览条只讲总量与状态分布
+  const enMatchedFiltered = await page.getByText('Matched', { exact: false }).count();
+  check(
+    `${label} 英文概览条：筛出子集也不报「Matched」`,
+    enMatchedFiltered === 0,
+    `${enMatchedFiltered}`,
+  );
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await page.waitForTimeout(400);
+  const enDoingName = await page.locator('.tds-views-input input').first().inputValue();
+  check(
+    `${label} 英文存视图：状态筛选拼出 In progress`,
+    enDoingName === 'In progress',
+    enDoingName,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  await openPage(page, `${base}/tickets`);
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.getByRole('button', { name: 'Save view' }).click();
+  await page.waitForTimeout(400);
+  const enAllName = await page.locator('.tds-views-input input').first().inputValue();
+  check(`${label} 英文存视图：空筛选拼出 All tickets`, enAllName === 'All tickets', enAllName);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  // 账号偏好：切英文后应当已经写回后端
+  await page.waitForTimeout(900);
+  const pref = await remoteLocale(page);
+  check(
+    `${label} 语言已写回账号偏好（en-US）`,
+    pref.status === 200 && pref.body.includes('"en-US"'),
+    `${pref.status} ${pref.body.slice(0, 80)}`,
+  );
+
+  // 换设备：清掉本机存储 → 重新登录 → 语言自己回来
+  await page.evaluate(() => localStorage.clear());
+  await login(page, base);
+  await page.waitForTimeout(1200);
+  const backEn = await page.getByRole('button', { name: 'Log out' }).count();
+  check(`${label} 清空本机后重登：英文自动回来`, backEn === 1, `退出按钮 ${backEn}`);
+
+  // 反向钉住：切回中文、再当新设备登录，必须还是中文（防「总是英文」的假通过）
+  await page.getByRole('button', { name: 'English' }).click();
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => localStorage.clear());
+  await login(page, base);
+  await page.waitForTimeout(1200);
+  const backZh = await page.getByRole('button', { name: '退出登录' }).count();
+  check(`${label} 切回中文后重登：保持中文`, backZh === 1, `退出按钮 ${backZh}`);
+}
+
+/**
+ * 多标签页：一个标签页切语言，另一个不刷新也跟着换（靠 storage 事件广播）。
+ * 和上面的 i18nChecks 分开放，是因为它需要第二个 page —— 同 context 才共享 localStorage。
+ */
+async function tabSyncChecks(context, page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+
+  const other = await context.newPage();
+  await openPage(other, `${base}/tickets?pageSize=20`);
+  await other.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  const otherZh = await other.getByRole('columnheader', { name: '工单标题' }).count();
+  check(`${label} 第二个标签页起始是中文`, otherZh === 1, `表头 ${otherZh}`);
+
+  // 第一页切英文 —— 第二页不做任何操作，应当自己跟上
+  await page.getByRole('button', { name: '中文' }).click();
+  await other.waitForTimeout(900);
+  const otherEn = await other.getByRole('columnheader', { name: 'Ticket title' }).count();
+  const otherEnButton = await other.getByRole('button', { name: 'English' }).count();
+  check(
+    `${label} 第一页切英文：第二页不刷新跟着换`,
+    otherEn === 1 && otherEnButton === 1,
+    `表头 ${otherEn} / 按钮 ${otherEnButton}`,
+  );
+
+  // 反向：从第二页切回中文，第一页跟上（证明广播是双向的，不是单次巧合）
+  await other.getByRole('button', { name: 'English' }).click();
+  await page.waitForTimeout(900);
+  const backZh = await page.getByRole('columnheader', { name: '工单标题' }).count();
+  check(`${label} 第二页切回中文：第一页跟着回中文`, backZh === 1, `表头 ${backZh}`);
+
+  await other.close();
+}
+
+/**
+ * 视觉基线：把上一版调过的几条硬指标变成断言 —— 宽表看不看得出「右边还有列」、
+ * 表头吸不吸顶、首列冻没冻住、弹层在窄窗口会不会溢出、深色下阴影还走不走 token。
+ * 只看布局与计算样式，不截图（截图留给人工核对）。
+ */
+async function visualChecks(page, label, base) {
+  const view = page.viewportSize() ?? { width: 1440, height: 900 };
+
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.waitForTimeout(500);
+
+  // 筛选不占一张卡：它排在页面底色上，这一屏只留列表一块白
+  const queryFlat = await page.evaluate(() => {
+    const query = document.querySelector('.tds-panel--query');
+    return query ? getComputedStyle(query).backgroundColor : null;
+  });
+  check(`${label} 筛选区不再是一张卡`, queryFlat === 'rgba(0, 0, 0, 0)', String(queryFlat));
+
+  // 概览条与筛选是同一个状态：点「待处理」那格，那格点亮、链接带上 status、表格只剩待处理的行。
+  // 三件事缺一件都说明它只是个装饰性的数字
+  const statBefore = await page.evaluate(() => ({
+    clickable: document.querySelectorAll('.tds-stat[data-clickable="true"]').length,
+    active: document.querySelectorAll('.tds-stat[data-active="true"]').length,
+  }));
+  await page.locator('.tds-stat[data-clickable="true"]').first().click();
+  await page.waitForTimeout(800);
+  const afterOn = await page.evaluate(() => ({
+    active: document.querySelectorAll('.tds-stat[data-active="true"]').length,
+    rows: document.querySelectorAll('.tds-table tbody tr').length,
+    badges: [...document.querySelectorAll('.tds-table tbody .tds-pill')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  const statUrl = page.url();
+  check(
+    `${label} 概览条点一格：那格点亮、链接带上筛选`,
+    statBefore.clickable === 3 &&
+      statBefore.active === 0 &&
+      afterOn.active === 1 &&
+      /[?&]status=/.test(statUrl),
+    JSON.stringify({ statBefore, afterOn, statUrl }),
+  );
+  check(
+    `${label} 概览条与表格联动：点完只剩那一个状态的行`,
+    afterOn.rows > 0 && new Set(afterOn.badges).size === 1,
+    JSON.stringify(afterOn),
+  );
+
+  // 一主三让：生效那格常亮，其余可点的格子退到三级色（圆点半透明），但还能被悬停指回来
+  const dimmed = await page.evaluate(() => {
+    const bar = document.querySelector('.tds-statbar');
+    const active = bar?.querySelector('.tds-stat[data-active="true"] .tds-stat-value');
+    const others = [
+      ...(bar?.querySelectorAll('.tds-stat[data-clickable="true"]:not([data-active])') ?? []),
+    ];
+    return {
+      hasActive: bar?.getAttribute('data-has-active') ?? '',
+      activeColor: active ? getComputedStyle(active).color : '',
+      otherColors: others.map(
+        (node) => getComputedStyle(node.querySelector('.tds-stat-value')).color,
+      ),
+      otherDotOpacity: others.length
+        ? getComputedStyle(others[0].querySelector('.tds-stat-label'), '::before').opacity
+        : '',
+    };
+  });
+  check(
+    `${label} 概览条：生效那格常亮，其余格退到三级色`,
+    dimmed.hasActive === 'true' &&
+      dimmed.activeColor !== dimmed.otherColors[0] &&
+      dimmed.otherColors.length === 2 &&
+      dimmed.otherColors.every((color) => color === 'rgb(134, 144, 156)') &&
+      Number(dimmed.otherDotOpacity) < 1,
+    JSON.stringify(dimmed),
+  );
+
+  // 再点一次退回全部：概览条不该是个只能进不能出的开关
+  await page.locator('.tds-stat[data-active="true"]').click();
+  await page.waitForTimeout(800);
+  const afterOff = await page.evaluate(() => ({
+    active: document.querySelectorAll('.tds-stat[data-active="true"]').length,
+  }));
+  check(`${label} 概览条再点一次退回全部`, afterOff.active === 0, JSON.stringify(afterOff));
+  // 这一段改过筛选与链接，后面的断言仍要从同一个起点跑
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.waitForTimeout(500);
+
+  // 筛选的选项是分段控件：一条灰底轨道 + 一块浮在上面的选中片，不是一排描边按钮
+  const seg = await page.evaluate(() => {
+    const track = document.querySelector('.tds-seg');
+    const on = track?.querySelector('.t-tag--light');
+    const off = track?.querySelector('.t-tag--outline');
+    if (!track || !on) return null;
+    const t = getComputedStyle(track);
+    const a = getComputedStyle(on);
+    const b = off ? getComputedStyle(off) : null;
+    return {
+      trackBg: t.backgroundColor,
+      onBg: a.backgroundColor,
+      radius: a.borderTopLeftRadius,
+      offBorder: b?.borderTopWidth ?? '',
+    };
+  });
+  check(
+    `${label} 筛选是分段控件：轨道上浮一块选中片`,
+    Boolean(seg) &&
+      seg.trackBg !== 'rgba(0, 0, 0, 0)' &&
+      seg.onBg !== seg.trackBg &&
+      seg.radius === '999px' &&
+      seg.offBorder === '0px',
+    JSON.stringify(seg),
+  );
+
+  // 卡片靠底色与圆角浮起来：不描边、20px 圆角；控件是圆头灰底；表格行 54px
+  const skin = await page.evaluate(() => {
+    const panel = document.querySelector('.tds-panel:not(.tds-panel--query)');
+    const input = document.querySelector('.tds-query .t-input');
+    const th = document.querySelector('.tds-table thead th');
+    const tr = document.querySelector('.tds-table tbody tr');
+    const p = panel ? getComputedStyle(panel) : null;
+    const i = input ? getComputedStyle(input) : null;
+    const h = th ? getComputedStyle(th) : null;
+    return {
+      panelBorder: p?.borderTopWidth ?? '',
+      panelRadius: p?.borderTopLeftRadius ?? '',
+      inputRadius: i?.borderTopLeftRadius ?? '',
+      inputBg: i?.backgroundColor ?? '',
+      thBg: h?.backgroundColor ?? '',
+      rowH: tr ? Math.round(tr.getBoundingClientRect().height) : 0,
+    };
+  });
+  check(
+    `${label} 面板不描边、圆角 20px`,
+    skin.panelBorder === '0px' && skin.panelRadius === '20px',
+    `${skin.panelBorder} / ${skin.panelRadius}`,
+  );
+  check(
+    `${label} 搜索框是圆头灰底`,
+    skin.inputRadius === '999px' && skin.inputBg !== 'rgb(255, 255, 255)',
+    `${skin.inputRadius} / ${skin.inputBg}`,
+  );
+  check(
+    `${label} 表头不铺底色、行高 54px`,
+    skin.thBg === 'rgb(255, 255, 255)' && skin.rowH === 54,
+    `${skin.thBg} / ${skin.rowH}px`,
+  );
+
+  // 行内状态与详情页页头、详情字段是同一个胶囊：同高、同圆角、同字号。
+  // 三处只要有一处退回 TDesign 原始的 10px 圆角方标签，这条就红
+  const rowPill = await page.evaluate(() => {
+    const tag = document.querySelector('.tds-table tbody .tds-pill.t-tag');
+    if (!tag) return null;
+    const s = getComputedStyle(tag);
+    const r = tag.getBoundingClientRect();
+    return {
+      radius: s.borderTopLeftRadius,
+      height: Math.round(r.height),
+      fontSize: s.fontSize,
+      weight: s.fontWeight,
+    };
+  });
+  check(
+    `${label} 行内状态是胶囊：24px 高、pill 圆角`,
+    Boolean(rowPill) &&
+      rowPill.radius === '999px' &&
+      rowPill.height === 24 &&
+      rowPill.fontSize === '12px' &&
+      Number(rowPill.weight) >= 600,
+    JSON.stringify(rowPill),
+  );
+
+  const wide = await page.evaluate(() => {
+    const wrap = document.querySelector('.tds-table-wrap');
+    if (!wrap) return null;
+    const th = wrap.querySelector('thead th');
+    const pins = [...wrap.querySelectorAll('.tds-table-pin')];
+    const end = wrap.querySelector('thead th.tds-table-pin-end');
+    const endStyle = end ? getComputedStyle(end) : null;
+    return {
+      scrollable: wrap.scrollWidth > wrap.clientWidth + 2,
+      hasMore: wrap.classList.contains('has-more-right'),
+      sticky: th ? getComputedStyle(th).position : '',
+      pins: pins.length,
+      pinLeft: pins[1] ? getComputedStyle(pins[1]).left : '',
+      endPosition: endStyle?.position ?? '',
+      endRight: endStyle?.right ?? '',
+      endOpaque: endStyle ? endStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' : false,
+    };
+  });
+  check(
+    `${label} 宽表：右缘提示「右边还有列」`,
+    Boolean(wide) && wide.scrollable && wide.hasMore,
+    JSON.stringify(wide),
+  );
+  check(`${label} 表头吸顶`, wide?.sticky === 'sticky', String(wide?.sticky));
+  check(
+    `${label} 首列冻结：勾选列与编号列各自钉住`,
+    wide?.pins >= 2 && wide?.pinLeft === '48px',
+    `${wide?.pins} 个冻结单元格 / 编号列 left=${wide?.pinLeft}`,
+  );
+  // 13 列的表一屏放不下，操作列钉在右边：滚到中间也随时能「修改 / 删除」
+  check(
+    `${label} 操作列钉在右边：宽表滚开也在手边`,
+    wide?.endPosition === 'sticky' && wide?.endRight === '0px' && wide?.endOpaque === true,
+    `${wide?.endPosition} right=${wide?.endRight} 底色=${wide?.endOpaque}`,
+  );
+
+  // 滚动位置要等框架把 scroll 事件跑完再读 class（Vue/React 都占一两个 tick）
+  await page.evaluate(() => {
+    document.querySelector('.tds-table-wrap').scrollTo({ left: 320 });
+  });
+  await page.waitForTimeout(250);
+  const leftCut = await page.evaluate(() =>
+    document.querySelector('.tds-table-wrap').classList.contains('has-left-scroll'),
+  );
+  await page.evaluate(() => {
+    document.querySelector('.tds-table-wrap').scrollTo({ left: 0 });
+  });
+  await page.waitForTimeout(200);
+  check(`${label} 横向滚开：冻结列画出分隔`, leftCut);
+
+  // 弹层：常态宽度下整块落在视口里，保存按钮吸在滚动区底部
+  await page
+    .getByRole('button', { name: /新建工单|New ticket/ })
+    .first()
+    .click();
+  await page.locator('.t-dialog').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const dialog = await page.evaluate(() => {
+    const d = document.querySelector('.t-dialog');
+    const body = document.querySelector('.t-dialog__body');
+    const actions = document.querySelector('.t-dialog__body .tds-form-actions');
+    const grid = document.querySelector('.tds-form-fields--grid');
+    if (!d || !body || !actions) return null;
+    const dr = d.getBoundingClientRect();
+    const br = body.getBoundingClientRect();
+    const ar = actions.getBoundingClientRect();
+    return {
+      w: Math.round(dr.width),
+      bottom: Math.round(dr.bottom),
+      vh: innerHeight,
+      cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
+      actionsInside: ar.top >= br.top - 1 && ar.bottom <= br.bottom + 1,
+    };
+  });
+  check(
+    `${label} 弹层：整块落在视口内`,
+    Boolean(dialog) && dialog.bottom <= dialog.vh,
+    `bottom ${dialog?.bottom} / ${dialog?.vh}`,
+  );
+  check(`${label} 弹层：保存与取消吸在滚动区底部`, Boolean(dialog?.actionsInside));
+
+  // 段里只有一个字段、段名又和字段名一样时（「处理备注」），标题不该把同一句话说两遍
+  const repeatedTitles = await page.evaluate(() => {
+    const titles = [...document.querySelectorAll('.tds-form-group-title')].map((node) =>
+      node.textContent.trim(),
+    );
+    const labels = [...document.querySelectorAll('.tds-form-label')].map((node) =>
+      node.textContent.trim(),
+    );
+    return titles.filter((title) => labels.includes(title));
+  });
+  check(
+    `${label} 弹层：段标题不跟字段名重复`,
+    repeatedTitles.length === 0,
+    JSON.stringify(repeatedTitles),
+  );
+
+  // 窄窗口：宽度让到视口里，两列并成一列
+  await page.setViewportSize({ width: 520, height: 680 });
+  await page.waitForTimeout(600);
+  const narrow = await page.evaluate(() => {
+    const d = document.querySelector('.t-dialog');
+    const grid = document.querySelector('.tds-form-fields--grid');
+    if (!d) return null;
+    return {
+      w: Math.round(d.getBoundingClientRect().width),
+      vw: innerWidth,
+      cols: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
+    };
+  });
+  check(
+    `${label} 窄窗口：弹层让到视口内`,
+    Boolean(narrow) && narrow.w <= narrow.vw - 31,
+    `${narrow?.w} ≤ ${narrow?.vw} - 32`,
+  );
+  check(`${label} 窄窗口：两列并成一列`, narrow?.cols === 1, `${narrow?.cols} 列`);
+
+  await page.locator('.t-dialog__close').first().click();
+  await page.waitForTimeout(400);
+  await page.setViewportSize(view);
+
+  // 深色：阴影 token 跟着主题换值（深色底上单靠阴影看不见，值必须不同）
+  const lightShade = await page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--tds-scroll-shade').trim(),
+  );
+  await page.evaluate(() => localStorage.setItem('tds-theme', 'dark'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(900);
+  const dark = await page.evaluate(() => ({
+    mode: document.documentElement.getAttribute('theme-mode'),
+    shade: getComputedStyle(document.documentElement).getPropertyValue('--tds-scroll-shade').trim(),
+  }));
+  check(`${label} 深色：theme-mode 切到 dark`, dark.mode === 'dark', String(dark.mode));
+  check(
+    `${label} 深色：滚动阴影 token 与浅色不同`,
+    Boolean(lightShade) && Boolean(dark.shade) && lightShade !== dark.shade,
+    `浅 ${lightShade} / 深 ${dark.shade}`,
+  );
+  await page.evaluate(() => localStorage.setItem('tds-theme', 'light'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(700);
+
+  // 详情页同样不该出现「段标题＝字段名」的两行重复
+  await openPage(page, `${base}/tickets/T-1`, '.tds-detail-grid');
+  await page.waitForTimeout(400);
+  const repeatedDetail = await page.evaluate(() => {
+    const titles = [...document.querySelectorAll('.tds-detail-group-title')].map((node) =>
+      node.textContent.trim(),
+    );
+    const labels = [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    );
+    return titles.filter((title) => labels.includes(title));
+  });
+  check(
+    `${label} 详情页：段标题不跟字段名重复`,
+    repeatedDetail.length === 0,
+    JSON.stringify(repeatedDetail),
+  );
+
+  // 详情正文整页只留一张白卡，段与段之间靠发丝线分开；字段本身不画线
+  const detailSkin = await page.evaluate(() => {
+    const card = document.querySelector('.tds-detail-sections');
+    const groups = document.querySelectorAll('.tds-detail-group');
+    const second = groups[1] ?? null;
+    const field = document.querySelector('.tds-detail-field');
+    const c = card ? getComputedStyle(card) : null;
+    const s = second ? getComputedStyle(second) : null;
+    const f = field ? getComputedStyle(field) : null;
+    return {
+      radius: c?.borderTopLeftRadius ?? '',
+      bg: c?.backgroundColor ?? '',
+      divider: s?.borderTopWidth ?? '',
+      line: f?.borderBottomWidth ?? '',
+    };
+  });
+  check(
+    `${label} 详情页：正文是一张卡、段间发丝线、字段不画线`,
+    detailSkin.radius === '20px' &&
+      detailSkin.bg === 'rgb(255, 255, 255)' &&
+      detailSkin.divider === '1px' &&
+      detailSkin.line === '0px',
+    `${detailSkin.radius} / ${detailSkin.bg} / ${detailSkin.divider} / ${detailSkin.line}`,
+  );
+
+  // 详情页页头：标题右边跟一枚状态胶囊，下面一行元信息（编号 · 更新时间）。
+  // 胶囊必须是「挨着标题」而不是另起一行，元信息必须是两条 label/value
+  const hero = await page.evaluate(() => {
+    const line = document.querySelector('.tds-hero-line');
+    const title = line?.querySelector('h1') ?? null;
+    const badge = document.querySelector('.tds-hero-badge.t-tag');
+    const items = [...document.querySelectorAll('.tds-hero-meta li')].map((node) => ({
+      label: node.querySelector('.tds-hero-meta-label')?.textContent?.trim() ?? '',
+      value: node.querySelector('.tds-hero-meta-value')?.textContent?.trim() ?? '',
+    }));
+    const t = title ? title.getBoundingClientRect() : null;
+    const b = badge ? badge.getBoundingClientRect() : null;
+    return {
+      inLine: Boolean(line && title && badge && line.contains(badge)),
+      sameRow: Boolean(t && b && Math.abs(t.top + t.height / 2 - (b.top + b.height / 2)) < 6),
+      height: b ? Math.round(b.height) : 0,
+      badgeText: badge?.textContent?.trim() ?? '',
+      items,
+    };
+  });
+  check(
+    `${label} 详情页：页头有状态胶囊 + 元信息行`,
+    hero.inLine &&
+      hero.sameRow &&
+      hero.height === 24 &&
+      hero.badgeText.length > 0 &&
+      hero.items.length === 2 &&
+      hero.items.every((item) => item.label.length > 0 && item.value.length > 0),
+    JSON.stringify(hero),
+  );
+
+  // 页头关键事实：标题下面一排小卡（工时 / 截止日期），字段区里不该再出现同样两项
+  const facts = await page.evaluate(() => {
+    const items = [...document.querySelectorAll('.tds-hero-facts li')].map((node) => ({
+      label: node.querySelector('.tds-hero-fact-label')?.textContent?.trim() ?? '',
+      value: node.querySelector('.tds-hero-fact-value')?.textContent?.trim() ?? '',
+    }));
+    const fieldLabels = [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    );
+    const card = document.querySelector('.tds-hero-facts li');
+    const s = card ? getComputedStyle(card) : null;
+    return {
+      items,
+      dup: items.filter((item) => fieldLabels.includes(item.label)).map((item) => item.label),
+      bg: s?.backgroundColor ?? '',
+    };
+  });
+  check(
+    `${label} 详情页：关键事实成一排小卡，字段区不重复`,
+    facts.items.length === 2 &&
+      facts.items.every((item) => item.label.length > 0 && item.value.length > 0) &&
+      facts.dup.length === 0 &&
+      facts.bg !== 'rgba(0, 0, 0, 0)',
+    JSON.stringify(facts),
+  );
+
+  // 日期说人话：值不该只是一个孤零零的 ISO 串，得带上「逾期 N 天 / 剩 N 天 / 今天到期」这类处境
+  const dueFact = facts.items.find((item) => /截止日期|Due/.test(item.label));
+  check(
+    `${label} 详情页：日期事实说人话（原值 · 逾期 / 剩余）`,
+    Boolean(dueFact) &&
+      /^\d{4}-\d{2}-\d{2} · /.test(dueFact.value) &&
+      /(逾期 \d+ 天|剩 \d+ 天|今天到期|days overdue|days left|Due today)$/.test(dueFact.value),
+    JSON.stringify(dueFact),
+  );
+
+  // 条件事实：T-1 是处理中，截止日期该在；T-3 已完成，这一格该自己收起来
+  await openPage(page, `${base}/tickets/T-3`, '.tds-hero-facts li');
+  const doneFacts = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-fact-label')].map((node) => node.textContent.trim()),
+  );
+  check(
+    `${label} 详情页：条件事实随状态收起（已完成不再提醒截止日期）`,
+    doneFacts.length === 1 && !doneFacts.some((text) => /截止日期|Due/.test(text)),
+    JSON.stringify(doneFacts),
+  );
+
+  // 条件也能落在关联记录上（when.via）：T-9 是处理中，但它那家客户 C-1003 还在待签约 ——
+  // 催截止日期没意义。收起它的理由和 T-3 的「已完成」不同，走的也是另一条代码
+  await openPage(page, `${base}/tickets/T-9`, '.tds-hero-facts li');
+  const pendingView = await page.evaluate(() => ({
+    facts: [...document.querySelectorAll('.tds-hero-fact-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+    fields: [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  check(
+    `${label} 详情页：条件事实看关联记录（客户待签约不催截止日期）`,
+    pendingView.facts.length === 1 && !pendingView.facts.some((text) => /截止日期|Due/.test(text)),
+    JSON.stringify(pendingView.facts),
+  );
+
+  // 收起不等于删掉：这一格该落回「处理安排」的字段区。条件会随记录变，
+  // 数据不能因为它此刻不适合上页头就从页面上消失
+  check(
+    `${label} 详情页：收起的事实落回字段区，不是消失`,
+    pendingView.fields.some((text) => /截止日期|Due date/.test(text)),
+    JSON.stringify(pendingView.fields),
+  );
+
+  // 已暂停的客户仍算「还在合作」：T-5 待处理 + 客户 C-1005 已暂停，截止日期该留着。
+  // 这条要等关联记录取回来才会多出第二格，所以先等格子数
+  await openPage(page, `${base}/tickets/T-5`, '.tds-hero-facts li');
+  await page
+    .waitForFunction(() => document.querySelectorAll('.tds-hero-facts li').length === 2, {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  const pausedFacts = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-fact-label')].map((node) => node.textContent.trim()),
+  );
+  check(
+    `${label} 详情页：关联客户已暂停仍提截止日期`,
+    pausedFacts.length === 2 && pausedFacts.some((text) => /截止日期|Due/.test(text)),
+    JSON.stringify(pausedFacts),
+  );
+  // 多选关联的 when.via：T-4 抄送的两家里有「杭州拾光文化传媒」（还在待签约），
+  // 任一命中就把抄送名单提到页头。名单要等那几家取回来才比得出来，先等格子数
+  await openPage(page, `${base}/tickets/T-4`, '.tds-hero-facts li');
+  await page
+    .waitForFunction(() => document.querySelectorAll('.tds-hero-facts li').length === 3, {
+      timeout: 4000,
+    })
+    .catch(() => {});
+  const ccOnView = await page.evaluate(() => ({
+    facts: [...document.querySelectorAll('.tds-hero-facts li')].map((node) =>
+      node.textContent.trim(),
+    ),
+    fields: [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  check(
+    `${label} 详情页：多选关联里有一家待签约就提抄送名单`,
+    ccOnView.facts.filter((text) => /抄送客户|CC customers/.test(text)).length === 1,
+    JSON.stringify(ccOnView.facts),
+  );
+  // 同一份名单只在一处说：上了页头，字段区就让位（和单选事实同一条规矩）
+  check(
+    `${label} 详情页：抄送名单上了页头就不在字段区重复`,
+    !ccOnView.fields.some((text) => /抄送客户|CC customers/.test(text)),
+    JSON.stringify(ccOnView.fields),
+  );
+  // T-1 抄送的只有「南京恒晟建材集团」（合作中）→ 页头不提，名单留在字段区
+  await openPage(page, `${base}/tickets/T-1`, '.tds-hero-facts li');
+  const ccOffView = await page.evaluate(() => ({
+    facts: [...document.querySelectorAll('.tds-hero-fact-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+    fields: [...document.querySelectorAll('.tds-detail-label')].map((node) =>
+      node.textContent.trim(),
+    ),
+  }));
+  check(
+    `${label} 详情页：多选关联里都在合作就不提抄送名单`,
+    !ccOffView.facts.some((text) => /抄送客户|CC customers/.test(text)) &&
+      ccOffView.fields.some((text) => /抄送客户|CC customers/.test(text)),
+    JSON.stringify(ccOffView),
+  );
+  // 跨字段派生：已用额度这一格不该只报一个「4,200,000」，得顺手说清占了授信多少 ——
+  // 金额要人自己去除是设计偷懒。C-1005 是暂停状态，故意超额（140%），演示「超额」这条文案
+  await openPage(page, `${base}/customers/C-1005`, '.tds-hero-facts li');
+  const overFact = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-facts li')]
+      .map((node) => ({
+        label: node.querySelector('.tds-hero-fact-label')?.textContent?.trim() ?? '',
+        value: node.querySelector('.tds-hero-fact-value')?.textContent?.trim() ?? '',
+      }))
+      .find((item) => /已用额度|Used credit/.test(item.label)),
+  );
+  check(
+    `${label} 详情页：金额事实带占比（超额会说超额）`,
+    /^420,000 · /.test(overFact?.value ?? '') &&
+      /(超额 140%|140% over)$/.test(overFact?.value ?? ''),
+    JSON.stringify(overFact),
+  );
+
+  await openPage(page, `${base}/customers/C-1001`, '.tds-hero-facts li');
+  const useFact = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-hero-facts li')]
+      .map((node) => ({
+        label: node.querySelector('.tds-hero-fact-label')?.textContent?.trim() ?? '',
+        value: node.querySelector('.tds-hero-fact-value')?.textContent?.trim() ?? '',
+      }))
+      .find((item) => /已用额度|Used credit/.test(item.label)),
+  );
+  check(
+    `${label} 详情页：金额事实带占比（未超额说占额）`,
+    /^1,200,000 · /.test(useFact?.value ?? '') &&
+      /(占额 60%|60% of limit)$/.test(useFact?.value ?? ''),
+    JSON.stringify(useFact),
+  );
+
+  await openPage(page, `${base}/tickets/T-1`, '.tds-detail-label');
+  await page.waitForTimeout(500);
+
+  // 页头已经说了编号 / 状态 / 更新时间，字段区不该再说一遍 —— 同一句话出现两次，
+  // 读的人会以为它们不是同一件事
+  const heroLabels = await page.evaluate(() =>
+    [...document.querySelectorAll('.tds-detail-label')].map((node) => node.textContent.trim()),
+  );
+  const repeatedHead = heroLabels.filter((text) => ['编号', '状态', '更新时间'].includes(text));
+  check(
+    `${label} 详情页：编号 / 状态 / 更新时间不在字段区重复`,
+    repeatedHead.length === 0,
+    JSON.stringify(repeatedHead),
+  );
+
+  // 动效是设计的一部分，不是「顺手加个 transition」：三档时长必须走 token，
+  // 且只碰 opacity / transform。这里钉住两头 —— 该动的地方真的在动、该停的地方真的停
+  const motion = await page.evaluate(() => {
+    const group = document.querySelector('.tds-detail-group');
+    const link = document.querySelector('.tds-link');
+    const g = group ? getComputedStyle(group) : null;
+    const l = link ? getComputedStyle(link) : null;
+    return {
+      groupAnim: g?.animationDuration ?? '',
+      groupName: g?.animationName ?? '',
+      linkTrans: l?.transitionDuration ?? '',
+    };
+  });
+  check(
+    `${label} 动效走 token：卡片有进场、链接有过渡`,
+    motion.groupAnim === '0.2s' && motion.groupName === 'tds-rise-in' && motion.linkTrans !== '0s',
+    `${motion.groupAnim} ${motion.groupName} / ${motion.linkTrans}`,
+  );
+
+  // 系统里关掉动效的人应当立刻看到结果：时长压到 1ms，而不是留着 200ms 的动画
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForTimeout(120);
+  const reduced = await page.evaluate(() => {
+    const group = document.querySelector('.tds-detail-group');
+    const link = document.querySelector('.tds-link');
+    return {
+      anim: group ? getComputedStyle(group).animationDuration : '',
+      trans: link ? getComputedStyle(link).transitionDuration : '',
+    };
+  });
+  check(
+    `${label} 关掉动效就立刻到位`,
+    reduced.anim === '0.001s' && reduced.trans === '0.001s',
+    `${reduced.anim} / ${reduced.trans}`,
+  );
+  await page.emulateMedia({ reducedMotion: null });
+}
+
+async function runVue(browser) {
+  // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
+  // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
+  const context = await browser.newContext({ locale: 'zh-CN' });
+  const page = await context.newPage();
+  const loggedIn = await login(page, VUE);
+  check(
+    `Vue 登录（${ACCOUNT.user}）`,
+    (await page.locator('tbody tr').count()) === 6,
+    `列表 ${await page.locator('tbody tr').count()} 行`,
+  );
+  if (!loggedIn) check('Vue 走的是登录页', false, '没被踢到 /login，检查 VITE_API_BASE');
+
+  await deleteReferencedCustomer(page);
+  const links = await readErrorLinks(page);
+  check('Vue 删被引用的客户：横幅给出处', links.length === 5, `${links.length} 条`);
+  check('Vue 去处指向详情页', links[0]?.[1] === '/tickets/T-1', JSON.stringify(links[0]));
+
+  await page.locator('.tds-alert-link').first().click();
+  await page.waitForTimeout(900);
+  check('Vue 点去处落到工单详情', page.url().endsWith('/tickets/T-1'), page.url());
+  check('Vue 详情页渲染', (await page.locator('h1').first().innerText()) === '工单详情');
+
+  await openPage(page, `${VUE}/tickets?keyword=T-1&pageSize=20`);
+  const hits = await page.locator('tbody tr').count();
+  check('Vue 编号进搜索：keyword=T-1', hits === 6, `${hits} 条`);
+
+  await datePanelChecks(page, 'Vue', VUE);
+  await toastChecks(page, 'Vue', VUE);
+  await reverseChecks(page, 'Vue', VUE);
+  await localeChecks(page, 'Vue', VUE);
+  await i18nChecks(page, 'Vue', VUE);
+  await visualChecks(page, 'Vue', VUE);
+  await tabSyncChecks(context, page, 'Vue', VUE);
+  await context.close();
+}
+
+async function runReact(browser) {
+  const context = await browser.newContext({ locale: 'zh-CN' });
+  const page = await context.newPage();
+  const loggedIn = await login(page, REACT);
+  check(`React 登录（${ACCOUNT.user}）`, (await page.locator('tbody tr').count()) === 6);
+  if (!loggedIn) check('React 走的是登录页', false, '没被踢到 /login，检查 VITE_API_BASE');
+
+  await deleteReferencedCustomer(page);
+  const links = await readErrorLinks(page);
+  check('React 删被引用的客户：横幅给出处', links.length === 5, `${links.length} 条`);
+
+  await page.locator('.tds-alert-link').first().click();
+  await page.waitForTimeout(900);
+  check('React 点去处落到工单详情', page.url().endsWith('/tickets/T-1'), page.url());
+  check('React 详情页渲染', (await page.locator('h1').first().innerText()) === '工单详情');
+
+  await datePanelChecks(page, 'React', REACT);
+  await toastChecks(page, 'React', REACT);
+  await reverseChecks(page, 'React', REACT);
+  await localeChecks(page, 'React', REACT);
+  await i18nChecks(page, 'React', REACT);
+  await visualChecks(page, 'React', REACT);
+  await tabSyncChecks(context, page, 'React', REACT);
+  await context.close();
+}
+
+async function main() {
+  const seed = await fetch(`${API}/customers`, {
+    headers: { Authorization: 'Bearer mock-u-admin' },
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  if (seed?.total !== 6) {
+    console.error(
+      `假后端不是种子状态（customers.total=${seed?.total ?? '拿不到'}），先重启 \`npm run mock:api\` 再跑`,
+    );
+    process.exit(2);
+  }
+
+  // 起点必须确定：语言偏好跟账号走，登录后会把远端那份 pull 回来。上一轮要是停在英文
+  // （比如手动体验、或者某次中途失败），这一轮的第一句「删除」就点不到 —— 先把它写回中文。
+  const reset = await fetch(`${API}/me/preferences/tds-locale`, {
+    method: 'PUT',
+    headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ version: 1, value: 'zh-CN' }),
+  })
+    .then((res) => res.ok)
+    .catch(() => false);
+  if (!reset) console.log('提示：没能把账号语言偏好重置成中文（下面每处仍然显式钉中文）\n');
+
+  const { browser, channel } = await launchBrowser();
+  console.log(`浏览器：${channel}\n`);
+  try {
+    if (ONLY !== 'react') await runVue(browser);
+    if (ONLY !== 'vue') await runReact(browser);
+  } finally {
+    await browser.close();
+  }
+
+  console.log(`\n${results.length - failed}/${results.length} 通过`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error('冒烟脚本自己挂了：', error);
+  process.exit(3);
+});

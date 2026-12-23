@@ -1,28 +1,100 @@
 <script lang="ts" setup>
-import { DetailPage } from '@tdesignui/ui-kit/vue';
+import { DetailPage, RelatedList, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
-import type { DetailField } from '@tdesignui/ui-kit/contract';
+import { useI18n } from '../i18n';
+import type { DetailField, HeroFact, RelatedRow } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
   getCustomer,
   updateCustomer,
   type CustomerInput,
-  customerLevelLabel,
-  customerStatusLabel,
   customerStatusTheme,
+  type CustomerLevel,
+  type CustomerStatus,
+  DEFAULT_TICKET_FILTER,
+  fetchTickets,
+  TICKET_PERMISSION_READ,
+  ticketStatusTheme,
+  type TicketItem,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  amountWithRatio,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
+
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
+const DETAIL_SECTION: Readonly<Record<string, string>> = {
+  name: '基本信息',
+  owner: '基本信息',
+  usedCredit: '商业条款',
+  signedAt: '商业条款',
+  note: '备注',
+};
 
 // 详情按路由参数取一条：配了后端走 GET /customers/:id，没配就从样例里找
 const route = useRoute();
 const router = useRouter();
+// 详情页的标题与按钮文案也走字典，切语言时跟着换
+const { t } = useI18n();
+// 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+const levelText = (value: CustomerLevel) => t(`customers.enum.level.${value}`);
+const statusText = (value: CustomerStatus) => t(`customers.enum.status.${value}`);
 const item = ref<CustomerItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
+
+// 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+const heroBadge = computed(() =>
+  item.value
+    ? { label: statusText(item.value.status), theme: customerStatusTheme(item.value.status) }
+    : undefined,
+);
+const heroMeta = computed(() =>
+  item.value
+    ? [
+        { label: t('customers.ui.id'), value: item.value.id },
+        { label: t('customers.ui.updatedAtFull'), value: item.value.updatedAt },
+      ]
+    : [],
+);
+// 页头关键事实：level / creditLimit / usedCredit（有条件） / signedAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+const heroFacts = computed<HeroFact[]>(() =>
+  item.value
+    ? [
+        { label: t('customers.field.level'), value: levelText(item.value.level) },
+        {
+          label: t('customers.field.creditLimit'),
+          value:
+            auth.value && allows(auth.value, 'customers:credit')
+              ? item.value.creditLimit.toLocaleString('zh-CN')
+              : t('customers.ui.notAllowed'),
+        },
+        ...(['active', 'paused'].includes(item.value.status)
+          ? [
+              {
+                label: t('customers.field.usedCredit'),
+                value:
+                  auth.value &&
+                  allows(auth.value, 'customers:credit') &&
+                  allows(auth.value, 'customers:credit')
+                    ? amountWithRatio(item.value.usedCredit, item.value.creditLimit, t)
+                    : t('customers.ui.notAllowed'),
+              },
+            ]
+          : []),
+        ...(String(item.value.status ?? '').trim() === 'active'
+          ? [{ label: t('customers.field.signedAt'), value: item.value.signedAt }]
+          : []),
+      ]
+    : [],
+);
 
 async function load() {
   status.value = 'loading';
@@ -31,12 +103,62 @@ async function load() {
     item.value = await getCustomer(String(route.params.id ?? ''));
     status.value = item.value ? 'ready' : 'missing';
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '加载失败';
+    error.value = err instanceof Error ? err.message : t('customers.ui.loadFailed');
     status.value = 'error';
   }
 }
 
-onMounted(load);
+// 反向区跟着主体走：主体先在、这一块后到，取的过程中不挡住详情本身
+onMounted(async () => {
+  await load();
+  void loadRelatedTickets();
+});
+
+// 反向区「该客户的工单」：只取 2 条，多了用「看全部」引到那边已经筛好的列表
+const relatedTicketsRows = ref<RelatedRow[]>([]);
+const relatedTicketsTotal = ref(0);
+const relatedTicketsLoading = ref(false);
+const relatedTicketsError = ref('');
+
+async function loadRelatedTickets() {
+  const current = item.value;
+  relatedTicketsError.value = '';
+  if (!current) {
+    relatedTicketsRows.value = [];
+    relatedTicketsTotal.value = 0;
+    return;
+  }
+  // 没读权限就不问：宁可这一块空着，也别让人看见一行「无权查看」
+  if (!allows(auth.value, TICKET_PERMISSION_READ)) {
+    relatedTicketsRows.value = [];
+    relatedTicketsTotal.value = 0;
+    return;
+  }
+  relatedTicketsLoading.value = true;
+  try {
+    const page = await fetchTickets({
+      ...DEFAULT_TICKET_FILTER,
+      customerId: current.id,
+      page: 1,
+      pageSize: 2,
+      sorts: 'dueAt:asc',
+    });
+    relatedTicketsRows.value = page.rows.map((row: TicketItem) => ({
+      key: row.id,
+      title: row.title,
+      href: `/tickets/${encodeURIComponent(row.id)}`,
+      meta: row.dueAt,
+      tag: { text: t(`tickets.enum.status.${row.status}`), theme: ticketStatusTheme(row.status) },
+    }));
+    relatedTicketsTotal.value = page.total;
+  } catch (err) {
+    // 主体已经画出来了，这一块取不到就只在这里说一句，别把整页翻成错误态
+    relatedTicketsError.value =
+      err instanceof Error ? err.message : t('customers.ui.relatedFailed');
+  } finally {
+    relatedTicketsLoading.value = false;
+  }
+}
 const auth = useAuth();
 
 // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
@@ -49,27 +171,24 @@ const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
-    { key: 'id', label: '编号', value: data.id },
-    { key: 'name', label: '客户名称', value: data.name },
-    { key: 'owner', label: '负责人', value: data.owner },
-    { key: 'level', label: '客户等级', value: customerLevelLabel(data.level) },
-    {
-      key: 'status',
-      label: '合作状态',
-      value: customerStatusLabel(data.status),
-      tag: { text: customerStatusLabel(data.status), theme: customerStatusTheme(data.status) },
-    },
-    {
-      key: 'creditLimit',
-      label: '授信额度（元）',
-      value:
-        auth.value && allows(auth.value, 'customers:credit')
-          ? data.creditLimit.toLocaleString('zh-CN')
-          : '无权查看',
-    },
-    { key: 'signedAt', label: '签约日期', value: data.signedAt },
-    { key: 'note', label: '合作备注', value: data.note, wide: true },
-    { key: 'updatedAt', label: '更新时间', value: data.updatedAt },
+    { key: 'name', label: t('customers.field.name'), value: data.name },
+    { key: 'owner', label: t('customers.field.owner'), value: data.owner },
+    ...(['active', 'paused'].includes(data.status)
+      ? []
+      : [
+          {
+            key: 'usedCredit',
+            label: t('customers.field.usedCredit'),
+            value:
+              auth.value && allows(auth.value, 'customers:credit')
+                ? data.usedCredit.toLocaleString('zh-CN')
+                : t('customers.ui.notAllowed'),
+          },
+        ]),
+    ...(String(data.status ?? '').trim() === 'active'
+      ? []
+      : [{ key: 'signedAt', label: t('customers.field.signedAt'), value: data.signedAt }]),
+    { key: 'note', label: t('customers.field.note'), value: data.note, wide: true },
   ];
 });
 
@@ -79,9 +198,36 @@ const fields = computed<DetailField[]>(() => {
 const props = defineProps<{ extraFields?: DetailField[] }>();
 const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]);
 
+// 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+const detailSections = computed(() => {
+  const order: string[] = [];
+  const buckets = new Map<string, DetailField[]>();
+  for (const field of allFields.value) {
+    const title = DETAIL_SECTION[field.key] ?? '';
+    const bucket = buckets.get(title);
+    if (bucket) bucket.push(field);
+    else {
+      buckets.set(title, [field]);
+      order.push(title);
+    }
+  }
+  // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+  // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+  return order.map((title) => {
+    const fields = buckets.get(title) ?? [];
+    const label = title === '' ? '' : t(`customers.section.${title}`);
+    const redundant = label !== '' && label === fields[0]?.label;
+    return { title: redundant ? '' : label, fields };
+  });
+});
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/customers'));
+}
+
+// 关联字段给的是站内路径（如 /customers/C-1001），照原样推过去
+function follow(href: string) {
+  void router.push(href);
 }
 
 /*
@@ -97,8 +243,11 @@ const saveFieldErrors = ref<Record<string, string>>({});
 const pendingInput = ref<CustomerInput | null>(null);
 // 弹层回填用的是「打开那一刻」的这条记录：409 之后详情会刷新，但草稿不能被冲掉
 const editBase = ref<CustomerItem | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t('customers.ui.forceSave'),
+  note: t('customers.ui.forceSaveNote'),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
 // 重名检查要一份排除自己的名单：详情页没有列表 store，就按分页接口拉一页大的
 const dialogNames = ref<readonly string[]>([]);
 
@@ -144,16 +293,19 @@ async function save(input: CustomerInput, force = false) {
       force,
     );
     if (!updated) {
-      saveError.value = '保存失败，请稍后重试';
+      saveError.value = t('customers.ui.saveFailed');
       return;
     }
+    // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+    pushToast(t('customers.ui.saved', { name: String(input.name ?? '') }));
     closeDialog();
     await load();
+    void loadRelatedTickets();
   } catch (err) {
     // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
     if (isHttpError(err) && err.status === 409 && !force) {
       pendingInput.value = input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t('customers.ui.conflictHint');
       await load();
       return;
     }
@@ -165,7 +317,7 @@ async function save(input: CustomerInput, force = false) {
         ? ''
         : err instanceof Error
           ? err.message
-          : '保存失败，请稍后重试';
+          : t('customers.ui.saveFailed');
   } finally {
     saving.value = false;
   }
@@ -179,15 +331,32 @@ function saveAnyway(input: CustomerInput) {
 
 <template>
   <DetailPage
-    title="客户详情"
-    subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
-    back-label="返回列表"
-    action-label="编辑客户"
+    :title="t('customers.detailTitle')"
+    :subtitle="t('customers.detailSubtitle')"
+    :badge="heroBadge"
+    :meta="heroMeta"
+    :facts="heroFacts"
+    :back-label="t('customers.backLabel')"
+    :action-label="t('customers.editLabel')"
     :fields="allFields"
+    :sections="detailSections"
     :status="status"
     :error="error"
     @back="back"
     @action="openEdit"
+    @follow="follow"
+  />
+
+  <RelatedList
+    :title="t('customers.ui.reverse.tickets.title')"
+    :rows="relatedTicketsRows"
+    :total="relatedTicketsTotal"
+    :loading="relatedTicketsLoading"
+    :error="relatedTicketsError"
+    :empty-text="t('customers.ui.reverse.tickets.empty')"
+    :more-label="t('customers.ui.relatedMore', { count: relatedTicketsTotal })"
+    @follow="follow"
+    @more="router.push('/tickets?customerId=' + encodeURIComponent(item?.id ?? ''))"
   />
 
   <CustomerFormDialog
@@ -198,9 +367,12 @@ function saveAnyway(input: CustomerInput) {
     :error="saveError"
     :field-errors="saveFieldErrors"
     :secondary="forceAction"
-    hint="保存后会重新读取这一条"
+    :hint="t('customers.ui.reloadHint')"
     @submit="save"
     @secondary="saveAnyway"
     @cancel="closeDialog"
   />
+
+  <!-- 详情页保存成功也回一句，和列表页同一个队列 -->
+  <Toasts />
 </template>

@@ -8,11 +8,22 @@ import {
   useNavigate,
 } from 'react-router-dom';
 import type { ComponentType, ReactNode } from 'react';
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { ConfigProvider } from 'tdesign-react';
+import enUS from 'tdesign-react/es/locale/en_US';
+import zhCN from 'tdesign-react/es/locale/zh_CN';
 import { AppShell } from '@tdesignui/ui-kit/react';
-import { hasApiBackend, refreshSession, signOut } from '@tdesignui/shared';
+import {
+  attachLocaleAccount,
+  attachLocaleBroadcast,
+  hasApiBackend,
+  refreshSession,
+  signOut,
+  themeStore,
+} from '@tdesignui/shared';
 import { APP_SPEC, ROUTES } from '@tdesignui/demo-domain';
 import { authStore } from './api';
+import { useI18n } from './i18n';
 import { useAuth } from './useAuth';
 import HomePage from './pages/HomePage';
 import AppsPage from './pages/AppsPage';
@@ -62,6 +73,9 @@ function GuestOnly({ children }: { children: ReactNode }): ReactNode {
 function ShellLayout(): ReactNode {
   const navigate = useNavigate();
   const snapshot = useAuth();
+  const { t, localeName, toggleLocale } = useI18n();
+  // 壳顶部那句主题名也得跟着语言走：壳自己不认字典，由这里算好传下去
+  const theme = useSyncExternalStore(themeStore.subscribe, themeStore.get, themeStore.get);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState('');
 
@@ -77,23 +91,31 @@ function ShellLayout(): ReactNode {
     setRefreshNote('');
     try {
       const user = await refreshSession(authStore);
-      setRefreshNote(`权限已更新 · ${user.permissions.length} 项`);
-    } catch (cause) {
-      setRefreshNote(cause instanceof Error ? cause.message : '刷新权限失败');
+      setRefreshNote(t('shell.refreshDone', { count: user.permissions.length }));
+    } catch {
+      setRefreshNote(t('shell.refreshFailed'));
     } finally {
       setRefreshing(false);
     }
   }
 
+  const themeName = t(theme === 'dark' ? 'shell.theme.dark' : 'shell.theme.light');
+
   return (
     <AppShell
       product={APP_SPEC.product}
-      stackLabel="React 版"
+      stackLabel={t('shell.stackLabel', { stack: 'React' })}
       user={snapshot.user?.name ?? ''}
+      logoutLabel={t('shell.logout')}
+      refreshLabel={t('shell.refresh')}
+      refreshingLabel={t('shell.refreshing')}
       refreshing={refreshing}
       refreshNote={refreshNote}
+      localeLabel={localeName}
+      themeLabel={themeName}
       onRefresh={() => void refresh()}
       onLogout={() => void logout()}
+      onToggleLocale={toggleLocale}
       nav={
         <>
           {ROUTES.map((route) => (
@@ -103,7 +125,7 @@ function ShellLayout(): ReactNode {
               end={route.path === '/'}
               className={({ isActive }) => (isActive ? 'tds-link tds-link--active' : 'tds-link')}
             >
-              {route.navLabel}
+              {t(`nav.${route.key}`)}
             </NavLink>
           ))}
         </>
@@ -115,32 +137,44 @@ function ShellLayout(): ReactNode {
 }
 
 export default function App() {
+  const { locale } = useI18n();
+  // 语言跟账号走：登录后读一次 /me/preferences/tds-locale，切换时写回（失败静默）
+  useEffect(() => attachLocaleAccount(authStore), []);
+  // 同一个浏览器的其它标签页切了语言，这一页跟着切（storage 事件；不用刷新）
+  useEffect(() => attachLocaleBroadcast(), []);
+  // TDesign 自己的文案（分页「共 N 条」、日期面板的星期与月份、Popconfirm 的按钮、空状态）
+  // 不在我们的字典里，由 ConfigProvider 一并换掉 —— 语言只有一个来源，别两套状态各走各的。
+  // 它收的是「扁平」的全局配置：语言包整个传进来；写成 { locale: 语言包 } 会被静默忽略。
+  const tdsConfig = locale === 'en-US' ? enUS : zhCN;
+
   return (
-    <Routes>
-      <Route
-        path="/login"
-        element={
-          <GuestOnly>
-            <LoginPage />
-          </GuestOnly>
-        }
-      />
-      <Route
-        element={
-          <RequireAuth>
-            <ShellLayout />
-          </RequireAuth>
-        }
-      >
-        {ROUTES.map((route) => {
-          const Page = pages[route.key];
-          return <Route key={route.key} path={route.path} element={<Page />} />;
-        })}
-        {/* gen:feature detail routes —— 详情页路由会插在这行下面 */}
-        <Route path="/customers/:id" element={<CustomerDetailPage />} />
-        <Route path="/tickets/:id" element={<TicketDetailPage />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+    <ConfigProvider globalConfig={tdsConfig}>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <GuestOnly>
+              <LoginPage />
+            </GuestOnly>
+          }
+        />
+        <Route
+          element={
+            <RequireAuth>
+              <ShellLayout />
+            </RequireAuth>
+          }
+        >
+          {ROUTES.map((route) => {
+            const Page = pages[route.key];
+            return <Route key={route.key} path={route.path} element={<Page />} />;
+          })}
+          {/* gen:feature detail routes —— 详情页路由会插在这行下面 */}
+          <Route path="/customers/:id" element={<CustomerDetailPage />} />
+          <Route path="/tickets/:id" element={<TicketDetailPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </ConfigProvider>
   );
 }

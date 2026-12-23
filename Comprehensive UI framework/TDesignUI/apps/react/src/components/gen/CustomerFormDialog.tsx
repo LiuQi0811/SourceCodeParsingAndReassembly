@@ -11,18 +11,25 @@ import {
   toCustomerDraft,
   toCustomerInput,
   validateCustomerDraft,
-  customerLevelLabel,
-  customerStatusLabel,
   type CustomerDraft,
   type CustomerDraftErrors,
   type CustomerInput,
   type CustomerItem,
-  type CustomerLevel,
-  type CustomerStatus,
 } from '@tdesignui/demo-domain';
 import { allows } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
-
+import { useI18n } from '../../i18n';
+/** 分段：spec 里每个字段声明的 section；没列在这里的字段落在无标题的那一段 */
+const FORM_SECTION: Readonly<Record<string, string>> = {
+  name: '基本信息',
+  owner: '基本信息',
+  level: '合作状态',
+  status: '合作状态',
+  creditLimit: '商业条款',
+  usedCredit: '商业条款',
+  signedAt: '商业条款',
+  note: '备注',
+};
 export interface CustomerFormDialogProps {
   visible: boolean;
   /** 传了就按编辑回填，不传 / null 是新建 */
@@ -60,6 +67,13 @@ export function CustomerFormDialog({
   onCancel,
   onSecondary,
 }: CustomerFormDialogProps) {
+  // 弹层内部的文案也走字典：字段名、占位、说明、段标题、枚举标签都在 messages 里
+  const { t } = useI18n();
+  // 控件自带的空占位也走字典：字段没写 placeholder 时，日期框、下拉框用的是这两句
+  const formTexts = {
+    datePlaceholder: t('customers.ui.datePlaceholder'),
+    selectPlaceholder: t('customers.ui.selectPlaceholder'),
+  };
   const auth = useAuth();
   const [draft, setDraft] = useState<CustomerDraft>(createEmptyCustomerDraft);
   const [errors, setErrors] = useState<CustomerDraftErrors>({});
@@ -91,79 +105,108 @@ export function CustomerFormDialog({
         key: 'name',
         type: 'input',
 
-        label: '客户名称',
+        label: t('customers.field.name'),
         value: draft.name,
-        placeholder: '公司全称，2-30 个字',
-        hint: '客户名称必填，不能与已有客户重名',
+        placeholder: t('customers.form.name.placeholder'),
+        hint: t('customers.form.name.hint'),
         error: shown.name,
       },
       {
         key: 'owner',
         type: 'input',
 
-        label: '负责人',
+        label: t('customers.field.owner'),
         value: draft.owner,
-        placeholder: '最多 10 个字',
-        hint: '商务对接人，可不填',
+        placeholder: t('customers.form.owner.placeholder'),
+        hint: t('customers.form.owner.hint'),
         error: shown.owner,
       },
       {
         key: 'level',
         type: 'tags',
-        label: '客户等级',
+        label: t('customers.field.level'),
         options: CUSTOMER_LEVEL_OPTIONS.map((option) => option.value),
         value: draft.level,
-        text: (value) => customerLevelLabel(value as CustomerLevel),
+        text: (value) => t(`customers.enum.level.${value}`),
         error: shown.level,
       },
       {
         key: 'status',
         type: 'tags',
-        label: '合作状态',
+        label: t('customers.field.status'),
         options: CUSTOMER_STATUS_OPTIONS.map((option) => option.value),
         value: draft.status,
-        text: (value) => customerStatusLabel(value as CustomerStatus),
+        text: (value) => t(`customers.enum.status.${value}`),
         error: shown.status,
       },
       {
         key: 'creditLimit',
         type: 'input',
         inputType: 'number',
-        label: '授信额度（元）',
+        label: t('customers.field.creditLimit'),
         value: draft.creditLimit,
-        placeholder: '0-5000000 之间，按元填',
-        hint: '含税授信上限，超出需走审批',
+        placeholder: t('customers.form.creditLimit.placeholder'),
+        hint: t('customers.form.creditLimit.hint'),
         error: shown.creditLimit,
+      },
+      {
+        key: 'usedCredit',
+        type: 'input',
+        inputType: 'number',
+        label: t('customers.field.usedCredit'),
+        value: draft.usedCredit,
+        placeholder: t('customers.form.usedCredit.placeholder'),
+        hint: t('customers.form.usedCredit.hint'),
+        error: shown.usedCredit,
       },
       {
         key: 'signedAt',
         type: 'input',
         inputType: 'date',
-        label: '签约日期',
+        label: t('customers.field.signedAt'),
         value: draft.signedAt,
         placeholder: '',
-        hint: '合同首次签署日期',
+        hint: t('customers.form.signedAt.hint'),
         error: shown.signedAt,
       },
       {
         key: 'note',
         type: 'input',
         inputType: 'textarea',
-        label: '合作备注',
+        label: t('customers.field.note'),
         value: draft.note,
-        placeholder: '合作背景、付款习惯，最多 200 个字',
-        hint: '多行文本，可不填',
+        placeholder: t('customers.form.note.placeholder'),
+        hint: t('customers.form.note.hint'),
         error: shown.note,
       },
     ] as FormField[]
   ).filter((field) => !invisible.includes(field.key as keyof CustomerDraft));
+
+  // 分段：给 FormSection 的 sections，标题与顺序都由 spec 定
+  const formSections = (() => {
+    // 顺序＝字段第一次出现的顺序；没写 section 的落在无标题那一段
+    const groups: { title: string; fields: FormField[] }[] = [];
+    for (const field of formFields) {
+      const title = FORM_SECTION[field.key] ?? '';
+      const found = groups.find((group) => group.title === title);
+      if (found) found.fields.push(field);
+      else groups.push({ title, fields: [field] });
+    }
+    // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+    // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+    return groups.map((group) => {
+      const title = group.title === '' ? '' : t(`customers.section.${group.title}`);
+      const redundant = title !== '' && title === group.fields[0]?.label;
+      return { title: redundant ? '' : title, fields: group.fields };
+    });
+  })();
 
   const onFieldChange = (key: string, value: string) => {
     const next = { ...draft, [key]: value } as CustomerDraft;
     setDraft(next);
     // 这个字段改了，服务端上一条针对它的意见就作废
     setDismissed((prev) => (prev.includes(key) ? prev : [...prev, key]));
-    if (attempted) setErrors(validateCustomerDraft(next, names, invisible));
+    if (attempted) setErrors(validateCustomerDraft(next, names, invisible, t));
   };
 
   const submit = () => {
@@ -171,7 +214,7 @@ export function CustomerFormDialog({
     // 新一次保存从头算：上次失败后改过的字段，这次服务端再说什么就照单全收
     setDismissed([]);
 
-    const nextErrors = validateCustomerDraft(draft, names, invisible);
+    const nextErrors = validateCustomerDraft(draft, names, invisible, t);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;
     onSubmit(toCustomerInput(draft, invisible));
@@ -182,7 +225,7 @@ export function CustomerFormDialog({
     setAttempted(true);
     setDismissed([]);
 
-    const nextErrors = validateCustomerDraft(draft, names, invisible);
+    const nextErrors = validateCustomerDraft(draft, names, invisible, t);
     setErrors(nextErrors);
     if (!isCustomerDraftValid(nextErrors)) return;
     onSecondary?.(toCustomerInput(draft, invisible));
@@ -193,17 +236,22 @@ export function CustomerFormDialog({
   return (
     <Dialog
       visible
-      header={item ? '编辑客户 · ' + item.id : '新建客户'}
+      header={item ? t('customers.ui.editTitle', { id: item.id }) : t('customers.ui.create')}
       footer={false}
-      width="520px"
+      width="760px"
       onClose={onCancel}
     >
       <FormSection
         fields={formFields}
+        sections={formSections}
+        columns={2}
         error={error}
         submitting={submitting}
         hint={hint}
         secondary={secondary}
+        texts={formTexts}
+        submitLabel={t('customers.ui.save')}
+        cancelLabel={t('customers.ui.cancel')}
         onChange={onFieldChange}
         onSubmit={submit}
         onSecondary={submitSecondary}

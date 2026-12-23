@@ -1,4 +1,4 @@
-import { Alert, Card, Space, Tag } from 'tdesign-react';
+import { Alert, Space, Tag } from 'tdesign-react';
 import { PageHero } from '@tdesignui/ui-kit/react';
 
 const steps = [
@@ -11,21 +11,26 @@ export default function HomePage() {
   return (
     <div className="tds-page">
       <PageHero
-        align="center"
+        align="left"
         title="__APP_TITLE__"
         subtitle="这是一个由 gen:app 生成的空白应用，只带壳、主题和一条路由"
       />
 
-      <div className="tds-stack">
-        <Card bordered title="接下来做什么">
-          <Space direction="vertical" size={12}>
-            {steps.map((step, index) => (
-              <Tag key={step} variant="light" theme="primary">
-                {index + 1}. {step}
-              </Tag>
-            ))}
-          </Space>
-        </Card>
+      <div className="tds-stack--wide">
+        <section className="tds-panel">
+          <div className="tds-panel-head">
+            <h2 className="tds-panel-title">接下来做什么</h2>
+          </div>
+          <div className="tds-panel-body">
+            <Space direction="vertical" size={12}>
+              {steps.map((step, index) => (
+                <Tag key={step} variant="light" theme="primary">
+                  {index + 1}. {step}
+                </Tag>
+              ))}
+            </Space>
+          </div>
+        </section>
 
         <Alert
           theme="info"

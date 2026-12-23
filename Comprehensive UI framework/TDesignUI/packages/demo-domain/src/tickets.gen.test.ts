@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HttpError, configureApi } from '@tdesignui/shared';
-import { fetchTickets, getTicket } from './tickets-api.gen';
+import { fetchTickets, getTicket, exportTicketsCsv } from './tickets-api.gen';
 import {
   DEFAULT_TICKET_FILTER,
   TICKET_ALL,
@@ -11,12 +11,14 @@ import {
   TICKET_PAGE_SIZE_OPTIONS,
   createTicketListStore,
   createEmptyTicketDraft,
+  ccCustomerIdsCascadeQuery,
   describeTicketFilter,
   isTicketDraftValid,
   matchTicket,
   moveTicketView,
   nextTicketId,
   parseTicketViews,
+  pinTicketView,
   readTicketUrlState,
   removeTicketView,
   renameTicketView,
@@ -34,6 +36,7 @@ import {
   type TicketExportQuery,
   type TicketCsvColumn,
 } from './tickets.gen';
+import { DEFAULT_CUSTOMER_FILTER } from './customers.gen';
 
 const first = TICKET_CATALOG[0];
 const later = TICKET_CATALOG[1] ?? first;
@@ -429,6 +432,83 @@ describe('工单中心领域：列表状态机', () => {
     expect(fine.get().conflict).toBeNull();
   });
 
+  it('删被引用的记录：服务端说清「谁还在用」，这句话原样上屏、行不消失', async () => {
+    const source: (query: TicketQuery) => Promise<TicketPage> = () =>
+      Promise.resolve({ rows: [first, later], total: 2 });
+    const store = createTicketListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: () =>
+        Promise.reject(
+          new HttpError({
+            kind: 'http',
+            status: 409,
+            url: '/x',
+            message: 'HTTP 409',
+            body: {
+              code: 'record_referenced',
+              message: '徐州云仓 还被 2 个工单（客户） 用着，先改掉这些记录的关联字段再删',
+              references: [
+                {
+                  resource: 'tickets',
+                  resourceTitle: '工单',
+                  fieldLabel: '客户',
+                  count: 2,
+                  ids: ['T-1', 'T-7'],
+                },
+              ],
+            },
+          }),
+        ),
+    });
+    await store.refresh();
+    expect(await store.removeTicket(first.id)).toBe(false);
+    // 引用没解开，覆盖也没用：别套用「别人改过、可以覆盖」那句模板
+    expect(store.get().error).toContain('先改掉这些记录的关联字段再删');
+    expect(store.get().error).not.toContain('别人改过');
+    expect(store.get().result.rows).toHaveLength(2);
+    // 光说「2 个工单在用」还不够：两条都要能点过去
+    expect(store.get().errorLinks).toEqual([
+      { label: '工单 T-1', href: '/tickets/T-1' },
+      { label: '工单 T-7', href: '/tickets/T-7' },
+    ]);
+  });
+
+  it('删不掉之后把引用改掉再删：错误与去处一起清空，行才真的消失', async () => {
+    let attempts = 0;
+    let rows = [first, later];
+    const source: (query: TicketQuery) => Promise<TicketPage> = () =>
+      Promise.resolve({ rows, total: rows.length });
+    const store = createTicketListStore([], 10, source, {
+      create: () => Promise.resolve(null),
+      update: () => Promise.resolve(null),
+      remove: async (id: string) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new HttpError({
+            kind: 'http',
+            status: 409,
+            url: '/x',
+            message: 'HTTP 409',
+            body: {
+              code: 'record_referenced',
+              message: '还有 1 个工单在用，先改掉再删',
+              references: [{ resource: 'tickets', resourceTitle: '工单', count: 1, ids: ['T-1'] }],
+            },
+          });
+        }
+        rows = rows.filter((row) => row.id !== id);
+      },
+    });
+    await store.refresh();
+    expect(await store.removeTicket(first.id)).toBe(false);
+    expect(store.get().errorLinks).toHaveLength(1);
+    expect(await store.removeTicket(first.id)).toBe(true);
+    expect(store.get().error).toBe('');
+    expect(store.get().errorLinks).toEqual([]);
+    expect(store.get().result.rows.map((row) => row.id)).toEqual([later.id]);
+  });
+
   it('409 之后可以覆盖：列表先重取成服务端那份，带 force 重写一次就成功，冲突标记清掉', async () => {
     // 第二次取（冲突后的重取）给的是「别人改完」那份，行里该显示它
     let reads = 0;
@@ -779,6 +859,155 @@ describe('工单中心数据源：接口回包映射', () => {
     expect(urls[0]).not.toContain(encodeURIComponent(TICKET_ALL));
 
     configureApi({ baseUrl: '' });
+  });
+
+  it('服务端出 CSV：表头带逗号冒号也不散，每一格各自编码过去', async () => {
+    const urls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input) => {
+        urls.push(String(input));
+        return new Response('编号\r\n', {
+          status: 200,
+          headers: { 'content-type': 'text/csv' },
+        });
+      },
+    });
+
+    const text = await exportTicketsCsv({ ...DEFAULT_TICKET_FILTER }, [
+      { key: 'id', label: '编号,主键' },
+      { key: 'hours', label: '备注:含冒号' },
+    ]);
+
+    expect(text).toBe('编号\r\n');
+    const raw = new URL(urls[0], 'http://localhost').searchParams.get('columns') ?? '';
+    // 逗号是列与列的分隔符、冒号是 key 与表头的分隔符：内容里的这两位都得编码
+    expect(raw.split(',').map((part) => part.split(':').map(decodeURIComponent))).toEqual([
+      ['id', '编号,主键'],
+      ['hours', '备注:含冒号'],
+    ]);
+
+    configureApi({ baseUrl: '' });
+  });
+
+  it('同步出口回 413：自动建后台任务，轮询到 done 再取文件（顺带回进度）', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    const seen: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        calls.push(`${init?.method ?? 'GET'} ${url}`);
+        if (url.includes('/export-jobs/job-1/file')) {
+          return new Response('编号\r\n', {
+            status: 200,
+            headers: { 'content-type': 'text/csv' },
+          });
+        }
+        // 建任务：POST /<集合>/export-jobs + 同一套查询串
+        if (url.includes('/export-jobs?')) {
+          return new Response(JSON.stringify({ id: 'job-1', status: 'pending' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        // 状态里带总行数与已处理行数：页面拿它显示 320 / 1400
+        if (url.includes('/export-jobs/job-1')) {
+          return new Response(
+            JSON.stringify({ id: 'job-1', status: 'done', processed: 14, total: 14 }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
+        }
+        // 同步出口：数据量大到出不了文件
+        return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    try {
+      const pending = exportTicketsCsv(
+        { ...DEFAULT_TICKET_FILTER },
+        [{ key: 'id', label: '编号' }],
+        [],
+        { onProgress: (progress) => seen.push(`${progress.processed}/${progress.total}`) },
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await pending).toBe('编号\r\n');
+      // 建任务仍是 POST，且带着跟同步出口同一套查询串（这里至少要有 columns）
+      expect(calls.some((line) => line.startsWith('POST ') && line.includes('columns='))).toBe(
+        true,
+      );
+      // 轮询过任务状态，最后才取文件
+      expect(calls.some((line) => line.includes('/export-jobs/job-1/file'))).toBe(true);
+      expect(seen).toEqual(['14/14']);
+    } finally {
+      vi.useRealTimers();
+      configureApi({ baseUrl: '' });
+    }
+  });
+
+  it('后台任务能取消：先 DELETE 让服务端停机，不取文件、也不报错', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    configureApi({
+      baseUrl: '/api',
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        calls.push(`${method} ${url}`);
+        if (method === 'DELETE') {
+          return new Response('{}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs?')) {
+          return new Response(JSON.stringify({ id: 'job-9', status: 'pending' }), {
+            status: 202,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url.includes('/export-jobs/job-9')) {
+          return new Response(
+            JSON.stringify({ id: 'job-9', status: 'pending', processed: 3, total: 14 }),
+            {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            },
+          );
+        }
+        return new Response(JSON.stringify({ code: 'export_too_large', message: '太大了' }), {
+          status: 413,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    try {
+      const pending = exportTicketsCsv(
+        { ...DEFAULT_TICKET_FILTER },
+        [{ key: 'id', label: '编号' }],
+        [],
+        { shouldCancel: () => true },
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      // 取消是「没有文件」而不是失败：页面据此写「已取消导出」，不会退到本地拼
+      expect(await pending).toBeNull();
+      expect(
+        calls.some((line) => line.startsWith('DELETE ') && line.includes('/export-jobs/job-9')),
+      ).toBe(true);
+      // 停了就不该再取文件
+      expect(calls.some((line) => line.includes('/file'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      configureApi({ baseUrl: '' });
+    }
   });
 
   it('按编号取单条：样例里能命中，找不到返回 null', async () => {
@@ -1164,7 +1393,7 @@ describe('工单中心领域：URL 状态', () => {
       null,
     ]);
     expect(views.map((view) => view.name)).toEqual(['第一条', '按名字兜底']);
-    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2' });
+    expect(views[0]).toEqual({ id: 'v-1', name: '第一条', search: 'page=2', pinned: false });
     expect(views[1].id).toBe('按名字兜底');
   });
 
@@ -1175,15 +1404,59 @@ describe('工单中心领域：URL 状态', () => {
   });
 
   it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
-    const base = parseTicketViews([{ id: 'v-1', name: '一号', search: 'page=2' }]);
-    const next = upsertTicketView(base, { id: 'v-2', name: '二号', search: '' });
-    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
-    expect(upsertTicketView(next, { id: 'v-1', name: '一号改', search: 'page=3' })[0]).toEqual({
-      id: 'v-1',
-      name: '一号改',
-      search: 'page=3',
+    const base = parseTicketViews([{ id: 'v-1', name: '一号', search: 'page=2', pinned: true }]);
+    const next = upsertTicketView(base, {
+      id: 'v-2',
+      name: '二号',
+      search: '',
+      pinned: false,
     });
+    expect(next.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    expect(
+      upsertTicketView(next, { id: 'v-1', name: '一号改', search: 'page=3', pinned: false })[0],
+    ).toEqual({ id: 'v-1', name: '一号改', search: 'page=3', pinned: true });
     expect(removeTicketView(next, 'v-2').map((view) => view.id)).toEqual(['v-1']);
+  });
+
+  it('视图：置顶的排到前面、组内保持原顺序，取消置顶就回原位', () => {
+    const base = parseTicketViews([
+      { id: 'v-1', name: '一号', search: 'page=2' },
+      { id: 'v-2', name: '二号', search: '' },
+      { id: 'v-3', name: '三号', search: 'keyword=a' },
+    ]);
+    const pinned = pinTicketView(base, 'v-2', true);
+    expect(pinned.map((view) => view.id)).toEqual(['v-2', 'v-1', 'v-3']);
+    expect(pinned[0]?.pinned).toBe(true);
+    // 再置顶一次不动（幂等），取消之后回到原来的相对顺序
+    expect(pinTicketView(pinned, 'v-2', true)).toEqual(pinned);
+    expect(pinTicketView(pinned, 'v-2', false).map((view) => view.id)).toEqual([
+      'v-2',
+      'v-1',
+      'v-3',
+    ]);
+    // 两条都置顶时，组内按置顶先后排
+    expect(pinTicketView(pinned, 'v-3', true).map((view) => view.id)).toEqual([
+      'v-2',
+      'v-3',
+      'v-1',
+    ]);
+    expect(pinTicketView(base, 'v-9', true)).toEqual(base);
+  });
+
+  it('视图：上移下移不跨置顶线，置顶那条也不会被挤下去', () => {
+    const base = pinTicketView(
+      parseTicketViews([
+        { id: 'v-1', name: '一号', search: 'page=2' },
+        { id: 'v-2', name: '二号', search: '' },
+      ]),
+      'v-2',
+      true,
+    );
+    expect(base.map((view) => view.id)).toEqual(['v-2', 'v-1']);
+    // 未置顶的往上挤，会跨过置顶线——原样退回
+    expect(moveTicketView(base, 'v-1', -1)).toEqual(base);
+    // 置顶的想往下走，同样不跨
+    expect(moveTicketView(base, 'v-2', 1)).toEqual(base);
   });
 
   it('视图：改名只换名字、不动顺序；空名、超长、撞名、找不到 id 都原样返回', () => {
@@ -1214,6 +1487,7 @@ describe('工单中心领域：URL 状态', () => {
       id: 'v-2',
       name: '二号',
       search: '',
+      pinned: false,
     });
     expect(moveTicketView(base, 'v-1', -1)).toEqual(base);
     expect(moveTicketView(base, 'v-3', 1)).toEqual(base);
@@ -1230,5 +1504,56 @@ describe('工单中心领域：URL 状态', () => {
         priority: 'p1',
       }),
     ).toBe('搜索“工单” · P1 高');
+  });
+
+  it('视图名跟着语言走：给 translator 就用字典里的词，不给仍是中文', () => {
+    const dict: Record<string, string> = {
+      'tickets.ui.viewNameKeyword': 'Search “{keyword}”',
+      'tickets.enum.priority.p1': 'Picked',
+      'tickets.ui.listSeparator': ', ',
+      'tickets.ui.viewNameAll': 'All picked',
+    };
+    const t = (key: string, params?: Record<string, string | number>) =>
+      (dict[key] ?? key).replace(/\{(\w+)\}/g, (whole, name: string) =>
+        params?.[name] === undefined ? whole : String(params[name]),
+      );
+    expect(describeTicketFilter(DEFAULT_TICKET_FILTER, t)).toBe('All picked');
+    expect(describeTicketFilter({ ...DEFAULT_TICKET_FILTER, keyword: 'q' }, t)).toBe('Search “q”');
+    expect(describeTicketFilter({ ...DEFAULT_TICKET_FILTER, priority: 'p1' }, t)).toBe('Picked');
+  });
+
+  it('隐藏筛选：按编号精确匹配，空串等于不限，还能原样进出链接', () => {
+    const base = DEFAULT_TICKET_FILTER;
+    const clue = { ...first, customerId: 'C-9' };
+    expect(matchTicket(clue, { ...base, customerId: 'C-9' })).toBe(true);
+    expect(matchTicket(clue, { ...base, customerId: 'C-10' })).toBe(false);
+    expect(matchTicket(clue, { ...base, customerId: '' })).toBe(true);
+
+    // 链接既可能来自手输也可能来自「查看全部」，两端都留白要能容错
+    expect(readTicketUrlState({ customerId: '  C-9  ' }).customerId).toBe('C-9');
+    expect(readTicketUrlState({}).customerId).toBe('');
+    expect(toTicketUrlQuery({ ...base, customerId: 'C-9', page: 1, sorts: [] })).toEqual({
+      customerId: 'C-9',
+    });
+  });
+});
+
+describe('工单中心领域：级联候选查询', () => {
+  it('主客户没选：不限客户等级，固定条件照样带上', () => {
+    expect(ccCustomerIdsCascadeQuery(null)).toEqual({
+      ...DEFAULT_CUSTOMER_FILTER,
+      status: ['active'],
+      page: 1,
+      pageSize: 100,
+    });
+  });
+
+  it('主客户选了：把它的客户等级叠上去', () => {
+    expect(ccCustomerIdsCascadeQuery({ level: 'major' })).toMatchObject({
+      level: 'major',
+      status: ['active'],
+      page: 1,
+      pageSize: 100,
+    });
   });
 });

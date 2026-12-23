@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button, Loading, Tag } from 'tdesign-vue-next';
-import type { DetailPageProps } from '../contract';
+import { computed } from 'vue';
+import { resolveDetailWide, type DetailField, type DetailPageProps } from '../contract';
 import PageHero from './PageHero.vue';
 import EmptyState from './EmptyState.vue';
 import ErrorState from './ErrorState.vue';
@@ -16,13 +17,36 @@ const props = withDefaults(defineProps<DetailPageProps>(), {
   missingText: '这条记录不存在，可能已经被删除',
 });
 
-const emit = defineEmits<{ back: []; action: [] }>();
+const emit = defineEmits<{ back: []; action: []; follow: [href: string] }>();
+
+// 分段是可选的：没给 sections 就退化成「一整段、不写标题」，渲染路径只有一条
+const groups = computed<
+  readonly { title: string; fields: readonly DetailField[]; wide: boolean[] }[]
+>(() => {
+  const sections = props.sections;
+  const list =
+    sections && sections.length > 0
+      ? sections.filter((section) => section.fields.length > 0)
+      : [{ title: '', fields: props.fields }];
+  return list.map((section) => ({
+    title: section.title,
+    fields: section.fields,
+    wide: resolveDetailWide(section.fields),
+  }));
+});
 </script>
 
 <template>
   <section class="tds-detail">
     <div class="tds-detail-head">
-      <PageHero :title="props.title" :subtitle="props.subtitle" align="left" />
+      <PageHero
+        :title="props.title"
+        :subtitle="props.subtitle"
+        align="left"
+        :badge="props.badge"
+        :facts="props.facts"
+        :meta="props.meta"
+      />
       <div class="tds-detail-actions">
         <Button v-if="props.actionLabel" theme="primary" @click="emit('action')">
           {{ props.actionLabel }}
@@ -48,25 +72,45 @@ const emit = defineEmits<{ back: []; action: [] }>();
 
     <EmptyState v-else-if="props.status === 'missing'" :description="props.missingText" />
 
-    <dl v-else class="tds-detail-grid">
-      <div
-        v-for="field in props.fields"
-        :key="field.key"
-        class="tds-detail-field"
-        :class="{ 'is-wide': field.wide }"
+    <div v-else class="tds-detail-sections">
+      <section
+        v-for="(group, index) in groups"
+        :key="group.title || index"
+        class="tds-detail-group"
       >
-        <dt class="tds-detail-label">{{ field.label }}</dt>
-        <dd class="tds-detail-value">
-          <Tag
-            v-if="field.tag"
-            :theme="field.tag.theme ?? 'default'"
-            :variant="field.tag.variant ?? 'light'"
+        <h3 v-if="group.title" class="tds-detail-group-title">{{ group.title }}</h3>
+        <dl class="tds-detail-grid">
+          <div
+            v-for="(field, fieldIndex) in group.fields"
+            :key="field.key"
+            class="tds-detail-field"
+            :class="{ 'is-wide': group.wide[fieldIndex] }"
           >
-            {{ field.tag.text }}
-          </Tag>
-          <span v-else>{{ field.value || '—' }}</span>
-        </dd>
-      </div>
-    </dl>
+            <dt class="tds-detail-label">{{ field.label }}</dt>
+            <dd class="tds-detail-value">
+              <Tag
+                v-if="field.tag"
+                :theme="field.tag.theme ?? 'default'"
+                :variant="field.tag.variant ?? 'light'"
+                class="tds-pill"
+              >
+                {{ field.tag.text }}
+              </Tag>
+              <span v-else-if="field.href" class="tds-detail-link-wrap">
+                <!-- 真 href 留着：中键、右键「在新标签打开」都还能用，左键才交给路由 -->
+                <a
+                  class="tds-detail-link"
+                  :href="field.href"
+                  @click.prevent="emit('follow', field.href)"
+                >
+                  {{ field.value || '—' }}
+                </a>
+              </span>
+              <span v-else>{{ field.value || '—' }}</span>
+            </dd>
+          </div>
+        </dl>
+      </section>
+    </div>
   </section>
 </template>

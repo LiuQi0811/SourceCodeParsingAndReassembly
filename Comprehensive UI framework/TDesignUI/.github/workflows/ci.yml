@@ -1,8 +1,9 @@
-# TDesignUI CI
+# TDesignUI CI —— 「本目录自己就是仓库根」时用的版本
 #
-# 如果本目录就是仓库根，这份文件放在 .github/workflows/ 下即可直接生效。
-# 如果仓库根在上一层（本目录是子目录），需要把文件移到仓库根的 .github/workflows/，
-# 并给所有 run 步骤加上 working-directory 与 cache-dependency-path。
+# 现状：本目录是 D:\SourceCodeParsingAndReassembly 的子目录，GitHub 只认仓库根的
+# .github/workflows/，所以真正生效的是父仓根的 `.github/workflows/tdesignui.yml`。
+# 这份留着是为了将来把 TDesignUI 拆成独立仓库时能直接用。两份的步骤、Node 版本、
+# 命令顺序必须保持一致，改一边就同步另一边，否则拆仓那天会换一套规则。
 name: CI
 
 on:
@@ -25,14 +26,73 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
-      - name: 代码规范
-        run: npm run lint
-
-      - name: core 单测
-        run: npm test
-
       - name: 类型检查
         run: npm run typecheck
 
+      - name: 单测
+        run: npm test
+
+      - name: 代码规范
+        run: npm run lint
+
+      - name: 格式
+        run: npm run format:check
+
       - name: 双端构建
         run: npm run build:all
+
+  # 冒烟单开一个 job：要装浏览器、要起三个进程，跟五道门禁的失败原因也不一样。
+  # gates 挂了说明代码有问题；smoke 挂了多半是「某个界面行为变了」或「CI 环境和本地不一致」。
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # 产物里写死接口地址：preview 出来的页面走真接口，冒烟才验得到登录、权限与写回
+      VITE_API_BASE: http://localhost:8099/api
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      # CI 上没有 Edge / Chrome，冒烟脚本会退回 playwright 自带的 chromium
+      - name: 安装 chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: 构建（带 VITE_API_BASE）
+        run: npm run build:all
+
+      - name: 起假后端与两端预览
+        run: |
+          nohup npm run mock:api > /tmp/mock.log 2>&1 &
+          nohup npm run preview --workspace @tdesignui/vue -- --port 5180 --strictPort > /tmp/vue-preview.log 2>&1 &
+          nohup npm run preview --workspace @tdesignui/react -- --port 5190 --strictPort > /tmp/react-preview.log 2>&1 &
+          wait_for() {
+            for _ in $(seq 1 60); do
+              if curl -s -o /dev/null --max-time 2 "$1"; then return 0; fi
+              sleep 1
+            done
+            echo "等待 $1 超时"; return 1
+          }
+          # 未带 token 的 /customers 回 401 也算「服务活着」，curl 只要有响应就返回 0
+          wait_for http://localhost:8099/api/customers
+          wait_for http://localhost:5180/
+          wait_for http://localhost:5190/
+
+      - name: 冒烟
+        run: npm run smoke
+
+      - name: 失败时留下服务日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs
+          path: |
+            /tmp/mock.log
+            /tmp/vue-preview.log
+            /tmp/react-preview.log

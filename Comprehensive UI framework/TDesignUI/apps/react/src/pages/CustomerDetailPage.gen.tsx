@@ -1,21 +1,49 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage } from '@tdesignui/ui-kit/react';
+import { DetailPage, RelatedList, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
-import type { DetailField, DetailStatus } from '@tdesignui/ui-kit/contract';
+import { useI18n } from '../i18n';
+import type {
+  DetailField,
+  RelatedRow,
+  DetailStatus,
+  HeroBadge,
+  HeroFact,
+  HeroMeta,
+} from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
   getCustomer,
   updateCustomer,
   type CustomerInput,
-  customerLevelLabel,
-  customerStatusLabel,
   customerStatusTheme,
+  type CustomerLevel,
+  type CustomerStatus,
+  DEFAULT_TICKET_FILTER,
+  fetchTickets,
+  TICKET_PERMISSION_READ,
+  ticketStatusTheme,
+  type TicketItem,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { allows, isHttpError, readFieldErrors, safeBackTarget } from '@tdesignui/shared';
+import {
+  allows,
+  amountWithRatio,
+  isHttpError,
+  readFieldErrors,
+  safeBackTarget,
+} from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
+/** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
+const DETAIL_SECTION: Readonly<Record<string, string>> = {
+  name: '基本信息',
+  owner: '基本信息',
+  usedCredit: '商业条款',
+  signedAt: '商业条款',
+  note: '备注',
+};
+
 /** 客户详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getCustomer（后端或样例），404 落到「不存在」 */
 export interface CustomerDetailPageProps {
   /** 手写层扩展点：追加到生成字段之后，只读展示 */
@@ -23,6 +51,11 @@ export interface CustomerDetailPageProps {
 }
 
 export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailPageProps) {
+  // 详情页的标题与按钮文案也走字典，切语言时跟着换
+  const { t } = useI18n();
+  // 详情页的枚举展示也走字典：键与列表页的枚举单元格是同一批
+  const levelText = (value: CustomerLevel) => t(`customers.enum.level.${value}`);
+  const statusText = (value: CustomerStatus) => t(`customers.enum.status.${value}`);
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -32,6 +65,72 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
   const auth = useAuth();
+
+  // 反向区「该客户的工单」：只取 2 条，多了用「看全部」引到那边已经筛好的列表
+  const [relatedTicketsRows, setRelatedTicketsRows] = useState<RelatedRow[]>([]);
+  const [relatedTicketsTotal, setRelatedTicketsTotal] = useState(0);
+  const [relatedTicketsLoading, setRelatedTicketsLoading] = useState(false);
+  const [relatedTicketsError, setRelatedTicketsError] = useState('');
+  const relatedTicketsId = item?.id ?? '';
+  // 依赖里放布尔：auth 对象每次渲染都是新的，直接放进依赖会一直重取
+  const canReadRelatedTickets = allows(auth, TICKET_PERMISSION_READ);
+
+  useEffect(() => {
+    let alive = true;
+    // 没读权限就不问：宁可这一块空着，也别让人看见一行「无权查看」
+    if (!relatedTicketsId || !canReadRelatedTickets) {
+      // effect 里不直接 setState：换一条记录时用一次微任务把上一块清掉，界面上看不出差别
+      queueMicrotask(() => {
+        if (!alive) return;
+        setRelatedTicketsError('');
+        setRelatedTicketsRows([]);
+        setRelatedTicketsTotal(0);
+      });
+      return () => {
+        alive = false;
+      };
+    }
+    queueMicrotask(() => {
+      if (alive) setRelatedTicketsLoading(true);
+    });
+    void fetchTickets({
+      ...DEFAULT_TICKET_FILTER,
+      customerId: relatedTicketsId,
+      page: 1,
+      pageSize: 2,
+      sorts: 'dueAt:asc',
+    })
+      .then((page) => {
+        if (!alive) return;
+        setRelatedTicketsError('');
+        setRelatedTicketsRows(
+          page.rows.map((row: TicketItem) => ({
+            key: row.id,
+            title: row.title,
+            href: `/tickets/${encodeURIComponent(row.id)}`,
+            meta: row.dueAt,
+            tag: {
+              text: t(`tickets.enum.status.${row.status}`),
+              theme: ticketStatusTheme(row.status),
+            },
+          })),
+        );
+        setRelatedTicketsTotal(page.total);
+      })
+      .catch((err: unknown) => {
+        // 主体已经画出来了，这一块取不到就只在这里说一句，别把整页翻成错误态
+        if (!alive) return;
+        setRelatedTicketsError(
+          err instanceof Error ? err.message : t('customers.ui.relatedFailed'),
+        );
+      })
+      .finally(() => {
+        if (alive) setRelatedTicketsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [relatedTicketsId, canReadRelatedTickets, reloadToken, t]);
   // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
   const permissionSig = auth.user?.permissions.join('|') ?? '';
   useEffect(() => {
@@ -44,12 +143,14 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
       })
       .catch((err: unknown) => {
         if (!alive) return;
-        setError(err instanceof Error ? err.message : '加载失败');
+        setError(err instanceof Error ? err.message : t('customers.ui.loadFailed'));
         setStatus('error');
       });
     return () => {
       alive = false;
     };
+    // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken, permissionSig]);
 
   /*
@@ -104,16 +205,18 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         force,
       );
       if (!updated) {
-        setSaveError('保存失败，请稍后重试');
+        setSaveError(t('customers.ui.saveFailed'));
         return;
       }
       closeDialog();
       setReloadToken((token) => token + 1);
+      // 详情页改完也要回一句：弹层关上就什么都没说，人不敢确定已经落库
+      pushToast(t('customers.ui.saved', { name: String(input.name ?? '') }));
     } catch (err) {
       // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
       if (isHttpError(err) && err.status === 409 && !force) {
         setPendingInput(input);
-        setSaveError('这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」');
+        setSaveError(t('customers.ui.conflictHint'));
         setReloadToken((token) => token + 1);
         return;
       }
@@ -126,7 +229,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
           ? ''
           : err instanceof Error
             ? err.message
-            : '保存失败，请稍后重试',
+            : t('customers.ui.saveFailed'),
       );
     } finally {
       setSaving(false);
@@ -140,45 +243,119 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
 
   const fields: DetailField[] = item
     ? [
-        { key: 'id', label: '编号', value: item.id },
-        { key: 'name', label: '客户名称', value: item.name },
-        { key: 'owner', label: '负责人', value: item.owner },
-        { key: 'level', label: '客户等级', value: customerLevelLabel(item.level) },
-        {
-          key: 'status',
-          label: '合作状态',
-          value: customerStatusLabel(item.status),
-          tag: { text: customerStatusLabel(item.status), theme: customerStatusTheme(item.status) },
-        },
-        {
-          key: 'creditLimit',
-          label: '授信额度（元）',
-          value:
-            auth && allows(auth, 'customers:credit')
-              ? item.creditLimit.toLocaleString('zh-CN')
-              : '无权查看',
-        },
-        { key: 'signedAt', label: '签约日期', value: item.signedAt },
-        { key: 'note', label: '合作备注', value: item.note, wide: true },
-        { key: 'updatedAt', label: '更新时间', value: item.updatedAt },
+        { key: 'name', label: t('customers.field.name'), value: item.name },
+        { key: 'owner', label: t('customers.field.owner'), value: item.owner },
+        ...(['active', 'paused'].includes(item.status)
+          ? []
+          : [
+              {
+                key: 'usedCredit',
+                label: t('customers.field.usedCredit'),
+                value:
+                  auth && allows(auth, 'customers:credit')
+                    ? item.usedCredit.toLocaleString('zh-CN')
+                    : t('customers.ui.notAllowed'),
+              },
+            ]),
+        ...(String(item.status ?? '').trim() === 'active'
+          ? []
+          : [{ key: 'signedAt', label: t('customers.field.signedAt'), value: item.signedAt }]),
+        { key: 'note', label: t('customers.field.note'), value: item.note, wide: true },
       ]
     : [];
 
   // 手写层扩展：追加字段排在生成字段之后
   const allFields = [...fields, ...extraFields];
 
+  // 分段：段标题与顺序都由 spec 定；页面追加的字段（没有 section）落在无标题那段
+  const detailSections = (() => {
+    const order: string[] = [];
+    const buckets = new Map<string, DetailField[]>();
+    for (const field of allFields) {
+      const title = DETAIL_SECTION[field.key] ?? '';
+      const bucket = buckets.get(title);
+      if (bucket) bucket.push(field);
+      else {
+        buckets.set(title, [field]);
+        order.push(title);
+      }
+    }
+    // 段标题也走字典：spec 里的段名是键的一部分，切语言时同一段整块换掉。
+    // 段标题跟段里第一个字段同名时（如「处理备注」段下的「处理备注」字段），标题只是把同一句话说两遍，省掉
+    return order.map((title) => {
+      const fields = buckets.get(title) ?? [];
+      const label = title === '' ? '' : t(`customers.section.${title}`);
+      const redundant = label !== '' && label === fields[0]?.label;
+      return { title: redundant ? '' : label, fields };
+    });
+  })();
+  // 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
+  const heroBadge: HeroBadge | undefined = item
+    ? { label: statusText(item.status), theme: customerStatusTheme(item.status) }
+    : undefined;
+  const heroMeta: HeroMeta[] = item
+    ? [
+        { label: t('customers.ui.id'), value: item.id },
+        { label: t('customers.ui.updatedAtFull'), value: item.updatedAt },
+      ]
+    : [];
+  // 页头关键事实：level / creditLimit / usedCredit（有条件） / signedAt（有条件） 这些决定「要不要现在处理」的数字，从字段区提到标题下面
+  const heroFacts: HeroFact[] = item
+    ? [
+        { label: t('customers.field.level'), value: levelText(item.level) },
+        {
+          label: t('customers.field.creditLimit'),
+          value:
+            auth && allows(auth, 'customers:credit')
+              ? item.creditLimit.toLocaleString('zh-CN')
+              : t('customers.ui.notAllowed'),
+        },
+        ...(['active', 'paused'].includes(item.status)
+          ? [
+              {
+                label: t('customers.field.usedCredit'),
+                value:
+                  auth && allows(auth, 'customers:credit') && allows(auth, 'customers:credit')
+                    ? amountWithRatio(item.usedCredit, item.creditLimit, t)
+                    : t('customers.ui.notAllowed'),
+              },
+            ]
+          : []),
+        ...(String(item.status ?? '').trim() === 'active'
+          ? [{ label: t('customers.field.signedAt'), value: item.signedAt }]
+          : []),
+      ]
+    : [];
+
   return (
     <>
       <DetailPage
-        title="客户详情"
-        subtitle="由 gen:feature 生成；编辑用的是与列表页同一个弹层"
-        backLabel="返回列表"
-        actionLabel="编辑客户"
+        title={t('customers.detailTitle')}
+        subtitle={t('customers.detailSubtitle')}
+        badge={heroBadge}
+        meta={heroMeta}
+        facts={heroFacts}
+        backLabel={t('customers.backLabel')}
+        actionLabel={t('customers.editLabel')}
         fields={allFields}
+        sections={detailSections}
         status={status}
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/customers'))}
         onAction={openEdit}
+        onFollow={(href) => navigate(href)}
+      />
+
+      <RelatedList
+        title={t('customers.ui.reverse.tickets.title')}
+        rows={relatedTicketsRows}
+        total={relatedTicketsTotal}
+        loading={relatedTicketsLoading}
+        error={relatedTicketsError}
+        emptyText={t('customers.ui.reverse.tickets.empty')}
+        moreLabel={t('customers.ui.relatedMore', { count: relatedTicketsTotal })}
+        onFollow={navigate}
+        onMore={() => navigate('/tickets?customerId=' + encodeURIComponent(relatedTicketsId))}
       />
 
       <CustomerFormDialog
@@ -189,13 +366,18 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         error={saveError}
         fieldErrors={saveFieldErrors}
         secondary={
-          pendingInput ? { label: '仍然保存我的', note: '会覆盖对方先提交的改动' } : undefined
+          pendingInput
+            ? { label: t('customers.ui.forceSave'), note: t('customers.ui.forceSaveNote') }
+            : undefined
         }
-        hint="保存后会重新读取这一条"
+        hint={t('customers.ui.reloadHint')}
         onSubmit={save}
         onSecondary={saveAnyway}
         onCancel={closeDialog}
       />
+
+      {/* 详情页保存成功也回一句，和列表页同一个队列 */}
+      <Toasts />
     </>
   );
 }

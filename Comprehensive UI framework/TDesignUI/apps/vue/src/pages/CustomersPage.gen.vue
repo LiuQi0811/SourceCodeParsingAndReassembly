@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import { ListPage, SavedViews, TagPicker } from '@tdesignui/ui-kit/vue';
+import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
+import { useI18n } from '../i18n';
 import type {
   ListAction,
   ListBatchAction,
@@ -21,6 +22,7 @@ import {
   invisibleCustomerFields,
   describeCustomerFilter,
   parseCustomerViews,
+  pinCustomerView,
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
@@ -28,8 +30,6 @@ import {
   toCustomerUrlQuery,
   toCustomerUrlSearch,
   upsertCustomerView,
-  customerLevelLabel,
-  customerStatusLabel,
   customerStatusTheme,
   type CustomerInput,
   type CustomerItem,
@@ -37,7 +37,6 @@ import {
   type CustomerSnapshot,
   type CustomerUrlState,
   type CustomerView,
-  type CustomerLevel,
   type CustomerStatus,
   type CustomerLevelFilter,
 } from '@tdesignui/demo-domain';
@@ -49,6 +48,7 @@ import {
   csvStamp,
   defaultStorage,
   downloadCsv,
+  formatNumberCell,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -72,6 +72,9 @@ const store = customerListStore;
 const snapshot = ref(store.get());
 const router = useRouter();
 const route = useRoute();
+// 页面级文案走字典（键由 spec 生成，见 <key>.messages.gen.ts）：切语言时模板里的 t 会重算
+// locale 单独取一份：存视图的默认名是在 computed 里拼的，得让它跟着语言重算
+const { t, locale } = useI18n();
 onUnmounted(store.subscribe((next) => void (snapshot.value = next)));
 
 const urlStateOf = (state: CustomerSnapshot): CustomerUrlState => ({
@@ -88,6 +91,8 @@ const onSortChange = (key: string, additive?: boolean) =>
 // URL 是列表状态的落点：进页面先按链接还原（刷新/分享都能复现），之后筛选与翻页再写回去
 store.restore(readCustomerUrlState(route.query));
 watch(snapshot, (next) => {
+  // 已经不在本页就别往回写：否则会把刚跳过去那条路由的地址改成本页的
+  if (route.name !== 'customers') return;
   const nextState = urlStateOf(next);
   if (toCustomerUrlSearch(nextState) === toCustomerUrlSearch(readCustomerUrlState(route.query)))
     return;
@@ -97,6 +102,8 @@ watch(snapshot, (next) => {
 watch(
   () => route.query,
   (query) => {
+    // 同一页才认这个 query：切到别的页面时别拿它的参数去改本页 store
+    if (route.name !== 'customers') return;
     const next = readCustomerUrlState(query);
     if (toCustomerUrlSearch(next) !== toCustomerUrlSearch(urlStateOf(snapshot.value))) {
       store.restore(next);
@@ -117,37 +124,52 @@ watch(
   () => void store.refresh(),
 );
 
+// 概览条只讲「这批数据长什么样」：总量加状态分布。
+// 不再报「匹配结果 N」：远端模式下 totalItems 本身就是筛选后的总数，两块并排等于同一个数字说两遍；
+// 筛选命中多少条，分页脚注「共 N 条」已经交代过
 const stats = computed<StatItem[]>(() => {
-  const { totalItems, summary, summaryKnown, result } = snapshot.value;
+  const { totalItems, summary, summaryKnown } = snapshot.value;
   return [
-    { key: 'total', label: '共', value: `${totalItems} 个客户`, theme: 'primary' },
+    {
+      key: 'total',
+      label: t('customers.stat.total'),
+      value: totalItems,
+      unit: t('customers.stat.unit'),
+      theme: 'primary',
+    },
     {
       key: 'active',
-      label: '合作中',
+      label: t('customers.enum.status.active'),
       value: summaryKnown ? summary['active'] : '—',
       theme: 'success',
+      statusKey: 'active',
     },
     {
       key: 'pending',
-      label: '待签约',
+      label: t('customers.enum.status.pending'),
       value: summaryKnown ? summary['pending'] : '—',
       theme: 'warning',
+      statusKey: 'pending',
     },
     {
       key: 'paused',
-      label: '已暂停',
+      label: t('customers.enum.status.paused'),
       value: summaryKnown ? summary['paused'] : '—',
       theme: 'default',
+      statusKey: 'paused',
     },
-    { key: 'matched', label: '匹配结果', value: result.total, variant: 'outline' },
   ];
 });
 
 const levelText = (value: string) =>
-  value === CUSTOMER_ALL ? '全部客户等级' : customerLevelLabel(value as CustomerLevel);
+  value === CUSTOMER_ALL
+    ? t('customers.ui.allOf', { label: t('customers.field.level') })
+    : t(`customers.enum.level.${value}`);
 
 const statusText = (value: string) =>
-  value === CUSTOMER_ALL ? '全部合作状态' : customerStatusLabel(value as CustomerStatus);
+  value === CUSTOMER_ALL
+    ? t('customers.ui.allOf', { label: t('customers.field.status') })
+    : t(`customers.enum.status.${value}`);
 
 // 读不到的字段：区间筛选也不该出现（列、排序早就这样了，同一条口径）
 const hiddenFieldKeys = computed(() =>
@@ -166,11 +188,11 @@ const withoutHiddenRanges = (items: QueryField[]): QueryField[] =>
 const filters = computed<QueryField[]>(() => {
   const { keyword } = snapshot.value.filter;
   return withoutHiddenRanges([
-    { key: 'keyword', type: 'input', value: keyword, placeholder: '搜索客户名称 / 负责人 / 备注' },
+    { key: 'keyword', type: 'input', value: keyword, placeholder: t('customers.keywordHint') },
     {
       key: 'level',
       type: 'tags',
-      label: '客户等级',
+      label: t('customers.field.level'),
       options: CUSTOMER_LEVEL_FILTER_OPTIONS,
       value: snapshot.value.filter.level,
       text: levelText,
@@ -178,7 +200,7 @@ const filters = computed<QueryField[]>(() => {
     {
       key: 'status',
       type: 'tags',
-      label: '合作状态',
+      label: t('customers.field.status'),
       options: CUSTOMER_STATUS_FILTER_OPTIONS,
       value: snapshot.value.filter.status.join(','),
       text: statusText,
@@ -188,55 +210,64 @@ const filters = computed<QueryField[]>(() => {
     {
       key: 'creditLimitFrom',
       type: 'range',
-      label: '授信额度（元）',
+      label: t('customers.field.creditLimit'),
       fromKey: 'creditLimitFrom',
       toKey: 'creditLimitTo',
       from: snapshot.value.filter.creditLimitFrom,
       to: snapshot.value.filter.creditLimitTo,
       inputType: 'number',
-      placeholder: { from: '起', to: '止' },
+      placeholder: { from: t('customers.ui.rangeFrom'), to: t('customers.ui.rangeTo') },
     },
     {
       key: 'signedAtFrom',
       type: 'range',
-      label: '签约日期',
+      label: t('customers.field.signedAt'),
       fromKey: 'signedAtFrom',
       toKey: 'signedAtTo',
       from: snapshot.value.filter.signedAtFrom,
       to: snapshot.value.filter.signedAtTo,
       inputType: 'date',
-      placeholder: { from: '起', to: '止' },
+      placeholder: { from: t('customers.ui.rangeFrom'), to: t('customers.ui.rangeTo') },
     },
   ]);
 });
 
-const columns: ListColumn<CustomerItem>[] = [
-  { key: 'id', label: '编号', width: '96px' },
-  { key: 'name', label: '客户名称' },
-  { key: 'owner', label: '负责人' },
+// 列名与枚举标签都走 t()：切语言要重新求值，所以是 computed 而不是常量数组
+// 宽度按字段类型给默认值（见 columnWidthOf），名称 / 备注这类长文本列留空吃剩余宽度
+const columns = computed<ListColumn<CustomerItem>[]>(() => [
+  { key: 'id', label: t('customers.col.id'), width: '92px' },
+  { key: 'name', label: t('customers.field.name') },
+  { key: 'owner', label: t('customers.field.owner'), width: '130px' },
   {
     key: 'level',
-    label: '客户等级',
-    text: (row) => customerLevelLabel(row.level),
+    label: t('customers.field.level'),
+    width: '102px',
+    text: (row) => levelText(row.level),
   },
   {
     key: 'status',
-    label: '合作状态',
-    tag: (row) => ({
-      text: customerStatusLabel(row.status),
-      theme: customerStatusTheme(row.status),
-    }),
+    label: t('customers.field.status'),
+    width: '102px',
+    tag: (row) => ({ text: statusText(row.status), theme: customerStatusTheme(row.status) }),
   },
   {
     key: 'creditLimit',
-    label: '授信额度（元）',
+    label: t('customers.field.creditLimit'),
+    width: '142px',
     align: 'right',
-    text: (row) => String(row.creditLimit),
+    text: (row) => formatNumberCell(row.creditLimit),
   },
-  { key: 'signedAt', label: '签约日期' },
-  { key: 'note', label: '合作备注' },
-  { key: 'updatedAt', label: '更新' },
-];
+  {
+    key: 'usedCredit',
+    label: t('customers.field.usedCredit'),
+    width: '142px',
+    align: 'right',
+    text: (row) => formatNumberCell(row.usedCredit),
+  },
+  { key: 'signedAt', label: t('customers.field.signedAt'), width: '118px' },
+  { key: 'note', label: t('customers.field.note') },
+  { key: 'updatedAt', label: t('customers.col.updatedAt'), width: '112px' },
+]);
 
 // 服务端认识的列：导出交给后端时只送这些 key。手写层追加的派生列（工时档这种）
 // 是在页面里按行算出来的，后端既没这个字段也没这段逻辑，一列都不能混进去。
@@ -247,6 +278,7 @@ const SPEC_COLUMN_KEYS = new Set<string>([
   'level',
   'status',
   'creditLimit',
+  'usedCredit',
   'signedAt',
   'note',
   'updatedAt',
@@ -256,13 +288,13 @@ const SPEC_COLUMN_KEYS = new Set<string>([
 const actions = computed<ListAction<CustomerItem>[]>(() =>
   canWrite.value
     ? [
-        { key: 'edit', label: '修改', theme: 'primary', variant: 'text' },
+        { key: 'edit', label: t('customers.action.edit'), theme: 'primary', variant: 'text' },
         {
           key: 'delete',
-          label: '删除',
+          label: t('customers.action.delete'),
           theme: 'danger',
           variant: 'text',
-          confirm: (row) => `删除后不可恢复，确定删除「${row.name}」？`,
+          confirm: (row) => t('customers.action.deleteConfirm', { name: row.name }),
         },
       ]
     : [],
@@ -280,9 +312,12 @@ const props = defineProps<{
 }>();
 // 每个字段都能排序：表头只回传列 key，升序/降序/取消由 store 决定，导出列照旧
 // 字段级读权限：没权限的列直接不存在——列设置里看不到、导出也不会带上
-const FIELD_READ_GATES: Readonly<Record<string, string>> = { creditLimit: 'customers:credit' };
+const FIELD_READ_GATES: Readonly<Record<string, string>> = {
+  creditLimit: 'customers:credit',
+  usedCredit: 'customers:credit',
+};
 const readableColumns = computed(() =>
-  columns.filter((column) => {
+  columns.value.filter((column) => {
     const gate = FIELD_READ_GATES[column.key];
     return gate === undefined || allows(auth.value, gate);
   }),
@@ -480,10 +515,12 @@ const currentSearch = computed(() => normalizeSearch(route.fullPath.split('?')[1
 const activeView = computed(() =>
   views.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
 );
-// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）重算
-const defaultViewName = ref(describeCustomerFilter(store.get().filter));
-watch(currentSearch, () => {
-  defaultViewName.value = describeCustomerFilter(store.get().filter);
+// 存视图时输入框的默认名：store 不是响应式的，所以跟着 URL（currentSearch）和语言重算
+const defaultViewName = computed(() => {
+  // t 是闭包、computed 认不出它依赖语言，显式读一下 locale
+  void currentSearch.value;
+  void locale.value;
+  return describeCustomerFilter(store.get().filter, t);
 });
 
 void readRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
@@ -499,13 +536,15 @@ function persistViews(next: CustomerView[]) {
 
 // 存当前这屏：默认名按筛选拼，用户改了就用改的；同名就覆盖旧的
 function saveView(name?: string) {
-  const nextName = (name ?? '').trim() || describeCustomerFilter(store.get().filter);
+  const nextName = (name ?? '').trim() || describeCustomerFilter(store.get().filter, t);
   const existing = views.value.find((view) => view.name === nextName);
   persistViews(
     upsertCustomerView(views.value, {
       id: existing?.id ?? 'view-' + String(Date.now()),
       name: nextName,
       search: currentSearch.value,
+      // 同名覆盖时不把置顶状态丢掉：存一次等于更新这条视图，不是新建
+      pinned: existing?.pinned ?? false,
     }),
   );
 }
@@ -513,6 +552,11 @@ function saveView(name?: string) {
 // 改名：只换名字、顺序不动；空名 / 超长 / 撞名由领域层原样退回
 function renameView(id: string, name: string) {
   persistViews(renameCustomerView(views.value, id, name));
+}
+
+// 置顶：置顶的排前面、组内顺序不动；跟着账号同步
+function pinView(id: string, pinned: boolean) {
+  persistViews(pinCustomerView(views.value, id, pinned));
 }
 
 // 挪一位：到边界不动，顺序按账号同步
@@ -542,13 +586,20 @@ const batchActions = computed<ListBatchAction[]>(() =>
     ? [
         {
           key: 'delete',
-          label: '批量删除',
+          label: t('customers.ui.batchDelete'),
           theme: 'danger',
           variant: 'outline',
-          confirm: (count) => `删除后不可恢复，确定删除选中的 ${count} 条？`,
+          confirm: (count) => t('customers.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        { key: 'batch-status', label: '批量改合作状态', variant: 'outline' },
+        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
+        {
+          key: 'batch-status',
+          label: t('customers.ui.batchHeader', {
+            label: t('customers.field.status'),
+          }),
+          variant: 'outline',
+        },
       ]
     : [],
 );
@@ -565,7 +616,11 @@ async function onBatchAction(key: string, rows: CustomerItem[], keys: string[]) 
     return;
   }
   const ok = await store.removeCustomers(ids);
-  if (ok) selectedKeys.value = [];
+  if (ok) {
+    selectedKeys.value = [];
+    // 批量删除一次动好几条：改完立刻报条数，人不用回表里数少了几个
+    pushToast(t('customers.ui.batchDeleted', { count: ids.length }));
+  }
 }
 
 /*
@@ -592,13 +647,34 @@ async function applyBatchStatus() {
   }
   batchVisible.value = false;
   selectedKeys.value = [];
+  pushToast(t('customers.ui.batchUpdated', { count: batchTargets.value.length }));
 }
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
 const exportHint = ref('');
+// 后台任务慢，得让人看得见它在动、也能停下：这两个状态只在导出这段时间里有意义
+const exporting = ref(false);
+const exportCancelled = ref(false);
+
+function cancelExport() {
+  // 只是立个旗子：真正的 DELETE 由正在轮询的这次导出顺手发，页面不用两处都管任务 id
+  exportCancelled.value = true;
+  exportHint.value = '正在取消…';
+}
 
 async function exportCsv() {
-  exportHint.value = '';
+  exporting.value = true;
+  exportCancelled.value = false;
+  try {
+    await runExport();
+  } finally {
+    exporting.value = false;
+  }
+}
+
+async function runExport() {
+  // 后台任务要等一会儿才出文件：先给一句「正在导出」，不然点了像没反应
+  exportHint.value = '正在导出…';
   // 有后端就先让后端出文件：列与顺序跟着屏幕走，选中行也一起交过去
   const columns = visibleColumns.value.map((column) => ({
     key: column.key,
@@ -607,9 +683,20 @@ async function exportCsv() {
   // 页面追加的派生列服务端不认识：只要屏幕上还留着这种列，就整份留在本地拼
   const allServerKnown = visibleColumns.value.every((column) => SPEC_COLUMN_KEYS.has(column.key));
   if (allServerKnown && hasApiBackend()) {
-    const text = await store.exportCsv(columns, [...selectedKeys.value]);
+    const text = await store.exportCsv(columns, [...selectedKeys.value], {
+      onProgress: (progress) => {
+        exportHint.value = `正在导出… ${progress.processed} / ${progress.total}`;
+      },
+      shouldCancel: () => exportCancelled.value,
+    });
     if (text) {
+      exportHint.value = '';
       downloadCsv(`customers-${csvStamp()}.csv`, text);
+      return;
+    }
+    // 人按了取消，任务也让服务端停了：这时候悄悄退到本地拼一份，等于取消没生效
+    if (exportCancelled.value) {
+      exportHint.value = '已取消导出';
       return;
     }
   }
@@ -620,9 +707,16 @@ async function exportCsv() {
     exportHint.value = cause instanceof Error ? cause.message : '导出失败，请稍后重试';
     return;
   }
+  // 本地这条路没在等后台，先把「正在导出」收掉，后面的提示按实际情况写
+  exportHint.value = '';
   // 服务端导出不分页、也不受前端上限约束；只有本地分页兜底时才可能截断
   if (!hasApiBackend() && rows.length >= CUSTOMER_EXPORT_LIMIT) {
     exportHint.value = `超过 2000 条，只导出了前 2000 条，请缩小筛选范围`;
+  }
+  // 派生列（手写层加的「工时档」这种）服务端不认识，文件只能在本地拼：得说清楚是谁出的
+  const localOnly = visibleColumns.value.filter((column) => !SPEC_COLUMN_KEYS.has(column.key));
+  if (hasApiBackend() && localOnly.length > 0) {
+    exportHint.value = `「${localOnly.map((column) => column.label).join('、')}」服务端算不了，这份文件由本地拼出`;
   }
   const picked =
     selectedKeys.value.length > 0
@@ -663,13 +757,23 @@ function onFilterReset() {
   store.reset();
 }
 
+// 概览条与筛选是同一个状态：点「处理中」那格等于把状态筛成处理中，再点一次退回全部
+function onStatSelect(statusKey: string) {
+  const on = (store.get().filter.status as readonly string[]).includes(statusKey);
+  onFilter('status', on ? CUSTOMER_ALL : statusKey);
+}
+
 async function onAction(key: string, row: CustomerItem) {
   if (!canWrite.value) return;
   if (key === 'edit') openEdit(row);
   else if (key === 'delete') {
     const ok = await store.removeCustomer(row.id);
     // 删掉的行不该继续占着勾选，否则批量栏的条数与实际不符
-    if (ok) selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+    if (ok) {
+      selectedKeys.value = selectedKeys.value.filter((id) => id !== row.id);
+      // 删除不可逆，成没成得当面说清：名字取这一行的名称字段
+      pushToast(t('customers.ui.deleted', { name: String(row.name ?? '') }));
+    }
   }
 }
 
@@ -680,15 +784,41 @@ async function onAction(key: string, row: CustomerItem) {
 const dialogVisible = ref(false);
 const editing = ref<CustomerItem | null>(null);
 // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
-const dialogNames = computed(() => store.names(editing.value?.id ?? ''));
+// 先读一下 snapshot：store 是普通对象，不碰响应式值的话，列表加载完这里也不会重算
+const dialogNames = computed(() => {
+  void snapshot.value;
+  return store.names(editing.value?.id ?? '');
+});
 const relationOptions = computed(() => ({}));
 // 远端写失败时弹层不关：草稿还在，提示在上方，改完可以直接重试
 const saving = ref(false);
 const saveError = ref('');
 // 撞过 409 的那份草稿（覆盖保存用）；不是同一条的冲突不算
 const pendingInput = ref<CustomerInput | null>(null);
-const FORCE_ACTION = { label: '仍然保存我的', note: '会覆盖对方先提交的改动' };
-const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION : undefined));
+const FORCE_ACTION = computed(() => ({
+  label: t('customers.ui.forceSave'),
+  note: t('customers.ui.forceSaveNote'),
+}));
+const forceAction = computed(() => (pendingInput.value ? FORCE_ACTION.value : undefined));
+// 列表页自带的零碎文案：整包交给组件，切语言时 computed 跟着 t 重算
+const listTexts = computed(() => ({
+  loading: t('customers.ui.loading'),
+  loadFailed: t('customers.ui.loadFailed'),
+  retry: t('customers.ui.retry'),
+  usedByPrefix: t('customers.ui.usedByPrefix'),
+  selectedCount: t('customers.ui.selectedCount'),
+  clearSelection: t('customers.ui.clearSelection'),
+  columnSettings: t('customers.ui.columnSettings'),
+  moveUp: t('customers.ui.moveUp'),
+  moveDown: t('customers.ui.moveDown'),
+  columnReset: t('customers.ui.columnReset'),
+  columnResize: t('customers.ui.columnResize'),
+  operations: t('customers.ui.operations'),
+  pager: t('customers.ui.pager'),
+  saving: t('customers.ui.saving'),
+  conflict: t('customers.ui.conflict'),
+  conflictTitle: t('customers.ui.conflictTitle'),
+}));
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -729,15 +859,22 @@ async function save(input: CustomerInput, force = false) {
     const conflict = store.get().conflict;
     if (target && conflict && conflict.id === target.id) {
       pendingInput.value = force ? (pendingInput.value ?? input) : input;
-      saveError.value = '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」';
+      saveError.value = t('customers.ui.conflictHint');
       return;
     }
     // 422 逐字段都标在输入框下面了，顶部就别再来一句笼统的「保存失败」
     const state = store.get();
     saveError.value =
-      state.error || (Object.keys(state.fieldErrors).length > 0 ? '' : '保存失败，请稍后重试');
+      state.error ||
+      (Object.keys(state.fieldErrors).length > 0 ? '' : t('customers.ui.saveFailed'));
     return;
   }
+  // 成功也得回一句：弹层一关就什么都不说，人分不清是成了还是悄悄失败了
+  pushToast(
+    t(target ? 'customers.ui.saved' : 'customers.ui.created', {
+      name: String(input.name ?? ''),
+    }),
+  );
   closeDialog();
 }
 
@@ -749,12 +886,15 @@ function saveAnyway(input: CustomerInput) {
 
 <template>
   <ListPage
-    title="客户中心"
-    subtitle="客户档案：等级、授信与签约信息，规则全在 customers.ts，两端只声明展示"
+    :title="t('customers.title')"
+    :subtitle="t('customers.subtitle')"
     :stats="stats"
+    :stats-title="t('customers.ui.overview')"
+    :stat-active="snapshot.filter.status.length === 1 ? snapshot.filter.status[0] : ''"
     :query="filters"
-    filter-reset-label="重置条件"
-    list-title="客户列表"
+    :query-title="t('customers.ui.filters')"
+    :filter-reset-label="t('customers.ui.resetFilters')"
+    :list-title="t('customers.listTitle')"
     :columns="allColumns"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
@@ -765,7 +905,8 @@ function saveAnyway(input: CustomerInput) {
     :total="snapshot.result.total"
     :status="snapshot.status"
     :error="snapshot.error"
-    empty-text="没有匹配的客户，试试放宽筛选条件"
+    :error-links="snapshot.errorLinks"
+    :empty-text="t('customers.emptyText')"
     row-clickable
     :conflict-keys="snapshot.conflictIds"
     :saving-keys="snapshot.savingIds"
@@ -777,6 +918,8 @@ function saveAnyway(input: CustomerInput) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    :texts="listTexts"
+    @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
     @column-move="moveColumn"
@@ -789,23 +932,43 @@ function saveAnyway(input: CustomerInput) {
     "
     @filter-change="onFilter"
     @filter-reset="onFilterReset"
+    @stat-select="onStatSelect"
     @page-change="store.setPage"
     @page-size-change="store.setPageSize"
     @retry="store.refresh()"
     @action="onAction"
   >
-    <template #toolbar>
-      <t-button v-if="canWrite" theme="primary" @click="openCreate">新建客户</t-button>
-      <t-button variant="outline" @click="exportCsv">导出 CSV</t-button>
+    <template #actions>
+      <t-button v-if="canWrite" theme="primary" @click="openCreate">{{
+        t('customers.ui.create')
+      }}</t-button>
+      <t-button variant="outline" :loading="exporting" @click="exportCsv">{{
+        t('customers.ui.export')
+      }}</t-button>
+      <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{
+        t('customers.ui.cancelExport')
+      }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+    </template>
+
+    <template #toolbar>
       <SavedViews
         :views="views"
         :active-id="activeView?.id ?? ''"
         :default-name="defaultViewName"
+        :placeholder="t('customers.ui.viewPlaceholder')"
+        :save-label="t('customers.ui.saveView')"
+        :rename-label="t('customers.ui.renameView')"
+        :pin-label="t('customers.ui.pinView')"
+        :unpin-label="t('customers.ui.unpinView')"
+        :move-up-label="t('customers.ui.moveUp')"
+        :move-down-label="t('customers.ui.moveDown')"
+        :delete-label="t('customers.ui.deleteView')"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"
         @rename="renameView"
+        @pin="pinView"
         @move="moveView"
         @remove="removeView"
       />
@@ -829,19 +992,22 @@ function saveAnyway(input: CustomerInput) {
 
   <t-dialog
     v-model:visible="batchVisible"
-    header="批量改合作状态"
-    :confirm-btn="{ content: '确定修改', loading: batchSaving }"
+    :header="t('customers.ui.batchHeader', { label: t('customers.field.status') })"
+    :confirm-btn="{ content: t('customers.ui.batchConfirm'), loading: batchSaving }"
     @confirm="applyBatchStatus"
   >
-    <p class="tds-hint">选中的 {{ batchTargets.length }} 条一起改，更新日期刷新为今天。</p>
+    <p class="tds-hint">{{ t('customers.ui.batchHint', { count: batchTargets.length }) }}</p>
     <TagPicker
-      label="合作状态"
+      :label="t('customers.field.status')"
       :options="batchChoices"
       :selected="batchValue"
-      :text="customerStatusLabel"
+      :text="statusText"
       :error="batchError"
       inline
       @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
+
+  <!-- 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 -->
+  <Toasts />
 </template>
