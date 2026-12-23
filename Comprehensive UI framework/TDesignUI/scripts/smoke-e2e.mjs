@@ -913,6 +913,50 @@ async function visualChecks(page, label, base) {
     `${detailSkin.radius} / ${detailSkin.bg} / ${detailSkin.divider} / ${detailSkin.line}`,
   );
 
+  // 处理记录：字段卡下面一条只读时间线。种子给 T-1 留了两笔，所以一打开就该有内容；
+  // 时间显示成 MM-DD HH:mm，而且这一块得和字段卡同宽同左缘——三块卡宽度不一就显碎
+  await page.waitForSelector('.tds-activity-item', { timeout: 15000 }).catch(() => null);
+  const activity = await page.evaluate(() => {
+    const root = document.querySelector('.tds-activity');
+    const sections = document.querySelector('.tds-detail-sections');
+    const items = [...document.querySelectorAll('.tds-activity-item')];
+    const times = items.map(
+      (item) => item.querySelector('.tds-activity-time')?.textContent?.trim() ?? '',
+    );
+    const r = root?.getBoundingClientRect() ?? null;
+    const s = sections?.getBoundingClientRect() ?? null;
+    return {
+      title: document.querySelector('.tds-activity-title')?.textContent?.trim() ?? '',
+      count: items.length,
+      lines: items.map(
+        (item) => item.querySelector('.tds-activity-line')?.textContent?.trim() ?? '',
+      ),
+      times,
+      aligned:
+        r && s
+          ? Math.round(r.left) === Math.round(s.left) && Math.round(r.width) === Math.round(s.width)
+          : false,
+      below: r && s ? r.top > s.top : false,
+    };
+  });
+  check(`${label} 处理记录：标题是「处理记录」`, activity.title === '处理记录', activity.title);
+  check(`${label} 处理记录：种子两笔都列出来了`, activity.count >= 2, `条数 ${activity.count}`);
+  check(
+    `${label} 处理记录：一句话说清谁把什么改成什么`,
+    activity.lines.every((line) => line.includes('把') && line.includes('改成')),
+    JSON.stringify(activity.lines),
+  );
+  check(
+    `${label} 处理记录：时间形如 MM-DD HH:mm`,
+    activity.times.every((time) => /^\d{2}-\d{2} \d{2}:\d{2}$/.test(time)),
+    JSON.stringify(activity.times),
+  );
+  check(
+    `${label} 处理记录：与字段卡同宽同左缘、排在它下面`,
+    activity.aligned && activity.below,
+    `同宽同左缘 ${activity.aligned} / 在其下 ${activity.below}`,
+  );
+
   // 详情页页头：标题右边跟一枚状态胶囊，下面一行元信息（编号 · 更新时间）。
   // 胶囊必须是「挨着标题」而不是另起一行，元信息必须是两条 label/value
   const hero = await page.evaluate(() => {
