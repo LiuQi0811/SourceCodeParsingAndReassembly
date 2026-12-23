@@ -1479,7 +1479,7 @@ import '@tdesignui/theme/styles.css';
 - 结果：`基本信息` 从「编号 / 标题 / 负责人」变成「标题 / 负责人」，`处理安排` 少掉「状态」，`处理备注` 不再拖着一条「更新时间」。字段数少了三项，页面上的状态来源只剩页头那枚胶囊 —— 一屏之内同一句话说两遍，读的人会以为它们不是同一件事。
 - 手写层仍然能补：`extraFields` 排在生成字段之后，要额外展示什么自己加，生成器不管。
 
-冒烟加了 2 项（每端 1）：行内状态是 `999px` 圆角、24px 高、12px / 600；字段区不再出现「编号 / 状态 / 更新时间」这三个标签（现在 144 项）。
+冒烟加了 2 项（每端 1）：行内状态是 `999px` 圆角、24px 高、12px / 600；字段区不再出现「编号 / 状态 / 更新时间」这三个标签（当时 144 项）。
 
 ## 详情页页头关键事实：把「要不要现在处理」提到标题下
 
@@ -1529,6 +1529,18 @@ detailFacts: ['hours', { field: 'dueAt', when: { field: 'status', in: ['open', '
 - **顶栏窄屏改成横向滚动 + 16px 渐隐收口**：窗口收到 820 时导航会顶到右侧「浅色」开关上、两排字直接叠住；现在 `.tds-links` 自己滚，右边缘用 `mask-image` 渐隐——不要把一个字硬切一半。
 
 验证按老规矩：`npm run verify`（34 文件 / 702 用例）与 `npm run smoke`（144/144）全绿，1440×900 浅色深色 + 1024 + 820 三种宽度真 Edge 实拍逐张核对。**改共享层 CSS 记得重启 dev server**（`@import` 链不吃 HMR，见上一节）。
+
+## 写操作有回音：把「成功」也说出来
+
+到这一刀之前，整个仓库只有出错会出声：保存成功是弹层一关、删除成功是那一行消失、批量改完是勾选清空、导出成功是浏览器自己弹下载条。人分不清「成了」和「点了没反应」——尤其是删除，一按下去行就没了，没有一句回话。
+
+- **回执是共享层的一件东西**：`ui-kit/src/toast.ts` 是一个模块级队列（`pushToast` / `dismissToast` / `subscribeToasts`），两端各一个 30 行的容器组件 `Toasts`（Vue 用 `Teleport`、React 用 `createPortal` 挂到 `body`），样式只有一份 `.tds-toasts` / `.tds-toast` 在 `theme/layout.css`。页面根部生成时挂一次，谁写成功谁就 `pushToast(...)` 一句。
+- **为什么不用 TDesign 的 `MessagePlugin`**：Vue 端它其实能跑，React 端 1.19 的 message plugin 内部还在调 `react-dom.render`——React 19 已经把它移进 `react-dom/client`，于是保存成功的瞬间页面直接抛 `reactRender is not a function`，提示没出来、弹层也没关。与其两端行为分叉，不如自己管这 20 行：颜色走 token、深色自动跟随、TTL 我们说了算。
+- **五句话进字典，不写死在页面里**：`ui.created`「已新建「{name}」」、`ui.saved`「已保存「{name}」」、`ui.deleted`「已删除「{name}」」、`ui.batchUpdated`「已更新 {count} 条」、`ui.batchDeleted`「已删除 {count} 条」，英文在 spec 的 `i18n.enUS.ui` 里各一行。名字取 `spec.nameField`（工单是标题、客户是名称），批量的报条数——报总数没用，人要看的是「我刚动了几条」。
+- **3 秒、最多 4 条、点一下就走**：`TTL = 3000`，`MAX = 4`（连点几下不该糊满屏），点卡片立刻 `dismissToast`。底部居中是因为顶部已经被顶栏和页头占了，`pointer-events: none` 的容器只让卡片自己接点击，不挡下面页面的滚动。
+- **导出不进这条队列**：导出本来就有 `exportHint` 在工具栏上走「正在导出… 12 / 40」「已取消导出」，再弹一条等于同一件事说两遍。
+
+验证：`npm run verify`（35 文件 / 707 用例，新增 5 条队列单测：推一条、3 秒自退、只留最近 4 条、点一下提前关、退订后不再收）与 `npm run smoke`（148/148，两端各加「保存成功出回执」「回执 3 秒后退场」）全绿；1440×900 浅色 + 深色、列表页与详情页真 Edge 实拍核对（Vue / React 都出了「已保存「…」」）。
 
 ## 概览条与筛选是同一个状态
 
@@ -1708,17 +1720,17 @@ onUnmounted(stop);
 | 部分                                                                                                                                                                     | 行数  | 重复情况                         |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | -------------------------------- |
 | shared（index / subscribe / theme / storage / http / error / paging / date / ratio / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1983  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 5016  | 单一来源，换示例时整包丢弃       |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 5036  | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                          | 261   | 单一来源，账单业务规则只写一次   |
-| ui-kit（13 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值）                                                                                          | 4485  | props 契约单一来源，渲染各写一份 |
-| 单测（34 个 test 文件，702 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数）                                                                                    | 10198 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                         | 2428  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 4321  | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 4244  | 同上                             |
+| ui-kit（14 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值 + 回执队列）                                                                               | 4617  | props 契约单一来源，渲染各写一份 |
+| 单测（35 个 test 文件，707 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数 + 回执队列）                                                                         | 10267 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                                         | 2518  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 4367  | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 4290  | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                                            | 227   | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                                          | 223   | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 9019 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）14173 行 + 10198 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 9107 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）14415 行 + 10267 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
@@ -1760,7 +1772,7 @@ npm run verify:fast   # 同上但跳过 build:all，约 42 秒（pre-commit 用�
 | 构建            | `VITE_API_BASE=http://localhost:8099/api npm run build:all`，接口地址进产物          |
 | 起三个进程      | `mock:api` + `preview -w @tdesignui/vue --port 5180` + React 端 5190，`nohup` 放后台 |
 | 等就绪          | `curl` 轮询三个地址，有响应就算活（未带 token 的 `/customers` 回 401 也算）          |
-| `npm run smoke` | 144 项；失败时把三个服务的日志当 artifact 传上来                                     |
+| `npm run smoke` | 148 项；失败时把三个服务的日志当 artifact 传上来                                     |
 
 这条链路在本机用 `preview --port 5181/5191` 对照跑过一遍，`SMOKE_VUE_URL` / `SMOKE_REACT_URL` 指过去仍是 **52/52**（当时 52 项） —— 说明标准产物能跑通，不只是 dev 下能跑。脚本这边同步改了一处：两端用 `browser.newContext({ locale: 'zh-CN' })` 起页，登录按钮正则也接受 `Sign in`。原因是 CI 的 chromium 默认语言是 `en-US`，不钉的话「工单详情」「新建工单」这些断言在本地能过、到 CI 全红 —— 断言该验的是字典切换，不该跟着浏览器语言漂。
 

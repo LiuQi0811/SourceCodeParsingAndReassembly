@@ -237,6 +237,32 @@ async function dialogChecks(page, label, lang) {
 }
 
 /**
+ * 写操作的回执：保存成功要在底部出声音，3 秒后自己退场。
+ * 只测保存不测删除 —— 删除会动种子行数，后面对 total 的断言就全得跟着改。
+ */
+async function toastChecks(page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  const row = page.locator('tbody tr').first();
+  await row.getByRole('button', { name: /^(修改|Edit)$/ }).click();
+  const dialog = page.locator('.t-dialog:visible').first();
+  await dialog.waitFor({ timeout: 20000 });
+  // 标题写成固定的一句：连跑几轮也不会越接越长
+  await dialog.locator('input').first().fill('冒烟：保存回执');
+  await dialog.getByRole('button', { name: /^(保存|Save)$/ }).click();
+  await page.waitForTimeout(700);
+  const text = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 保存成功出回执`, /已保存|Saved/.test(text), text || '没有 toast');
+  // TTL：等它自己走，别一直堆在屏幕底部
+  await page.waitForTimeout(3200);
+  const left = await page.locator('.tds-toast').count();
+  check(`${label} 回执 3 秒后退场`, left === 0, `还剩 ${left} 条`);
+}
+
+/**
  * 双语文案与账号同步：第三到第九刀搬进字典的东西，在这里各留一条回归断言。
  * 起点先钉中文（浏览器语言不可控），再靠点按钮切，最后用「清空本机 + 重登」验账号同步。
  */
@@ -1067,6 +1093,7 @@ async function runVue(browser) {
   check('Vue 编号进搜索：keyword=T-1', hits === 6, `${hits} 条`);
 
   await datePanelChecks(page, 'Vue', VUE);
+  await toastChecks(page, 'Vue', VUE);
   await localeChecks(page, 'Vue', VUE);
   await i18nChecks(page, 'Vue', VUE);
   await visualChecks(page, 'Vue', VUE);
@@ -1091,6 +1118,7 @@ async function runReact(browser) {
   check('React 详情页渲染', (await page.locator('h1').first().innerText()) === '工单详情');
 
   await datePanelChecks(page, 'React', REACT);
+  await toastChecks(page, 'React', REACT);
   await localeChecks(page, 'React', REACT);
   await i18nChecks(page, 'React', REACT);
   await visualChecks(page, 'React', REACT);
