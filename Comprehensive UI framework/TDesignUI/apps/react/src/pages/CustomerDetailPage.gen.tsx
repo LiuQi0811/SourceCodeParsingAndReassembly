@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/react';
+import { DetailPage, RelatedList, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
 import { useI18n } from '../i18n';
 import type {
   DetailField,
+  RelatedRow,
   DetailStatus,
   HeroBadge,
   HeroFact,
@@ -19,6 +20,11 @@ import {
   customerStatusTheme,
   type CustomerLevel,
   type CustomerStatus,
+  DEFAULT_TICKET_FILTER,
+  fetchTickets,
+  TICKET_PERMISSION_READ,
+  ticketStatusTheme,
+  type TicketItem,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
 import {
@@ -59,6 +65,72 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
   const auth = useAuth();
+
+  // 反向区「该客户的工单」：只取 2 条，多了用「看全部」引到那边已经筛好的列表
+  const [relatedTicketsRows, setRelatedTicketsRows] = useState<RelatedRow[]>([]);
+  const [relatedTicketsTotal, setRelatedTicketsTotal] = useState(0);
+  const [relatedTicketsLoading, setRelatedTicketsLoading] = useState(false);
+  const [relatedTicketsError, setRelatedTicketsError] = useState('');
+  const relatedTicketsId = item?.id ?? '';
+  // 依赖里放布尔：auth 对象每次渲染都是新的，直接放进依赖会一直重取
+  const canReadRelatedTickets = allows(auth, TICKET_PERMISSION_READ);
+
+  useEffect(() => {
+    let alive = true;
+    // 没读权限就不问：宁可这一块空着，也别让人看见一行「无权查看」
+    if (!relatedTicketsId || !canReadRelatedTickets) {
+      // effect 里不直接 setState：换一条记录时用一次微任务把上一块清掉，界面上看不出差别
+      queueMicrotask(() => {
+        if (!alive) return;
+        setRelatedTicketsError('');
+        setRelatedTicketsRows([]);
+        setRelatedTicketsTotal(0);
+      });
+      return () => {
+        alive = false;
+      };
+    }
+    queueMicrotask(() => {
+      if (alive) setRelatedTicketsLoading(true);
+    });
+    void fetchTickets({
+      ...DEFAULT_TICKET_FILTER,
+      customerId: relatedTicketsId,
+      page: 1,
+      pageSize: 2,
+      sorts: 'dueAt:asc',
+    })
+      .then((page) => {
+        if (!alive) return;
+        setRelatedTicketsError('');
+        setRelatedTicketsRows(
+          page.rows.map((row: TicketItem) => ({
+            key: row.id,
+            title: row.title,
+            href: `/tickets/${encodeURIComponent(row.id)}`,
+            meta: row.dueAt,
+            tag: {
+              text: t(`tickets.enum.status.${row.status}`),
+              theme: ticketStatusTheme(row.status),
+            },
+          })),
+        );
+        setRelatedTicketsTotal(page.total);
+      })
+      .catch((err: unknown) => {
+        // 主体已经画出来了，这一块取不到就只在这里说一句，别把整页翻成错误态
+        if (!alive) return;
+        setRelatedTicketsError(
+          err instanceof Error ? err.message : t('customers.ui.relatedFailed'),
+        );
+      })
+      .finally(() => {
+        if (alive) setRelatedTicketsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [relatedTicketsId, canReadRelatedTickets, reloadToken, t]);
   // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
   const permissionSig = auth.user?.permissions.join('|') ?? '';
   useEffect(() => {
@@ -271,6 +343,19 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/customers'))}
         onAction={openEdit}
+        onFollow={(href) => navigate(href)}
+      />
+
+      <RelatedList
+        title={t('customers.ui.reverse.tickets.title')}
+        rows={relatedTicketsRows}
+        total={relatedTicketsTotal}
+        loading={relatedTicketsLoading}
+        error={relatedTicketsError}
+        emptyText={t('customers.ui.reverse.tickets.empty')}
+        moreLabel={t('customers.ui.relatedMore', { count: relatedTicketsTotal })}
+        onFollow={navigate}
+        onMore={() => navigate('/tickets?customerId=' + encodeURIComponent(relatedTicketsId))}
       />
 
       <CustomerFormDialog

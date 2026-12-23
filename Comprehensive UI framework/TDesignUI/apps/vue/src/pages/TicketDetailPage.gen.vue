@@ -257,6 +257,9 @@ const fields = computed<DetailField[]>(() => {
       key: 'customerId',
       label: t('tickets.field.customerId'),
       value: customerIdLabel(data.customerId),
+      href: data.customerId
+        ? '/customers/' + encodeURIComponent(String(data.customerId))
+        : undefined,
     },
     ...((factCcCustomer.value ?? [])
       .filter((one) => (item.value?.ccCustomerIds ?? '').split(',').includes(one.id))
@@ -304,6 +307,11 @@ const detailSections = computed(() => {
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/tickets'));
+}
+
+// 关联字段给的是站内路径（如 /customers/C-1001），照原样推过去
+function follow(href: string) {
+  void router.push(href);
 }
 
 /*
@@ -419,6 +427,7 @@ function saveAnyway(input: TicketInput) {
     :error="error"
     @back="back"
     @action="openEdit"
+    @follow="follow"
   />
 
   <TicketFormDialog

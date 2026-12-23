@@ -86,6 +86,9 @@ export default {
         overview: 'Overview',
         filters: 'Filters',
         resetFilters: 'Reset filters',
+        // 从客户详情点过来时那行上下文：{name} 是客户名
+        scopeNote: 'Only tickets for “{name}”',
+        scopeClear: 'Show all tickets',
         create: 'New ticket',
         export: 'Export CSV',
         cancelExport: 'Cancel',
@@ -281,6 +284,9 @@ export default {
       hint: '下拉来自 customers 业务，可不填',
       // 客户一多下拉就翻不动：敲字走远程搜索，空关键字仍用前 100 条兜底
       search: { placeholder: '输入客户名称搜索，如「苏州」', emptyHint: '没搜到这个客户' },
+      // 客户详情里点「查看全部」跳过来时，链接上带 ?customerId=C-1001；
+      // 查询条上没有这一格（用户不需要在这儿手挑客户），只认链接带过来的值
+      filterHidden: true,
     },
     {
       key: 'ccCustomerIds',

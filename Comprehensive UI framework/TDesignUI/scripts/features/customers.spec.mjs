@@ -25,6 +25,21 @@ export default {
     },
     { field: 'signedAt', when: { field: 'status', eq: 'active' } },
   ],
+  // 反向区：客户详情页下面「这个客户的工单」。
+  // 只写「哪张表、用哪个字段反查我」——那个字段在 tickets.spec 里声明了 filterHidden，
+  // 所以「看全部」跳过去时链接上带 ?customerId=，列表那边认它、查询条上不出控件。
+  reverses: [
+    {
+      to: 'tickets',
+      field: 'customerId',
+      // 只摆 2 条：详情页下面是脚注，列太长会把人往下推；多出来的用「看全部」引过去
+      limit: 2,
+      title: '该客户的工单',
+      emptyText: '这个客户还没有工单',
+      // 行右侧那半句显示哪一列（不给就只显示标题与状态）
+      meta: 'dueAt',
+    },
+  ],
   // 英文文案：中文永远取上面那些字段，这里只补英文；缺哪条就在英文界面退回中文
   i18n: {
     enUS: {
@@ -127,6 +142,15 @@ export default {
         batchDeleteConfirm: 'This cannot be undone. Delete the selected {count} rows?',
         save: 'Save',
         cancel: 'Cancel',
+        // 反向区（客户详情页下面那一块）
+        relatedMore: 'Show all {count}',
+        relatedFailed: 'Could not load this section — try again later',
+        reverse: {
+          tickets: {
+            title: 'Tickets for this customer',
+            empty: 'This customer has no tickets yet',
+          },
+        },
       },
       // 表单弹层的占位与说明、段标题（键名 form.<字段>.<槽> / section.<段名>）
       form: {

@@ -1521,6 +1521,21 @@ describe('工单中心领域：URL 状态', () => {
     expect(describeTicketFilter({ ...DEFAULT_TICKET_FILTER, keyword: 'q' }, t)).toBe('Search “q”');
     expect(describeTicketFilter({ ...DEFAULT_TICKET_FILTER, priority: 'p1' }, t)).toBe('Picked');
   });
+
+  it('隐藏筛选：按编号精确匹配，空串等于不限，还能原样进出链接', () => {
+    const base = DEFAULT_TICKET_FILTER;
+    const clue = { ...first, customerId: 'C-9' };
+    expect(matchTicket(clue, { ...base, customerId: 'C-9' })).toBe(true);
+    expect(matchTicket(clue, { ...base, customerId: 'C-10' })).toBe(false);
+    expect(matchTicket(clue, { ...base, customerId: '' })).toBe(true);
+
+    // 链接既可能来自手输也可能来自「查看全部」，两端都留白要能容错
+    expect(readTicketUrlState({ customerId: '  C-9  ' }).customerId).toBe('C-9');
+    expect(readTicketUrlState({}).customerId).toBe('');
+    expect(toTicketUrlQuery({ ...base, customerId: 'C-9', page: 1, sorts: [] })).toEqual({
+      customerId: 'C-9',
+    });
+  });
 });
 
 describe('工单中心领域：级联候选查询', () => {

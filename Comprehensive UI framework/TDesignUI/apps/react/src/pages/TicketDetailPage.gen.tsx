@@ -315,6 +315,9 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           key: 'customerId',
           label: t('tickets.field.customerId'),
           value: customerIdLabel(item.customerId),
+          href: item.customerId
+            ? '/customers/' + encodeURIComponent(String(item.customerId))
+            : undefined,
         },
         ...((factCcCustomer ?? [])
           .filter((one) => (item?.ccCustomerIds ?? '').split(',').includes(one.id))
@@ -405,6 +408,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/tickets'))}
         onAction={openEdit}
+        onFollow={(href) => navigate(href)}
       />
 
       <TicketFormDialog

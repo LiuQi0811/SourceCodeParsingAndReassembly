@@ -130,6 +130,8 @@ function groupFields(fields) {
     relationFields: fields.filter((field) => field.type === 'relation'),
     // 区间筛选：spec 里写了 filterRange 的数字 / 日期字段，界面上是一对起止框
     rangeFields: fields.filter((field) => field.filterRange),
+    // 隐藏筛选：只认链接里带过来的值（「看这个客户的工单」），查询条上没有控件
+    hiddenFilterFields: fields.filter((field) => field.filterHidden),
     // 最终在领域里都是 string 的字段（枚举与数字之外的全部）
     stringFields: fields.filter((field) =>
       ['text', 'textarea', 'date', 'relation'].includes(field.type),
@@ -483,6 +485,72 @@ ${body}
   }
 }
 
+/**
+ * 反向区：详情页下面「跟这条有关的其它业务」。
+ * spec 只写「哪张表、用哪个字段反查我」，这里按约定读那边的 spec 再校验一遍：
+ * 那个字段必须是指回本表的单选关联，并且声明了 filterHidden ——
+ * 只有这样它才认链接上的 ?x=，「看全部」跳过去才筛得出来。
+ */
+async function resolveReverses(spec) {
+  const list = spec.reverses ?? [];
+  if (!Array.isArray(list)) throw new Error('reverses 必须是数组');
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item))
+      throw new Error('reverses 每项都要写成 { to, field }');
+    if (typeof item.to !== 'string' || item.to === '')
+      throw new Error('reverses 每项都要写 to（目标业务 key）');
+    const target = await loadSpec(`scripts/features/${item.to}.spec.mjs`).catch(() => null);
+    if (!target) throw new Error(`反向区找不到目标 spec：${item.to}.spec.mjs`);
+    const targetFields = target.fields ?? [];
+    const field = targetFields.find((one) => one.key === item.field);
+    if (!field) throw new Error(`反向区 ${item.to}.${item.field} 在这张表里不存在`);
+    if (field.type !== 'relation' || field.to !== spec.key)
+      throw new Error(`反向区 ${item.to}.${item.field} 必须是指回 ${spec.key} 的关联字段`);
+    if (field.multiple)
+      throw new Error(
+        `反向区 ${item.to}.${item.field} 是多选，一条记录没法反查（一个格子里塞着好几条）`,
+      );
+    if (!field.filterHidden)
+      throw new Error(
+        `反向区 ${item.to}.${item.field} 要声明 filterHidden：否则「看全部」跳过去没有可筛的上下文`,
+      );
+    const entity = target.entity ?? cap(item.to.replace(/s$/, ''));
+    const nameField = target.nameField ?? targetFields.find((one) => one.type === 'text')?.key;
+    if (!nameField) throw new Error(`反向区 ${item.to} 没有可展示的名称字段`);
+    const statusField = targetFields.find((one) => one.key === 'status' && one.type === 'enum');
+    const metaField = item.meta ? targetFields.find((one) => one.key === item.meta) : null;
+    if (item.meta && !metaField) throw new Error(`反向区 ${item.to}.${item.meta} 在这张表里不存在`);
+    const limit = item.limit ?? 5;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20)
+      throw new Error(`反向区 ${item.to} 的 limit 只能是 1 到 20 的整数`);
+    out.push({
+      key: item.to,
+      // 反查用的就是目标表上那个指回本表的字段（链接里也带这个键）
+      field: field.key,
+      entity,
+      entityLabel: target.entityLabel ?? target.title,
+      // 目标表那一侧：列表接口、默认筛选常量、读权限码 —— 命名与 resolveRelations 同一套
+      apiFn: `fetch${entity}s`,
+      defaultFilter: `DEFAULT_${entity.toUpperCase()}_FILTER`,
+      readPermission: `${entity.toUpperCase()}_PERMISSION_READ`,
+      fileBase: target.key ?? item.to,
+      nameField,
+      statusField: statusField?.key ?? '',
+      metaField: metaField?.key ?? '',
+      metaLabel: metaField?.label ?? '',
+      limit,
+      title: item.title ?? `相关的${target.entityLabel ?? target.title}`,
+      emptyText: item.emptyText ?? '暂时没有相关记录',
+    });
+  }
+  // 同一个业务反查两次（比如「我的工单」「我提的工单」）会让页面上出现两块一样的区
+  const keys = out.map((one) => one.key);
+  if (new Set(keys).size !== keys.length)
+    throw new Error(`reverses 里重复声明了同一个业务：${keys.join(' / ')}`);
+  return out;
+}
+
 function normalize(spec) {
   if (!spec || typeof spec !== 'object') throw new Error('spec 不是对象');
   const required = ['key', 'title', 'fields', 'seed'];
@@ -519,6 +587,17 @@ function normalize(spec) {
         throw new Error(`字段 ${field.key} 不是数字或日期，不能声明 filterRange`);
       if (typeof field.filterRange !== 'boolean')
         throw new Error(`字段 ${field.key} 的 filterRange 只能是 true / false`);
+    }
+    // 隐藏筛选：链接里带过来的一个值，查询条上没有控件 —— 目前只给单选关联用
+    if (field.filterHidden !== undefined) {
+      if (field.type !== 'relation')
+        throw new Error(`字段 ${field.key} 不是关联字段，不能声明 filterHidden`);
+      if (field.multiple)
+        throw new Error(
+          `关联字段 ${field.key} 是多选，不能声明 filterHidden（一列编号没法精确匹配）`,
+        );
+      if (typeof field.filterHidden !== 'boolean')
+        throw new Error(`关联字段 ${field.key} 的 filterHidden 只能是 true / false`);
     }
     // 分段：只是弹层里的一个小标题，一个词就够，太长会把表单挤窄
     if (field.section !== undefined) {
@@ -920,6 +999,8 @@ function normalize(spec) {
     rules,
     ruleRelations,
     groups: groupFields(fields),
+    // 反向区：这张表的详情页下面要列哪些「别处的记录」（解析结果由 resolveReverses 挂上来）
+    reverses: spec.reverses ?? [],
     pageComponent,
     fileBase: spec.key,
     storeName: `${lowerFirst(entity)}ListStore`,
@@ -1159,7 +1240,7 @@ function domainSource(n) {
   const { entity, fields, statusField, nameField, pageSize } = n;
   const EXPORT_LIMIT = 2000;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
-  const { enumFields, textLikeFields, rangeFields } = n.groups;
+  const { enumFields, textLikeFields, rangeFields, hiddenFilterFields } = n.groups;
   const statusValues = statusFieldMeta.options.map((option) => option.value);
   const idPrefixPattern = n.idPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   /** 字段在 TS 里的类型：数字字段是真 number，其余都是字符串 */
@@ -1269,6 +1350,11 @@ function domainSource(n) {
   for (const field of enumFields) {
     lines.push(`  ${field.key}: ${enumFilterTypeName(n, field)};`);
   }
+  // 隐藏筛选：值从链接里来（「看这个客户的工单」），查询条上不给控件
+  for (const field of hiddenFilterFields) {
+    lines.push(`  /** ${field.label}：只在链接里出现，空串不限 */`);
+    lines.push(`  ${field.key}: string;`);
+  }
   // 区间：两端都是原样的字符串（空串 = 不限），转数字与日期格式校验在 match 里做
   for (const field of rangeFields) {
     lines.push(`  /** ${field.label}的下限，空串不限 */`);
@@ -1287,6 +1373,9 @@ function domainSource(n) {
   for (const field of rangeFields) {
     lines.push(`  ${field.key}From: '',`);
     lines.push(`  ${field.key}To: '',`);
+  }
+  for (const field of hiddenFilterFields) {
+    lines.push(`  ${field.key}: '',`);
   }
   lines.push('};');
 
@@ -1462,6 +1551,9 @@ function domainSource(n) {
     );
     lines.push(`    ${field.key}To: read${entity}Range(urlText(query.${field.key}To), ${kind}),`);
   }
+  for (const field of hiddenFilterFields) {
+    lines.push(`    ${field.key}: urlText(query.${field.key}).trim(),`);
+  }
   lines.push('    page: Number.isInteger(page) && page > 0 ? page : 1,');
   lines.push(`    pageSize: normalize${entity}PageSize(Number(urlText(query.pageSize))),`);
   lines.push(`    sorts: parse${entity}Sorts(urlText(query.sort), urlText(query.order)),`);
@@ -1488,6 +1580,9 @@ function domainSource(n) {
   for (const field of rangeFields) {
     lines.push(`  if (state.${field.key}From) query.${field.key}From = state.${field.key}From;`);
     lines.push(`  if (state.${field.key}To) query.${field.key}To = state.${field.key}To;`);
+  }
+  for (const field of hiddenFilterFields) {
+    lines.push(`  if (state.${field.key}) query.${field.key} = state.${field.key};`);
   }
   lines.push(`  if (state.sorts.length > 0) query.sort = to${entity}SortsParam(state.sorts);`);
   lines.push('  if (state.page > 1) query.page = String(state.page);');
@@ -1720,8 +1815,14 @@ function domainSource(n) {
       `  const hit${cap(field.key)} = (${field.key}From === null || item.${field.key} >= ${field.key}From) && (${field.key}To === null || item.${field.key} <= ${field.key}To);`,
     );
   }
+  // 隐藏筛选：一个编号，精确比；空串就是不限
+  for (const field of hiddenFilterFields) {
+    lines.push(
+      `  const hit${cap(field.key)} = filter.${field.key} === '' || item.${field.key} === filter.${field.key};`,
+    );
+  }
   lines.push(
-    `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')}${rangeFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
+    `  return hitKeyword${enumFields.map((field) => ` && hit${cap(field.key)}`).join('')}${rangeFields.map((field) => ` && hit${cap(field.key)}`).join('')}${hiddenFilterFields.map((field) => ` && hit${cap(field.key)}`).join('')};`,
   );
   lines.push('}');
 
@@ -2434,7 +2535,16 @@ function domainSource(n) {
   lines.push('      reloadNow();');
   lines.push('    },');
   lines.push('    reset: () => {');
-  lines.push(`      filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
+  if (hiddenFilterFields.length > 0) {
+    lines.push('      // 隐藏筛选是「你正在看哪家的工单」这层上下文，重置筛选不该把它一起抹掉');
+    lines.push(
+      `      filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER, ${hiddenFilterFields
+        .map((field) => `${field.key}: filter.${field.key}`)
+        .join(', ')} };`,
+    );
+  } else {
+    lines.push(`      filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
+  }
   lines.push('      sort = [];');
   lines.push('      resetPage();');
   lines.push('      emit();');
@@ -2449,6 +2559,9 @@ function domainSource(n) {
   for (const field of rangeFields) {
     lines.push(`        ${field.key}From: state.${field.key}From,`);
     lines.push(`        ${field.key}To: state.${field.key}To,`);
+  }
+  for (const field of hiddenFilterFields) {
+    lines.push(`        ${field.key}: state.${field.key},`);
   }
   lines.push('      };');
   lines.push('      page = Math.max(1, state.page);');
@@ -3052,8 +3165,15 @@ export type ${entity}RelatedFacts = Partial<
 function apiSource(n) {
   const { entity, fields } = n;
   const ENTITY = n.entity.toUpperCase();
-  const { enumFields, textLikeFields, numberFields, dateFields, relationFields, rangeFields } =
-    n.groups;
+  const {
+    enumFields,
+    textLikeFields,
+    numberFields,
+    dateFields,
+    relationFields,
+    rangeFields,
+    hiddenFilterFields,
+  } = n.groups;
   const textAndDateFields = [...textLikeFields, ...dateFields, ...relationFields];
   const statusValues = fields
     .find((field) => field.key === n.statusField)
@@ -3131,6 +3251,7 @@ ${rangeFields
       `  // 区间：空串等于不限，只把有值的那一头发出去（后端按 <key>From / <key>To 认）\n  if (query.${field.key}From) params.${field.key}From = query.${field.key}From;\n  if (query.${field.key}To) params.${field.key}To = query.${field.key}To;`,
   )
   .join('\n')}
+${hiddenFilterFields.map((field) => `  if (query.${field.key}) params.${field.key} = query.${field.key};`).join('\n')}
   // 排序交给后端：本地模式在分页前排，远端模式必须由服务端按同一规则排好再切页
   // 多列排序用一个参数：sorts=hours:desc,title:asc（与 URL 同一套写法）
   if (query.sorts) params.sorts = query.sorts;
@@ -3468,6 +3589,8 @@ function domainTestSource(n) {
   const { enumFields, textLikeFields, numberFields, dateFields, relationFields, inputFields } =
     n.groups;
   const rangeFields = n.groups.rangeFields;
+  // 隐藏筛选：链接带过来的值只认精确匹配，测试也要覆盖
+  const hiddenFilterFields = n.groups.hiddenFilterFields ?? [];
   // 字符串兜底断言覆盖文本、多行文本、日期与关联字段（缺失时都是 ''）
   const stringFields = [...textLikeFields, ...dateFields, ...relationFields];
   const firstStatus = statusFieldMeta.options[0].value;
@@ -3565,6 +3688,27 @@ ${rangeFields
     );
   });
 `;
+
+  // 隐藏筛选：只认链接带来的一串、按编号精确比；写回链接只带非默认值
+  const hiddenFilterField = hiddenFilterFields[0];
+  const hiddenTestBlock = hiddenFilterField
+    ? `
+  it('隐藏筛选：按编号精确匹配，空串等于不限，还能原样进出链接', () => {
+    const base = DEFAULT_${n.entity.toUpperCase()}_FILTER;
+    const clue = { ...first, ${hiddenFilterField.key}: 'C-9' };
+    expect(match${entity}(clue, { ...base, ${hiddenFilterField.key}: 'C-9' })).toBe(true);
+    expect(match${entity}(clue, { ...base, ${hiddenFilterField.key}: 'C-10' })).toBe(false);
+    expect(match${entity}(clue, { ...base, ${hiddenFilterField.key}: '' })).toBe(true);
+
+    // 链接既可能来自手输也可能来自「查看全部」，两端都留白要能容错
+    expect(read${entity}UrlState({ ${hiddenFilterField.key}: '  C-9  ' }).${hiddenFilterField.key}).toBe('C-9');
+    expect(read${entity}UrlState({}).${hiddenFilterField.key}).toBe('');
+    expect(
+      to${entity}UrlQuery({ ...base, ${hiddenFilterField.key}: 'C-9', page: 1, sorts: [] }),
+    ).toEqual({ ${hiddenFilterField.key}: 'C-9' });
+  });
+`
+    : '';
 
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
@@ -4979,7 +5123,7 @@ describe('${n.title}领域：URL 状态', () => {
       ),
     ).toBe('Picked');
   });
-${viewMultiBlock}${rangeTestBlock}});
+${viewMultiBlock}${rangeTestBlock}${hiddenTestBlock}});
 ${cascadeTests}`;
 }
 
@@ -4999,6 +5143,8 @@ function messagesSource(n) {
   const enUi = en.ui ?? {};
   const enForm = en.form ?? {};
   const enSections = en.sections ?? {};
+  // 反向区每块的英文：i18n.enUS.reverse.<业务 key> = { title, empty }
+  const enReverse = en.reverse ?? {};
   // 校验消息的十个键位：中文写全，英文按 spec.i18n.enUS.validation 给，缺的退回中文
   const validationZh = [
     ['required', '{label}不能为空'],
@@ -5116,6 +5262,20 @@ function messagesSource(n) {
     // 存视图时输入框里预填的名字：这句以前是在领域层拿中文硬拼的
     ['ui.viewNameKeyword', '搜索“{keyword}”'],
     ['ui.viewNameAll', `全部${n.entityLabel}`],
+    // 链接带来的上下文那一行（「只看这一家的工单」+「看全部」）：只有声明了隐藏筛选才有
+    ...((n.groups.hiddenFilterFields ?? []).length > 0
+      ? [
+          ['ui.scopeNote', `只看「{name}」的${n.entityLabel}`],
+          ['ui.scopeClear', `看全部${n.entityLabel}`],
+        ]
+      : []),
+    // 反向区：每块一个小标题、一句空态，外加「看全部 N 条」——中文在这，英文查 i18n.enUS.reverse.<key>
+    ...(n.reverses ?? []).flatMap((reverse) => [
+      [`ui.reverse.${reverse.key}.title`, reverse.title],
+      [`ui.reverse.${reverse.key}.empty`, reverse.emptyText],
+    ]),
+    ...((n.reverses ?? []).length > 0 ? [['ui.relatedMore', '看全部 {count} 条']] : []),
+    ...((n.reverses ?? []).length > 0 ? [['ui.relatedFailed', '这一栏没取到，稍后再看']] : []),
     // ui-kit 自己那几句：加载中、重试、已选、列设置计数、分页脚注、行内标语
     ['ui.loading', '正在加载数据…'],
     ['ui.retry', '重试'],
@@ -5203,6 +5363,12 @@ function messagesSource(n) {
     ['ui.updatedAtFull', 'updatedAtFull'],
     ['ui.viewNameKeyword', 'viewNameKeyword'],
     ['ui.viewNameAll', 'allLabel'],
+    ...((n.groups.hiddenFilterFields ?? []).length > 0
+      ? [
+          ['ui.scopeNote', 'scopeNote'],
+          ['ui.scopeClear', 'scopeClear'],
+        ]
+      : []),
     ['ui.loading', 'loading'],
     ['ui.retry', 'retry'],
     ['ui.usedByPrefix', 'usedByPrefix'],
@@ -5222,6 +5388,12 @@ function messagesSource(n) {
     ['ui.batchDeleteConfirm', 'batchDeleteConfirm'],
     ['ui.save', 'save'],
     ['ui.cancel', 'cancel'],
+    ...((n.reverses ?? []).length > 0
+      ? [
+          ['ui.relatedMore', 'relatedMore'],
+          ['ui.relatedFailed', 'relatedFailed'],
+        ]
+      : []),
   ];
   // 表单字段的英文：spec.i18n.enUS.form.<字段> 里放 placeholder / hint / searchPlaceholder / searchEmpty
   const formEnglish = n.fields.flatMap((field) => {
@@ -5269,6 +5441,13 @@ function messagesSource(n) {
     ...(n.rules ?? [])
       .filter((rule) => typeof enRules[rule.message] === 'string' && enRules[rule.message] !== '')
       .map((rule) => [`rule.${rule.message}`, enRules[rule.message]]),
+    // 反向区每块的小标题与空态：中文在 spec 的 reverses 里，英文查 i18n.enUS.reverse.<key>
+    ...(n.reverses ?? []).flatMap((reverse) => {
+      const pack = enReverse[reverse.key] ?? {};
+      return ['title', 'empty']
+        .filter((slot) => typeof pack[slot] === 'string' && pack[slot] !== '')
+        .map((slot) => [`ui.reverse.${reverse.key}.${slot}`, pack[slot]]);
+    }),
   ];
 
   return `/**
@@ -5298,6 +5477,32 @@ function vuePageSource(n) {
   const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+  // 链接带过来的隐藏筛选（?customerId=C-1001）：查询条上没有这一格，用一行上下文说清楚，
+  // 再给一条「看全部」的出口 —— 否则人只会看到「怎么只剩 3 条」而找不到原因
+  const scopeField = (n.groups.hiddenFilterFields ?? [])[0] ?? null;
+  const scopeLabelFn = scopeField ? `${scopeField.key}Label` : '';
+  const scopeSlot = scopeField
+    ? `
+    <!-- 链接带过来的${scopeField.label}：查询条上没有这一格，在这儿说明白，并给一条回全体的出口 -->
+    <template v-if="scopeName" #scope>
+      <span class="tds-scope__text">{{
+        t('${n.fileBase}.ui.scopeNote', { name: scopeName })
+      }}</span>
+      <button type="button" class="tds-scope__clear" @click="clearScope">
+        {{ t('${n.fileBase}.ui.scopeClear') }}
+      </button>
+    </template>`
+    : '';
+  const scopeState = scopeField
+    ? `
+// 链接带过来的${scopeField.label}：查得到名字就写名字，查不到就写编号
+const scopeName = computed(() => {
+  const value = snapshot.value.filter.${scopeField.key};
+  return value ? ${scopeLabelFn}(value) : '';
+});
+const clearScope = () => void router.push('/${n.fileBase}');
+`
+    : '';
   // 字段级读权限：有声明才生成「过滤读不到的列」这段，没声明保持原输出
   const gatedReads = fields.filter((field) => field.access?.read);
   const vueReadableColumns = gatedReads.length
@@ -5433,7 +5638,7 @@ const urlStateOf = (state: ${entity}Snapshot): ${entity}UrlState => ({
   pageSize: state.pageSize,
   sorts: state.sort,
 });
-
+${scopeState}
 // 表头点一下：同一列 升序 → 降序 → 取消；换列从升序开始，页码回 1
 const onSortChange = (key: string, additive?: boolean) =>
   store.setSort(key as ${entity}SortKey, additive);
@@ -6268,6 +6473,7 @@ function saveAnyway(input: ${entity}Input) {
       <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{ t('${n.fileBase}.ui.cancelExport') }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
     </template>
+${scopeSlot}
     <template #toolbar>
       <SavedViews
         :views="views"
@@ -6341,6 +6547,28 @@ function reactPageSource(n) {
   const relations = fields.filter((field) => field.type === 'relation');
   const ALL = `${n.entity.toUpperCase()}_ALL`;
   const hintText = '编号与列表顺序不变，保存后更新日期刷新为今天';
+  // 链接带过来的隐藏筛选（React 版）：同一句话、同一条出口，只是换成 JSX 写法
+  const reactScopeField = (n.groups.hiddenFilterFields ?? [])[0] ?? null;
+  const reactScopeValue = reactScopeField ? `snapshot.filter.${reactScopeField.key}` : '';
+  const scopeProp = reactScopeField
+    ? `
+        scope={
+          ${reactScopeValue} ? (
+            <>
+              <span className="tds-scope__text">
+                {t('${n.fileBase}.ui.scopeNote', { name: ${reactScopeField.key}Label(${reactScopeValue}) })}
+              </span>
+              <button
+                type="button"
+                className="tds-scope__clear"
+                onClick={() => navigate('/${n.fileBase}')}
+              >
+                {t('${n.fileBase}.ui.scopeClear')}
+              </button>
+            </>
+          ) : undefined
+        }`
+    : '';
   // 字段级读权限：有声明才过滤列，没声明保持原输出
   const gatedReads = fields.filter((field) => field.access?.read);
   const reactReadableColumns = gatedReads.length
@@ -7336,7 +7564,7 @@ ${statSelectOn(n, '    ')}
               onMove={moveView}
               onRemove={removeView}
             />
-        }
+        }${scopeProp}
       />
 
       <${entity}FormDialog
@@ -7416,6 +7644,11 @@ function detailFieldEntries(n, receiver, authExpr, viaExpr) {
     if (field.key === statusField || onlyInHero.includes(field.key)) continue;
     const entry = { key: field.key, labelExpr: key(`field.${field.key}`) };
     entry.value = fieldValueExpr(n, field, receiver, authExpr);
+    // 单选关联就是一条能过去的路：值非空才给 href，空值还是那个「—」
+    if (field.type === 'relation' && !field.multiple) {
+      const id = `${receiver}.${field.key}`;
+      entry.href = `${id} ? ${q(`/${field.related.key}/`)} + encodeURIComponent(String(${id})) : undefined`;
+    }
     if (field.type === 'textarea') entry.wide = true;
     const fact = conditional.find((item) => item.key === field.key);
     if (fact) entry.cond = factConditionTs(fact.when, fields, receiver, viaExpr);
@@ -7555,6 +7788,7 @@ function detailFactItem(row, indent) {
 function detailFieldLiteral(row, indent = '    ') {
   const bits = [`key: ${q(row.key)}`, `label: ${row.labelExpr}`, `value: ${row.value}`];
   if (row.tag) bits.push(`tag: ${row.tag}`);
+  if (row.href) bits.push(`href: ${row.href}`);
   if (row.wide) bits.push('wide: true');
   // 有条件的事实：页头出现时这里让位（两边同一句话，一屏只说一次）
   if (row.cond) return `${indent}...(${row.cond} ? [] : [{ ${bits.join(', ')} }]),`;
@@ -7628,6 +7862,209 @@ ${loop}
 `;
 }
 
+/* ------------------------------ 反向区（详情页下面的「别处记录」） ------------------------------ */
+
+/** 反向区一行的映射代码：标题、去哪、右侧那半句、状态胶囊（两端同一套字段，只是语法不同） */
+function relatedRowExpr(reverse, rowVar) {
+  const parts = [
+    `key: ${rowVar}.id`,
+    `title: ${rowVar}.${reverse.nameField}`,
+    `href: \`/${reverse.fileBase}/\${encodeURIComponent(${rowVar}.id)}\``,
+  ];
+  if (reverse.metaField) parts.push(`meta: ${rowVar}.${reverse.metaField}`);
+  if (reverse.statusField)
+    parts.push(
+      `tag: { text: t(\`${reverse.fileBase}.enum.${reverse.statusField}.\${${rowVar}.${reverse.statusField}}\`), theme: ${lowerFirst(reverse.entity)}${cap(reverse.statusField)}Theme(${rowVar}.${reverse.statusField}) },`,
+    );
+  return parts.join(',\n      ');
+}
+
+/** 「看全部」跳哪儿：带上隐藏筛选的那个键，列表页认它 */
+function relatedMoreHref(reverse) {
+  return `/${reverse.fileBase}?${reverse.field}=`;
+}
+
+/** Vue 详情页的反向区：三块代码（import 追加、script、模板），没声明 reverses 就都是空串 */
+function vueRelatedBlock(n) {
+  const list = n.reverses ?? [];
+  if (list.length === 0) return { imports: '', script: '', template: '' };
+  const imports = `  RelatedList,\n`;
+  const domainImports = list
+    .map((reverse) => {
+      const themeFn = reverse.statusField
+        ? `\n  ${lowerFirst(reverse.entity)}${cap(reverse.statusField)}Theme,`
+        : '';
+      return `  ${reverse.defaultFilter},\n  ${reverse.apiFn},\n  ${reverse.readPermission},${themeFn}\n  type ${reverse.entity}Item,`;
+    })
+    .join('\n');
+  const scripts = list
+    .map((reverse) => {
+      const capKey = cap(reverse.key);
+      const sort = reverse.metaField ? `\n      sorts: '${reverse.metaField}:asc',` : '';
+      return `
+// 反向区「${reverse.title}」：只取 ${reverse.limit} 条，多了用「看全部」引到那边已经筛好的列表
+const related${capKey}Rows = ref<RelatedRow[]>([]);
+const related${capKey}Total = ref(0);
+const related${capKey}Loading = ref(false);
+const related${capKey}Error = ref('');
+
+async function loadRelated${capKey}() {
+  const current = item.value;
+  related${capKey}Error.value = '';
+  if (!current) {
+    related${capKey}Rows.value = [];
+    related${capKey}Total.value = 0;
+    return;
+  }
+  // 没读权限就不问：宁可这一块空着，也别让人看见一行「无权查看」
+  if (!allows(auth.value, ${reverse.readPermission})) {
+    related${capKey}Rows.value = [];
+    related${capKey}Total.value = 0;
+    return;
+  }
+  related${capKey}Loading.value = true;
+  try {
+    const page = await ${reverse.apiFn}({
+      ...${reverse.defaultFilter},
+      ${reverse.field}: current.id,
+      page: 1,
+      pageSize: ${reverse.limit},${sort}
+    });
+    related${capKey}Rows.value = page.rows.map((row: ${reverse.entity}Item) => ({
+      ${relatedRowExpr(reverse, 'row')}
+    }));
+    related${capKey}Total.value = page.total;
+  } catch (err) {
+    // 主体已经画出来了，这一块取不到就只在这里说一句，别把整页翻成错误态
+    related${capKey}Error.value =
+      err instanceof Error ? err.message : t(${q(`${n.fileBase}.ui.relatedFailed`)});
+  } finally {
+    related${capKey}Loading.value = false;
+  }
+}
+`;
+    })
+    .join('');
+  const template = list
+    .map((reverse) => {
+      const capKey = cap(reverse.key);
+      return `
+  <RelatedList
+    :title="t('${n.fileBase}.ui.reverse.${reverse.key}.title')"
+    :rows="related${capKey}Rows"
+    :total="related${capKey}Total"
+    :loading="related${capKey}Loading"
+    :error="related${capKey}Error"
+    :empty-text="t('${n.fileBase}.ui.reverse.${reverse.key}.empty')"
+    :more-label="t('${n.fileBase}.ui.relatedMore', { count: related${capKey}Total })"
+    @follow="follow"
+    @more="router.push(${q(relatedMoreHref(reverse))} + encodeURIComponent(item?.id ?? ''))"
+  />
+`;
+    })
+    .join('');
+  return { imports, domainImports, script: scripts, template };
+}
+
+/** React 详情页的反向区：同一套数据，写法换成 useState / useEffect */
+function reactRelatedBlock(n) {
+  const list = n.reverses ?? [];
+  if (list.length === 0) return { imports: '', script: '', template: '' };
+  const imports = `  RelatedList,\n`;
+  const domainImports = list
+    .map((reverse) => {
+      const themeFn = reverse.statusField
+        ? `\n  ${lowerFirst(reverse.entity)}${cap(reverse.statusField)}Theme,`
+        : '';
+      return `  ${reverse.defaultFilter},\n  ${reverse.apiFn},\n  ${reverse.readPermission},${themeFn}\n  type ${reverse.entity}Item,`;
+    })
+    .join('\n');
+  const scripts = list
+    .map((reverse) => {
+      const capKey = cap(reverse.key);
+      const sort = reverse.metaField ? `,\n        sorts: '${reverse.metaField}:asc'` : '';
+      return `
+  // 反向区「${reverse.title}」：只取 ${reverse.limit} 条，多了用「看全部」引到那边已经筛好的列表
+  const [related${capKey}Rows, setRelated${capKey}Rows] = useState<RelatedRow[]>([]);
+  const [related${capKey}Total, setRelated${capKey}Total] = useState(0);
+  const [related${capKey}Loading, setRelated${capKey}Loading] = useState(false);
+  const [related${capKey}Error, setRelated${capKey}Error] = useState('');
+  const related${capKey}Id = item?.id ?? '';
+  // 依赖里放布尔：auth 对象每次渲染都是新的，直接放进依赖会一直重取
+  const canReadRelated${capKey} = allows(auth, ${reverse.readPermission});
+
+  useEffect(() => {
+    let alive = true;
+    // 没读权限就不问：宁可这一块空着，也别让人看见一行「无权查看」
+    if (!related${capKey}Id || !canReadRelated${capKey}) {
+      // effect 里不直接 setState：换一条记录时用一次微任务把上一块清掉，界面上看不出差别
+      queueMicrotask(() => {
+        if (!alive) return;
+        setRelated${capKey}Error('');
+        setRelated${capKey}Rows([]);
+        setRelated${capKey}Total(0);
+      });
+      return () => {
+        alive = false;
+      };
+    }
+    queueMicrotask(() => {
+      if (alive) setRelated${capKey}Loading(true);
+    });
+    void ${reverse.apiFn}({
+      ...${reverse.defaultFilter},
+      ${reverse.field}: related${capKey}Id,
+      page: 1,
+      pageSize: ${reverse.limit}${sort},
+    })
+      .then((page) => {
+        if (!alive) return;
+        setRelated${capKey}Error('');
+        setRelated${capKey}Rows(
+          page.rows.map((row: ${reverse.entity}Item) => ({
+            ${relatedRowExpr(reverse, 'row').replace(/\n\s{4}/g, '\n            ')}
+          })),
+        );
+        setRelated${capKey}Total(page.total);
+      })
+      .catch((err: unknown) => {
+        // 主体已经画出来了，这一块取不到就只在这里说一句，别把整页翻成错误态
+        if (!alive) return;
+        setRelated${capKey}Error(
+          err instanceof Error ? err.message : t(${q(`${n.fileBase}.ui.relatedFailed`)}),
+        );
+      })
+      .finally(() => {
+        if (alive) setRelated${capKey}Loading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [related${capKey}Id, canReadRelated${capKey}, reloadToken, t]);
+`;
+    })
+    .join('');
+  const template = list
+    .map((reverse) => {
+      const capKey = cap(reverse.key);
+      return `
+      <RelatedList
+        title={t('${n.fileBase}.ui.reverse.${reverse.key}.title')}
+        rows={related${capKey}Rows}
+        total={related${capKey}Total}
+        loading={related${capKey}Loading}
+        error={related${capKey}Error}
+        emptyText={t('${n.fileBase}.ui.reverse.${reverse.key}.empty')}
+        moreLabel={t('${n.fileBase}.ui.relatedMore', { count: related${capKey}Total })}
+        onFollow={navigate}
+        onMore={() => navigate(${q(relatedMoreHref(reverse))} + encodeURIComponent(related${capKey}Id))}
+      />
+`;
+    })
+    .join('');
+  return { imports, domainImports, script: scripts, template };
+}
+
 function vueDetailSource(n) {
   const { entity } = n;
   const relations = n.groups.relationFields;
@@ -7636,9 +8073,13 @@ function vueDetailSource(n) {
   // 这条关联是不是多选：多选要取回好几家、条件按 match 判（单选只有一个）
   const factRelMultiple = (key) => Boolean(factRelations.find((rel) => rel.key === key)?.multiple);
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  // 反向区：spec 里声明了 reverses 才有那几块，没声明的业务一行都不多
+  const related = vueRelatedBlock(n);
+  const hasReverse = (n.reverses ?? []).length > 0;
   // 关联字段或字段级读权限都要 allows + 登录态：两处都不需要时才只引 safeBackTarget
   const gatedReads = n.fields.filter((field) => field.access?.read);
-  const authNeeded = relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0;
+  const authNeeded =
+    relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0 || hasReverse;
   // 摘要里有人话日期（as: 'daysFromToday'）才把 dateWithDelta 引进来，其余页面不多一行 import
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
   if (authNeeded) sharedNames.push('allows');
@@ -7757,12 +8198,16 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
 
   const relationCascadeBlock = vueRelationCascadeBlock(n.fields);
 
+  const relatedRefresh = (n.reverses ?? [])
+    .map((reverse) => `  void loadRelated${cap(reverse.key)}();`)
+    .join('\n');
+
   return `<script lang="ts" setup>
-import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
+import { DetailPage,${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
-  DetailField,${n.detailFacts.length > 0 ? '\n  HeroFact,' : ''}${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
+  DetailField,${n.detailFacts.length > 0 ? '\n  HeroFact,' : ''}${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}${hasReverse ? '\n  RelatedRow,' : ''}
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
@@ -7772,7 +8217,7 @@ import {
   type ${entity}Input,
   ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}${hasReverse ? `${related.domainImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${authImportLine}import { useRoute, useRouter } from 'vue-router';
 
@@ -7832,8 +8277,16 @@ async function load() {
   }
 }
 
-onMounted(load);
-${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${factLoadBlock}${
+${
+  hasReverse
+    ? `// 反向区跟着主体走：主体先在、这一块后到，取的过程中不挡住详情本身
+onMounted(async () => {
+  await load();
+${relatedRefresh}
+});
+`
+    : 'onMounted(load);\n'
+}${relationBlock}${related.script}${relationSearchBlock}${relationCascadeBlock}${authHook}${factLoadBlock}${
     gatedReads.length > 0
       ? `// 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
 // 旧的 item 里没有这个键，光把列放开只会显示空白
@@ -7867,6 +8320,11 @@ const allFields = computed(() => [...fields.value, ...(props.extraFields ?? [])]
 ${n.fields.some((field) => field.section) ? detailSectionBlock(n, { source: 'allFields.value', computed: true }) : ''}// 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/${n.fileBase}'));
+}
+
+// 关联字段给的是站内路径（如 /customers/C-1001），照原样推过去
+function follow(href: string) {
+  void router.push(href);
 }
 
 /*
@@ -7943,7 +8401,7 @@ async function save(input: ${entity}Input, force = false) {
     );
     closeDialog();
     await load();
-  } catch (err) {
+${relatedRefresh ? `${relatedRefresh}\n` : ''}  } catch (err) {
     // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
     if (isHttpError(err) && err.status === 409 && !force) {
       pendingInput.value = input;
@@ -7984,8 +8442,9 @@ function saveAnyway(input: ${entity}Input) {
     :error="error"
     @back="back"
     @action="openEdit"
+    @follow="follow"
   />
-
+${related.template}
   <${entity}FormDialog
     :visible="dialogVisible"
     :item="editBase"
@@ -8822,8 +9281,12 @@ function reactDetailSource(n) {
   // 这条关联是不是多选：多选要取回好几家、条件按 match 判（单选只有一个）
   const factRelMultiple = (key) => Boolean(factRelations.find((rel) => rel.key === key)?.multiple);
   const statusTheme = `${lowerFirst(entity)}${cap(n.statusField)}Theme`;
+  // 反向区：spec 里声明了 reverses 才有那几块，没声明的业务一行都不多
+  const related = reactRelatedBlock(n);
+  const hasReverse = (n.reverses ?? []).length > 0;
   const gatedReads = n.fields.filter((field) => field.access?.read);
-  const authNeeded = relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0;
+  const authNeeded =
+    relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0 || hasReverse;
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
@@ -8833,7 +9296,7 @@ function reactDetailSource(n) {
     authNeeded ? "import { useAuth } from '../useAuth';\n" : ''
   }`;
   const authHook =
-    relations.length === 0 && (gatedReads.length > 0 || factRelations.length > 0)
+    relations.length === 0 && (gatedReads.length > 0 || factRelations.length > 0 || hasReverse)
       ? '  const auth = useAuth();\n'
       : '';
   const relationImports = relationImportLines(relations, n.fields, factRelations);
@@ -8958,11 +9421,11 @@ ${load}
 
   return `import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/react';
+import { DetailPage,${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
 import { useI18n } from '../i18n';
 import type {
-  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}
+  DetailField,${relations.length > 0 ? '\n  FormSelectOption,' : ''}${searchableRelations(n.fields).length > 0 ? '\n  FormSelectSearch,' : ''}${cascadeRelations(n.fields).length > 0 ? '\n  FormSelectCascade,' : ''}${hasReverse ? '\n  RelatedRow,' : ''}
   DetailStatus,
   HeroBadge,
   HeroFact,
@@ -8976,7 +9439,7 @@ import {
   type ${entity}Input,
   ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
-${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}  type ${entity}Item,
+${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}${hasReverse ? `${related.domainImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
 ${authImportLine}${detailSectionMap(n)}/** ${entityLabel}详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 get${entity}（后端或样例），404 落到「不存在」 */
 export interface ${n.entity}DetailPageProps {
@@ -8997,7 +9460,7 @@ ${detailEnumTextBlock(n, '  ')}  const { id = '' } = useParams();
   const [error, setError] = useState('');
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
-${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${
+${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${related.script}${
     gatedReads.length > 0
       ? `  // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
   const permissionSig = auth.user?.permissions.join('|') ?? '';
@@ -9174,8 +9637,9 @@ ${detailFactEntries(
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/${n.fileBase}'))}
         onAction={openEdit}
+        onFollow={(href) => navigate(href)}
       />
-
+${related.template}
       <${entity}FormDialog
         visible={dialogVisible}
         item={editBase}
@@ -9315,6 +9779,8 @@ async function main() {
     throw new Error(`--stack 只能是 both / vue / react`);
   const spec = await loadSpec(specPath);
   await resolveRelations(spec);
+  // 反向区要读别的业务的 spec：先解析再 normalize，页面模板才有得用
+  spec.reverses = await resolveReverses(spec);
   const n = normalize(spec);
 
   const genTargets = [];

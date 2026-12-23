@@ -241,6 +241,8 @@ const collections = {
       { key: 'status', fallback: 'open', status: true, values: ['open', 'doing', 'done'] },
     ],
     filters: ['priority', 'status'],
+    // 隐藏筛选：真实后端按 customerId 精确筛，链接 ?customerId=C-1001 才有意义
+    extraFilters: ['customerId'],
     // 编号也进搜索：界面写着「搜索工单标题 / 编号 / 负责人」，链接带 ?keyword=T-1 才筛得出那一条
     searchKeys: ['id', 'title', 'owner', 'note'],
     // 字段级写权限：改这几个字段要额外权限，光有 <集合>:write 不够
@@ -469,7 +471,7 @@ const statusEnum = (config) => config.enums.find((item) => item.status) ?? confi
 const filterRows = (config, rows, params) => {
   const keyword = (params.get('keyword') ?? '').trim().toLowerCase();
   const multi = config.multiFilters ?? [];
-  const wanted = config.filters
+  const wanted = [...config.filters, ...(config.extraFilters ?? [])]
     .map((key) => [key, params.get(key) ?? ALL])
     .filter(([, value]) => value !== ALL)
     // 多选字段按逗号拆开：与前端数组语义一致（命中其中一个取值就算）

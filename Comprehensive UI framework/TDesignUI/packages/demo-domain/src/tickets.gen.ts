@@ -165,12 +165,15 @@ export interface TicketFilter {
   keyword: string;
   priority: TicketPriorityFilter;
   status: TicketStatusFilter;
+  /** 客户：只在链接里出现，空串不限 */
+  customerId: string;
 }
 
 export const DEFAULT_TICKET_FILTER: TicketFilter = {
   keyword: '',
   priority: TICKET_ALL,
   status: TICKET_ALL,
+  customerId: '',
 };
 
 /** 抄送客户的候选查询：跟主客户的客户等级一致，并且只列合作状态「合作中」 */
@@ -311,6 +314,7 @@ export function readTicketUrlState(query: Record<string, unknown>): TicketUrlSta
     status: (TICKET_STATUS_FILTER_OPTIONS as readonly string[]).includes(urlText(query.status))
       ? (urlText(query.status) as TicketStatusFilter)
       : TICKET_ALL,
+    customerId: urlText(query.customerId).trim(),
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: normalizeTicketPageSize(Number(urlText(query.pageSize))),
     sorts: parseTicketSorts(urlText(query.sort), urlText(query.order)),
@@ -323,6 +327,7 @@ export function toTicketUrlQuery(state: TicketUrlState): Record<string, string> 
   if (state.keyword) query.keyword = state.keyword;
   if (state.priority !== TICKET_ALL) query.priority = state.priority;
   if (state.status !== TICKET_ALL) query.status = state.status;
+  if (state.customerId) query.customerId = state.customerId;
   if (state.sorts.length > 0) query.sort = toTicketSortsParam(state.sorts);
   if (state.page > 1) query.page = String(state.page);
   if (state.pageSize && state.pageSize !== TICKET_PAGE_SIZE) {
@@ -474,7 +479,8 @@ export function matchTicket(item: TicketItem, filter: TicketFilter): boolean {
     item.note.toLowerCase().includes(keyword);
   const hitPriority = filter.priority === TICKET_ALL || item.priority === filter.priority;
   const hitStatus = filter.status === TICKET_ALL || item.status === filter.status;
-  return hitKeyword && hitPriority && hitStatus;
+  const hitCustomerId = filter.customerId === '' || item.customerId === filter.customerId;
+  return hitKeyword && hitPriority && hitStatus && hitCustomerId;
 }
 
 export function filterTickets(items: readonly TicketItem[], filter: TicketFilter): TicketItem[] {
@@ -1048,7 +1054,8 @@ export function createTicketListStore(
       reloadNow();
     },
     reset: () => {
-      filter = { ...DEFAULT_TICKET_FILTER };
+      // 隐藏筛选是「你正在看哪家的工单」这层上下文，重置筛选不该把它一起抹掉
+      filter = { ...DEFAULT_TICKET_FILTER, customerId: filter.customerId };
       sort = [];
       resetPage();
       emit();
@@ -1059,6 +1066,7 @@ export function createTicketListStore(
         keyword: state.keyword,
         priority: state.priority,
         status: state.status,
+        customerId: state.customerId,
       };
       page = Math.max(1, state.page);
       if (state.pageSize) size = normalizeTicketPageSize(state.pageSize);

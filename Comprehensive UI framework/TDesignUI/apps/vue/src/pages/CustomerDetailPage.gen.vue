@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
+import { DetailPage, RelatedList, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
 import { useI18n } from '../i18n';
-import type { DetailField, HeroFact } from '@tdesignui/ui-kit/contract';
+import type { DetailField, HeroFact, RelatedRow } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
   fetchCustomers,
@@ -12,6 +12,11 @@ import {
   customerStatusTheme,
   type CustomerLevel,
   type CustomerStatus,
+  DEFAULT_TICKET_FILTER,
+  fetchTickets,
+  TICKET_PERMISSION_READ,
+  ticketStatusTheme,
+  type TicketItem,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
 import {
@@ -103,7 +108,57 @@ async function load() {
   }
 }
 
-onMounted(load);
+// 反向区跟着主体走：主体先在、这一块后到，取的过程中不挡住详情本身
+onMounted(async () => {
+  await load();
+  void loadRelatedTickets();
+});
+
+// 反向区「该客户的工单」：只取 2 条，多了用「看全部」引到那边已经筛好的列表
+const relatedTicketsRows = ref<RelatedRow[]>([]);
+const relatedTicketsTotal = ref(0);
+const relatedTicketsLoading = ref(false);
+const relatedTicketsError = ref('');
+
+async function loadRelatedTickets() {
+  const current = item.value;
+  relatedTicketsError.value = '';
+  if (!current) {
+    relatedTicketsRows.value = [];
+    relatedTicketsTotal.value = 0;
+    return;
+  }
+  // 没读权限就不问：宁可这一块空着，也别让人看见一行「无权查看」
+  if (!allows(auth.value, TICKET_PERMISSION_READ)) {
+    relatedTicketsRows.value = [];
+    relatedTicketsTotal.value = 0;
+    return;
+  }
+  relatedTicketsLoading.value = true;
+  try {
+    const page = await fetchTickets({
+      ...DEFAULT_TICKET_FILTER,
+      customerId: current.id,
+      page: 1,
+      pageSize: 2,
+      sorts: 'dueAt:asc',
+    });
+    relatedTicketsRows.value = page.rows.map((row: TicketItem) => ({
+      key: row.id,
+      title: row.title,
+      href: `/tickets/${encodeURIComponent(row.id)}`,
+      meta: row.dueAt,
+      tag: { text: t(`tickets.enum.status.${row.status}`), theme: ticketStatusTheme(row.status) },
+    }));
+    relatedTicketsTotal.value = page.total;
+  } catch (err) {
+    // 主体已经画出来了，这一块取不到就只在这里说一句，别把整页翻成错误态
+    relatedTicketsError.value =
+      err instanceof Error ? err.message : t('customers.ui.relatedFailed');
+  } finally {
+    relatedTicketsLoading.value = false;
+  }
+}
 const auth = useAuth();
 
 // 权限变了（多半是刚点「刷新权限」）：重新取这一条，新字段才会出现在回包里
@@ -168,6 +223,11 @@ const detailSections = computed(() => {
 // 从筛选后的列表点进来时带着 ?from=<列表地址>，返回就原样回去；手改的怪值回落到列表首页
 function back() {
   void router.push(safeBackTarget(route.query.from, '/customers'));
+}
+
+// 关联字段给的是站内路径（如 /customers/C-1001），照原样推过去
+function follow(href: string) {
+  void router.push(href);
 }
 
 /*
@@ -240,6 +300,7 @@ async function save(input: CustomerInput, force = false) {
     pushToast(t('customers.ui.saved', { name: String(input.name ?? '') }));
     closeDialog();
     await load();
+    void loadRelatedTickets();
   } catch (err) {
     // 409：打开这一条之后别人先改了——不拿草稿盖别人，但草稿留着，让人自己决定要不要覆盖
     if (isHttpError(err) && err.status === 409 && !force) {
@@ -283,6 +344,19 @@ function saveAnyway(input: CustomerInput) {
     :error="error"
     @back="back"
     @action="openEdit"
+    @follow="follow"
+  />
+
+  <RelatedList
+    :title="t('customers.ui.reverse.tickets.title')"
+    :rows="relatedTicketsRows"
+    :total="relatedTicketsTotal"
+    :loading="relatedTicketsLoading"
+    :error="relatedTicketsError"
+    :empty-text="t('customers.ui.reverse.tickets.empty')"
+    :more-label="t('customers.ui.relatedMore', { count: relatedTicketsTotal })"
+    @follow="follow"
+    @more="router.push('/tickets?customerId=' + encodeURIComponent(item?.id ?? ''))"
   />
 
   <CustomerFormDialog

@@ -91,6 +91,13 @@ const urlStateOf = (state: TicketSnapshot): TicketUrlState => ({
   sorts: state.sort,
 });
 
+// 链接带过来的客户：查得到名字就写名字，查不到就写编号
+const scopeName = computed(() => {
+  const value = snapshot.value.filter.customerId;
+  return value ? customerIdLabel(value) : '';
+});
+const clearScope = () => void router.push('/tickets');
+
 // 表头点一下：同一列 升序 → 降序 → 取消；换列从升序开始，页码回 1
 const onSortChange = (key: string, additive?: boolean) =>
   store.setSort(key as TicketSortKey, additive);
@@ -954,6 +961,14 @@ function saveAnyway(input: TicketInput) {
         t('tickets.ui.cancelExport')
       }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
+    </template>
+
+    <!-- 链接带过来的客户：查询条上没有这一格，在这儿说明白，并给一条回全体的出口 -->
+    <template v-if="scopeName" #scope>
+      <span class="tds-scope__text">{{ t('tickets.ui.scopeNote', { name: scopeName }) }}</span>
+      <button type="button" class="tds-scope__clear" @click="clearScope">
+        {{ t('tickets.ui.scopeClear') }}
+      </button>
     </template>
     <template #toolbar>
       <SavedViews

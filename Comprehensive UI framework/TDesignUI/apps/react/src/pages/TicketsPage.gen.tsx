@@ -971,6 +971,22 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
             onRemove={removeView}
           />
         }
+        scope={
+          snapshot.filter.customerId ? (
+            <>
+              <span className="tds-scope__text">
+                {t('tickets.ui.scopeNote', { name: customerIdLabel(snapshot.filter.customerId) })}
+              </span>
+              <button
+                type="button"
+                className="tds-scope__clear"
+                onClick={() => navigate('/tickets')}
+              >
+                {t('tickets.ui.scopeClear')}
+              </button>
+            </>
+          ) : undefined
+        }
       />
 
       <TicketFormDialog
