@@ -134,6 +134,50 @@ async function reverseChecks(page, label, base) {
   check(`${label} 上下文只筛出 3 条`, listRows === 3, `${listRows} 行`);
 }
 
+/**
+ * 逾期可筛：查询条上多一格「不限 / 只看逾期」，筛的是「截止日早于今天且还没做完」。
+ * 断两件事：筛出来的日期确实都早于今天；这一格能原样进出链接（刷新、分享都不丢）。
+ */
+async function overdueChecks(page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  const allRows = await page.locator('tbody tr').count();
+  check(`${label} 逾期前是全部工单`, allRows === 14, `${allRows} 行`);
+
+  await page.getByText('只看逾期', { exact: true }).first().click();
+  await page.waitForTimeout(900);
+  const url = new URL(page.url());
+  check(`${label} 逾期筛选写进链接`, url.searchParams.get('overdue') === '1', url.search);
+
+  // 顺着表头找到「截止日期」那一列，逐行比今天：筛出来的一个都不许在今天或以后
+  const verdict = await page.evaluate(() => {
+    const heads = [...document.querySelectorAll('thead th')].map((th) => th.innerText.trim());
+    const index = heads.findIndex((text) => text.includes('截止'));
+    const pad = (value) => String(value).padStart(2, '0');
+    const now = new Date();
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const dates = [...document.querySelectorAll('tbody tr')].map(
+      (row) => row.children[index]?.innerText.trim() ?? '',
+    );
+    return { index, today, dates };
+  });
+  const late = verdict.dates.filter((date) => date !== '' && date < verdict.today).length;
+  check(
+    `${label} 逾期筛出来的都早于今天`,
+    verdict.index >= 0 && verdict.dates.length > 0 && late === verdict.dates.length,
+    `${late}/${verdict.dates.length} 早于 ${verdict.today}`,
+  );
+  check(
+    `${label} 逾期确实筛掉了一部分`,
+    verdict.dates.length < allRows,
+    `${verdict.dates.length} / ${allRows}`,
+  );
+
+  // 直接带链接进来：行数得跟点出来的那一份一致，否则「分享一条链接」就不可信
+  await openPage(page, `${base}/tickets?overdue=1&pageSize=20`);
+  const again = await page.locator('tbody tr').count();
+  check(`${label} 逾期链接往返行数一致`, again === verdict.dates.length, `${again} 行`);
+}
+
 /** 日期面板：弹层里点开日期框，看面板在不在视口内、点一格有没有写回输入框 */
 async function datePanelChecks(page, label, base) {
   await openPage(page, `${base}/tickets?pageSize=20`);
@@ -1148,6 +1192,7 @@ async function runVue(browser) {
   await datePanelChecks(page, 'Vue', VUE);
   await toastChecks(page, 'Vue', VUE);
   await reverseChecks(page, 'Vue', VUE);
+  await overdueChecks(page, 'Vue', VUE);
   await localeChecks(page, 'Vue', VUE);
   await i18nChecks(page, 'Vue', VUE);
   await visualChecks(page, 'Vue', VUE);
@@ -1174,6 +1219,7 @@ async function runReact(browser) {
   await datePanelChecks(page, 'React', REACT);
   await toastChecks(page, 'React', REACT);
   await reverseChecks(page, 'React', REACT);
+  await overdueChecks(page, 'React', REACT);
   await localeChecks(page, 'React', REACT);
   await i18nChecks(page, 'React', REACT);
   await visualChecks(page, 'React', REACT);
