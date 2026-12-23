@@ -237,6 +237,8 @@ const collections = {
     // 报「哪条记录删不掉」时用它取人话名字：工单用 title，客户用 name
     nameField: 'title',
     texts: ['title', 'owner', 'note', 'customerId', 'ccCustomerIds'],
+    // 附件列：库里是一段 JSON 数组串，收数组 / 单对象 / 串都认，统一归一（见 pick）
+    jsons: ['attachments'],
     numbers: ['hours'],
     dates: ['dueAt'],
     enums: [
@@ -469,6 +471,9 @@ const exportJobProcessed = (job, now) => {
  */
 const STATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '.mock-state');
 const STATE_FILE = join(STATE_DIR, 'state.json');
+// 上传的文件本身落这里：库里只存 URL，文件不进 JSON（几十 KB 的图塞进 state.json 会把落盘拖垮）
+const UPLOAD_DIR = join(STATE_DIR, 'uploads');
+const MAX_UPLOAD = 10 * 1024 * 1024;
 // 种子快照：reset 要能一字不差地回到刚启动的样子，包括 seq（否则编号会接着脏数据往下走）
 const seedState = Object.fromEntries(
   Object.entries(state).map(([name, store]) => [
@@ -542,6 +547,12 @@ const resetState = () => {
   seedActivity();
   preferences.clear();
   exportJobs.clear();
+  // 回到种子时连上传的文件一起清掉：否则每跑一次冒烟就在 .mock-state 里积一堆孤儿文件
+  try {
+    rmSync(UPLOAD_DIR, { recursive: true, force: true });
+  } catch {
+    // 删不掉不影响「数据回到种子」这件事
+  }
   clearPersisted();
 };
 
@@ -550,7 +561,7 @@ const json = (res, status, body) => {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'access-control-allow-headers': 'content-type,authorization',
+    'access-control-allow-headers': 'content-type,authorization,x-file-name',
   });
   res.end(body === undefined ? '' : JSON.stringify(body));
 };
@@ -561,7 +572,7 @@ const sendCsv = (res, body) => {
     'content-type': 'text/csv; charset=utf-8',
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'access-control-allow-headers': 'content-type,authorization',
+    'access-control-allow-headers': 'content-type,authorization,x-file-name',
   });
   res.end(body);
 };
@@ -618,6 +629,56 @@ const readBody = (req) =>
     });
     req.on('error', reject);
   });
+
+/**
+ * 二进制正文：上传走这条。超过上限就不再攒数据（但把请求读完），
+ * 这样还能回一个 413 说清原因——直接断连的话前端只看到「网络错误」。
+ */
+const readBinary = (req, limit) =>
+  new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let overflow = false;
+    req.on('data', (chunk) => {
+      if (overflow) return;
+      size += chunk.length;
+      if (size > limit) {
+        overflow = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (overflow) {
+        const error = new Error(`文件超过 ${Math.round(limit / 1024 / 1024)}MB`);
+        error.status = 413;
+        reject(error);
+        return;
+      }
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', reject);
+  });
+
+/** 下载时按扩展名给 content-type：浏览器要能直接预览图片、PDF */
+const contentTypeOf = (name) => {
+  const ext = String(name).split('.').pop()?.toLowerCase() ?? '';
+  const table = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    pdf: 'application/pdf',
+    txt: 'text/plain; charset=utf-8',
+    csv: 'text/csv; charset=utf-8',
+    json: 'application/json; charset=utf-8',
+    zip: 'application/zip',
+  };
+  return table[ext] ?? 'application/octet-stream';
+};
 
 // 写操作的版本号精确到秒（本地时间）：只到日期的话，同一天两个人先后改就撞不上 409
 const stampNow = () => {
@@ -757,6 +818,26 @@ const sortRows = (rows, params) => {
   return summary;
 };
 
+/**
+ * 附件列的归一：库里只放一段 JSON 数组串。
+ * 前端正常传串；手写请求可能传数组、单个对象、空串——都收下，坏 JSON 存成空数组。
+ */
+const toAttachmentJson = (value) => {
+  const asList = (input) => {
+    if (Array.isArray(input)) return input;
+    if (input && typeof input === 'object') return [input];
+    if (typeof input !== 'string' || input.trim() === '') return [];
+    try {
+      const parsed = JSON.parse(input);
+      if (Array.isArray(parsed)) return parsed;
+      return parsed && typeof parsed === 'object' ? [parsed] : [];
+    } catch {
+      return [];
+    }
+  };
+  return JSON.stringify(asList(value));
+};
+
 const pick = (config, body, base = {}) => {
   const record = { ...base };
   for (const key of config.texts) {
@@ -772,6 +853,11 @@ const pick = (config, body, base = {}) => {
   for (const item of config.enums) {
     const value = body[item.key];
     record[item.key] = value === undefined ? (base[item.key] ?? item.fallback) : String(value);
+  }
+  // 附件这类「一段 JSON 串」的列：数组 / 单个对象 / 空都归一成数组串，
+  // 否则 String([{...}]) 会把整列存成 [object Object]，文件信息就丢了
+  for (const key of config.jsons ?? []) {
+    record[key] = toAttachmentJson(body[key] === undefined ? base[key] : body[key]);
   }
   return record;
 };
@@ -930,6 +1016,47 @@ const server = createServer(async (req, res) => {
     return json(res, 404, { message: `没有这个接口：${path}` });
   }
 
+  // --------------------------- 附件上传 / 下载 ---------------------------
+  // 上传：正文就是文件本身（不套 JSON、不 base64），文件名单放 x-file-name 头。
+  // 回包 { name, url, size, type }，字段控件把 url 塞进附件数组，保存记录时只存这段 JSON。
+  if (req.method === 'POST' && path === '/upload') {
+    const uploadUser = currentUser(req);
+    if (!uploadUser) return json(res, 401, { message: '请先登录' });
+    let buffer;
+    try {
+      buffer = await readBinary(req, MAX_UPLOAD);
+    } catch (error) {
+      return json(res, error.status ?? 400, { message: error.message });
+    }
+    if (buffer.length === 0) return json(res, 400, { message: '文件是空的' });
+    const name = decodePart(String(req.headers['x-file-name'] ?? '')) || 'file';
+    const fileId = `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    mkdirSync(UPLOAD_DIR, { recursive: true });
+    writeFileSync(join(UPLOAD_DIR, fileId), buffer);
+    // 地址用请求自己的 host：浏览器、冒烟、人手动点开都能落到这台假后端上
+    const origin = `http://${req.headers.host ?? `localhost:${port}`}`;
+    return json(res, 201, {
+      name,
+      url: `${origin}/api/_files/${fileId}/${encodeURIComponent(name)}`,
+      size: buffer.length,
+      type: String(req.headers['content-type'] ?? 'application/octet-stream'),
+    });
+  }
+
+  // 下载：/api/_files/<id>/<名字>。名字只为看起来像人话，定位只认 id
+  if (resource === '_files' && req.method === 'GET') {
+    const fileId = String(id ?? '').replace(/[^a-zA-Z0-9]/g, '');
+    const file = join(UPLOAD_DIR, fileId);
+    if (!fileId || !existsSync(file)) return json(res, 404, { message: '文件不在了' });
+    const body = readFileSync(file);
+    res.writeHead(200, {
+      'content-type': contentTypeOf(decodePart(action)),
+      'content-length': body.length,
+      'access-control-allow-origin': '*',
+    });
+    return res.end(body);
+  }
+
   const config = collections[resource];
   if (!config) return json(res, 404, { message: `没有这个接口：${path}` });
   const store = state[resource];
@@ -1034,6 +1161,11 @@ const server = createServer(async (req, res) => {
     const body = picked.map((row) =>
       visible.map((column) => {
         if (config.relations?.[column.key]) return relationCell(column, row);
+        // 附件列和界面上的列一个口径：出「2 个附件」，不把 JSON 串写进表格
+        if (config.jsons?.includes(column.key)) {
+          const count = JSON.parse(toAttachmentJson(row[column.key])).length;
+          return count === 0 ? '—' : `${count} 个附件`;
+        }
         const labels = config.valueLabels?.[column.key];
         const raw = row[column.key];
         return labels && labels[String(raw)] !== undefined ? labels[String(raw)] : raw;
