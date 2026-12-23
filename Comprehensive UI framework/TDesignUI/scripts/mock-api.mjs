@@ -3,6 +3,9 @@
 // 用法：npm run mock:api（默认 8099），然后给应用配 VITE_API_BASE=http://localhost:8099/api
 // 加一个实体只要往 collections 里再放一份配置：字段名、枚举、搜索列都在配置里，不再改路由代码。
 import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const port = Number(process.argv[2] ?? 8099);
 
@@ -251,7 +254,17 @@ const collections = {
     // 字段级写权限：改这几个字段要额外权限，光有 <集合>:write 不够
     // labels 只用于 403 文案，让报错能说出字段的中文名
     fieldPermissions: { note: 'tickets:note' },
-    labels: { note: '处理备注', title: '工单标题' },
+    // 错误消息里要说清是哪个字段、哪个值，所以字段中文名得齐：
+    // 以前只有那几个出过 422 的字段，导入接口一上来就把「priority 没有这个取值」这种话漏给用户了
+    labels: {
+      title: '工单标题',
+      owner: '负责人',
+      priority: '优先级',
+      status: '状态',
+      hours: '预计工时',
+      dueAt: '截止日期',
+      note: '处理备注',
+    },
     // 导出 CSV 时枚举要出中文：真后端本来就有这张字典，假后端也得有一份才拼得出表
     valueLabels: {
       priority: { p0: 'P0 紧急', p1: 'P1 高', p2: 'P2 普通' },
@@ -305,7 +318,16 @@ const collections = {
       creditLimit: 'customers:credit',
       usedCredit: 'customers:credit',
     },
-    labels: { name: '客户名称' },
+    labels: {
+      name: '客户名称',
+      owner: '负责人',
+      level: '客户等级',
+      status: '合作状态',
+      creditLimit: '授信额度（元）',
+      usedCredit: '已用额度（元）',
+      signedAt: '签约日期',
+      note: '合作备注',
+    },
     valueLabels: {
       level: { strategic: '战略客户', major: '重点客户', normal: '普通客户' },
       status: { active: '合作中', pending: '待签约', paused: '已暂停' },
@@ -438,6 +460,89 @@ const exportJobProcessed = (job, now) => {
   const span = Math.max(1, job.readyAt - job.createdAt);
   const ratio = Math.min(1, Math.max(0, (now - job.createdAt) / span));
   return Math.min(job.total, Math.floor(job.total * ratio));
+};
+
+/**
+ * 落盘：内存里的表在重启之后还在——否则「导入 200 行、刷新一下就全没了」，
+ * 这个假后端就演示不了一次写一批的场景。
+ * 文件在 scripts/.mock-state/state.json（不进版本库）；POST /api/_reset 回到种子。
+ */
+const STATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '.mock-state');
+const STATE_FILE = join(STATE_DIR, 'state.json');
+// 种子快照：reset 要能一字不差地回到刚启动的样子，包括 seq（否则编号会接着脏数据往下走）
+const seedState = Object.fromEntries(
+  Object.entries(state).map(([name, store]) => [
+    name,
+    { rows: store.rows.map((row) => ({ ...row })), seq: store.seq },
+  ]),
+);
+
+const clearPersisted = () => {
+  try {
+    rmSync(STATE_FILE, { force: true });
+  } catch {
+    // 删不掉就算了：下次写入会覆盖它
+  }
+};
+
+const writePersisted = () => {
+  try {
+    mkdirSync(STATE_DIR, { recursive: true });
+    const payload = {
+      collections: Object.fromEntries(
+        Object.entries(state).map(([name, store]) => [name, { rows: store.rows, seq: store.seq }]),
+      ),
+      activity: [...activityLog.entries()],
+      activitySeq,
+    };
+    // 先写临时文件再改名：写一半被中断时，盘上还是上一份完整的，不会留下半截 JSON
+    writeFileSync(`${STATE_FILE}.tmp`, JSON.stringify(payload));
+    renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
+  } catch (error) {
+    console.warn(`落盘失败（不影响本次请求）：${error.message}`);
+  }
+};
+
+// 一次请求里可能连写好几条（批量改、导入），攒一下再落：150ms 内只写一次
+let persistTimer = null;
+const persist = () => {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    writePersisted();
+  }, 150);
+  persistTimer.unref?.();
+};
+
+const loadPersisted = () => {
+  if (!existsSync(STATE_FILE)) return false;
+  try {
+    const payload = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
+    for (const [name, snap] of Object.entries(payload.collections ?? {})) {
+      if (!state[name] || !Array.isArray(snap?.rows)) continue;
+      state[name] = { rows: snap.rows, seq: Number(snap.seq) || state[name].seq };
+    }
+    activityLog.clear();
+    for (const [id, log] of payload.activity ?? []) activityLog.set(id, log);
+    activitySeq = Number(payload.activitySeq) || activitySeq;
+    return true;
+  } catch (error) {
+    console.warn(`读回落盘失败，按种子启动：${error.message}`);
+    clearPersisted();
+    return false;
+  }
+};
+
+const resetState = () => {
+  for (const [name, snap] of Object.entries(seedState)) {
+    state[name] = { rows: snap.rows.map((row) => ({ ...row })), seq: snap.seq };
+  }
+  activityLog.clear();
+  activitySeq = 0;
+  seedActivity();
+  preferences.clear();
+  exportJobs.clear();
+  clearPersisted();
 };
 
 const json = (res, status, body) => {
@@ -684,6 +789,22 @@ const server = createServer(async (req, res) => {
   if (req.method !== 'GET') {
     const slow = slowWrite();
     if (slow) await slow;
+    // 写成功就落盘（攒 150ms 一次）：4xx/5xx 不写，免得把被拒的请求也当成一次改动
+    res.on('finish', () => {
+      if (res.statusCode < 400) persist();
+    });
+  }
+
+  // 回到种子：验收 / 冒烟开跑前调一下，就不必为了「把数据弄干净」重启进程。
+  // 不进登录校验：它管的是这台假后端本身，不是某个账号的数据
+  if (req.method === 'POST' && path === '/_reset') {
+    resetState();
+    return json(res, 200, {
+      ok: true,
+      counts: Object.fromEntries(
+        Object.entries(state).map(([name, store]) => [name, store.rows.length]),
+      ),
+    });
   }
 
   // ------------------------------- 登录 -------------------------------
@@ -978,6 +1099,116 @@ const server = createServer(async (req, res) => {
     return json(res, 202, { id: jobId, status: 'pending', total: built.rows });
   }
 
+  // 批量导入：POST /<集合>/import + body { rows: [{ line, input }] }。
+  // 逐行落库，坏行只回自己那一行（带行号与字段），好行照收——
+  // 一份表里有三行写错，不该让另外两百行跟着陪跑，人也不需要整份重传。
+  // 行号用客户端表格里的行号（表头算第 1 行），界面照着它说话才指得准。
+  // 这里只看「能不能安全落库」（权限、类型、关联存在、唯一键），
+  // 业务规则（截止日不能倒着写之类）在生成出来的领域层里已经先过了一遍
+  if (req.method === 'POST' && id === 'import') {
+    const body = await readBody(req);
+    const incoming = Array.isArray(body.rows) ? body.rows : [];
+    if (incoming.length === 0) return json(res, 400, { message: 'rows 不能为空' });
+    if (incoming.length > 500) {
+      return json(res, 400, { message: `一次最多导入 500 行，这次 ${incoming.length} 行` });
+    }
+    const labelOf = (key) => config.labels?.[key] ?? config.relationLabels?.[key] ?? key;
+    const writeGates = config.fieldPermissions ?? {};
+    const readGates = config.fieldReadPermissions ?? {};
+    const relations = config.relations ?? {};
+    // 唯一键的库内快照；本批已收的值也要加进去，否则同一份表里两条同名能一起过
+    const takenNames = new Map(
+      (config.uniqueFields ?? []).map((key) => [
+        key,
+        new Set(
+          store.rows.map((row) => String(row[key] ?? '').trim()).filter((value) => value !== ''),
+        ),
+      ]),
+    );
+    const created = [];
+    const errors = [];
+    // 一次导入算同一个时刻：同一批进来的记录，updatedAt 该是一样的
+    const stamp = stampNow();
+    for (const entry of incoming) {
+      const line = Number.isFinite(Number(entry?.line)) ? Number(entry.line) : 0;
+      const input = entry?.input && typeof entry.input === 'object' ? entry.input : {};
+      const fail = (field, message) => errors.push({ line, field, message });
+      // 权限：看不见的字段不许借导入写进来，改不了的字段也一样（与单条新建同一口径）
+      let blocked = false;
+      for (const [key, permission] of Object.entries(writeGates)) {
+        if (input[key] === undefined || String(input[key]).trim() === '') continue;
+        if (user.permissions.includes(permission)) continue;
+        fail(key, `没有改「${labelOf(key)}」的权限（需要 ${permission}）`);
+        blocked = true;
+      }
+      for (const [key, permission] of Object.entries(readGates)) {
+        if (input[key] === undefined || String(input[key]).trim() === '') continue;
+        if (user.permissions.includes(permission)) continue;
+        fail(key, `看不见「${labelOf(key)}」，也就不能导入它（需要 ${permission}）`);
+        blocked = true;
+      }
+      if (blocked) continue;
+      // 类型：枚举认取值、数字要真数字、日期是 YYYY-MM-DD。
+      // 脏值一旦进库，列表排序、筛选、统计处处都要跟着兜，不如挡在门口
+      for (const item of config.enums) {
+        const raw = input[item.key];
+        if (raw === undefined || String(raw).trim() === '') continue;
+        if (item.values.includes(String(raw))) continue;
+        fail(item.key, `「${labelOf(item.key)}」没有这个取值：${raw}`);
+        blocked = true;
+      }
+      for (const key of config.numbers ?? []) {
+        const raw = input[key];
+        if (raw === undefined || String(raw).trim() === '') continue;
+        if (Number.isFinite(Number(raw))) continue;
+        fail(key, `「${labelOf(key)}」要填数字：${raw}`);
+        blocked = true;
+      }
+      for (const key of config.dates ?? []) {
+        const raw = String(input[key] ?? '').trim();
+        if (raw === '' || /^\d{4}-\d{2}-\d{2}$/.test(raw)) continue;
+        fail(key, `「${labelOf(key)}」要写成 YYYY-MM-DD：${raw}`);
+        blocked = true;
+      }
+      // 关联：指向不存在的记录等于断链，宁可这一行不进库
+      for (const [key, relation] of Object.entries(relations)) {
+        const raw = String(input[key] ?? '').trim();
+        if (raw === '') continue;
+        for (const target of raw
+          .split(',')
+          .map((item) => item.trim())
+          .filter((item) => item !== '')) {
+          const hit = state[relation.collection].rows.some((row) => String(row.id) === target);
+          if (hit) continue;
+          fail(key, `「${labelOf(key)}」里没有这条记录：${target}`);
+          blocked = true;
+        }
+      }
+      if (blocked) continue;
+      for (const key of config.uniqueFields ?? []) {
+        const value = String(input[key] ?? '').trim();
+        if (value === '') continue;
+        if (!takenNames.get(key).has(value)) continue;
+        fail(key, `「${labelOf(key)}」为「${value}」的已经有人在用了`);
+        blocked = true;
+      }
+      if (blocked) continue;
+      const item = {
+        id: `${config.idPrefix}${store.seq++}`,
+        ...pick(config, input),
+        updatedAt: stamp,
+      };
+      for (const key of config.uniqueFields ?? []) {
+        const value = String(item[key] ?? '').trim();
+        if (value !== '') takenNames.get(key).add(value);
+      }
+      created.push(item);
+    }
+    // 文件第 1 行排在最前：人按表格顺序看的，列表也该是这个顺序
+    store.rows = [...created, ...store.rows];
+    return json(res, 201, { created: created.map(hideUnreadable), errors });
+  }
+
   if (req.method === 'GET' && !id) {
     // 服务端分页：只回这一页，total 是筛选后的总数，summary 也是筛选后的口径
     const filtered = filterByRanges(
@@ -1174,8 +1405,15 @@ const server = createServer(async (req, res) => {
   return json(res, 405, { message: `${req.method} 不支持` });
 });
 
+const restored = loadPersisted();
+
 server.listen(port, () => {
   console.log(`假后端已启动：http://localhost:${port}/api`);
   console.log(`可用集合：${Object.keys(collections).join(' / ')}`);
   console.log(`给应用配置：VITE_API_BASE=http://localhost:${port}/api`);
+  console.log(
+    restored
+      ? '已读回上次落盘的数据（POST /api/_reset 回到种子）'
+      : '数据在内存里，写操作会落盘到 scripts/.mock-state（POST /api/_reset 回到种子）',
+  );
 });

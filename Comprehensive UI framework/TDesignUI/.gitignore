@@ -11,3 +11,7 @@ dist-ssr
 # 仓库根 .gitignore 有全局 *.json 规则（为爬虫数据设的），
 # 但本工程必须提交 package.json / tsconfig / lock，这里开局部例外
 !**/*.json
+
+# 假后端把内存表落在这里，方便「导入一批、刷新还在」；本机调试产物不进版本库
+# （写在 !**/*.json 之后：后面的规则优先，否则 state.json 会被上面那条放出来）
+scripts/.mock-state/
