@@ -81,6 +81,59 @@ async function readErrorLinks(page) {
   return links;
 }
 
+/**
+ * 反向区：客户详情页下面的「该客户的工单」。
+ * 验四件事：只取前两条、点一行能到那条工单、点「看全部」带着客户上下文回列表、
+ * 回到列表后那一行上下文说得清「你在看哪家」—— 这是关联双向打通的另一半。
+ */
+async function reverseChecks(page, label, base) {
+  await openPage(page, `${base}/customers/C-1001`, '.tds-related');
+  // 卡壳先到、行后到（React 得等一次请求）：先等第一行出来，再数
+  await page.waitForSelector('.tds-related-row', { timeout: 15000 }).catch(() => null);
+  const title = await page.locator('.tds-related-title').first().innerText();
+  check(`${label} 反向区标题`, title === '该客户的工单', title);
+  const rows = await page.locator('.tds-related-row').count();
+  check(`${label} 反向区只取前 2 条`, rows === 2, `${rows} 行`);
+  const tags = await page.locator('.tds-related .tds-pill').allInnerTexts();
+  check(`${label} 反向区带状态胶囊`, tags.join(',') === '处理中,待处理', tags.join(','));
+  const more = await page.locator('.tds-related-more').innerText();
+  check(`${label} 反向区给出「看全部 3 条」`, more === '看全部 3 条', more);
+
+  // 这一块长在字段卡下面，宽度与左缘必须跟上面那张卡一致，否则一眼就看出是两块拼的
+  const aligned = await page.evaluate(() => {
+    const card = document.querySelector('.tds-detail-sections')?.getBoundingClientRect();
+    const related = document.querySelector('.tds-related')?.getBoundingClientRect();
+    if (!card || !related) return null;
+    return (
+      Math.round(card.left) === Math.round(related.left) &&
+      Math.round(card.width) === Math.round(related.width)
+    );
+  });
+  check(`${label} 反向区与字段卡同宽同左缘`, aligned === true, String(aligned));
+
+  await page.locator('.tds-related-row').first().click();
+  await page.waitForTimeout(800);
+  check(`${label} 点反向区一行落到工单详情`, page.url().endsWith('/tickets/T-1'), page.url());
+
+  await openPage(page, `${base}/customers/C-1001`, '.tds-related');
+  await page.locator('.tds-related-more').click();
+  await page.waitForTimeout(900);
+  const url = new URL(page.url());
+  check(
+    `${label} 看全部带上客户上下文`,
+    url.pathname === '/tickets' && url.searchParams.get('customerId') === 'C-1001',
+    page.url(),
+  );
+  const scope = await page.locator('.tds-scope').innerText();
+  check(
+    `${label} 列表页认这个上下文`,
+    scope.includes('徐州云仓供应链有限公司') && scope.includes('看全部工单'),
+    scope.replace(/\n/g, ' / '),
+  );
+  const listRows = await page.locator('tbody tr').count();
+  check(`${label} 上下文只筛出 3 条`, listRows === 3, `${listRows} 行`);
+}
+
 /** 日期面板：弹层里点开日期框，看面板在不在视口内、点一格有没有写回输入框 */
 async function datePanelChecks(page, label, base) {
   await openPage(page, `${base}/tickets?pageSize=20`);
@@ -1094,6 +1147,7 @@ async function runVue(browser) {
 
   await datePanelChecks(page, 'Vue', VUE);
   await toastChecks(page, 'Vue', VUE);
+  await reverseChecks(page, 'Vue', VUE);
   await localeChecks(page, 'Vue', VUE);
   await i18nChecks(page, 'Vue', VUE);
   await visualChecks(page, 'Vue', VUE);
@@ -1119,6 +1173,7 @@ async function runReact(browser) {
 
   await datePanelChecks(page, 'React', REACT);
   await toastChecks(page, 'React', REACT);
+  await reverseChecks(page, 'React', REACT);
   await localeChecks(page, 'React', REACT);
   await i18nChecks(page, 'React', REACT);
   await visualChecks(page, 'React', REACT);
