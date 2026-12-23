@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { Switch, Checkbox, Popconfirm, Pagination, Select, DatePicker } from 'tdesign-vue-next';
-import { themeStore } from '@tdesignui/shared';
+import { parseAttachments, serializeAttachments, themeStore } from '@tdesignui/shared';
 import PageHero from './PageHero.vue';
 import StatBar from './StatBar.vue';
 import TagPicker from './TagPicker.vue';
@@ -17,6 +17,7 @@ import FormSection from './FormSection.vue';
 import SearchSelect from './SearchSelect.vue';
 import DetailPage from './DetailPage.vue';
 import RelatedList from './RelatedList.vue';
+import AttachmentField from './AttachmentField.vue';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
 // 主题是全局单例，每个用例结束都复位，避免用例之间串味
@@ -1542,5 +1543,98 @@ describe('SavedViews', () => {
       { label: '置顶 · 常用客户', value: 'v-1' },
       { label: '逾期客户', value: 'v-2' },
     ]);
+  });
+});
+
+describe('AttachmentField', () => {
+  const file = (name: string, size = 10, type = 'image/png') => {
+    const item = new File(['x'.repeat(size)], name, { type });
+    return item;
+  };
+  const base = (patch: Record<string, unknown> = {}) => ({
+    key: 'attachments',
+    type: 'attachment' as const,
+    label: '附件',
+    value: '[]',
+    upload: async () => ({ name: 'a.png', url: 'http://x/a.png', size: 10 }),
+    ...patch,
+  });
+
+  const put = async (wrapper: ReturnType<typeof mount>, files: File[]) => {
+    const input = wrapper.find('input[type="file"]');
+    Object.defineProperty(input.element, 'files', { value: files, configurable: true });
+    await input.trigger('change');
+    await flushPromises();
+    await nextTick();
+  };
+
+  it('已有附件渲染成能点开的行：名字、大小、档位都在', () => {
+    const value = serializeAttachments([
+      { name: '需求.pdf', url: 'http://x/req.pdf', size: 2048, type: 'application/pdf' },
+      { name: '原型.png', url: 'http://x/ui.png', size: 12, type: 'image/png' },
+    ]);
+    const wrapper = mount(AttachmentField, { props: { field: base({ value }) } });
+    const rows = wrapper.findAll('a.tds-attach-item');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.text()).toContain('需求.pdf');
+    expect(rows[0]!.text()).toContain('2.0 KB');
+    expect(rows[0]!.find('.tds-attach-glyph').text()).toBe('PDF');
+    expect(rows[1]!.find('.tds-attach-glyph').text()).toBe('IMG');
+  });
+
+  it('点 × 只去掉那一条，值仍然是一个合法的 JSON 串', async () => {
+    const value = serializeAttachments([
+      { name: 'a.png', url: 'http://x/a.png' },
+      { name: 'b.png', url: 'http://x/b.png' },
+    ]);
+    const wrapper = mount(AttachmentField, { props: { field: base({ value }) } });
+    await wrapper.findAll('button.tds-attach-x')[0]!.trigger('click');
+    const emitted = wrapper.emitted('change')?.[0] as [string, string];
+    expect(emitted[0]).toBe('attachments');
+    expect(parseAttachments(emitted[1]).map((one) => one.name)).toEqual(['b.png']);
+  });
+
+  it('到上限就不再多收，把「最多 N 个」写在字段下方', async () => {
+    const upload = vi.fn(async () => ({ name: 'a.png', url: 'http://x/a.png' }));
+    const value = serializeAttachments([{ name: 'a.png', url: 'http://x/a.png' }]);
+    const wrapper = mount(AttachmentField, {
+      props: { field: base({ value, maxCount: 1, upload }) },
+    });
+    await put(wrapper, [file('b.png')]);
+    expect(upload).not.toHaveBeenCalled();
+    expect(wrapper.find('.tds-form-tips').text()).toContain('最多 1 个附件');
+    // 满了之后选文件区不再是入口
+    expect(wrapper.find('.tds-attach-drop').classes()).toContain('is-full');
+  });
+
+  it('选中的文件传完就追加进值里，顺序与选择顺序一致', async () => {
+    const upload = vi.fn(async (picked: File) => ({
+      name: picked.name,
+      url: `http://x/${picked.name}`,
+      size: picked.size,
+    }));
+    const wrapper = mount(AttachmentField, { props: { field: base({ upload }) } });
+    await put(wrapper, [file('b.png'), file('c.png')]);
+    const last = wrapper.emitted('change')?.at(-1) as [string, string];
+    expect(parseAttachments(last[1]).map((one) => one.name)).toEqual(['b.png', 'c.png']);
+  });
+
+  it('上传失败的那条不落进值里，错误留在原地', async () => {
+    const upload = vi.fn(async () => {
+      throw new Error('网络断了');
+    });
+    const wrapper = mount(AttachmentField, { props: { field: base({ upload }) } });
+    await put(wrapper, [file('d.png')]);
+    expect(wrapper.emitted('change')).toBeUndefined();
+    expect(wrapper.find('.tds-form-tips').text()).toContain('没传上去');
+    expect(wrapper.findAll('.tds-attach-item')).toHaveLength(0);
+  });
+
+  it('只读时列出已有附件，但没有选文件区、也没有叉', () => {
+    const value = serializeAttachments([{ name: 'a.png', url: 'http://x/a.png' }]);
+    const wrapper = mount(AttachmentField, { props: { field: base({ value, readonly: true }) } });
+    expect(wrapper.findAll('a.tds-attach-item')).toHaveLength(1);
+    expect(wrapper.find('.tds-attach-x').exists()).toBe(false);
+    expect(wrapper.find('.tds-attach-drop').exists()).toBe(false);
   });
 });

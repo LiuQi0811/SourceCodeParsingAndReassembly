@@ -1,6 +1,8 @@
 // ui-kit 的公共契约：只管「展示件长什么样」，不掺业务。
 // 两端的实现各自写在 ./vue 与 ./react 里，props 名字与语义必须一致。
 
+import type { AttachmentItem } from '@tdesignui/shared';
+
 export type TagTheme = 'default' | 'primary' | 'success' | 'warning' | 'danger';
 export type TagVariant = 'light' | 'outline';
 
@@ -419,7 +421,54 @@ export interface FormSelectCascade {
   load: (parentValue: string) => Promise<readonly FormSelectOption[]>;
 }
 
-export type FormField = FormInputField | FormTagsField | FormSelectField;
+/**
+ * 附件字段的零碎文案：选择、上传中、移除、以及三种「没传上去」的原因。
+ * 带 {占位} 的串由组件填值（文件名 / 大小的提示由组件拼好再填）。
+ */
+export interface FormAttachTexts {
+  pick: string;
+  drop: string;
+  uploading: string;
+  remove: string;
+  /** 悬停提示：在新窗口打开 */
+  open: string;
+  /** 达到上限后的那行说明：占位 max */
+  limit: string;
+  empty: string;
+  tooLarge: string;
+  wrongType: string;
+  failed: string;
+}
+
+/**
+ * 附件字段：值仍是**字符串**（JSON 数组串，见 shared 的 serializeAttachments）。
+ *
+ * 为什么组件不自己上传：走哪个接口、要不要签名、传完要不要顺手写进草稿，
+ * 都是业务的事。组件只回传「这个文件请传一下」——`upload` 由页面注入，
+ * 传回来的那一条追加进值里，再走同一个 onChange 回传。
+ * `readonly` 时只列出已有附件（点得开、删不掉），用于字段级读权限。
+ */
+export interface FormAttachField {
+  key: string;
+  type: 'attachment';
+  label: string;
+  value: string;
+  /** accept 语法：`image/*,.pdf`；只影响选择框与拖入校验，真校验在服务端 */
+  accept?: string;
+  /** 最多几个；默认 5 */
+  maxCount?: number;
+  /** 单文件上限（字节）；默认 10MB */
+  maxSize?: number;
+  /** 上传一个文件，成功回一条附件记录；抛错就把这句话显示在字段下方 */
+  upload: (file: File) => Promise<AttachmentItem>;
+  hint?: string;
+  error?: string;
+  readonly?: boolean;
+  wide?: boolean;
+  texts?: Partial<FormAttachTexts>;
+}
+
+export type FormField = FormInputField | FormTagsField | FormSelectField | FormAttachField;
 
 /** 表单区自带的占位文案：字段没声明 placeholder 时用它，不传就是中文默认 */
 export interface FormSectionTexts {
@@ -489,6 +538,12 @@ export interface DetailField {
    * 组件只负责把它画成链接，真跳转由页面接 follow / onFollow —— 组件不认识路由。
    */
   href?: string;
+  /**
+   * 附件：给了就把这一格渲染成一串文件行（图标 / 名字 / 大小 / 点开），
+   * 不再走 value。空数组渲染成 `attachmentsEmpty`，别让人以为这块没加载出来。
+   */
+  attachments?: readonly AttachmentItem[];
+  attachmentsEmpty?: string;
 }
 
 export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';

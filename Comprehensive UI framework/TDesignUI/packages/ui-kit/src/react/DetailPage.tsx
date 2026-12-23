@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Loading, Tag } from 'tdesign-react';
+import { attachmentGlyph, attachmentKind, formatBytes } from '@tdesignui/shared';
 import { resolveDetailWide, type DetailField, type DetailPageProps } from '../contract';
 import { PageHero } from './PageHero';
 import { EmptyState } from './EmptyState';
@@ -45,7 +46,31 @@ export function DetailPage({
       <div key={field.key} className={`tds-detail-field${wide ? ' is-wide' : ''}`}>
         <dt className="tds-detail-label">{field.label}</dt>
         <dd className="tds-detail-value">
-          {field.tag ? (
+          {field.attachments ? (
+            // 附件：一串能点开的文件行；空数组给一句「无附件」，别留一格白
+            <div className="tds-attach-list">
+              {field.attachments.map((item) => (
+                <a
+                  key={item.url}
+                  className="tds-attach-item"
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span className="tds-attach-glyph" data-kind={attachmentKind(item)}>
+                    {attachmentGlyph(item)}
+                  </span>
+                  <span className="tds-attach-name">{item.name}</span>
+                  {formatBytes(item.size) ? (
+                    <span className="tds-attach-size">{formatBytes(item.size)}</span>
+                  ) : null}
+                </a>
+              ))}
+              {field.attachments.length === 0 ? (
+                <span className="tds-attach-none">{field.attachmentsEmpty || '—'}</span>
+              ) : null}
+            </div>
+          ) : field.tag ? (
             <Tag
               theme={field.tag.theme ?? 'default'}
               variant={field.tag.variant ?? 'light'}

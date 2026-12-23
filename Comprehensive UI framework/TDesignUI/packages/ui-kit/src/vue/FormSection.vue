@@ -9,6 +9,7 @@ import type {
   FormSecondaryAction,
 } from '../contract';
 import { mergeFormSectionTexts } from '../texts';
+import AttachmentField from './AttachmentField.vue';
 import TagPicker from './TagPicker.vue';
 import SearchSelect from './SearchSelect.vue';
 
@@ -169,6 +170,11 @@ const singleLineType = (field: FormInputField): 'text' | 'password' | 'number' =
             :error="field.error"
             :readonly="field.readonly"
             @pick="(value: string) => emit('change', field.key, value)"
+          />
+          <AttachmentField
+            v-else-if="field.type === 'attachment'"
+            :field="field"
+            @change="(key: string, value: string) => emit('change', key, value)"
           />
           <TagPicker
             v-else

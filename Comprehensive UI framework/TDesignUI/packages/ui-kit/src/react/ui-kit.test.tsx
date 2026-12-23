@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { themeStore } from '@tdesignui/shared';
+import { parseAttachments, serializeAttachments, themeStore } from '@tdesignui/shared';
 import { PageHero } from './PageHero';
 import { StatBar } from './StatBar';
 import { TagPicker } from './TagPicker';
@@ -14,6 +14,7 @@ import { RelatedList } from './RelatedList';
 import { ListPage } from './ListPage';
 import { FormSection } from './FormSection';
 import { DetailPage } from './DetailPage';
+import { AttachmentField } from './AttachmentField';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
 afterEach(() => {
@@ -1790,5 +1791,82 @@ describe('SavedViews', () => {
     );
     const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
     expect(shown.value).toBe('置顶 · 常用客户');
+  });
+});
+
+describe('AttachmentField', () => {
+  const base = (patch: Record<string, unknown> = {}) => ({
+    key: 'attachments',
+    type: 'attachment' as const,
+    label: '附件',
+    value: '[]',
+    upload: async () => ({ name: 'a.png', url: 'http://x/a.png', size: 10 }),
+    ...patch,
+  });
+
+  const pick = async (files: File[]) => {
+    const input = document.querySelector('.tds-attach-input') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { files } });
+    });
+  };
+
+  it('已有附件渲染成行：名字 / 大小 / 档位', () => {
+    const value = serializeAttachments([
+      { name: '需求.pdf', url: 'http://x/req.pdf', size: 2048, type: 'application/pdf' },
+    ]);
+    const { container } = render(<AttachmentField field={base({ value })} onChange={() => {}} />);
+    const row = container.querySelector('a.tds-attach-item')!;
+    expect(row.textContent).toContain('需求.pdf');
+    expect(row.textContent).toContain('2.0 KB');
+    expect(row.querySelector('.tds-attach-glyph')!.textContent).toBe('PDF');
+  });
+
+  it('点 × 只去掉那一条', () => {
+    const onChange = vi.fn();
+    const value = serializeAttachments([
+      { name: 'a.png', url: 'http://x/a.png' },
+      { name: 'b.png', url: 'http://x/b.png' },
+    ]);
+    const { container } = render(<AttachmentField field={base({ value })} onChange={onChange} />);
+    fireEvent.click(container.querySelectorAll('.tds-attach-x')[0]!);
+    const [, next] = onChange.mock.calls[0] as [string, string];
+    expect(parseAttachments(next).map((one) => one.name)).toEqual(['b.png']);
+  });
+
+  it('选中的文件传完追加进值里', async () => {
+    const onChange = vi.fn();
+    render(
+      <AttachmentField
+        field={base({
+          upload: async (picked: File) => ({ name: picked.name, url: `http://x/${picked.name}` }),
+        })}
+        onChange={onChange}
+      />,
+    );
+    await pick([new File(['x'], 'b.png', { type: 'image/png' })]);
+    await act(async () => {});
+    const last = onChange.mock.calls.at(-1) as [string, string];
+    expect(parseAttachments(last[1]).map((one) => one.name)).toEqual(['b.png']);
+  });
+
+  it('到上限就挡下，并把「最多 N 个」写在字段下方', async () => {
+    const upload = vi.fn(async () => ({ name: 'a.png', url: 'http://x/a.png' }));
+    const value = serializeAttachments([{ name: 'a.png', url: 'http://x/a.png' }]);
+    const { container } = render(
+      <AttachmentField field={base({ value, maxCount: 1, upload })} onChange={() => {}} />,
+    );
+    await pick([new File(['x'], 'b.png', { type: 'image/png' })]);
+    expect(upload).not.toHaveBeenCalled();
+    expect(container.querySelector('.tds-form-tips')!.textContent).toContain('最多 1 个附件');
+  });
+
+  it('只读时列出附件，但没有选文件区', () => {
+    const value = serializeAttachments([{ name: 'a.png', url: 'http://x/a.png' }]);
+    const { container } = render(
+      <AttachmentField field={base({ value, readonly: true })} onChange={() => {}} />,
+    );
+    expect(container.querySelectorAll('a.tds-attach-item')).toHaveLength(1);
+    expect(container.querySelector('.tds-attach-drop')).toBeNull();
   });
 });

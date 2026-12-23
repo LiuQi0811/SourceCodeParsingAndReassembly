@@ -8,6 +8,7 @@ import type {
   FormSectionProps,
 } from '../contract';
 import { mergeFormSectionTexts } from '../texts';
+import { AttachmentField } from './AttachmentField';
 import { TagPicker } from './TagPicker';
 import { SearchSelect } from './SearchSelect';
 
@@ -140,6 +141,8 @@ export function FormSection({
         readonly={field.readonly}
         onPick={(value) => onChange(field.key, value)}
       />
+    ) : field.type === 'attachment' ? (
+      <AttachmentField key={field.key} field={field} onChange={onChange} />
     ) : (
       <TagPicker
         key={field.key}

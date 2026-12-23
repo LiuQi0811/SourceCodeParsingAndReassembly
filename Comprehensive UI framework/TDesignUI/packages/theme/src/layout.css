@@ -3035,3 +3035,201 @@ body {
   padding: var(--tds-space-4) 0 0;
   border-top: 1px solid var(--tds-color-line);
 }
+
+/* ------------------------------- 附件 -------------------------------
+ * 附件是一串「能点开的文件行」+ 一块选文件区。行不画线：靠胶囊底、8px 间隙分组，
+ * 和输入框那套灰底控件是同一个语汇（ColorOS 的水生感：浅灰块 + 大圆角 + 发丝线）。
+ */
+.tds-attach-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tds-attach-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 46px;
+  padding: 0 10px 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
+  color: var(--tds-color-text);
+  text-decoration: none;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    box-shadow var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+/* 只给能点的那行悬停反馈：上传中的占位不该看起来可以点 */
+a.tds-attach-item:hover {
+  border-color: var(--tds-color-line);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-float);
+}
+
+/* 图标位：32px 方块 + 三个字母。用实色底而不是线框，14 行附件扫一眼就知道哪个是 PDF */
+.tds-attach-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #9aa0aa;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.tds-attach-glyph[data-kind='image'] {
+  background: #12a594;
+}
+
+.tds-attach-glyph[data-kind='pdf'] {
+  background: #d54941;
+}
+
+.tds-attach-glyph[data-kind='doc'] {
+  background: #0052d9;
+}
+
+.tds-attach-glyph[data-kind='sheet'] {
+  background: #2ba471;
+}
+
+.tds-attach-glyph[data-kind='slide'] {
+  background: #e37318;
+}
+
+.tds-attach-glyph[data-kind='archive'] {
+  background: #7c5cf0;
+}
+
+.tds-attach-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--tds-font-body);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-attach-size {
+  flex: none;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 移除：平时只是个小叉，悬停才红。24px 是能点中的最小尺寸 */
+.tds-attach-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tds-radius-pill);
+  background: transparent;
+  color: var(--tds-color-text-tertiary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-attach-x:hover {
+  background: var(--tds-color-error-weak);
+  color: var(--tds-color-error);
+}
+
+/* 上传中：同一行的形状，底色更淡、名字压灰，一眼分出「还没落地」 */
+.tds-attach-item.is-pending {
+  border-style: dashed;
+  background: transparent;
+}
+
+.tds-attach-item.is-pending .tds-attach-name {
+  color: var(--tds-color-text-secondary);
+}
+
+/* 选文件区：虚线是为了和「填好的行」区分开；拖进来时立刻实线 + 主色底 */
+.tds-attach-drop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border: 1px dashed var(--tds-color-border-strong);
+  border-radius: var(--tds-radius-md);
+  cursor: pointer;
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-attach-drop:hover,
+.tds-attach-drop:focus-visible {
+  border-color: var(--tds-color-brand);
+  background: var(--tds-color-brand-weak);
+  outline: none;
+}
+
+.tds-attach-drop.is-drag {
+  border-style: solid;
+  border-color: var(--tds-color-brand);
+  background: var(--tds-color-brand-weak);
+}
+
+/* 到上限就不再是可点的入口：虚线改实线、文字退成三级色 */
+.tds-attach-drop.is-full {
+  border-style: solid;
+  border-color: var(--tds-color-line);
+  background: transparent;
+  cursor: default;
+}
+
+.tds-attach-input {
+  display: none;
+}
+
+.tds-attach-pick {
+  flex: none;
+  font-size: var(--tds-font-label);
+  font-weight: 600;
+  color: var(--tds-color-brand);
+}
+
+.tds-attach-drop.is-full .tds-attach-pick {
+  color: var(--tds-color-text-tertiary);
+  font-weight: 500;
+}
+
+.tds-attach-drop-hint {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+/* 详情页里空着的附件格：一句「无附件」，比一个「—」有信息量 */
+.tds-attach-none,
+.tds-attach-empty {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+/* 详情页的附件行不铺满整格：文件行太宽时，右边一大片空白反而难看 */
+.tds-detail-value .tds-attach-list {
+  max-width: 420px;
+}
