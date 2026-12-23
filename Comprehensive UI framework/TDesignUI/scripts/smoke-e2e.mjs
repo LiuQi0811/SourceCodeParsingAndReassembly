@@ -1206,6 +1206,76 @@ async function visualChecks(page, label, base) {
   await page.emulateMedia({ reducedMotion: null });
 }
 
+/**
+ * CSV 导入：一份表里「能进的」和「要改的」分开摆，问题行指到具体行号；
+ * 确认之后只落能进的那几行，跑完自己把假后端重置回种子。
+ * 断言的是「坏行不该拖着好行一起报废」——这正是导入最容易做歪的地方。
+ */
+async function importChecks(page, label, base) {
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  // 弹层文案是中文，先钉死语言：上一节验完双语，可能停在英文
+  await page.evaluate(() => localStorage.setItem('tds-locale', 'zh-CN'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+
+  await page.getByRole('button', { name: '导入 CSV' }).click();
+  const dialog = page.locator('.t-dialog:visible').first();
+  await dialog.waitFor({ timeout: 20000 });
+  check(`${label} 导入弹层打得开`, (await dialog.locator('.tds-import-pick').count()) === 1);
+
+  // 表头用字段名也能认（认 key / 中文列名 / 字典里的列名三种写法）；
+  // 第 3 行优先级写成 p9：该只拦这一行
+  const csv = [
+    'title,owner,priority,status,hours,dueAt,customerId,ccCustomerIds,note',
+    '冒烟导入-好行,陈默,p2,open,3,2026-12-30,C-1001,C-1004,冒烟导入备注',
+    '冒烟导入-坏行,陈默,p9,open,3,2026-12-30,C-1001,,',
+  ].join('\n');
+  await dialog.locator('input[type=file]').setInputFiles({
+    name: 'smoke-import.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv, 'utf8'),
+  });
+  await page.waitForTimeout(500);
+
+  const ready = await dialog
+    .locator('.tds-import-ready')
+    .innerText()
+    .catch(() => '');
+  const bad = await dialog
+    .locator('.tds-import-bad')
+    .innerText()
+    .catch(() => '');
+  const issues = await dialog.locator('.tds-import-issues li').allInnerTexts();
+  check(
+    `${label} 导入预览：1 行能进、1 行要改`,
+    ready.includes('1') && bad.includes('1'),
+    `${ready || '—'} / ${bad || '—'}`,
+  );
+  check(
+    `${label} 问题行指到第 3 行`,
+    issues.length === 1 && issues[0].includes('第 3 行'),
+    issues.join(' | ') || `没有清单（ready=${ready} bad=${bad}）`,
+  );
+
+  await dialog.getByRole('button', { name: /导入 1 条/ }).click();
+  await page.waitForTimeout(1000);
+  const toast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 好行真的落库了`, /已导入 1 条/.test(toast), toast || '没有 toast');
+  const created = await page.locator('tbody tr').filter({ hasText: '冒烟导入-好行' }).count();
+  check(`${label} 导入的记录出现在列表里`, created === 1, `${created} 行`);
+
+  // 收尾：这一条不该留在种子里，后面所有对条数的断言都指望它干净
+  await fetch(`${API}/_reset`, { method: 'POST' }).catch(() => null);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  const total = await page.locator('tbody tr').count();
+  check(`${label} 重置后回到 14 行`, total === 14, `${total} 行`);
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -1240,6 +1310,7 @@ async function runVue(browser) {
   await localeChecks(page, 'Vue', VUE);
   await i18nChecks(page, 'Vue', VUE);
   await visualChecks(page, 'Vue', VUE);
+  await importChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -1267,11 +1338,19 @@ async function runReact(browser) {
   await localeChecks(page, 'React', REACT);
   await i18nChecks(page, 'React', REACT);
   await visualChecks(page, 'React', REACT);
+  await importChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }
 
 async function main() {
+  // 起点确定：假后端会把内存表落盘，上一轮建过、改过的记录都还在。
+  // 所以先回种子，再校验——跑一次冒烟不该先要求人手动重启假后端
+  const seedReset = await fetch(`${API}/_reset`, { method: 'POST' })
+    .then((res) => res.ok)
+    .catch(() => false);
+  if (!seedReset) console.log('提示：没能把假后端重置成种子（下面的条数断言会说出实际值）\n');
+
   const seed = await fetch(`${API}/customers`, {
     headers: { Authorization: 'Bearer mock-u-admin' },
   })
