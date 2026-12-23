@@ -20,6 +20,7 @@ import {
   type TicketExportQuery,
   type TicketCsvColumn,
   type TicketExportJobHooks,
+  type TicketActivity,
 } from './tickets.gen';
 
 /** 后端路径：按自己的接口改这一行，页面不用动 */
@@ -304,4 +305,22 @@ export async function getTicket(id: string): Promise<TicketItem | null> {
     if (error instanceof HttpError && error.status === 404) return null;
     throw error;
   }
+}
+
+/**
+ * 处理记录：GET /<path>/:id/activity，回包按时间倒序（最近一条在最上）。
+ * 没配后端就没有历史可查 —— 诚实回空数组，界面上显示空态，别编几条出来看着热闹。
+ */
+export async function fetchTicketActivity(id: string): Promise<TicketActivity[]> {
+  if (!hasApiBackend()) return [];
+  const payload = await api.get<unknown>(`${TICKET_API_PATH}/${encodeURIComponent(id)}/activity`);
+  const rows = readRows(payload) as Array<Record<string, unknown>>;
+  return rows.map((row) => ({
+    id: asText(row.id),
+    at: asText(row.at),
+    actor: asText(row.actor),
+    field: asText(row.field),
+    from: asText(row.from),
+    to: asText(row.to),
+  }));
 }

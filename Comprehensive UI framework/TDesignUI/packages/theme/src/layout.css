@@ -2051,6 +2051,133 @@ body {
   }
 }
 
+/* ---------- 处理记录（Activity）：详情页一条时间线 ---------- */
+/*
+ * 几何跟反向区一套：同宽、同左缘、同圆角、同样的左右内缩进。
+ * 详情页往下滚是三块卡（字段 / 处理记录 / 反向区），宽度一跳整页就显得碎。
+ * 时间线靠一列发丝竖线串起来：左边圆点、中间一句话、右边时间；
+ * 最新一条的圆点用品牌色，其余灰 —— 一眼看出「最近动过」。
+ */
+.tds-activity {
+  box-sizing: border-box;
+  max-width: var(--tds-content-width);
+  margin: var(--tds-space-4) auto 0;
+  padding: var(--tds-space-4) var(--tds-space-6) var(--tds-space-5);
+  border-radius: var(--tds-radius-xl);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-panel);
+}
+
+.tds-activity-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--tds-space-3);
+  margin-bottom: var(--tds-space-3);
+}
+
+.tds-activity-title {
+  margin: 0;
+  font-size: var(--tds-font-section);
+  font-weight: 600;
+  color: var(--tds-color-text);
+}
+
+.tds-activity-count {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tds-activity-note {
+  margin: 0;
+  padding: var(--tds-space-4) 0;
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 一行：竖线 + 圆点 + 句子 + 时间。竖线画在圆点那一列，首尾两行各自截断 */
+.tds-activity-item {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: var(--tds-space-3);
+  padding: 8px 0 8px var(--tds-space-5);
+}
+
+.tds-activity-item::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  /* 与圆点同色：一条 1px 的浅灰线，把几个圆点串成时间线的样子 */
+  background: var(--tds-color-border-strong);
+}
+
+/* 第一行从圆点起、最后一行到圆点止：线不伸出时间线的两端 */
+.tds-activity-item:first-child::before {
+  top: 18px;
+}
+
+.tds-activity-item:last-child::before {
+  bottom: calc(100% - 18px);
+}
+
+.tds-activity-dot {
+  position: absolute;
+  left: 1px;
+  top: 14px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tds-color-border-strong);
+}
+
+/* 最新一条：品牌色圆点，压在灰线上像「刚点的这一下」 */
+.tds-activity-item:first-child .tds-activity-dot {
+  background: var(--tds-color-brand);
+}
+
+.tds-activity-line {
+  margin: 0;
+  font-size: var(--tds-font-body);
+  line-height: 1.5;
+  color: var(--tds-color-text);
+}
+
+/* 越往下越淡：这一段是「最近的」那一格，不是需要逐条细读的清单 */
+.tds-activity-item:not(:first-child) .tds-activity-line {
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-activity-time {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  /* 窄屏：时间掉到句子下面一行，别把一句话挤成三行 */
+  .tds-activity-item {
+    flex-wrap: wrap;
+  }
+
+  .tds-activity-time {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
 /* 详情正文：整页只留一张卡，分段之间用发丝线隔开。
    之前每段一张卡，段一多就是一列悬空的白色小方块，页头下面显得碎；
    收成一张卡以后，一屏是「一页说明」而不是「一排抽屉」 */

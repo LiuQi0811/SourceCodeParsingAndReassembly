@@ -13,8 +13,11 @@ import {
   DEFAULT_TICKET_FILTER,
   fetchTickets,
   getTicket,
+  fetchTicketActivity,
   updateTicket,
   type TicketInput,
+  type TicketActivity,
+  TICKET_ACTIVITY_LIMIT,
   ticketStatusTheme,
   type TicketPriority,
   type TicketStatus,
@@ -239,6 +242,76 @@ watch(
     ].join('|'),
   () => void loadFactRecords(),
 );
+
+/*
+ * 处理记录：谁在什么时候把哪个字段从什么改成了什么。
+ * 这块改不了任何东西，只负责把服务端记下的流水念成人话。
+ */
+const activityRows = ref<TicketActivity[]>([]);
+const activityStatus = ref<'loading' | 'ready' | 'error'>('loading');
+
+async function loadActivity(id: string) {
+  if (id === '') {
+    activityRows.value = [];
+    activityStatus.value = 'ready';
+    return;
+  }
+  activityStatus.value = 'loading';
+  try {
+    // 只留最近几条：这块讲「最近发生了什么」，再往前翻是审计日志的事
+    activityRows.value = (await fetchTicketActivity(id)).slice(0, TICKET_ACTIVITY_LIMIT);
+    activityStatus.value = 'ready';
+  } catch {
+    activityRows.value = [];
+    activityStatus.value = 'error';
+  }
+}
+
+// 换记录、或者刚保存过（updatedAt 变了）都要重取：改完就该立刻看见自己那条流水
+watch(
+  () => [item.value?.id ?? '', item.value?.updatedAt ?? ''].join('|'),
+  () => void loadActivity(item.value?.id ?? ''),
+);
+
+// 处理记录里的值：枚举查字典、长文本（备注这类）截一下，空值统一说「—」。
+// 服务端记的是原始值，怎么念给用户听是前端的事，两端同一份口径
+function activityValueLabel(field: string, value: string): string {
+  if (value === '') return t('tickets.ui.emptyCell');
+  const text = value.length > 40 ? `${value.slice(0, 40)}…` : value;
+  switch (field) {
+    case 'priority':
+      return priorityText(text as TicketPriority);
+    case 'status':
+      return statusText(text as TicketStatus);
+    default:
+      return text;
+  }
+}
+
+// 字段名走列名字典；万一服务端新加了字段、前端字典还没跟上，就显示 key 本身，别把这条流水藏掉
+function activityFieldLabel(field: string): string {
+  const key = `tickets.field.${field}`;
+  const label = t(key);
+  return label === key ? field : label;
+}
+
+// 一条流水拼成一句话：字段名与取值都查字典，切语言时会跟着重算
+const activityItems = computed(() =>
+  activityRows.value.map((row) => ({
+    id: row.id,
+    // 原始时间，给 <time datetime> 用
+    raw: row.at,
+    // 列表上只显示 MM-DD HH:mm：年份在这种「最近发生」的流水里没信息量
+    at: row.at.slice(5, 16),
+    text: t('tickets.ui.activityLine', {
+      actor: row.actor || t('tickets.ui.activityAnonymous'),
+      field: activityFieldLabel(row.field),
+      from: activityValueLabel(row.field, row.from),
+      to: activityValueLabel(row.field, row.to),
+    }),
+  })),
+);
+
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
@@ -429,6 +502,33 @@ function saveAnyway(input: TicketInput) {
     @action="openEdit"
     @follow="follow"
   />
+  <!-- 处理记录：一行一条，最近的在最上；只读，和编辑弹层没有关系 -->
+  <section class="tds-activity" aria-labelledby="tds-activity-title">
+    <header class="tds-activity-head">
+      <h2 id="tds-activity-title" class="tds-activity-title">
+        {{ t('tickets.activity.title') }}
+      </h2>
+      <span v-if="activityStatus === 'ready'" class="tds-activity-count">
+        {{ t('tickets.ui.activityCount', { count: activityItems.length }) }}
+      </span>
+    </header>
+    <p v-if="activityStatus === 'loading'" class="tds-activity-note">
+      {{ t('tickets.ui.loading') }}
+    </p>
+    <p v-else-if="activityStatus === 'error'" class="tds-activity-note">
+      {{ t('tickets.ui.activityFailed') }}
+    </p>
+    <p v-else-if="activityItems.length === 0" class="tds-activity-note">
+      {{ t('tickets.ui.activityEmpty') }}
+    </p>
+    <ol v-else class="tds-activity-list">
+      <li v-for="entry in activityItems" :key="entry.id" class="tds-activity-item">
+        <span class="tds-activity-dot" aria-hidden="true" />
+        <p class="tds-activity-line">{{ entry.text }}</p>
+        <time class="tds-activity-time" :datetime="entry.raw">{{ entry.at }}</time>
+      </li>
+    </ol>
+  </section>
 
   <TicketFormDialog
     :visible="dialogVisible"

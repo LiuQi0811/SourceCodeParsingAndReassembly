@@ -65,6 +65,24 @@ export type TicketInput = Pick<
   | 'note'
 >;
 
+/** 一条处理流水：谁、在什么时候、把哪个字段从什么改成了什么 */
+export interface TicketActivity {
+  id: string;
+  /** 服务端记下的时间，形如 2026-12-22 15:04:33 */
+  at: string;
+  /** 操作人姓名；服务端认不出账号时可能为空串 */
+  actor: string;
+  /** 变了哪个字段（字段 key，展示时查字典换成中文） */
+  field: string;
+  /** 改之前的值；新建时为空串 */
+  from: string;
+  /** 改之后的值 */
+  to: string;
+}
+
+/** 详情页最多显示几条：再多就该去翻审计日志了，这块只讲「最近」 */
+export const TICKET_ACTIVITY_LIMIT = 6;
+
 export const TICKET_CATALOG: readonly TicketItem[] = [
   {
     id: 'T-3001',

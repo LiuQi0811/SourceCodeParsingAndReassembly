@@ -269,6 +269,13 @@ const collections = {
     uniqueFields: ['title'],
     // 同步出口超过这么多行就回 413、改走后台任务：演示里 10 条就能看见两条分支
     asyncExportAbove: 10,
+    // 处理记录：写接口按这张名单比对前后值，变了的字段各记一条流水；
+    // 详情页 GET /tickets/:id/activity 取出来念成「谁把什么改成什么」。
+    // 名单外的字段（编号、更新时间）不记：那些是系统在动，不是人在处理
+    activity: {
+      keys: ['title', 'status', 'priority', 'owner', 'hours', 'dueAt', 'customerId', 'note'],
+      limit: 50,
+    },
     seed: ticketSeed,
   },
   customers: {
@@ -318,6 +325,51 @@ const state = Object.fromEntries(
     return [name, { rows: [...config.seed], seq: maxSeq + 1 }];
   }),
 );
+
+/**
+ * 处理记录：记录编号 → 一条条流水（旧在前，读的时候倒过来）。
+ * 它不进 collections —— 不是能增删改的资源，只由写接口旁路记账、由
+ * GET /<集合>/:id/activity 读出来。一次保存改了几个字段就落几条，
+ * 时间与操作人共用同一份，界面上才是「一次操作、几处改动」。
+ */
+const activityLog = new Map();
+let activitySeq = 0;
+const activityOf = (id) => [...(activityLog.get(id) ?? [])];
+const recordActivity = (resource, before, after, user) => {
+  const spec = collections[resource]?.activity;
+  if (!spec) return;
+  const at = stampNow();
+  for (const key of spec.keys) {
+    const from = String(before?.[key] ?? '');
+    const to = String(after?.[key] ?? '');
+    if (from === to) continue;
+    const log = activityLog.get(after.id) ?? [];
+    log.push({
+      id: `${after.id}-A${++activitySeq}`,
+      at,
+      actor: user?.name ?? '',
+      field: key,
+      from,
+      to,
+    });
+    activityLog.set(after.id, log);
+  }
+};
+
+// 种子流水：前两条工单各给一两笔，详情页一打开就有内容可看（重启即回到这份）
+function seedActivity() {
+  const push = (row, at, actor, field, from, to) => {
+    if (!row) return;
+    const log = activityLog.get(row.id) ?? [];
+    log.push({ id: `${row.id}-A${++activitySeq}`, at, actor, field, from, to });
+    activityLog.set(row.id, log);
+  };
+  const [first, second] = state.tickets.rows;
+  push(first, '2026-12-18 09:12:40', '陈默', 'status', 'open', 'doing');
+  push(first, '2026-12-19 16:03:11', '林一', 'hours', '8', '12');
+  push(second, '2026-12-20 10:25:07', '陈默', 'dueAt', '2026-12-24', '2026-12-27');
+}
+seedActivity();
 
 /**
  * 关系反查：谁还在引用这条记录。
@@ -869,6 +921,15 @@ const server = createServer(async (req, res) => {
     return { text: toCsvText([header, ...body]), rows: sorted.length, columns };
   };
 
+  // 处理记录：GET /<集合>/:id/activity，最近一条在最上。
+  // 只读接口，写权限管不着它；名单里没有 activity 的业务直接 404，与「没有这个接口」一个说法
+  if (req.method === 'GET' && id && action === 'activity') {
+    if (!config.activity) return json(res, 404, { message: `没有这个接口：${path}` });
+    const all = activityOf(id);
+    const limit = config.activity.limit ?? 50;
+    return json(res, 200, { rows: all.slice(-limit).reverse(), total: all.length });
+  }
+
   // 服务端导出：同一套筛选与排序，但不分页——一次返回全部命中行。
   // 给了 columns 就由这里出 CSV 文件（列与顺序跟页面一致）；没给还是回 JSON 行，前端自己拼。
   if (req.method === 'GET' && id === 'export') {
@@ -966,6 +1027,8 @@ const server = createServer(async (req, res) => {
     }
     const before = store.rows.length;
     store.rows = store.rows.filter((row) => !wanted.has(row.id));
+    // 删掉的记录，流水一并清掉（与单条删除同一口径）
+    for (const item of wanted) activityLog.delete(item);
     const deleted = before - store.rows.length;
     return json(res, 200, { deleted, missing: ids.length - deleted });
   }
@@ -1005,7 +1068,10 @@ const server = createServer(async (req, res) => {
         return row;
       }
       updated += 1;
-      return { ...row, ...clean, updatedAt: stamp };
+      // 批量改也是人做的事，一样进处理记录：一次改 5 条就落 5 条流水（各自的旧值不同）
+      const next = { ...row, ...clean, updatedAt: stamp };
+      recordActivity(resource, row, next, user);
+      return next;
     });
     return json(res, 200, { updated, missing: ids.length - updated - conflicts.length, conflicts });
   }
@@ -1083,6 +1149,8 @@ const server = createServer(async (req, res) => {
     const duplicate = duplicateField(item, id);
     if (duplicate) return rejectDuplicate(duplicate);
     store.rows = store.rows.map((row, i) => (i === index ? item : row));
+    // 落库成功才记账：改之前的值与被拦下的改动都不算「处理过」
+    recordActivity(resource, current, item, user);
     return json(res, 200, hideUnreadable(item));
   }
 
@@ -1098,6 +1166,8 @@ const server = createServer(async (req, res) => {
       });
     }
     store.rows = store.rows.filter((_, i) => i !== index);
+    // 记录没了，它那些流水也一起走：留着只会在以后同号记录上串账
+    activityLog.delete(target);
     return json(res, 204, undefined);
   }
 

@@ -1020,6 +1020,20 @@ function normalize(spec) {
     }
   }
 
+  // 处理记录：详情页底部一条时间线，说「谁把哪个字段从什么改成什么」。
+  // 它只是一块展示，不进列表筛选，所以不碰 groups；配错在生成期就报，别等页面空白
+  const activity = spec.activity ?? null;
+  if (activity !== null) {
+    if (typeof activity !== 'object' || Array.isArray(activity))
+      throw new Error('activity 必须是对象（title / emptyText / limit）');
+    if (typeof activity.title !== 'string' || activity.title.trim() === '')
+      throw new Error('activity.title 必须是非空字符串');
+    if (typeof activity.emptyText !== 'string' || activity.emptyText.trim() === '')
+      throw new Error('activity.emptyText 必须是非空字符串');
+    if (activity.limit !== undefined && (!Number.isInteger(activity.limit) || activity.limit <= 0))
+      throw new Error('activity.limit 必须是正整数');
+  }
+
   return {
     ...spec,
     entity,
@@ -1042,6 +1056,8 @@ function normalize(spec) {
     ruleRelations,
     groups: groupFields(fields),
     overdue: resolveOverdue(fields),
+    // 处理记录：上限给个默认值，spec 不写就是 6 条 —— 这块是「最近发生了什么」，不是审计系统
+    activity: activity === null ? null : { ...activity, limit: activity.limit ?? 6 },
     // 反向区：这张表的详情页下面要列哪些「别处的记录」（解析结果由 resolveReverses 挂上来）
     reverses: spec.reverses ?? [],
     pageComponent,
@@ -1348,6 +1364,29 @@ function domainSource(n) {
     lines.push(
       `  Partial<Pick<${entity}Item, ${readGated.map((field) => q(field.key)).join(' | ')}>>;`,
     );
+  }
+
+  // 处理记录：一条流水只讲一个字段的变化。一次保存改了几个字段就落几条，
+  // 时间与操作人共用同一份 —— 界面上排列起来才是「一次操作、几处改动」
+  if (n.activity) {
+    lines.push('');
+    lines.push('/** 一条处理流水：谁、在什么时候、把哪个字段从什么改成了什么 */');
+    lines.push(`export interface ${entity}Activity {`);
+    lines.push('  id: string;');
+    lines.push('  /** 服务端记下的时间，形如 2026-12-22 15:04:33 */');
+    lines.push('  at: string;');
+    lines.push('  /** 操作人姓名；服务端认不出账号时可能为空串 */');
+    lines.push('  actor: string;');
+    lines.push('  /** 变了哪个字段（字段 key，展示时查字典换成中文） */');
+    lines.push('  field: string;');
+    lines.push('  /** 改之前的值；新建时为空串 */');
+    lines.push('  from: string;');
+    lines.push('  /** 改之后的值 */');
+    lines.push('  to: string;');
+    lines.push('}');
+    lines.push('');
+    lines.push('/** 详情页最多显示几条：再多就该去翻审计日志了，这块只讲「最近」 */');
+    lines.push(`export const ${n.entity.toUpperCase()}_ACTIVITY_LIMIT = ${n.activity.limit};`);
   }
 
   lines.push('');
@@ -3292,6 +3331,7 @@ function apiSource(n) {
     `type ${entity}ExportQuery`,
     `type ${entity}CsvColumn`,
     `type ${entity}ExportJobHooks`,
+    ...(n.activity ? [`type ${entity}Activity`] : []),
   ];
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
@@ -3584,7 +3624,29 @@ export async function get${entity}(id: string): Promise<${entity}Item | null> {
     throw error;
   }
 }
-`;
+${
+  n.activity
+    ? `
+/**
+ * 处理记录：GET /<path>/:id/activity，回包按时间倒序（最近一条在最上）。
+ * 没配后端就没有历史可查 —— 诚实回空数组，界面上显示空态，别编几条出来看着热闹。
+ */
+export async function fetch${entity}Activity(id: string): Promise<${entity}Activity[]> {
+  if (!hasApiBackend()) return [];
+  const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/\${encodeURIComponent(id)}/activity\`);
+  const rows = readRows(payload) as Array<Record<string, unknown>>;
+  return rows.map((row) => ({
+    id: asText(row.id),
+    at: asText(row.at),
+    actor: asText(row.actor),
+    field: asText(row.field),
+    from: asText(row.from),
+    to: asText(row.to),
+  }));
+}
+`
+    : ''
+}`;
 }
 
 function storeSource(n) {
@@ -5439,6 +5501,18 @@ function messagesSource(n) {
           ['ui.overdueOnly', n.overdue.overdue.label],
         ]
       : []),
+    // 处理记录：标题与空态来自 spec，句子（谁把什么改成什么）在这；英文查 i18n.enUS.ui
+    ...(n.activity
+      ? [
+          ['activity.title', n.activity.title],
+          ['ui.activityEmpty', n.activity.emptyText],
+          ['ui.activityFailed', '这一栏没取到，稍后再看'],
+          ['ui.activityCount', '共 {count} 条'],
+          ['ui.activityAnonymous', '有人'],
+          // 中文没有词间空格：把{field}贴着写；值两侧留空格，数字与汉字才不挤在一起
+          ['ui.activityLine', '{actor}把{field}从 {from} 改成 {to}'],
+        ]
+      : []),
     // 反向区：每块一个小标题、一句空态，外加「看全部 N 条」——中文在这，英文查 i18n.enUS.reverse.<key>
     ...(n.reverses ?? []).flatMap((reverse) => [
       [`ui.reverse.${reverse.key}.title`, reverse.title],
@@ -5543,6 +5617,16 @@ function messagesSource(n) {
       ? [
           ['ui.overdueAll', 'overdueAll'],
           ['ui.overdueOnly', 'overdueOnly'],
+        ]
+      : []),
+    ...(n.activity
+      ? [
+          ['activity.title', 'activityTitle'],
+          ['ui.activityEmpty', 'activityEmpty'],
+          ['ui.activityFailed', 'activityFailed'],
+          ['ui.activityCount', 'activityCount'],
+          ['ui.activityAnonymous', 'activityAnonymous'],
+          ['ui.activityLine', 'activityLine'],
         ]
       : []),
     ['ui.loading', 'loading'],
@@ -8277,6 +8361,52 @@ function reactRelatedBlock(n) {
   return { imports, domainImports, script: scripts, template };
 }
 
+/**
+ * 处理记录的展示逻辑：字段名与取值都要说人话。
+ * 两端共用同一份映射口径（枚举查字典、长文本截断、空值说「—」），只是写法不同。
+ */
+function activityLabelFns(n, { indent = '  ' } = {}) {
+  const enumCases = n.groups.enumFields
+    .map(
+      (field) =>
+        `${indent}  case ${q(field.key)}:\n${indent}    return ${field.key}Text(text as ${enumTypeName(n, field)});`,
+    )
+    .join('\n');
+  return `// 处理记录里的值：枚举查字典、长文本（备注这类）截一下，空值统一说「—」。
+// 服务端记的是原始值，怎么念给用户听是前端的事，两端同一份口径
+function activityValueLabel(field: string, value: string): string {
+  if (value === '') return t(${q(`${n.fileBase}.ui.emptyCell`)});
+  const text = value.length > 40 ? \`\${value.slice(0, 40)}…\` : value;
+  switch (field) {
+${enumCases ? `${enumCases}\n` : ''}    default:
+      return text;
+  }
+}
+
+// 字段名走列名字典；万一服务端新加了字段、前端字典还没跟上，就显示 key 本身，别把这条流水藏掉
+function activityFieldLabel(field: string): string {
+  const key = \`${n.fileBase}.field.\${field}\`;
+  const label = t(key);
+  return label === key ? field : label;
+}
+`;
+}
+
+/** 处理记录：数据跟着主体取，一条流水 = 谁 + 把哪个字段 + 从什么 + 改成什么 + 什么时候 */
+function activityItemsExpr(n, { indent = '  ' } = {}) {
+  return `${indent}  id: row.id,
+${indent}  // 原始时间，给 <time datetime> 用
+${indent}  raw: row.at,
+${indent}  // 列表上只显示 MM-DD HH:mm：年份在这种「最近发生」的流水里没信息量
+${indent}  at: row.at.slice(5, 16),
+${indent}  text: t(${q(`${n.fileBase}.ui.activityLine`)}, {
+${indent}    actor: row.actor || t(${q(`${n.fileBase}.ui.activityAnonymous`)}),
+${indent}    field: activityFieldLabel(row.field),
+${indent}    from: activityValueLabel(row.field, row.from),
+${indent}    to: activityValueLabel(row.field, row.to),
+${indent}  }),`;
+}
+
 function vueDetailSource(n) {
   const { entity } = n;
   const relations = n.groups.relationFields;
@@ -8414,6 +8544,85 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
     .map((reverse) => `  void loadRelated${cap(reverse.key)}();`)
     .join('\n');
 
+  // 处理记录：详情页一条时间线。数据是只读的，取不到就这一块降级，绝不挡住主体
+  const activityScript = n.activity
+    ? `
+/*
+ * 处理记录：谁在什么时候把哪个字段从什么改成了什么。
+ * 这块改不了任何东西，只负责把服务端记下的流水念成人话。
+ */
+const activityRows = ref<${entity}Activity[]>([]);
+const activityStatus = ref<'loading' | 'ready' | 'error'>('loading');
+
+async function loadActivity(id: string) {
+  if (id === '') {
+    activityRows.value = [];
+    activityStatus.value = 'ready';
+    return;
+  }
+  activityStatus.value = 'loading';
+  try {
+    // 只留最近几条：这块讲「最近发生了什么」，再往前翻是审计日志的事
+    activityRows.value = (await fetch${entity}Activity(id)).slice(
+      0,
+      ${entity.toUpperCase()}_ACTIVITY_LIMIT,
+    );
+    activityStatus.value = 'ready';
+  } catch {
+    activityRows.value = [];
+    activityStatus.value = 'error';
+  }
+}
+
+// 换记录、或者刚保存过（updatedAt 变了）都要重取：改完就该立刻看见自己那条流水
+watch(
+  () => [item.value?.id ?? '', item.value?.updatedAt ?? ''].join('|'),
+  () => void loadActivity(item.value?.id ?? ''),
+);
+
+${activityLabelFns(n)}
+// 一条流水拼成一句话：字段名与取值都查字典，切语言时会跟着重算
+const activityItems = computed(() =>
+  activityRows.value.map((row) => ({
+${activityItemsExpr(n, { indent: '    ' })}
+  })),
+);
+
+`
+    : '';
+
+  // 模板里的那一块：标题 + 条数，然后一行一条；空态、失败态各一句话
+  const activityTemplate = n.activity
+    ? `  <!-- 处理记录：一行一条，最近的在最上；只读，和编辑弹层没有关系 -->
+  <section class="tds-activity" aria-labelledby="tds-activity-title">
+    <header class="tds-activity-head">
+      <h2 id="tds-activity-title" class="tds-activity-title">
+        {{ t('${n.fileBase}.activity.title') }}
+      </h2>
+      <span v-if="activityStatus === 'ready'" class="tds-activity-count">
+        {{ t('${n.fileBase}.ui.activityCount', { count: activityItems.length }) }}
+      </span>
+    </header>
+    <p v-if="activityStatus === 'loading'" class="tds-activity-note">
+      {{ t('${n.fileBase}.ui.loading') }}
+    </p>
+    <p v-else-if="activityStatus === 'error'" class="tds-activity-note">
+      {{ t('${n.fileBase}.ui.activityFailed') }}
+    </p>
+    <p v-else-if="activityItems.length === 0" class="tds-activity-note">
+      {{ t('${n.fileBase}.ui.activityEmpty') }}
+    </p>
+    <ol v-else class="tds-activity-list">
+      <li v-for="entry in activityItems" :key="entry.id" class="tds-activity-item">
+        <span class="tds-activity-dot" aria-hidden="true" />
+        <p class="tds-activity-line">{{ entry.text }}</p>
+        <time class="tds-activity-time" :datetime="entry.raw">{{ entry.at }}</time>
+      </li>
+    </ol>
+  </section>
+`
+    : '';
+
   return `<script lang="ts" setup>
 import { DetailPage,${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
@@ -8425,9 +8634,9 @@ import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
   fetch${entity}s,
   get${entity},
-  update${entity},
+${n.activity ? `  fetch${entity}Activity,\n` : ''}  update${entity},
   type ${entity}Input,
-  ${statusTheme},
+${n.activity ? `  type ${entity}Activity,\n  ${entity.toUpperCase()}_ACTIVITY_LIMIT,\n` : ''}  ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 ${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}${hasReverse ? `${related.domainImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
@@ -8508,7 +8717,7 @@ watch(
 );
 `
       : ''
-  }const fields = computed<DetailField[]>(() => {
+  }${activityScript}const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
   return [
@@ -8656,7 +8865,7 @@ function saveAnyway(input: ${entity}Input) {
     @action="openEdit"
     @follow="follow"
   />
-${related.template}
+${activityTemplate}${related.template}
   <${entity}FormDialog
     :visible="dialogVisible"
     :item="editBase"
@@ -9631,6 +9840,85 @@ ${load}
       ? `\n        relationOptions={relationOptions}${searchableRelations(n.fields).length > 0 ? '\n        relationSearches={relationSearches}' : ''}${cascadeRelations(n.fields).length > 0 ? '\n        relationCascades={relationCascades}' : ''}`
       : '';
 
+  // 处理记录：详情页一条时间线。数据是只读的，取不到就这一块降级，绝不挡住主体
+  const activityScript = n.activity
+    ? `  /*
+   * 处理记录：谁在什么时候把哪个字段从什么改成了什么。
+   * 这块改不了任何东西，只负责把服务端记下的流水念成人话。
+   */
+  const [activityRows, setActivityRows] = useState<${entity}Activity[]>([]);
+  const [activityStatus, setActivityStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  useEffect(() => {
+    let alive = true;
+    // 换记录时要先回到「取着呢」。effect 里同步 setState 会被 lint 拦，挪进微任务
+    queueMicrotask(() => {
+      if (alive) setActivityStatus('loading');
+    });
+    void fetch${entity}Activity(id)
+      .then((rows) => {
+        if (!alive) return;
+        // 只留最近几条：这块讲「最近发生了什么」，再往前翻是审计日志的事
+        setActivityRows(rows.slice(0, ${entity.toUpperCase()}_ACTIVITY_LIMIT));
+        setActivityStatus('ready');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setActivityRows([]);
+        setActivityStatus('error');
+      });
+    return () => {
+      alive = false;
+    };
+    // 保存过（reloadToken 变了）和换记录都要重取；这条流水不跟语言走，所以不依赖 t
+  }, [id, reloadToken]);
+
+${activityLabelFns(n, { indent: '  ' })}
+  // 一条流水拼成一句话：字段名与取值都查字典，切语言时跟着重算
+  const activityItems = activityRows.map((row) => ({
+${activityItemsExpr(n, { indent: '    ' })}
+  }));
+
+`
+    : '';
+
+  // 模板里的那一块：标题 + 条数，然后一行一条；空态、失败态各一句话
+  const activityTemplate = n.activity
+    ? `      {/* 处理记录：一行一条，最近的在最上；只读，和编辑弹层没有关系 */}
+      <section className="tds-activity" aria-labelledby="tds-activity-title">
+        <header className="tds-activity-head">
+          <h2 id="tds-activity-title" className="tds-activity-title">
+            {t('${n.fileBase}.activity.title')}
+          </h2>
+          {activityStatus === 'ready' ? (
+            <span className="tds-activity-count">
+              {t('${n.fileBase}.ui.activityCount', { count: activityItems.length })}
+            </span>
+          ) : null}
+        </header>
+        {activityStatus === 'loading' ? (
+          <p className="tds-activity-note">{t('${n.fileBase}.ui.loading')}</p>
+        ) : activityStatus === 'error' ? (
+          <p className="tds-activity-note">{t('${n.fileBase}.ui.activityFailed')}</p>
+        ) : activityItems.length === 0 ? (
+          <p className="tds-activity-note">{t('${n.fileBase}.ui.activityEmpty')}</p>
+        ) : (
+          <ol className="tds-activity-list">
+            {activityItems.map((entry) => (
+              <li key={entry.id} className="tds-activity-item">
+                <span className="tds-activity-dot" aria-hidden="true" />
+                <p className="tds-activity-line">{entry.text}</p>
+                <time className="tds-activity-time" dateTime={entry.raw}>
+                  {entry.at}
+                </time>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+`
+    : '';
+
   return `import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DetailPage,${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/react';
@@ -9647,9 +9935,9 @@ import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
   fetch${entity}s,
   get${entity},
-  update${entity},
+${n.activity ? `  fetch${entity}Activity,\n` : ''}  update${entity},
   type ${entity}Input,
-  ${statusTheme},
+${n.activity ? `  type ${entity}Activity,\n  ${entity.toUpperCase()}_ACTIVITY_LIMIT,\n` : ''}  ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 ${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}${hasReverse ? `${related.domainImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
@@ -9790,7 +10078,7 @@ ${factStateBlock}${factLoadBlock}
     void save(pendingInput ?? input, true);
   };
 
-  const fields: DetailField[] = item
+${activityScript}  const fields: DetailField[] = item
     ? [
 ${detailFieldEntries(
   n,
@@ -9851,7 +10139,7 @@ ${detailFactEntries(
         onAction={openEdit}
         onFollow={(href) => navigate(href)}
       />
-${related.template}
+${activityTemplate}${related.template}
       <${entity}FormDialog
         visible={dialogVisible}
         item={editBase}

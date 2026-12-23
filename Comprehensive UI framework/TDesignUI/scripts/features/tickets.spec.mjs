@@ -37,6 +37,13 @@ export default {
       when: { via: 'ccCustomerIds', field: 'status', in: ['pending'], match: 'any' },
     },
   ],
+  // 处理记录：详情页底部一条时间线，说「谁把哪个字段从什么改成什么」。
+  // 数据由服务端在写接口里记账（mock 也照这个口径），前端只读；limit 是这块最多显示几条
+  activity: {
+    title: '处理记录',
+    emptyText: '这条还没被改过',
+    limit: 6,
+  },
   // 英文文案：中文永远取上面那些字段，这里只补英文；缺哪条就在英文界面退回中文
   i18n: {
     enUS: {
@@ -91,6 +98,13 @@ export default {
         scopeClear: 'Show all tickets',
         overdueAll: 'Any due date',
         overdueOnly: 'Overdue only',
+        // 处理记录：标题与空态的中文在 spec.activity 里，这里补英文
+        activityTitle: 'Activity',
+        activityEmpty: 'Nothing has changed this record yet',
+        activityFailed: 'Could not load this section — try again later',
+        activityCount: '{count} entries',
+        activityAnonymous: 'Someone',
+        activityLine: '{actor} changed {field} from {from} to {to}',
         create: 'New ticket',
         export: 'Export CSV',
         cancelExport: 'Cancel',

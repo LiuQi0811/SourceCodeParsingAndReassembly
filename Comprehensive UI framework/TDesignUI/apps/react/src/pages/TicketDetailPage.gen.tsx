@@ -17,8 +17,11 @@ import {
   DEFAULT_TICKET_FILTER,
   fetchTickets,
   getTicket,
+  fetchTicketActivity,
   updateTicket,
   type TicketInput,
+  type TicketActivity,
+  TICKET_ACTIVITY_LIMIT,
   ticketStatusTheme,
   type TicketPriority,
   type TicketStatus,
@@ -300,6 +303,74 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     void save(pendingInput ?? input, true);
   };
 
+  /*
+   * 处理记录：谁在什么时候把哪个字段从什么改成了什么。
+   * 这块改不了任何东西，只负责把服务端记下的流水念成人话。
+   */
+  const [activityRows, setActivityRows] = useState<TicketActivity[]>([]);
+  const [activityStatus, setActivityStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  useEffect(() => {
+    let alive = true;
+    // 换记录时要先回到「取着呢」。effect 里同步 setState 会被 lint 拦，挪进微任务
+    queueMicrotask(() => {
+      if (alive) setActivityStatus('loading');
+    });
+    void fetchTicketActivity(id)
+      .then((rows) => {
+        if (!alive) return;
+        // 只留最近几条：这块讲「最近发生了什么」，再往前翻是审计日志的事
+        setActivityRows(rows.slice(0, TICKET_ACTIVITY_LIMIT));
+        setActivityStatus('ready');
+      })
+      .catch(() => {
+        if (!alive) return;
+        setActivityRows([]);
+        setActivityStatus('error');
+      });
+    return () => {
+      alive = false;
+    };
+    // 保存过（reloadToken 变了）和换记录都要重取；这条流水不跟语言走，所以不依赖 t
+  }, [id, reloadToken]);
+
+  // 处理记录里的值：枚举查字典、长文本（备注这类）截一下，空值统一说「—」。
+  // 服务端记的是原始值，怎么念给用户听是前端的事，两端同一份口径
+  function activityValueLabel(field: string, value: string): string {
+    if (value === '') return t('tickets.ui.emptyCell');
+    const text = value.length > 40 ? `${value.slice(0, 40)}…` : value;
+    switch (field) {
+      case 'priority':
+        return priorityText(text as TicketPriority);
+      case 'status':
+        return statusText(text as TicketStatus);
+      default:
+        return text;
+    }
+  }
+
+  // 字段名走列名字典；万一服务端新加了字段、前端字典还没跟上，就显示 key 本身，别把这条流水藏掉
+  function activityFieldLabel(field: string): string {
+    const key = `tickets.field.${field}`;
+    const label = t(key);
+    return label === key ? field : label;
+  }
+
+  // 一条流水拼成一句话：字段名与取值都查字典，切语言时跟着重算
+  const activityItems = activityRows.map((row) => ({
+    id: row.id,
+    // 原始时间，给 <time datetime> 用
+    raw: row.at,
+    // 列表上只显示 MM-DD HH:mm：年份在这种「最近发生」的流水里没信息量
+    at: row.at.slice(5, 16),
+    text: t('tickets.ui.activityLine', {
+      actor: row.actor || t('tickets.ui.activityAnonymous'),
+      field: activityFieldLabel(row.field),
+      from: activityValueLabel(row.field, row.from),
+      to: activityValueLabel(row.field, row.to),
+    }),
+  }));
+
   const fields: DetailField[] = item
     ? [
         { key: 'title', label: t('tickets.field.title'), value: item.title },
@@ -410,6 +481,38 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
         onAction={openEdit}
         onFollow={(href) => navigate(href)}
       />
+      {/* 处理记录：一行一条，最近的在最上；只读，和编辑弹层没有关系 */}
+      <section className="tds-activity" aria-labelledby="tds-activity-title">
+        <header className="tds-activity-head">
+          <h2 id="tds-activity-title" className="tds-activity-title">
+            {t('tickets.activity.title')}
+          </h2>
+          {activityStatus === 'ready' ? (
+            <span className="tds-activity-count">
+              {t('tickets.ui.activityCount', { count: activityItems.length })}
+            </span>
+          ) : null}
+        </header>
+        {activityStatus === 'loading' ? (
+          <p className="tds-activity-note">{t('tickets.ui.loading')}</p>
+        ) : activityStatus === 'error' ? (
+          <p className="tds-activity-note">{t('tickets.ui.activityFailed')}</p>
+        ) : activityItems.length === 0 ? (
+          <p className="tds-activity-note">{t('tickets.ui.activityEmpty')}</p>
+        ) : (
+          <ol className="tds-activity-list">
+            {activityItems.map((entry) => (
+              <li key={entry.id} className="tds-activity-item">
+                <span className="tds-activity-dot" aria-hidden="true" />
+                <p className="tds-activity-line">{entry.text}</p>
+                <time className="tds-activity-time" dateTime={entry.raw}>
+                  {entry.at}
+                </time>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
 
       <TicketFormDialog
         visible={dialogVisible}
