@@ -10,6 +10,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { AppShell } from './AppShell';
 import { QueryBar } from './QueryBar';
 import { SavedViews } from './SavedViews';
+import { RelatedList } from './RelatedList';
 import { ListPage } from './ListPage';
 import { FormSection } from './FormSection';
 import { DetailPage } from './DetailPage';
@@ -464,6 +465,18 @@ describe('ListPage', () => {
     rows,
     rowKey: (row: Row) => row.id,
   };
+
+  it('scope：给了一行上下文才画盘，没给连壳都不留', () => {
+    const { container } = render(
+      <ListPage {...baseProps} scope={<span className="probe">只看「苏州蓝湾商贸」的工单</span>} />,
+    );
+    expect(container.querySelector('.tds-scope .probe')?.textContent).toBe(
+      '只看「苏州蓝湾商贸」的工单',
+    );
+
+    const plain = render(<ListPage {...baseProps} />);
+    expect(plain.container.querySelector('.tds-scope')).toBeNull();
+  });
 
   it('自带文案可以整包换掉：计数、分页、操作列都按传进来的串填占位', () => {
     const { container } = render(
@@ -1467,6 +1480,131 @@ describe('DetailPage', () => {
     );
     expect(flat.container.querySelectorAll('.tds-detail-group-title')).toHaveLength(0);
     expect(flat.container.querySelectorAll('.tds-detail-field')).toHaveLength(4);
+  });
+
+  it('带 href 的字段画成链接：真地址留着，左键交给外层走路由', () => {
+    const followed: string[] = [];
+    const { container } = render(
+      <DetailPage
+        title="工单详情"
+        backLabel="返回列表"
+        fields={[
+          ...fields,
+          { key: 'customerId', label: '客户', value: '苏州蓝湾商贸', href: '/customers/C-1002' },
+          { key: 'owner', label: '负责人', value: '' },
+        ]}
+        status="ready"
+        onBack={() => undefined}
+        onFollow={(href) => followed.push(href)}
+      />,
+    );
+    const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('.tds-detail-link'));
+    // 空值那格还是灰字，不会被画成链接
+    expect(links).toHaveLength(1);
+    expect(links[0]!.getAttribute('href')).toBe('/customers/C-1002');
+    expect(links[0]!.textContent).toBe('苏州蓝湾商贸');
+
+    fireEvent.click(links[0]!);
+    expect(followed).toEqual(['/customers/C-1002']);
+
+    // 按住 ⌘ / Ctrl 点时放行浏览器自己开新标签，不拦
+    const modified = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+    links[0]!.dispatchEvent(modified);
+    expect(modified.defaultPrevented).toBe(false);
+    expect(followed).toHaveLength(1);
+  });
+});
+
+describe('RelatedList', () => {
+  const rows = [
+    {
+      key: 'T-1',
+      title: '打印机连不上',
+      href: '/tickets/T-1',
+      meta: '2026-12-24',
+      tag: { text: '处理中', theme: 'primary' as const },
+    },
+    { key: 'T-7', title: '工位网线松了', href: '/tickets/T-7', meta: '2026-12-26' },
+  ];
+
+  it('有截断才给「看全部」：一共就两条时这条入口是纯噪音', () => {
+    const few = render(
+      <RelatedList
+        title="该客户的工单"
+        rows={rows}
+        total={2}
+        emptyText="还没有工单"
+        moreLabel="看全部 2 条"
+      />,
+    );
+    expect(few.container.querySelector('.tds-related-more')).toBeNull();
+    expect(few.container.querySelectorAll('.tds-related-row')).toHaveLength(2);
+    few.unmount();
+
+    const many = render(
+      <RelatedList
+        title="该客户的工单"
+        rows={rows}
+        total={14}
+        emptyText="还没有工单"
+        moreLabel="看全部 14 条"
+      />,
+    );
+    expect(many.container.querySelector('.tds-related-more')!.textContent).toBe('看全部 14 条');
+  });
+
+  it('点行把真地址交给外层，点「看全部」走 onMore：组件自己不认路由', () => {
+    const followed: string[] = [];
+    let more = 0;
+    const { container } = render(
+      <RelatedList
+        title="该客户的工单"
+        rows={rows}
+        total={14}
+        emptyText="还没有工单"
+        moreLabel="看全部 14 条"
+        onFollow={(href) => followed.push(href)}
+        onMore={() => {
+          more += 1;
+        }}
+      />,
+    );
+    fireEvent.click(container.querySelectorAll('.tds-related-row')[1]!);
+    expect(followed).toEqual(['/tickets/T-7']);
+    fireEvent.click(container.querySelector('.tds-related-more')!);
+    expect(more).toBe(1);
+  });
+
+  it('空态与出错各说一句：出错时不显示「还没有」，免得两句话打架', () => {
+    const empty = render(
+      <RelatedList
+        title="该客户的工单"
+        rows={[]}
+        total={0}
+        emptyText="这个客户还没有工单"
+        moreLabel=""
+      />,
+    );
+    expect(empty.container.querySelector('.tds-related-note')!.textContent).toBe(
+      '这个客户还没有工单',
+    );
+    expect(empty.container.querySelector('.tds-related-rows')).toBeNull();
+    empty.unmount();
+
+    const failed = render(
+      <RelatedList
+        title="该客户的工单"
+        rows={[]}
+        total={0}
+        emptyText="这个客户还没有工单"
+        moreLabel=""
+        error="取不到这一栏"
+      />,
+    );
+    expect(failed.container.querySelector('.tds-related-note--error')!.textContent).toBe(
+      '取不到这一栏',
+    );
+    expect(failed.container.textContent).not.toContain('这个客户还没有工单');
   });
 });
 

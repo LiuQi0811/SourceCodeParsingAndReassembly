@@ -17,6 +17,8 @@ export type ListPageReactProps<T> = ListPageProps<T> &
     headerActions?: ReactNode;
     /** 列表面板右上角（存视图、视图操作），对应 Vue 的 #toolbar 插槽 */
     toolbar?: ReactNode;
+    /** 查询条与列表之间那一行上下文（「只看这一家的工单」），对应 Vue 的 #scope 插槽 */
+    scope?: ReactNode;
   };
 
 /** 默认取同名字段：列定义不必为每一列都写一个函数 */
@@ -65,6 +67,7 @@ export function ListPage<T>({
   texts,
   headerActions,
   toolbar,
+  scope,
   onFilterChange,
   onFilterReset,
   onPageChange,
@@ -259,6 +262,10 @@ export function ListPage<T>({
             </div>
           </section>
         ) : null}
+
+        {/* 链接带过来的上下文（「只看这一家的工单」）：查询条上没有对应的格子，
+            不说一句的话，人只会看到「怎么只剩 3 条」 */}
+        {scope ? <div className="tds-scope">{scope}</div> : null}
 
         <section className="tds-panel">
           <div className="tds-panel-head">

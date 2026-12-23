@@ -17,7 +17,7 @@ const props = withDefaults(defineProps<DetailPageProps>(), {
   missingText: '这条记录不存在，可能已经被删除',
 });
 
-const emit = defineEmits<{ back: []; action: [] }>();
+const emit = defineEmits<{ back: []; action: []; follow: [href: string] }>();
 
 // 分段是可选的：没给 sections 就退化成「一整段、不写标题」，渲染路径只有一条
 const groups = computed<
@@ -96,6 +96,16 @@ const groups = computed<
               >
                 {{ field.tag.text }}
               </Tag>
+              <span v-else-if="field.href" class="tds-detail-link-wrap">
+                <!-- 真 href 留着：中键、右键「在新标签打开」都还能用，左键才交给路由 -->
+                <a
+                  class="tds-detail-link"
+                  :href="field.href"
+                  @click.prevent="emit('follow', field.href)"
+                >
+                  {{ field.value || '—' }}
+                </a>
+              </span>
               <span v-else>{{ field.value || '—' }}</span>
             </dd>
           </div>

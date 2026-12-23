@@ -9,6 +9,8 @@ export interface DetailPageReactProps extends DetailPageProps {
   onBack: () => void;
   /** 标题右侧主操作（如「编辑」）；不传只有返回 */
   onAction?: () => void;
+  /** 字段带 href 时点下去的去处：页面接路由，组件自己不认识 router */
+  onFollow?: (href: string) => void;
 }
 
 /*
@@ -30,6 +32,7 @@ export function DetailPage({
   missingText = '这条记录不存在，可能已经被删除',
   onBack,
   onAction,
+  onFollow,
 }: DetailPageReactProps): ReactNode {
   // 分段是可选的：没给 sections 就退化成「一整段、不写标题」，渲染路径只有一条
   const groups =
@@ -50,6 +53,21 @@ export function DetailPage({
             >
               {field.tag.text}
             </Tag>
+          ) : field.href ? (
+            // 真 href 留着：中键、右键「在新标签打开」都还能用，左键才交给路由
+            <span className="tds-detail-link-wrap">
+              <a
+                className="tds-detail-link"
+                href={field.href}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                  event.preventDefault();
+                  onFollow?.(field.href as string);
+                }}
+              >
+                {field.value || '—'}
+              </a>
+            </span>
           ) : (
             <span>{field.value || '—'}</span>
           )}

@@ -484,9 +484,40 @@ export interface DetailField {
   value: string;
   tag?: { text: string; theme?: TagTheme; variant?: TagVariant };
   wide?: boolean;
+  /**
+   * 指向另一个业务的站内路径（如 /customers/C-1001）。
+   * 组件只负责把它画成链接，真跳转由页面接 follow / onFollow —— 组件不认识路由。
+   */
+  href?: string;
 }
 
 export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';
+
+/** 反向区里的一行：一句标题、一条去哪儿的路径，可选的半句说明与状态胶囊 */
+export interface RelatedRow {
+  key: string;
+  title: string;
+  /** 站内路径（如 /tickets/T-1）；组件不认识路由，点下去交给页面 */
+  href: string;
+  meta?: string;
+  tag?: { text: string; theme?: TagTheme; variant?: TagVariant };
+}
+
+/** 详情页下面的「跟这条有关的其它业务」：只读、少量、按条数截断 */
+export interface RelatedListProps {
+  title: string;
+  rows: readonly RelatedRow[];
+  /** 那个业务一共多少条：比 rows 多才出「看全部」，否则这条入口是纯噪音 */
+  total: number;
+  loading?: boolean;
+  emptyText: string;
+  /** 「看全部 14 条」这类整句，组件不拼文案 */
+  moreLabel: string;
+  /** 取反向数据失败时的一句话；有它就不显示空态 */
+  error?: string;
+  onFollow?: (href: string) => void;
+  onMore?: () => void;
+}
 
 /**
  * 两列网格里，哪些字段该占满一整行。

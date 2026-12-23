@@ -327,6 +327,14 @@ function visibleActions(row: T) {
         </div>
       </section>
 
+      <!--
+        链接带过来的上下文（「只看这一家的工单」）：查询条上没有对应的格子，
+        不说一句的话，人只会看到「怎么只剩 3 条」。
+      -->
+      <div v-if="$slots.scope" class="tds-scope">
+        <slot name="scope" />
+      </div>
+
       <section class="tds-panel">
         <div class="tds-panel-head">
           <h2 class="tds-panel-title">{{ props.listTitle }}</h2>

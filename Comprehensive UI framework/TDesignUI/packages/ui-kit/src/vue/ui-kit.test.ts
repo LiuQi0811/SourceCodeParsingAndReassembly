@@ -16,6 +16,7 @@ import ListPage from './ListPage.vue';
 import FormSection from './FormSection.vue';
 import SearchSelect from './SearchSelect.vue';
 import DetailPage from './DetailPage.vue';
+import RelatedList from './RelatedList.vue';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
 // 主题是全局单例，每个用例结束都复位，避免用例之间串味
@@ -527,6 +528,17 @@ describe('ListPage', () => {
     const plain = mount(ListPage, { props: { ...baseProps, actions } });
     expect(plain.findAll('.tds-row-saving')).toHaveLength(0);
     expect(plain.findAll('tr.is-saving')).toHaveLength(0);
+  });
+
+  it('scope 插槽：给了一行上下文才画盘，没给连壳都不留', () => {
+    const wrapper = mount(ListPage, {
+      props: baseProps,
+      slots: { scope: '<span class="probe">只看「苏州蓝湾商贸」的工单</span>' },
+    });
+    expect(wrapper.find('.tds-scope .probe').text()).toBe('只看「苏州蓝湾商贸」的工单');
+
+    const plain = mount(ListPage, { props: baseProps });
+    expect(plain.find('.tds-scope').exists()).toBe(false);
   });
 
   it('空数据显示空态，加载中只显示提示不显示空态', () => {
@@ -1309,6 +1321,112 @@ describe('DetailPage', () => {
     });
     expect(flat.findAll('.tds-detail-group-title')).toHaveLength(0);
     expect(flat.findAll('.tds-detail-field')).toHaveLength(4);
+  });
+
+  it('带 href 的字段画成链接：真地址留着，左键交给外层走路由', async () => {
+    const wrapper = mount(DetailPage, {
+      props: {
+        title: '工单详情',
+        backLabel: '返回列表',
+        status: 'ready',
+        fields: [
+          ...fields,
+          { key: 'customerId', label: '客户', value: '苏州蓝湾商贸', href: '/customers/C-1002' },
+          // 关联为空：值是「—」，也不给链接可点
+          { key: 'owner', label: '负责人', value: '' },
+        ],
+      },
+    });
+    const link = wrapper.find('.tds-detail-link');
+    expect(link.exists()).toBe(true);
+    expect(link.attributes('href')).toBe('/customers/C-1002');
+    expect(link.text()).toBe('苏州蓝湾商贸');
+    // 空值那格还是灰字，不会被画成链接
+    expect(wrapper.findAll('.tds-detail-link')).toHaveLength(1);
+
+    await link.trigger('click');
+    expect(wrapper.emitted('follow')).toEqual([['/customers/C-1002']]);
+  });
+});
+
+describe('RelatedList', () => {
+  const rows = [
+    {
+      key: 'T-1',
+      title: '打印机连不上',
+      href: '/tickets/T-1',
+      meta: '2026-12-24',
+      tag: { text: '处理中', theme: 'primary' as const },
+    },
+    { key: 'T-7', title: '工位网线松了', href: '/tickets/T-7', meta: '2026-12-26' },
+  ];
+
+  it('有截断才给「看全部」：一共就两条时这条入口是纯噪音', () => {
+    const few = mount(RelatedList, {
+      props: {
+        title: '该客户的工单',
+        rows,
+        total: 2,
+        emptyText: '还没有工单',
+        moreLabel: '看全部 2 条',
+      },
+    });
+    expect(few.find('.tds-related-more').exists()).toBe(false);
+    expect(few.findAll('.tds-related-row')).toHaveLength(2);
+
+    const many = mount(RelatedList, {
+      props: {
+        title: '该客户的工单',
+        rows,
+        total: 14,
+        emptyText: '还没有工单',
+        moreLabel: '看全部 14 条',
+      },
+    });
+    expect(many.find('.tds-related-more').text()).toBe('看全部 14 条');
+  });
+
+  it('点行把真地址交给外层，点「看全部」走 more：组件自己不认路由', async () => {
+    const wrapper = mount(RelatedList, {
+      props: {
+        title: '该客户的工单',
+        rows,
+        total: 14,
+        emptyText: '还没有工单',
+        moreLabel: '看全部 14 条',
+      },
+    });
+    await wrapper.findAll('.tds-related-row')[1].trigger('click');
+    expect(wrapper.emitted('follow')).toEqual([['/tickets/T-7']]);
+    await wrapper.find('.tds-related-more').trigger('click');
+    expect(wrapper.emitted('more')).toHaveLength(1);
+  });
+
+  it('空态与出错各说一句：出错时不显示「还没有」，免得两句话打架', () => {
+    const empty = mount(RelatedList, {
+      props: {
+        title: '该客户的工单',
+        rows: [],
+        total: 0,
+        emptyText: '这个客户还没有工单',
+        moreLabel: '',
+      },
+    });
+    expect(empty.find('.tds-related-note').text()).toBe('这个客户还没有工单');
+    expect(empty.find('.tds-related-rows').exists()).toBe(false);
+
+    const failed = mount(RelatedList, {
+      props: {
+        title: '该客户的工单',
+        rows: [],
+        total: 0,
+        emptyText: '这个客户还没有工单',
+        moreLabel: '',
+        error: '取不到这一栏',
+      },
+    });
+    expect(failed.find('.tds-related-note--error').text()).toBe('取不到这一栏');
+    expect(failed.text()).not.toContain('这个客户还没有工单');
   });
 });
 

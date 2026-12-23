@@ -12,6 +12,7 @@ export { default as SavedViews } from './SavedViews.vue';
 export { default as ListPage } from './ListPage.vue';
 export { default as FormSection } from './FormSection.vue';
 export { default as DetailPage } from './DetailPage.vue';
+export { default as RelatedList } from './RelatedList.vue';
 export { default as Toasts } from './Toasts.vue';
 // 回执队列是纯 TS：两端共用一份，谁写谁就 pushToast 一句
 export { pushToast, dismissToast, type ToastItem, type ToastTone } from '../toast';

@@ -639,6 +639,74 @@ body {
   color: var(--tds-color-text-tertiary);
 }
 
+/*
+ * 链接带过来的上下文：一行，左侧一个小圆点 + 一句「只看这一家的工单」，右侧「看全部」。
+ * 贴在两块面板之间——它不是筛选控件，所以不放进查询条的格子里。
+ */
+.tds-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-3);
+  padding: 10px var(--tds-space-5);
+  border-radius: var(--tds-radius-card);
+  background: var(--tds-color-brand-weak);
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-secondary);
+  animation: tds-scope-in 0.18s ease;
+}
+
+.tds-scope::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tds-color-brand);
+}
+
+.tds-scope__clear {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--tds-color-brand);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.tds-scope__clear:hover {
+  text-decoration: underline;
+}
+
+.tds-scope__clear:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/* 深色下 brand-weak 是一块很实的蓝，通栏铺开像条横幅：压到一层薄雾，只留一个边 */
+:root[theme-mode='dark'] .tds-scope {
+  background: rgb(77 139 240 / 14%);
+}
+
+@keyframes tds-scope-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-scope {
+    animation: none;
+  }
+}
+
 /* ---------- 概览条（StatBar）：一排放开，标题在上数字在下，格间只留白不画线 ---------- */
 .tds-statbar {
   display: grid;
@@ -1764,6 +1832,155 @@ body {
   line-height: var(--tds-line-normal);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/*
+ * 能跳去别的业务的那一格：正文色 + 一条淡淡的虚线，悬停才亮成品牌色。
+ * 不直接染蓝 —— 字段区一整片正文里跳出一个蓝字，比不加链接还扎眼。
+ */
+.tds-detail-link {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--tds-color-border-strong);
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.tds-detail-link:hover {
+  color: var(--tds-color-brand);
+  border-bottom-color: var(--tds-color-brand);
+}
+
+.tds-detail-link:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ---------- 反向区（RelatedList）：详情页下面「跟这条有关的其它业务」 ---------- */
+/*
+ * 它长在详情页下面，得跟上面那张字段卡同宽、同左缘、同圆角 ——
+ * 宽度交给这里的 max-width + auto，内缩进跟字段卡的 padding 对齐（左右各 space-6）。
+ */
+.tds-related {
+  box-sizing: border-box;
+  max-width: var(--tds-content-width);
+  margin: var(--tds-space-4) auto 0;
+  padding: var(--tds-space-4) var(--tds-space-6) var(--tds-space-3);
+  border-radius: var(--tds-radius-xl);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-panel);
+}
+
+.tds-related-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--tds-space-3);
+  margin-bottom: var(--tds-space-2);
+}
+
+.tds-related-title {
+  margin: 0;
+  font-size: var(--tds-font-section);
+  font-weight: 600;
+  color: var(--tds-color-text);
+}
+
+.tds-related-more {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-brand);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.tds-related-more:hover {
+  text-decoration: underline;
+}
+
+.tds-related-more:focus-visible,
+.tds-related-row:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+.tds-related-note {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  margin: 0;
+  padding: var(--tds-space-4) 0;
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-related-note--error {
+  color: var(--tds-color-error);
+}
+
+.tds-related-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tds-related-rows li + li {
+  border-top: 1px solid var(--tds-color-line);
+}
+
+/*
+ * 整行是一颗按钮：左标题右尾注，hover 只把底色提一点点。
+ * 不做整块高亮块 —— 这一区是详情页的脚注，不该比主体更抢眼。
+ */
+.tds-related-row {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-4);
+  width: 100%;
+  padding: 10px var(--tds-space-2);
+  border: 0;
+  border-radius: var(--tds-radius-md);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.tds-related-row:hover {
+  background: var(--tds-color-bg);
+}
+
+.tds-related-row-title {
+  min-width: 0;
+  font-size: var(--tds-font-body);
+  color: var(--tds-color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-related-row:hover .tds-related-row-title {
+  color: var(--tds-color-brand);
+}
+
+.tds-related-row-tail {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-3);
+  margin-left: auto;
+  flex: none;
+}
+
+.tds-related-row-meta {
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 768px) {
