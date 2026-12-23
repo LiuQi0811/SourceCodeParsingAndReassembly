@@ -11,6 +11,7 @@ import {
   exportTickets,
   exportTicketsCsv,
   fetchTickets,
+  importTickets,
   patchTicket,
   patchTickets,
   removeTicket,
@@ -33,6 +34,9 @@ const writer: TicketWriter = {
     hasApiBackend() ? patchTickets(ids, patch, expected) : Promise.resolve(),
   patchOne: (id, patch, expectedUpdatedAt) =>
     hasApiBackend() ? patchTicket(id, patch, expectedUpdatedAt) : Promise.resolve(),
+  // 导入一批：没后端时不发请求，store 自己在内存里落地（演示也能走完整个流程）
+  importMany: (rows) =>
+    hasApiBackend() ? importTickets(rows) : Promise.resolve({ created: [], errors: [] }),
 };
 
 export const ticketListStore = createTicketListStore(

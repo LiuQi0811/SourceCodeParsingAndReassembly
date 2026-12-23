@@ -5,7 +5,9 @@ import {
   formatDate,
   dayDelta,
   paginate,
+  parseCsv,
   readFieldErrors,
+  toCsv,
   type PageResult,
   type Translate,
   type Unsubscribe,
@@ -598,6 +600,8 @@ export type TicketWriter = {
     expected?: Record<string, string>,
   ) => Promise<unknown>;
   patchOne?: (id: string, patch: TicketBatchPatch, expectedUpdatedAt?: string) => Promise<unknown>;
+  /** 批量导入：后端有 POST /<集合>/import 才给；不传就在本地逐条落地 */
+  importMany?: (rows: TicketImportRow[]) => Promise<TicketImportReceipt>;
 };
 
 export interface TicketSnapshot {
@@ -722,6 +726,12 @@ export interface TicketListStore {
     ids?: readonly string[],
     hooks?: TicketExportJobHooks,
   ) => Promise<string | null>;
+  /**
+   * 批量导入：一批草稿一次交过去，回执说清收了几条、哪几行被拒。
+   * 有 importMany 就一次请求（服务端逐行收，部分成功也算成功）；
+   * 没有就本地逐条落地、编号自己排，纯演示也能把整个流程走完。
+   */
+  importTickets: (rows: TicketImportRow[]) => Promise<TicketImportReceipt>;
 }
 
 /** 每页条数的可选档位：URL 校验与下拉框共用一份 */
@@ -1341,6 +1351,44 @@ export function createTicketListStore(
         return null;
       }
     },
+    importTickets: async (rows) => {
+      if (writer?.importMany) {
+        let receipt;
+        try {
+          receipt = await writer.importMany(rows);
+        } catch (cause) {
+          // 整批没发出去：把所有行都标成失败，界面才知道该重试而不是当成了
+          failWrite(cause);
+          const message = cause instanceof Error ? cause.message : String(cause);
+          return {
+            created: [],
+            errors: rows.map((row) => ({ line: row.line, field: '', message })),
+          };
+        }
+        okWrite();
+        if (source) {
+          await load();
+        } else if (receipt.created.length > 0) {
+          // 本地模式但写了远端：服务端收下的那几条照样进内存，别只刷新一个空的列表
+          list = [...receipt.created, ...list];
+          resetPage();
+          emit();
+        }
+        return receipt;
+      }
+      // 纯本地演示：编号自己排、更新日期给今天，与一条条新建的结果一致
+      const stamp = formatDate(new Date());
+      const created = rows.map((row) => {
+        const item = { id: `T-${seq++}`, ...row.input, updatedAt: stamp };
+        return item as TicketItem;
+      });
+      if (created.length > 0) {
+        list = [...created, ...list];
+        resetPage();
+        emit();
+      }
+      return { created, errors: [] };
+    },
   };
 }
 
@@ -1592,4 +1640,305 @@ export function toTicketDraft(item: TicketItem): TicketDraft {
     ccCustomerIds: item.ccCustomerIds ?? '',
     note: item.note ?? '',
   };
+}
+
+/** 可导入的列：表单能填的字段都能从文件进来，顺序就是模板里的列序 */
+export const TICKET_IMPORT_COLUMNS: readonly string[] = [
+  'title',
+  'owner',
+  'priority',
+  'status',
+  'hours',
+  'dueAt',
+  'customerId',
+  'ccCustomerIds',
+  'note',
+];
+
+/** 一次最多收这么多行：再多该走后台任务，同步导入只会让人干等 */
+export const TICKET_IMPORT_LIMIT = 500;
+
+/** 一行的问题：行号从 2 起（第 1 行是表头），field 是字段 key，message 可以直接展示 */
+export interface TicketCsvIssue {
+  line: number;
+  field: string;
+  message: string;
+}
+
+/** 一批要导入的行：line 是文件里的行号，回错误时带着它，用户才知道去改第几行 */
+export type TicketImportRow = { line: number; input: TicketInput };
+
+/** 导入回执：收下的按输入顺序给，被拒的带行号与原因 */
+export interface TicketImportReceipt {
+  created: TicketItem[];
+  errors: TicketCsvIssue[];
+}
+
+/** 解析结果：能用的草稿按文件顺序排，问题按行号排，ignored 是表头里没认出来的列 */
+export interface TicketCsvParseResult {
+  rows: { line: number; draft: TicketDraft }[];
+  issues: TicketCsvIssue[];
+  ignored: string[];
+}
+
+/** 解析选项：t 决定表头与句子用哪种语言；关系列给了候选表才能把名字换回编号 */
+export interface TicketCsvParseOptions {
+  t?: Translate;
+  /** 已有记录的显示名：判重名用，传进来才能在第一行就拦住，而不是等服务端 422 */
+  existingNames?: readonly string[];
+  /** 关系列的候选：编号直接认，名字按这张表反查；没给的列只认编号 */
+  relations?: Partial<Record<string, readonly { value: string; label: string }[]>>;
+  limit?: number;
+}
+
+/** 表头 → 字段：认字段名、当前语言的列名、spec 里的中文列名三种写法，中英文件都能读 */
+/*** 列名里常带单位或注释（「预计工时（小时）」），人手写表头时基本会省掉——去掉括号那段也算一个别名 */
+const TICKET_IMPORT_ALIASES: readonly { key: string; names: readonly string[] }[] = [
+  { key: 'title', names: ['title', '工单标题'] },
+  { key: 'owner', names: ['owner', '负责人'] },
+  { key: 'priority', names: ['priority', '优先级'] },
+  { key: 'status', names: ['status', '状态'] },
+  { key: 'hours', names: ['hours', '预计工时（小时）', '预计工时'] },
+  { key: 'dueAt', names: ['dueAt', '截止日期'] },
+  { key: 'customerId', names: ['customerId', '客户'] },
+  { key: 'ccCustomerIds', names: ['ccCustomerIds', '抄送客户'] },
+  { key: 'note', names: ['note', '处理备注'] },
+];
+
+/** 枚举列的可选值：导入时中文标签与取值本身都认，导出的文件能原样转回来 */
+const TICKET_IMPORT_ENUMS: Record<string, readonly { value: string; label: string }[]> = {
+  priority: TICKET_PRIORITY_OPTIONS,
+  status: TICKET_STATUS_OPTIONS,
+};
+
+/** 表头 → 字段 key；认不出返回空串（那一列跳过，列名记进 ignored 给一句提示） */
+function ticketImportKeyOf(header: string, t?: Translate): string {
+  const text = header.trim();
+  if (text === '') return '';
+  for (const entry of TICKET_IMPORT_ALIASES) {
+    if (entry.key === text || entry.names.includes(text)) return entry.key;
+    if (t && t('tickets.field.' + entry.key) === text) return entry.key;
+  }
+  return '';
+}
+
+/** 枚举格：标签、取值、当前语言的标签都认；null 与空串不同——一个要报错，一个是不填 */
+function ticketImportEnumOf(field: string, raw: string, t?: Translate): string | null {
+  const text = raw.trim();
+  if (text === '') return '';
+  for (const option of TICKET_IMPORT_ENUMS[field] ?? []) {
+    if (option.value === text || option.label === text) return option.value;
+    if (t && t('tickets.enum.' + field + '.' + option.value) === text) return option.value;
+  }
+  return null;
+}
+
+/** 关系格：编号直接认，名字按候选表反查；多选用逗号 / 顿号分开，任何一项换不出来就整格算错 */
+function ticketImportRelation(
+  raw: string,
+  options: readonly { value: string; label: string }[],
+): string | null {
+  const parts = raw
+    .split(/[,，、]/)
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+  if (parts.length === 0) return '';
+  const picked: string[] = [];
+  for (const part of parts) {
+    const hit = options.find((option) => option.value === part || option.label === part);
+    if (hit) {
+      if (!picked.includes(hit.value)) picked.push(hit.value);
+      continue;
+    }
+    // 候选表里没有：看着像编号就先收下（服务端还会再校验一次），否则这一格算错
+    const looksLikeId = /^[A-Z]{1,4}-[0-9]+$/.test(part);
+    if (looksLikeId) {
+      if (!picked.includes(part)) picked.push(part);
+      continue;
+    }
+    return null;
+  }
+  return picked.join(',');
+}
+
+/** 模板的列名：当前语言一行，与识别表头同一套写法 */
+export function ticketImportHeaders(t?: Translate): string[] {
+  return TICKET_IMPORT_COLUMNS.map((key) => {
+    const found = TICKET_IMPORT_ALIASES.find((entry) => entry.key === key);
+    if (t) {
+      const label = t('tickets.field.' + key);
+      if (label !== key) return label;
+    }
+    return found ? found.names[1] : key;
+  });
+}
+
+/** 模板正文：表头 + 一行示例；示例按字段类型给最朴素的值，导入前改掉或删掉 */
+export function ticketImportTemplate(t?: Translate): string {
+  const sample = TICKET_IMPORT_COLUMNS.map((key) => {
+    if (key === 'title') return '示例';
+    if (key === 'owner') return '示例';
+    if (key === 'priority') return 'p0';
+    if (key === 'status') return 'open';
+    if (key === 'hours') return '1';
+    if (key === 'dueAt') return '2026-12-31';
+    if (key === 'customerId') return '';
+    if (key === 'ccCustomerIds') return '';
+    if (key === 'note') return '示例';
+    return '';
+  });
+  return toCsv([ticketImportHeaders(t), sample]);
+}
+
+/**
+ * 解析一份 CSV：表头认列，逐行拼草稿、跑与弹层同一套校验。
+ * 有问题的行不进 rows —— 界面上「能导入的 N 行」与「有问题的 M 行」是两份清单，
+ * 不是让人自己猜哪几行能过。批内重名也在这一层拦：前一行占了名字，后一行现在就该报。
+ */
+export function parseTicketCsv(
+  text: string,
+  options: TicketCsvParseOptions = {},
+): TicketCsvParseResult {
+  const { t, existingNames = [], relations = {}, limit = TICKET_IMPORT_LIMIT } = options;
+  const table = parseCsv(text);
+  const issues: TicketCsvIssue[] = [];
+  const ignored: string[] = [];
+  const rows: { line: number; draft: TicketDraft }[] = [];
+  if (table.length === 0) return { rows, issues, ignored };
+  const header = table[0].map((cell) => ticketImportKeyOf(cell, t));
+  // 一格都没认出来：不是按我们的列名做的表。说清要哪些列，别让下面每一行都报一遍必填
+  if (header.every((key) => key === '')) {
+    issues.push({
+      line: 1,
+      field: '',
+      message: t
+        ? t('tickets.ui.importNoHeader', {
+            columns: ticketImportHeaders(t).join(t('tickets.ui.listSeparator')),
+          })
+        : '第一行得是表头，需要的列：' + ticketImportHeaders().join('、'),
+    });
+    return { rows, issues, ignored };
+  }
+  table[0].forEach((cell, index) => {
+    const name = cell.trim();
+    if (name !== '' && header[index] === '' && !ignored.includes(name)) ignored.push(name);
+  });
+  const names = new Set(existingNames.map((item) => item.trim()));
+  for (let index = 1; index < table.length; index += 1) {
+    const line = index + 1;
+    if (rows.length >= limit) {
+      issues.push({
+        line,
+        field: '',
+        message: t
+          ? t('tickets.ui.importLimit', { limit })
+          : '一次最多 ' + limit + ' 行，后面的没读',
+      });
+      break;
+    }
+    const draft = createEmptyTicketDraft();
+    const cells = table[index];
+    const rowIssues: TicketCsvIssue[] = [];
+    for (let column = 0; column < header.length; column += 1) {
+      const key = header[column];
+      const raw = (cells[column] ?? '').trim();
+      if (key === '' || raw === '') continue;
+      if (key === 'title') {
+        draft.title = raw;
+        continue;
+      }
+      if (key === 'owner') {
+        draft.owner = raw;
+        continue;
+      }
+      if (key === 'priority') {
+        const value = ticketImportEnumOf('priority', raw, t);
+        if (value === null) {
+          rowIssues.push({
+            line,
+            field: key,
+            message: t
+              ? t('tickets.ui.importBadEnum', { value: raw, field: t('tickets.field.priority') })
+              : raw + ' 不是「' + '优先级' + '」的取值',
+          });
+        } else draft.priority = value as TicketPriority;
+        continue;
+      }
+      if (key === 'status') {
+        const value = ticketImportEnumOf('status', raw, t);
+        if (value === null) {
+          rowIssues.push({
+            line,
+            field: key,
+            message: t
+              ? t('tickets.ui.importBadEnum', { value: raw, field: t('tickets.field.status') })
+              : raw + ' 不是「' + '状态' + '」的取值',
+          });
+        } else draft.status = value as TicketStatus;
+        continue;
+      }
+      if (key === 'hours') {
+        draft.hours = raw;
+        continue;
+      }
+      if (key === 'dueAt') {
+        draft.dueAt = raw;
+        continue;
+      }
+      if (key === 'customerId') {
+        const value = ticketImportRelation(raw, relations.customerId ?? []);
+        if (value === null) {
+          rowIssues.push({
+            line,
+            field: key,
+            message: t
+              ? t('tickets.ui.importBadRelation', {
+                  value: raw,
+                  field: t('tickets.field.customerId'),
+                })
+              : raw + ' 找不到对应的「' + '客户' + '」',
+          });
+        } else draft.customerId = value;
+        continue;
+      }
+      if (key === 'ccCustomerIds') {
+        const value = ticketImportRelation(raw, relations.ccCustomerIds ?? []);
+        if (value === null) {
+          rowIssues.push({
+            line,
+            field: key,
+            message: t
+              ? t('tickets.ui.importBadRelation', {
+                  value: raw,
+                  field: t('tickets.field.ccCustomerIds'),
+                })
+              : raw + ' 找不到对应的「' + '抄送客户' + '」',
+          });
+        } else draft.ccCustomerIds = value;
+        continue;
+      }
+      if (key === 'note') {
+        draft.note = raw;
+        continue;
+      }
+    }
+    // 格子里已经有错（枚举写错、客户找不到）就不跑整行校验：必填的报错会盖掉更要紧的那一句
+    if (rowIssues.length > 0) {
+      issues.push(...rowIssues);
+      continue;
+    }
+    const errors = validateTicketDraft(draft, [...names], {}, t);
+    const fieldIssues = Object.entries(errors).map(([field, message]) => ({
+      line,
+      field,
+      message: String(message),
+    }));
+    if (fieldIssues.length > 0) {
+      issues.push(...fieldIssues);
+      continue;
+    }
+    names.add(draft.title.trim());
+    rows.push({ line, draft });
+  }
+  return { rows, issues, ignored };
 }

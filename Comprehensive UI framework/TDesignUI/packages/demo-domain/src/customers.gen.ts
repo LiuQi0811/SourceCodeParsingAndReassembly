@@ -4,7 +4,9 @@ import {
   HttpError,
   formatDate,
   paginate,
+  parseCsv,
   readFieldErrors,
+  toCsv,
   type PageResult,
   type Translate,
   type Unsubscribe,
@@ -595,6 +597,8 @@ export type CustomerWriter = {
     patch: CustomerBatchPatch,
     expectedUpdatedAt?: string,
   ) => Promise<unknown>;
+  /** 批量导入：后端有 POST /<集合>/import 才给；不传就在本地逐条落地 */
+  importMany?: (rows: CustomerImportRow[]) => Promise<CustomerImportReceipt>;
 };
 
 export interface CustomerSnapshot {
@@ -721,6 +725,12 @@ export interface CustomerListStore {
     ids?: readonly string[],
     hooks?: CustomerExportJobHooks,
   ) => Promise<string | null>;
+  /**
+   * 批量导入：一批草稿一次交过去，回执说清收了几条、哪几行被拒。
+   * 有 importMany 就一次请求（服务端逐行收，部分成功也算成功）；
+   * 没有就本地逐条落地、编号自己排，纯演示也能把整个流程走完。
+   */
+  importCustomers: (rows: CustomerImportRow[]) => Promise<CustomerImportReceipt>;
 }
 
 /** 每页条数的可选档位：URL 校验与下拉框共用一份 */
@@ -1356,6 +1366,44 @@ export function createCustomerListStore(
         return null;
       }
     },
+    importCustomers: async (rows) => {
+      if (writer?.importMany) {
+        let receipt;
+        try {
+          receipt = await writer.importMany(rows);
+        } catch (cause) {
+          // 整批没发出去：把所有行都标成失败，界面才知道该重试而不是当成了
+          failWrite(cause);
+          const message = cause instanceof Error ? cause.message : String(cause);
+          return {
+            created: [],
+            errors: rows.map((row) => ({ line: row.line, field: '', message })),
+          };
+        }
+        okWrite();
+        if (source) {
+          await load();
+        } else if (receipt.created.length > 0) {
+          // 本地模式但写了远端：服务端收下的那几条照样进内存，别只刷新一个空的列表
+          list = [...receipt.created, ...list];
+          resetPage();
+          emit();
+        }
+        return receipt;
+      }
+      // 纯本地演示：编号自己排、更新日期给今天，与一条条新建的结果一致
+      const stamp = formatDate(new Date());
+      const created = rows.map((row) => {
+        const item = { id: `C-${seq++}`, ...row.input, updatedAt: stamp };
+        return item as CustomerItem;
+      });
+      if (created.length > 0) {
+        list = [...created, ...list];
+        resetPage();
+        emit();
+      }
+      return { created, errors: [] };
+    },
   };
 }
 
@@ -1564,4 +1612,232 @@ export function toCustomerDraft(item: CustomerItem): CustomerDraft {
     signedAt: item.signedAt ?? '',
     note: item.note ?? '',
   };
+}
+
+/** 可导入的列：表单能填的字段都能从文件进来，顺序就是模板里的列序 */
+export const CUSTOMER_IMPORT_COLUMNS: readonly string[] = [
+  'name',
+  'owner',
+  'level',
+  'status',
+  'signedAt',
+  'note',
+];
+
+/** 一次最多收这么多行：再多该走后台任务，同步导入只会让人干等 */
+export const CUSTOMER_IMPORT_LIMIT = 500;
+
+/** 一行的问题：行号从 2 起（第 1 行是表头），field 是字段 key，message 可以直接展示 */
+export interface CustomerCsvIssue {
+  line: number;
+  field: string;
+  message: string;
+}
+
+/** 一批要导入的行：line 是文件里的行号，回错误时带着它，用户才知道去改第几行 */
+export type CustomerImportRow = { line: number; input: CustomerInput };
+
+/** 导入回执：收下的按输入顺序给，被拒的带行号与原因 */
+export interface CustomerImportReceipt {
+  created: CustomerItem[];
+  errors: CustomerCsvIssue[];
+}
+
+/** 解析结果：能用的草稿按文件顺序排，问题按行号排，ignored 是表头里没认出来的列 */
+export interface CustomerCsvParseResult {
+  rows: { line: number; draft: CustomerDraft }[];
+  issues: CustomerCsvIssue[];
+  ignored: string[];
+}
+
+/** 解析选项：t 决定表头与句子用哪种语言；关系列给了候选表才能把名字换回编号 */
+export interface CustomerCsvParseOptions {
+  t?: Translate;
+  /** 已有记录的显示名：判重名用，传进来才能在第一行就拦住，而不是等服务端 422 */
+  existingNames?: readonly string[];
+  /** 关系列的候选：编号直接认，名字按这张表反查；没给的列只认编号 */
+  relations?: Partial<Record<string, readonly { value: string; label: string }[]>>;
+  limit?: number;
+}
+
+/** 表头 → 字段：认字段名、当前语言的列名、spec 里的中文列名三种写法，中英文件都能读 */
+/*** 列名里常带单位或注释（「预计工时（小时）」），人手写表头时基本会省掉——去掉括号那段也算一个别名 */
+const CUSTOMER_IMPORT_ALIASES: readonly { key: string; names: readonly string[] }[] = [
+  { key: 'name', names: ['name', '客户名称'] },
+  { key: 'owner', names: ['owner', '负责人'] },
+  { key: 'level', names: ['level', '客户等级'] },
+  { key: 'status', names: ['status', '合作状态'] },
+  { key: 'signedAt', names: ['signedAt', '签约日期'] },
+  { key: 'note', names: ['note', '合作备注'] },
+];
+
+/** 枚举列的可选值：导入时中文标签与取值本身都认，导出的文件能原样转回来 */
+const CUSTOMER_IMPORT_ENUMS: Record<string, readonly { value: string; label: string }[]> = {
+  level: CUSTOMER_LEVEL_OPTIONS,
+  status: CUSTOMER_STATUS_OPTIONS,
+};
+
+/** 表头 → 字段 key；认不出返回空串（那一列跳过，列名记进 ignored 给一句提示） */
+function customerImportKeyOf(header: string, t?: Translate): string {
+  const text = header.trim();
+  if (text === '') return '';
+  for (const entry of CUSTOMER_IMPORT_ALIASES) {
+    if (entry.key === text || entry.names.includes(text)) return entry.key;
+    if (t && t('customers.field.' + entry.key) === text) return entry.key;
+  }
+  return '';
+}
+
+/** 枚举格：标签、取值、当前语言的标签都认；null 与空串不同——一个要报错，一个是不填 */
+function customerImportEnumOf(field: string, raw: string, t?: Translate): string | null {
+  const text = raw.trim();
+  if (text === '') return '';
+  for (const option of CUSTOMER_IMPORT_ENUMS[field] ?? []) {
+    if (option.value === text || option.label === text) return option.value;
+    if (t && t('customers.enum.' + field + '.' + option.value) === text) return option.value;
+  }
+  return null;
+}
+
+/** 模板的列名：当前语言一行，与识别表头同一套写法 */
+export function customerImportHeaders(t?: Translate): string[] {
+  return CUSTOMER_IMPORT_COLUMNS.map((key) => {
+    const found = CUSTOMER_IMPORT_ALIASES.find((entry) => entry.key === key);
+    if (t) {
+      const label = t('customers.field.' + key);
+      if (label !== key) return label;
+    }
+    return found ? found.names[1] : key;
+  });
+}
+
+/** 模板正文：表头 + 一行示例；示例按字段类型给最朴素的值，导入前改掉或删掉 */
+export function customerImportTemplate(t?: Translate): string {
+  const sample = CUSTOMER_IMPORT_COLUMNS.map((key) => {
+    if (key === 'name') return '示例';
+    if (key === 'owner') return '示例';
+    if (key === 'level') return 'strategic';
+    if (key === 'status') return 'active';
+    if (key === 'signedAt') return '2026-12-31';
+    if (key === 'note') return '示例';
+    return '';
+  });
+  return toCsv([customerImportHeaders(t), sample]);
+}
+
+/**
+ * 解析一份 CSV：表头认列，逐行拼草稿、跑与弹层同一套校验。
+ * 有问题的行不进 rows —— 界面上「能导入的 N 行」与「有问题的 M 行」是两份清单，
+ * 不是让人自己猜哪几行能过。批内重名也在这一层拦：前一行占了名字，后一行现在就该报。
+ */
+export function parseCustomerCsv(
+  text: string,
+  options: CustomerCsvParseOptions = {},
+): CustomerCsvParseResult {
+  const { t, existingNames = [], limit = CUSTOMER_IMPORT_LIMIT } = options;
+  const table = parseCsv(text);
+  const issues: CustomerCsvIssue[] = [];
+  const ignored: string[] = [];
+  const rows: { line: number; draft: CustomerDraft }[] = [];
+  if (table.length === 0) return { rows, issues, ignored };
+  const header = table[0].map((cell) => customerImportKeyOf(cell, t));
+  // 一格都没认出来：不是按我们的列名做的表。说清要哪些列，别让下面每一行都报一遍必填
+  if (header.every((key) => key === '')) {
+    issues.push({
+      line: 1,
+      field: '',
+      message: t
+        ? t('customers.ui.importNoHeader', {
+            columns: customerImportHeaders(t).join(t('customers.ui.listSeparator')),
+          })
+        : '第一行得是表头，需要的列：' + customerImportHeaders().join('、'),
+    });
+    return { rows, issues, ignored };
+  }
+  table[0].forEach((cell, index) => {
+    const name = cell.trim();
+    if (name !== '' && header[index] === '' && !ignored.includes(name)) ignored.push(name);
+  });
+  const names = new Set(existingNames.map((item) => item.trim()));
+  for (let index = 1; index < table.length; index += 1) {
+    const line = index + 1;
+    if (rows.length >= limit) {
+      issues.push({
+        line,
+        field: '',
+        message: t
+          ? t('customers.ui.importLimit', { limit })
+          : '一次最多 ' + limit + ' 行，后面的没读',
+      });
+      break;
+    }
+    const draft = createEmptyCustomerDraft();
+    const cells = table[index];
+    const rowIssues: CustomerCsvIssue[] = [];
+    for (let column = 0; column < header.length; column += 1) {
+      const key = header[column];
+      const raw = (cells[column] ?? '').trim();
+      if (key === '' || raw === '') continue;
+      if (key === 'name') {
+        draft.name = raw;
+        continue;
+      }
+      if (key === 'owner') {
+        draft.owner = raw;
+        continue;
+      }
+      if (key === 'level') {
+        const value = customerImportEnumOf('level', raw, t);
+        if (value === null) {
+          rowIssues.push({
+            line,
+            field: key,
+            message: t
+              ? t('customers.ui.importBadEnum', { value: raw, field: t('customers.field.level') })
+              : raw + ' 不是「' + '客户等级' + '」的取值',
+          });
+        } else draft.level = value as CustomerLevel;
+        continue;
+      }
+      if (key === 'status') {
+        const value = customerImportEnumOf('status', raw, t);
+        if (value === null) {
+          rowIssues.push({
+            line,
+            field: key,
+            message: t
+              ? t('customers.ui.importBadEnum', { value: raw, field: t('customers.field.status') })
+              : raw + ' 不是「' + '合作状态' + '」的取值',
+          });
+        } else draft.status = value as CustomerStatus;
+        continue;
+      }
+      if (key === 'signedAt') {
+        draft.signedAt = raw;
+        continue;
+      }
+      if (key === 'note') {
+        draft.note = raw;
+        continue;
+      }
+    }
+    // 格子里已经有错（枚举写错、客户找不到）就不跑整行校验：必填的报错会盖掉更要紧的那一句
+    if (rowIssues.length > 0) {
+      issues.push(...rowIssues);
+      continue;
+    }
+    const errors = validateCustomerDraft(draft, [...names], ['creditLimit', 'usedCredit'], t);
+    const fieldIssues = Object.entries(errors).map(([field, message]) => ({
+      line,
+      field,
+      message: String(message),
+    }));
+    if (fieldIssues.length > 0) {
+      issues.push(...fieldIssues);
+      continue;
+    }
+    names.add(draft.name.trim());
+    rows.push({ line, draft });
+  }
+  return { rows, issues, ignored };
 }

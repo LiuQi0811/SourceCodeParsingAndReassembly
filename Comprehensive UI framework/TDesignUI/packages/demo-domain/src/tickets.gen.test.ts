@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HttpError, configureApi } from '@tdesignui/shared';
+import { HttpError, configureApi, toCsv } from '@tdesignui/shared';
 import { fetchTickets, getTicket, exportTicketsCsv } from './tickets-api.gen';
 import {
   DEFAULT_TICKET_FILTER,
@@ -18,6 +18,7 @@ import {
   matchTicket,
   moveTicketView,
   nextTicketId,
+  parseTicketCsv,
   parseTicketViews,
   pinTicketView,
   readTicketUrlState,
@@ -31,6 +32,8 @@ import {
   toTicketUrlSearch,
   upsertTicketView,
   validateTicketDraft,
+  ticketImportHeaders,
+  ticketImportTemplate,
   type TicketFilter,
   type TicketPage,
   type TicketQuery,
@@ -1574,6 +1577,85 @@ describe('工单中心领域：URL 状态', () => {
     expect(toTicketUrlQuery({ ...base, overdue: '1', page: 1, sorts: [] })).toEqual({
       overdue: '1',
     });
+  });
+
+  it('CSV 导入：表头按列名认，一行合法数据读成草稿，导出再导入转一圈不变', () => {
+    const sample = TICKET_CATALOG[0];
+    const parsed = parseTicketCsv(
+      toCsv([
+        ticketImportHeaders(),
+        [
+          sample.title,
+          sample.owner,
+          sample.priority,
+          sample.status,
+          String(sample.hours),
+          sample.dueAt,
+          sample.customerId,
+          sample.ccCustomerIds,
+          sample.note,
+        ],
+      ]),
+    );
+    expect(parsed.ignored).toEqual([]);
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.rows).toHaveLength(1);
+    // 第 1 行是表头，数据从第 2 行起 —— 行号对人报错时要对得上表格软件里的行
+    expect(parsed.rows[0].line).toBe(2);
+    expect(parsed.rows[0].draft.title).toBe(String(sample.title));
+    expect(parsed.rows[0].draft.priority).toBe(sample.priority);
+    // 模板就是「表头 + 一行示例」，下下来能直接改
+    expect(ticketImportTemplate().trim().split(/\r?\n/)).toHaveLength(2);
+  });
+
+  it('CSV 导入：坏的行带行号与字段回来，好的行照样能用', () => {
+    const sample = TICKET_CATALOG[0];
+    const cells = [
+      sample.title,
+      sample.owner,
+      sample.priority,
+      sample.status,
+      String(sample.hours),
+      sample.dueAt,
+      sample.customerId,
+      sample.ccCustomerIds,
+      sample.note,
+    ];
+    const broken = [...cells];
+    // 清掉一个必填格：该拦的只有第 3 行，第 2 行不该被连坐
+    broken[0] = '';
+    const parsed = parseTicketCsv(toCsv([ticketImportHeaders(), cells, broken]));
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.issues.length).toBeGreaterThan(0);
+    expect(parsed.issues.every((issue) => issue.line === 3)).toBe(true);
+    expect(parsed.issues.some((issue) => issue.field === 'title')).toBe(true);
+  });
+
+  it('CSV 导入：批内重名当场拦下，不用等服务端 422', () => {
+    const sample = TICKET_CATALOG[0];
+    const cells = [
+      sample.title,
+      sample.owner,
+      sample.priority,
+      sample.status,
+      String(sample.hours),
+      sample.dueAt,
+      sample.customerId,
+      sample.ccCustomerIds,
+      sample.note,
+    ];
+    const parsed = parseTicketCsv(toCsv([ticketImportHeaders(), cells, cells]));
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.issues.map((issue) => issue.line)).toEqual([3]);
+  });
+
+  it('CSV 导入：表头一格都认不出，只在第 1 行说一句要哪些列', () => {
+    const parsed = parseTicketCsv('甲,乙\n1,2');
+    expect(parsed.rows).toEqual([]);
+    expect(parsed.ignored).toEqual([]);
+    expect(parsed.issues).toHaveLength(1);
+    expect(parsed.issues[0].line).toBe(1);
+    expect(parsed.issues[0].message).toContain('表头');
   });
 });
 

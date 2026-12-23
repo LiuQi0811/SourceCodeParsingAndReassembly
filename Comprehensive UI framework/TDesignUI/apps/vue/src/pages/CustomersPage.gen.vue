@@ -21,16 +21,21 @@ import {
   CUSTOMER_VIEW_PREF_VERSION,
   invisibleCustomerFields,
   describeCustomerFilter,
+  parseCustomerCsv,
   parseCustomerViews,
   pinCustomerView,
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
   moveCustomerView,
+  toCustomerInput,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
   upsertCustomerView,
   customerStatusTheme,
+  customerImportTemplate,
+  type CustomerCsvIssue,
+  type CustomerCsvParseResult,
   type CustomerInput,
   type CustomerItem,
   type CustomerSortKey,
@@ -736,6 +741,93 @@ async function runExport() {
   downloadCsv(`customers-${csvStamp()}.csv`, toCsv([header, ...body]));
 }
 
+/*
+ * CSV 导入：选文件 → 先在本地把「能导入的」与「有问题的」分开 → 只把能导入的交上去。
+ * 校验跑的是与弹层同一套 validate（领域层 parse 里做的）：必填、字数、重名与手工新建一致；
+ * 服务端还会再过一遍唯一键与字段权限，拒掉的连行号回来。
+ */
+const importVisible = ref(false);
+const importFileName = ref('');
+const importResult = ref<CustomerCsvParseResult | null>(null);
+const importIssues = ref<{ key: string; line: number; message: string }[]>([]);
+const importSaving = ref(false);
+
+function resetImport() {
+  importFileName.value = '';
+  importResult.value = null;
+  importIssues.value = [];
+}
+
+function openImport() {
+  importVisible.value = true;
+  resetImport();
+}
+
+function closeImport() {
+  importVisible.value = false;
+  resetImport();
+}
+
+// 一条问题 = 行号 + 句子；句子自己带着字段名（字典里那句），不再拼一遍「字段：」
+function toImportIssues(issues: CustomerCsvIssue[]) {
+  return issues.map((issue, index) => ({
+    key: String(issue.line) + '-' + index,
+    line: issue.line,
+    message: issue.message,
+  }));
+}
+
+async function pickImportFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  // 清空 value：改完文件再选同一个，change 才会再触发
+  input.value = '';
+  if (!file) return;
+  importFileName.value = file.name;
+  const text = await file.text();
+  const parsed = parseCustomerCsv(text, {
+    t,
+    // 判重名只拿得到当前页：批内重名这一层自己拦，跨页重名交给服务端 422
+    existingNames: snapshot.value.result.rows.map((row) => row.name),
+    relations: {},
+  });
+  importResult.value = parsed;
+  importIssues.value = toImportIssues(parsed.issues);
+}
+
+function downloadImportTemplate() {
+  downloadCsv(`customers-template.csv`, customerImportTemplate(t));
+}
+
+async function confirmImport() {
+  const parsed = importResult.value;
+  if (!parsed || parsed.rows.length === 0) return;
+  importSaving.value = true;
+  try {
+    const receipt = await store.importCustomers(
+      parsed.rows.map((row) => ({ line: row.line, input: toCustomerInput(row.draft) })),
+    );
+    if (receipt.errors.length > 0) {
+      // 部分成功：收下的已经进列表，被拒的那几行留在弹层里 —— 两边的数都不让人猜
+      importIssues.value = toImportIssues(receipt.errors);
+      importResult.value = { ...parsed, rows: [] };
+      pushToast(
+        receipt.created.length > 0
+          ? t('customers.ui.importPartial', {
+              ok: receipt.created.length,
+              bad: receipt.errors.length,
+            })
+          : t('customers.ui.importFailed'),
+      );
+      return;
+    }
+    pushToast(t('customers.ui.importDone', { count: receipt.created.length }));
+    closeImport();
+  } finally {
+    importSaving.value = false;
+  }
+}
+
 function onFilter(key: string, value: string) {
   // 换条件等于换结果集，之前的勾选不再对应眼前的行
   selectedKeys.value = [];
@@ -945,6 +1037,9 @@ function saveAnyway(input: CustomerInput) {
       <t-button variant="outline" :loading="exporting" @click="exportCsv">{{
         t('customers.ui.export')
       }}</t-button>
+      <t-button v-if="canWrite" variant="outline" @click="openImport">{{
+        t('customers.ui.import')
+      }}</t-button>
       <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{
         t('customers.ui.cancelExport')
       }}</t-button>
@@ -1006,6 +1101,71 @@ function saveAnyway(input: CustomerInput) {
       inline
       @pick="(value) => (batchValue = value)"
     />
+  </t-dialog>
+
+  <!-- CSV 导入：先看清哪些行能进、哪些行有问题，再一次性提交能进的那些 -->
+  <t-dialog
+    v-model:visible="importVisible"
+    :header="t('customers.ui.importTitle')"
+    :footer="false"
+    width="620px"
+  >
+    <div class="tds-import">
+      <p class="tds-import-hint">{{ t('customers.ui.importHint') }}</p>
+      <div class="tds-import-bar">
+        <label class="tds-import-pick">
+          <input type="file" accept=".csv,text/csv" @change="pickImportFile" />
+          <span>{{ t('customers.ui.importPick') }}</span>
+        </label>
+        <t-button variant="text" size="small" @click="downloadImportTemplate">{{
+          t('customers.ui.importTemplate')
+        }}</t-button>
+        <span class="tds-import-note">{{ t('customers.ui.importTemplateHint') }}</span>
+      </div>
+      <p v-if="importFileName" class="tds-import-file">
+        {{ t('customers.ui.importPicked', { name: importFileName }) }}
+      </p>
+      <template v-if="importResult">
+        <div class="tds-import-summary">
+          <span v-if="importResult.rows.length > 0" class="tds-import-ready">{{
+            t('customers.ui.importReady', { count: importResult.rows.length })
+          }}</span>
+          <span v-if="importIssues.length > 0" class="tds-import-bad">
+            {{ t('customers.ui.importIssues', { count: importIssues.length }) }}
+          </span>
+        </div>
+        <p v-if="importResult.ignored.length > 0" class="tds-import-ignored">
+          {{
+            t('customers.ui.importIgnored', {
+              columns: importResult.ignored.join(t('customers.ui.listSeparator')),
+            })
+          }}
+        </p>
+        <ol v-if="importIssues.length > 0" class="tds-import-issues">
+          <li v-for="issue in importIssues" :key="issue.key">
+            <span class="tds-import-line">{{
+              t('customers.ui.importLine', { line: issue.line })
+            }}</span>
+            <span class="tds-import-message">{{ issue.message }}</span>
+          </li>
+        </ol>
+        <p v-else-if="importResult.rows.length === 0" class="tds-import-empty">
+          {{ t('customers.ui.importEmpty') }}
+        </p>
+      </template>
+      <p v-else class="tds-import-idle">{{ t('customers.ui.importIdle') }}</p>
+      <div class="tds-import-footer">
+        <t-button variant="outline" @click="closeImport">{{ t('customers.ui.cancel') }}</t-button>
+        <t-button
+          theme="primary"
+          :loading="importSaving"
+          :disabled="importResult === null || importResult.rows.length === 0"
+          @click="confirmImport"
+        >
+          {{ t('customers.ui.importConfirm', { count: importResult?.rows.length ?? 0 }) }}
+        </t-button>
+      </div>
+    </div>
   </t-dialog>
 
   <!-- 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 -->

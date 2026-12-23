@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
@@ -29,16 +29,21 @@ import {
   getCustomer,
   ccCustomerIdsCascadeQuery,
   describeTicketFilter,
+  parseTicketCsv,
   parseTicketViews,
   pinTicketView,
   readTicketUrlState,
   removeTicketView,
   renameTicketView,
   moveTicketView,
+  toTicketInput,
   toTicketUrlQuery,
   toTicketUrlSearch,
   upsertTicketView,
   ticketStatusTheme,
+  ticketImportTemplate,
+  type TicketCsvIssue,
+  type TicketCsvParseResult,
   type TicketInput,
   type TicketItem,
   type TicketSortKey,
@@ -779,6 +784,94 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     }
   };
 
+  /*
+   * CSV 导入：选文件 → 先在本地把「能导入的」与「有问题的」分开 → 只把能导入的交上去。
+   * 校验跑的是与弹层同一套 validate（领域层 parse 里做的）；服务端再过一遍唯一键与字段权限，
+   * 拒掉的连行号回来。部分成功也照实说，不把整批当失败。
+   */
+  const [importVisible, setImportVisible] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importResult, setImportResult] = useState<TicketCsvParseResult | null>(null);
+  const [importIssues, setImportIssues] = useState<
+    { key: string; line: number; message: string }[]
+  >([]);
+  const [importSaving, setImportSaving] = useState(false);
+
+  const resetImport = () => {
+    setImportFileName('');
+    setImportResult(null);
+    setImportIssues([]);
+  };
+
+  const openImport = () => {
+    setImportVisible(true);
+    resetImport();
+  };
+
+  const closeImport = () => {
+    setImportVisible(false);
+    resetImport();
+  };
+
+  // 一条问题 = 行号 + 句子；句子自己带着字段名（字典里那句），不再拼一遍「字段：」
+  const toImportIssues = (issues: TicketCsvIssue[]) =>
+    issues.map((issue, index) => ({
+      key: String(issue.line) + '-' + index,
+      line: issue.line,
+      message: issue.message,
+    }));
+
+  const pickImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    // 清空 value：改完文件再选同一个，change 才会再触发
+    input.value = '';
+    if (!file) return;
+    setImportFileName(file.name);
+    const text = await file.text();
+    const parsed = parseTicketCsv(text, {
+      t,
+      // 判重名只拿得到当前页：批内重名这一层自己拦，跨页重名交给服务端 422
+      existingNames: snapshot.result.rows.map((row) => row.title),
+      relations: { customerId: customerIdOptions, ccCustomerIds: ccCustomerIdsOptions },
+    });
+    setImportResult(parsed);
+    setImportIssues(toImportIssues(parsed.issues));
+  };
+
+  const downloadImportTemplate = () => {
+    downloadCsv(`tickets-template.csv`, ticketImportTemplate(t));
+  };
+
+  const confirmImport = async () => {
+    const parsed = importResult;
+    if (!parsed || parsed.rows.length === 0) return;
+    setImportSaving(true);
+    try {
+      const receipt = await store.importTickets(
+        parsed.rows.map((row) => ({ line: row.line, input: toTicketInput(row.draft) })),
+      );
+      if (receipt.errors.length > 0) {
+        // 部分成功：收下的已经进列表，被拒的那几行留在弹层里 —— 两边的数都不让人猜
+        setImportIssues(toImportIssues(receipt.errors));
+        setImportResult({ ...parsed, rows: [] });
+        pushToast(
+          receipt.created.length > 0
+            ? t('tickets.ui.importPartial', {
+                ok: receipt.created.length,
+                bad: receipt.errors.length,
+              })
+            : t('tickets.ui.importFailed'),
+        );
+        return;
+      }
+      pushToast(t('tickets.ui.importDone', { count: receipt.created.length }));
+      closeImport();
+    } finally {
+      setImportSaving(false);
+    }
+  };
+
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editing, setEditing] = useState<TicketItem | null>(null);
   // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
@@ -956,6 +1049,11 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
             <Button variant="outline" loading={exporting} onClick={exportCsv}>
               {t('tickets.ui.export')}
             </Button>
+            {canWrite ? (
+              <Button variant="outline" onClick={openImport}>
+                {t('tickets.ui.import')}
+              </Button>
+            ) : null}
             {exporting ? (
               <Button variant="text" size="small" onClick={cancelExport}>
                 {t('tickets.ui.cancelExport')}
@@ -1042,6 +1140,90 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
           inline
           onPick={setBatchValue}
         />
+      </Dialog>
+
+      {/* CSV 导入：先看清哪些行能进、哪些行有问题，再一次性提交能进的那些 */}
+      <Dialog
+        visible={importVisible}
+        header={t('tickets.ui.importTitle')}
+        footer={false}
+        width="620px"
+        onClose={closeImport}
+      >
+        <div className="tds-import">
+          <p className="tds-import-hint">{t('tickets.ui.importHint')}</p>
+          <div className="tds-import-bar">
+            <label className="tds-import-pick">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(event) => void pickImportFile(event)}
+              />
+              <span>{t('tickets.ui.importPick')}</span>
+            </label>
+            <Button variant="text" size="small" onClick={downloadImportTemplate}>
+              {t('tickets.ui.importTemplate')}
+            </Button>
+            <span className="tds-import-note">{t('tickets.ui.importTemplateHint')}</span>
+          </div>
+          {importFileName ? (
+            <p className="tds-import-file">
+              {t('tickets.ui.importPicked', { name: importFileName })}
+            </p>
+          ) : null}
+          {importResult ? (
+            <>
+              <div className="tds-import-summary">
+                {importResult.rows.length > 0 ? (
+                  <span className="tds-import-ready">
+                    {t('tickets.ui.importReady', { count: importResult.rows.length })}
+                  </span>
+                ) : null}
+                {importIssues.length > 0 ? (
+                  <span className="tds-import-bad">
+                    {t('tickets.ui.importIssues', { count: importIssues.length })}
+                  </span>
+                ) : null}
+              </div>
+              {importResult.ignored.length > 0 ? (
+                <p className="tds-import-ignored">
+                  {t('tickets.ui.importIgnored', {
+                    columns: importResult.ignored.join(t('tickets.ui.listSeparator')),
+                  })}
+                </p>
+              ) : null}
+              {importIssues.length > 0 ? (
+                <ol className="tds-import-issues">
+                  {importIssues.map((issue) => (
+                    <li key={issue.key}>
+                      <span className="tds-import-line">
+                        {t('tickets.ui.importLine', { line: issue.line })}
+                      </span>
+                      <span className="tds-import-message">{issue.message}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : importResult.rows.length === 0 ? (
+                <p className="tds-import-empty">{t('tickets.ui.importEmpty')}</p>
+              ) : null}
+            </>
+          ) : (
+            <p className="tds-import-idle">{t('tickets.ui.importIdle')}</p>
+          )}
+          <div className="tds-import-footer">
+            <Button variant="outline" onClick={closeImport}>
+              {t('tickets.ui.cancel')}
+            </Button>
+            <Button
+              theme="primary"
+              loading={importSaving}
+              disabled={importResult === null || importResult.rows.length === 0}
+              onClick={() => void confirmImport()}
+            >
+              {t('tickets.ui.importConfirm', { count: importResult?.rows.length ?? 0 })}
+            </Button>
+          </div>
+        </div>
       </Dialog>
 
       {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}

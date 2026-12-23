@@ -1297,6 +1297,7 @@ function enumLabelFn(n, field) {
 
 function domainSource(n) {
   const { entity, fields, statusField, nameField, pageSize } = n;
+  const ENTITY = n.entity.toUpperCase();
   const EXPORT_LIMIT = 2000;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const { enumFields, textLikeFields, rangeFields, hiddenFilterFields, overdueFields } = n.groups;
@@ -1320,7 +1321,7 @@ function domainSource(n) {
   lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
   lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
   lines.push(
-    `import { HttpError, formatDate, ${overdueFields.length > 0 ? 'dayDelta, ' : ''}paginate, readFieldErrors, type PageResult, type Translate, type Unsubscribe } from '@tdesignui/shared';`,
+    `import { HttpError, formatDate, ${overdueFields.length > 0 ? 'dayDelta, ' : ''}paginate, parseCsv, readFieldErrors, toCsv, type PageResult, type Translate, type Unsubscribe } from '@tdesignui/shared';`,
   );
   // 级联的候选查询要目标领域的默认筛选与类型：spec 里写了一句 dependsOn，领域层就多一行 import
   for (const line of cascadeDomainImports(fields)) lines.push(line);
@@ -2055,6 +2056,8 @@ function domainSource(n) {
   lines.push(
     `  patchOne?: (id: string, patch: ${entity}BatchPatch, expectedUpdatedAt?: string) => Promise<unknown>;`,
   );
+  lines.push('  /** 批量导入：后端有 POST /<集合>/import 才给；不传就在本地逐条落地 */');
+  lines.push(`  importMany?: (rows: ${entity}ImportRow[]) => Promise<${entity}ImportReceipt>;`);
   lines.push('};');
   lines.push('');
   lines.push(`export interface ${entity}Snapshot {`);
@@ -2208,6 +2211,14 @@ function domainSource(n) {
   lines.push('   */');
   lines.push(
     `  exportCsv: (columns: readonly ${entity}CsvColumn[], ids?: readonly string[], hooks?: ${entity}ExportJobHooks) => Promise<string | null>;`,
+  );
+  lines.push('  /**');
+  lines.push('   * 批量导入：一批草稿一次交过去，回执说清收了几条、哪几行被拒。');
+  lines.push('   * 有 importMany 就一次请求（服务端逐行收，部分成功也算成功）；');
+  lines.push('   * 没有就本地逐条落地、编号自己排，纯演示也能把整个流程走完。');
+  lines.push('   */');
+  lines.push(
+    `  import${entity}s: (rows: ${entity}ImportRow[]) => Promise<${entity}ImportReceipt>;`,
   );
   lines.push('}');
 
@@ -2960,6 +2971,47 @@ function domainSource(n) {
   lines.push('        return null;');
   lines.push('      }');
   lines.push('    },');
+  // 导入：一次交一批。远端以服务端回执为准（部分成功也要把拒掉的那几行说清楚），
+  // 本地没有 writer.importMany 就自己编号落地 —— 两条路的返回值同形，页面只写一份。
+  lines.push('    import' + n.entity + 's: async (rows) => {');
+  lines.push('      if (writer?.importMany) {');
+  lines.push('        let receipt;');
+  lines.push('        try {');
+  lines.push('          receipt = await writer.importMany(rows);');
+  lines.push('        } catch (cause) {');
+  lines.push('          // 整批没发出去：把所有行都标成失败，界面才知道该重试而不是当成了');
+  lines.push('          failWrite(cause);');
+  lines.push('          const message = cause instanceof Error ? cause.message : String(cause);');
+  lines.push(
+    "          return { created: [], errors: rows.map((row) => ({ line: row.line, field: '', message })) };",
+  );
+  lines.push('        }');
+  lines.push('        okWrite();');
+  lines.push('        if (source) {');
+  lines.push('          await load();');
+  lines.push('        } else if (receipt.created.length > 0) {');
+  lines.push('          // 本地模式但写了远端：服务端收下的那几条照样进内存，别只刷新一个空的列表');
+  lines.push('          list = [...receipt.created, ...list];');
+  lines.push('          resetPage();');
+  lines.push('          emit();');
+  lines.push('        }');
+  lines.push('        return receipt;');
+  lines.push('      }');
+  lines.push('      // 纯本地演示：编号自己排、更新日期给今天，与一条条新建的结果一致');
+  lines.push('      const stamp = formatDate(new Date());');
+  lines.push('      const created = rows.map((row) => {');
+  lines.push(
+    '        const item = { id: `' + n.idPrefix + '${seq++}`, ...row.input, updatedAt: stamp };',
+  );
+  lines.push(`        return item as ${entity}Item;`);
+  lines.push('      });');
+  lines.push('      if (created.length > 0) {');
+  lines.push('        list = [...created, ...list];');
+  lines.push('        resetPage();');
+  lines.push('        emit();');
+  lines.push('      }');
+  lines.push('      return { created, errors: [] };');
+  lines.push('    },');
   lines.push('  };');
   lines.push('}');
 
@@ -3297,6 +3349,307 @@ export type ${entity}RelatedFacts = Partial<
   lines.push('  };');
   lines.push('}');
 
+  /* -------------------------------- CSV 导入 -------------------------------- */
+  // 导出是页面拼的（列跟着屏幕走），导入必须回领域层：界面上拦得住的，文件里也得拦住，
+  // 否则同一份规则要写两遍、还会越走越偏。读权限门后的字段不入列 —— 从纸上也不该能填进看不见的字段。
+  const importFields = fields.filter((field) => !field.access?.read);
+  const importEnumFields = importFields.filter((field) => field.type === 'enum');
+  const importRelationFields = importFields.filter((field) => field.type === 'relation');
+  const importNameField = n.nameField;
+  const importVar = `${lowerFirst(entity)}Import`;
+
+  lines.push('');
+  lines.push('/** 可导入的列：表单能填的字段都能从文件进来，顺序就是模板里的列序 */');
+  lines.push(
+    `export const ${ENTITY}_IMPORT_COLUMNS: readonly string[] = [${importFields.map((field) => q(field.key)).join(', ')}];`,
+  );
+  lines.push('');
+  lines.push('/** 一次最多收这么多行：再多该走后台任务，同步导入只会让人干等 */');
+  lines.push(`export const ${ENTITY}_IMPORT_LIMIT = 500;`);
+  lines.push('');
+  lines.push(
+    '/** 一行的问题：行号从 2 起（第 1 行是表头），field 是字段 key，message 可以直接展示 */',
+  );
+  lines.push(`export interface ${entity}CsvIssue {`);
+  lines.push('  line: number;');
+  lines.push('  field: string;');
+  lines.push('  message: string;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 一批要导入的行：line 是文件里的行号，回错误时带着它，用户才知道去改第几行 */');
+  lines.push(`export type ${entity}ImportRow = { line: number; input: ${entity}Input };`);
+  lines.push('');
+  lines.push('/** 导入回执：收下的按输入顺序给，被拒的带行号与原因 */');
+  lines.push(`export interface ${entity}ImportReceipt {`);
+  lines.push(`  created: ${entity}Item[];`);
+  lines.push(`  errors: ${entity}CsvIssue[];`);
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 解析结果：能用的草稿按文件顺序排，问题按行号排，ignored 是表头里没认出来的列 */');
+  lines.push(`export interface ${entity}CsvParseResult {`);
+  lines.push(`  rows: { line: number; draft: ${entity}Draft }[];`);
+  lines.push(`  issues: ${entity}CsvIssue[];`);
+  lines.push('  ignored: string[];');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 解析选项：t 决定表头与句子用哪种语言；关系列给了候选表才能把名字换回编号 */');
+  lines.push(`export interface ${entity}CsvParseOptions {`);
+  lines.push('  t?: Translate;');
+  lines.push('  /** 已有记录的显示名：判重名用，传进来才能在第一行就拦住，而不是等服务端 422 */');
+  lines.push('  existingNames?: readonly string[];');
+  lines.push('  /** 关系列的候选：编号直接认，名字按这张表反查；没给的列只认编号 */');
+  lines.push('  relations?: Partial<Record<string, readonly { value: string; label: string }[]>>;');
+  lines.push('  limit?: number;');
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    '/** 表头 → 字段：认字段名、当前语言的列名、spec 里的中文列名三种写法，中英文件都能读 */',
+  );
+  lines.push(
+    `/*** 列名里常带单位或注释（「预计工时（小时）」），人手写表头时基本会省掉——去掉括号那段也算一个别名 */`,
+  );
+  const aliasOf = (label) => {
+    const bare = label.replace(/[（(][^）)]*[）)]/g, '').trim();
+    return bare !== '' && bare !== label ? bare : '';
+  };
+  lines.push(
+    `const ${ENTITY}_IMPORT_ALIASES: readonly { key: string; names: readonly string[] }[] = [`,
+  );
+  for (const field of importFields) {
+    const bare = aliasOf(field.label);
+    const names = [q(field.key), q(field.label), ...(bare ? [q(bare)] : [])].join(', ');
+    lines.push(`  { key: ${q(field.key)}, names: [${names}] },`);
+  }
+  lines.push('];');
+  lines.push('');
+  lines.push('/** 枚举列的可选值：导入时中文标签与取值本身都认，导出的文件能原样转回来 */');
+  lines.push(
+    `const ${ENTITY}_IMPORT_ENUMS: Record<string, readonly { value: string; label: string }[]> = {`,
+  );
+  for (const field of importEnumFields) {
+    lines.push(`  ${field.key}: ${enumConstName(n, field)},`);
+  }
+  lines.push('};');
+  lines.push('');
+  lines.push('/** 表头 → 字段 key；认不出返回空串（那一列跳过，列名记进 ignored 给一句提示） */');
+  lines.push(`function ${importVar}KeyOf(header: string, t?: Translate): string {`);
+  lines.push('  const text = header.trim();');
+  lines.push("  if (text === '') return '';");
+  lines.push(`  for (const entry of ${ENTITY}_IMPORT_ALIASES) {`);
+  lines.push('    if (entry.key === text || entry.names.includes(text)) return entry.key;');
+  lines.push(
+    `    if (t && t(${q(`${n.fileBase}.field.`)} + entry.key) === text) return entry.key;`,
+  );
+  lines.push('  }');
+  lines.push("  return '';");
+  lines.push('}');
+  lines.push('');
+  lines.push(
+    '/** 枚举格：标签、取值、当前语言的标签都认；null 与空串不同——一个要报错，一个是不填 */',
+  );
+  lines.push(
+    `function ${importVar}EnumOf(field: string, raw: string, t?: Translate): string | null {`,
+  );
+  lines.push('  const text = raw.trim();');
+  lines.push("  if (text === '') return '';");
+  lines.push(`  for (const option of ${ENTITY}_IMPORT_ENUMS[field] ?? []) {`);
+  lines.push('    if (option.value === text || option.label === text) return option.value;');
+  lines.push(
+    `    if (t && t(${q(`${n.fileBase}.enum.`)} + field + '.' + option.value) === text) return option.value;`,
+  );
+  lines.push('  }');
+  lines.push('  return null;');
+  lines.push('}');
+  lines.push('');
+  // 没有关联列的实体（比如客户）不生成这段：生成了也没人调用，门禁会报未使用
+  if (importRelationFields.length > 0) {
+    lines.push(
+      '/** 关系格：编号直接认，名字按候选表反查；多选用逗号 / 顿号分开，任何一项换不出来就整格算错 */',
+    );
+    lines.push(
+      `function ${importVar}Relation(raw: string, options: readonly { value: string; label: string }[]): string | null {`,
+    );
+    lines.push('  const parts = raw');
+    lines.push('    .split(/[,，、]/)');
+    lines.push('    .map((item) => item.trim())');
+    lines.push("    .filter((item) => item !== '');");
+    lines.push("  if (parts.length === 0) return '';");
+    lines.push('  const picked: string[] = [];');
+    lines.push('  for (const part of parts) {');
+    lines.push(
+      '    const hit = options.find((option) => option.value === part || option.label === part);',
+    );
+    lines.push('    if (hit) {');
+    lines.push('      if (!picked.includes(hit.value)) picked.push(hit.value);');
+    lines.push('      continue;');
+    lines.push('    }');
+    lines.push('    // 候选表里没有：看着像编号就先收下（服务端还会再校验一次），否则这一格算错');
+    lines.push('    const looksLikeId = /^[A-Z]{1,4}-[0-9]+$/.test(part);');
+    lines.push('    if (looksLikeId) {');
+    lines.push('      if (!picked.includes(part)) picked.push(part);');
+    lines.push('      continue;');
+    lines.push('    }');
+    lines.push('    return null;');
+    lines.push('  }');
+    lines.push("  return picked.join(',');");
+    lines.push('}');
+    lines.push('');
+  }
+  lines.push('/** 模板的列名：当前语言一行，与识别表头同一套写法 */');
+  lines.push(`export function ${importVar}Headers(t?: Translate): string[] {`);
+  lines.push(`  return ${ENTITY}_IMPORT_COLUMNS.map((key) => {`);
+  lines.push(`    const found = ${ENTITY}_IMPORT_ALIASES.find((entry) => entry.key === key);`);
+  lines.push('    if (t) {');
+  lines.push(`      const label = t(${q(`${n.fileBase}.field.`)} + key);`);
+  lines.push('      if (label !== key) return label;');
+  lines.push('    }');
+  lines.push('    return found ? found.names[1] : key;');
+  lines.push('  });');
+  lines.push('}');
+  lines.push('');
+  lines.push('/** 模板正文：表头 + 一行示例；示例按字段类型给最朴素的值，导入前改掉或删掉 */');
+  lines.push(`export function ${importVar}Template(t?: Translate): string {`);
+  lines.push('  const sample = ' + ENTITY + '_IMPORT_COLUMNS.map((key) => {');
+  for (const field of importFields) {
+    const sampleValue =
+      field.type === 'enum'
+        ? q(field.options[0].value)
+        : field.type === 'number'
+          ? q('1')
+          : field.type === 'date'
+            ? q('2026-12-31')
+            : field.type === 'relation'
+              ? q('')
+              : q('示例');
+    lines.push(`    if (key === ${q(field.key)}) return ${sampleValue};`);
+  }
+  lines.push("  return '';");
+  lines.push('  });');
+  lines.push(`  return toCsv([${importVar}Headers(t), sample]);`);
+  lines.push('}');
+  lines.push('');
+  lines.push('/**');
+  lines.push(' * 解析一份 CSV：表头认列，逐行拼草稿、跑与弹层同一套校验。');
+  lines.push(' * 有问题的行不进 rows —— 界面上「能导入的 N 行」与「有问题的 M 行」是两份清单，');
+  lines.push(
+    ' * 不是让人自己猜哪几行能过。批内重名也在这一层拦：前一行占了名字，后一行现在就该报。',
+  );
+  lines.push(' */');
+  lines.push(
+    `export function parse${entity}Csv(text: string, options: ${entity}CsvParseOptions = {}): ${entity}CsvParseResult {`,
+  );
+  lines.push(
+    `  const { t, existingNames = [], ${importRelationFields.length > 0 ? 'relations = {}, ' : ''}limit = ${ENTITY}_IMPORT_LIMIT } = options;`,
+  );
+  lines.push('  const table = parseCsv(text);');
+  lines.push(`  const issues: ${entity}CsvIssue[] = [];`);
+  lines.push('  const ignored: string[] = [];');
+  lines.push(`  const rows: { line: number; draft: ${entity}Draft }[] = [];`);
+  lines.push('  if (table.length === 0) return { rows, issues, ignored };');
+  lines.push(`  const header = table[0].map((cell) => ${importVar}KeyOf(cell, t));`);
+  lines.push(
+    '  // 一格都没认出来：不是按我们的列名做的表。说清要哪些列，别让下面每一行都报一遍必填',
+  );
+  lines.push("  if (header.every((key) => key === '')) {");
+  lines.push('    issues.push({');
+  lines.push('      line: 1,');
+  lines.push("      field: '',");
+  lines.push('      message: t');
+  lines.push(
+    `        ? t(${q(`${n.fileBase}.ui.importNoHeader`)}, { columns: ${importVar}Headers(t).join(t(${q(`${n.fileBase}.ui.listSeparator`)})) })`,
+  );
+  lines.push(`        : '第一行得是表头，需要的列：' + ${importVar}Headers().join('、'),`);
+  lines.push('    });');
+  lines.push('    return { rows, issues, ignored };');
+  lines.push('  }');
+  lines.push('  table[0].forEach((cell, index) => {');
+  lines.push('    const name = cell.trim();');
+  lines.push(
+    "    if (name !== '' && header[index] === '' && !ignored.includes(name)) ignored.push(name);",
+  );
+  lines.push('  });');
+  lines.push('  const names = new Set(existingNames.map((item) => item.trim()));');
+  lines.push('  for (let index = 1; index < table.length; index += 1) {');
+  lines.push('    const line = index + 1;');
+  lines.push('    if (rows.length >= limit) {');
+  lines.push('      issues.push({');
+  lines.push('        line,');
+  lines.push("        field: '',");
+  lines.push(
+    `        message: t ? t(${q(`${n.fileBase}.ui.importLimit`)}, { limit }) : '一次最多 ' + limit + ' 行，后面的没读',`,
+  );
+  lines.push('      });');
+  lines.push('      break;');
+  lines.push('    }');
+  lines.push(`    const draft = createEmpty${entity}Draft();`);
+  lines.push('    const cells = table[index];');
+  lines.push(`    const rowIssues: ${entity}CsvIssue[] = [];`);
+  lines.push('    for (let column = 0; column < header.length; column += 1) {');
+  lines.push('      const key = header[column];');
+  lines.push("      const raw = (cells[column] ?? '').trim();");
+  lines.push("      if (key === '' || raw === '') continue;");
+  for (const field of importFields) {
+    lines.push(`      if (key === ${q(field.key)}) {`);
+    if (field.type === 'enum') {
+      lines.push(`        const value = ${importVar}EnumOf(${q(field.key)}, raw, t);`);
+      lines.push('        if (value === null) {');
+      lines.push('          rowIssues.push({');
+      lines.push('            line,');
+      lines.push('            field: key,');
+      lines.push(
+        `            message: t\n              ? t(${q(`${n.fileBase}.ui.importBadEnum`)}, { value: raw, field: t(${q(`${n.fileBase}.field.${field.key}`)}) })\n              : raw + ' 不是「' + ${q(field.label)} + '」的取值',`,
+      );
+      lines.push('          });');
+      lines.push(`        } else draft.${field.key} = value as ${enumTypeName(n, field)};`);
+    } else if (field.type === 'relation') {
+      lines.push(`        const value = ${importVar}Relation(raw, relations.${field.key} ?? []);`);
+      lines.push('        if (value === null) {');
+      lines.push('          rowIssues.push({');
+      lines.push('            line,');
+      lines.push('            field: key,');
+      lines.push(
+        `            message: t\n              ? t(${q(`${n.fileBase}.ui.importBadRelation`)}, { value: raw, field: t(${q(`${n.fileBase}.field.${field.key}`)}) })\n              : raw + ' 找不到对应的「' + ${q(field.label)} + '」',`,
+      );
+      lines.push('          });');
+      lines.push(`        } else draft.${field.key} = value;`);
+    } else {
+      lines.push(`        draft.${field.key} = raw;`);
+    }
+    lines.push('        continue;');
+    lines.push('      }');
+  }
+  lines.push('    }');
+  lines.push(
+    '    // 格子里已经有错（枚举写错、客户找不到）就不跑整行校验：必填的报错会盖掉更要紧的那一句',
+  );
+  lines.push('    if (rowIssues.length > 0) {');
+  lines.push('      issues.push(...rowIssues);');
+  lines.push('      continue;');
+  lines.push('    }');
+  // validate 的形参位置随实体而变：related 只有跨实体规则才占位，hidden 只有读权限门才有。
+  // 少传一个就会把 t 顶到 hidden 的位置上，所以按实体实际有的那几位拼
+  const validateExtraArgs =
+    (n.ruleRelations?.length ? ', {}' : '') +
+    (readGated.length > 0 ? `, [${readGated.map((field) => q(field.key)).join(', ')}]` : '') +
+    ', t';
+  lines.push(
+    '    const errors = ' + `validate${entity}Draft(draft, [...names]${validateExtraArgs});`,
+  );
+  lines.push('    const fieldIssues = Object.entries(errors).map(([field, message]) => ({');
+  lines.push('      line,');
+  lines.push('      field,');
+  lines.push('      message: String(message),');
+  lines.push('    }));');
+  lines.push('    if (fieldIssues.length > 0) {');
+  lines.push('      issues.push(...fieldIssues);');
+  lines.push('      continue;');
+  lines.push('    }');
+  lines.push(`    names.add(draft.${importNameField}.trim());`);
+  lines.push('    rows.push({ line, draft });');
+  lines.push('  }');
+  lines.push('  return { rows, issues, ignored };');
+  lines.push('}');
+
   return lines.join('\n');
 }
 
@@ -3331,8 +3684,35 @@ function apiSource(n) {
     `type ${entity}ExportQuery`,
     `type ${entity}CsvColumn`,
     `type ${entity}ExportJobHooks`,
+    `type ${entity}ImportRow`,
+    `type ${entity}ImportReceipt`,
     ...(n.activity ? [`type ${entity}Activity`] : []),
   ];
+  // 导入：与服务端同一条约定 —— 一次交一批，回执里说清「收下哪些、哪几行被拒、为什么」。
+  // 部分成功是刻意的：一份 200 行的表里第 37 行重名，不该让另外 199 行白填。
+  const importBlock = `
+/**
+ * 批量导入：POST /<path>/import + { rows }，一次交一批。
+ * 服务端逐行校验唯一键与字段级权限：能收的收下、拒掉的连同行号回来。
+ * 回包里 created 缺失或不是一个数组时当「一条都没收」，但错误照常读 —— 别让人以为成功。
+ */
+export async function import${entity}s(rows: ${entity}ImportRow[]): Promise<${entity}ImportReceipt> {
+  const payload = await api.post<unknown>(\`\${${ENTITY}_API_PATH}/import\`, { rows });
+  const record = (payload ?? {}) as { created?: unknown; errors?: unknown };
+  const created = readRows(record.created).map(to${entity}Item);
+  const errors = Array.isArray(record.errors)
+    ? record.errors.map((item) => {
+        const row = (item ?? {}) as Record<string, unknown>;
+        return {
+          line: Number.isFinite(Number(row.line)) ? Number(row.line) : 0,
+          field: asText(row.field),
+          message: asText(row.message),
+        };
+      })
+    : [];
+  return { created, errors };
+}
+`;
 
   return `// 数据源：配了后端地址才会被 store 用上（见 ${n.fileBase}-store.ts），没配就是纯样例演示
 import { api, HttpError, hasApiBackend, readRows, readTotal, type QueryParams } from '@tdesignui/shared';
@@ -3646,7 +4026,7 @@ export async function fetch${entity}Activity(id: string): Promise<${entity}Activ
 }
 `
     : ''
-}`;
+}${importBlock}`;
 }
 
 function storeSource(n) {
@@ -3664,6 +4044,7 @@ import {
   export${n.entity}s,
   export${n.entity}sCsv,
   fetch${n.entity}s,
+  import${n.entity}s,
   patch${n.entity},
   patch${n.entity}s,
   remove${n.entity},
@@ -3688,6 +4069,9 @@ const writer: ${n.entity}Writer = {
     hasApiBackend() ? patch${n.entity}s(ids, patch, expected) : Promise.resolve(),
   patchOne: (id, patch, expectedUpdatedAt) =>
     hasApiBackend() ? patch${n.entity}(id, patch, expectedUpdatedAt) : Promise.resolve(),
+  // 导入一批：没后端时不发请求，store 自己在内存里落地（演示也能走完整个流程）
+  importMany: (rows) =>
+    hasApiBackend() ? import${n.entity}s(rows) : Promise.resolve({ created: [], errors: [] }),
 };
 
 export const ${n.storeName} = create${n.entity}ListStore(
@@ -3935,6 +4319,65 @@ ${
 `
     : '';
 
+  // CSV 导入：认列、逐行校验、批内重名全在领域层，界面只把结果摆出来。
+  // 用例守四件事：导出格式能原样读回、坏行带行号与字段、重名当场拦下、表头认不出只说一句
+  const csvTestFields = fields.filter((field) => !field.access?.read);
+  const csvTestEnum = csvTestFields.find((field) => field.type === 'enum');
+  const csvTestImportVar = `${lowerFirst(entity)}Import`;
+  const csvTestCells = csvTestFields
+    .map((field) =>
+      field.type === 'number' ? `String(sample.${field.key})` : `sample.${field.key}`,
+    )
+    .join(', ');
+  const csvTestNameIndex = csvTestFields.findIndex((field) => field.key === n.nameField);
+  const csvTestBlankIndex = csvTestNameIndex >= 0 ? csvTestNameIndex : 0;
+  const csvTestBlankField = csvTestFields[csvTestBlankIndex]?.key ?? n.nameField;
+  const csvImportTestBlock = `
+  it('CSV 导入：表头按列名认，一行合法数据读成草稿，导出再导入转一圈不变', () => {
+    const sample = ${n.entity.toUpperCase()}_CATALOG[0];
+    const parsed = parse${entity}Csv(toCsv([${csvTestImportVar}Headers(), [${csvTestCells}]]));
+    expect(parsed.ignored).toEqual([]);
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.rows).toHaveLength(1);
+    // 第 1 行是表头，数据从第 2 行起 —— 行号对人报错时要对得上表格软件里的行
+    expect(parsed.rows[0].line).toBe(2);
+    expect(parsed.rows[0].draft.${n.nameField}).toBe(String(sample.${n.nameField}));
+    expect(parsed.rows[0].draft.${csvTestEnum.key}).toBe(sample.${csvTestEnum.key});
+    // 模板就是「表头 + 一行示例」，下下来能直接改
+    expect(${csvTestImportVar}Template().trim().split(/\\r?\\n/)).toHaveLength(2);
+  });
+
+  it('CSV 导入：坏的行带行号与字段回来，好的行照样能用', () => {
+    const sample = ${n.entity.toUpperCase()}_CATALOG[0];
+    const cells = [${csvTestCells}];
+    const broken = [...cells];
+    // 清掉一个必填格：该拦的只有第 3 行，第 2 行不该被连坐
+    broken[${csvTestBlankIndex}] = '';
+    const parsed = parse${entity}Csv(toCsv([${csvTestImportVar}Headers(), cells, broken]));
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.issues.length).toBeGreaterThan(0);
+    expect(parsed.issues.every((issue) => issue.line === 3)).toBe(true);
+    expect(parsed.issues.some((issue) => issue.field === ${q(csvTestBlankField)})).toBe(true);
+  });
+
+  it('CSV 导入：批内重名当场拦下，不用等服务端 422', () => {
+    const sample = ${n.entity.toUpperCase()}_CATALOG[0];
+    const cells = [${csvTestCells}];
+    const parsed = parse${entity}Csv(toCsv([${csvTestImportVar}Headers(), cells, cells]));
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.issues.map((issue) => issue.line)).toEqual([3]);
+  });
+
+  it('CSV 导入：表头一格都认不出，只在第 1 行说一句要哪些列', () => {
+    const parsed = parse${entity}Csv('甲,乙\\n1,2');
+    expect(parsed.rows).toEqual([]);
+    expect(parsed.ignored).toEqual([]);
+    expect(parsed.issues).toHaveLength(1);
+    expect(parsed.issues[0].line).toBe(1);
+    expect(parsed.issues[0].message).toContain('表头');
+  });
+`;
+
   /** 草稿里每个字段放一个合法值：枚举取第一项、数字取区间中值、日期取固定日 */
   const draftValue = (field) => {
     if (field.type === 'enum') return q(field.options[0].value);
@@ -3967,7 +4410,7 @@ ${
   const cascadeTests = cascades.map((field) => cascadeTestBlock(n, field, fields)).join('');
 
   return `import { describe, expect, it, vi } from 'vitest';
-import { HttpError, configureApi } from '@tdesignui/shared';
+import { HttpError, configureApi, toCsv } from '@tdesignui/shared';
 import { fetch${entity}s, get${entity}, export${entity}sCsv } from './${n.fileBase}-api.gen';
 import {
   DEFAULT_${n.entity.toUpperCase()}_FILTER,
@@ -3984,6 +4427,7 @@ ${cascadeTestImports}  describe${entity}Filter,
 ${overdueField ? `  is${entity}Overdue,\n` : ''}  match${entity},
   move${entity}View,
   next${entity}Id,
+  parse${entity}Csv,
   parse${entity}Views,
   pin${entity}View,
   read${entity}UrlState,
@@ -3997,6 +4441,8 @@ ${overdueField ? `  is${entity}Overdue,\n` : ''}  match${entity},
   to${entity}UrlSearch,
   upsert${entity}View,
   validate${entity}Draft,
+  ${lowerFirst(entity)}ImportHeaders,
+  ${lowerFirst(entity)}ImportTemplate,
   type ${entity}Filter,
   type ${entity}Page,
   type ${entity}Query,
@@ -5348,7 +5794,7 @@ describe('${n.title}领域：URL 状态', () => {
       ),
     ).toBe('Picked');
   });
-${viewMultiBlock}${rangeTestBlock}${hiddenTestBlock}${overdueTestBlock}});
+${viewMultiBlock}${rangeTestBlock}${hiddenTestBlock}${overdueTestBlock}${csvImportTestBlock}});
 ${cascadeTests}`;
 }
 
@@ -5453,6 +5899,29 @@ function messagesSource(n) {
     ['ui.create', `新建${n.entityLabel}`],
     ['ui.export', '导出 CSV'],
     ['ui.cancelExport', '取消'],
+    // CSV 导入：入口按钮、弹层、预览与问题清单。句子里只留占位，具体数字由页面填
+    ['ui.import', '导入 CSV'],
+    ['ui.importTitle', `从 CSV 导入${n.entityLabel}`],
+    ['ui.importHint', '表头用导出的列名即可；客户这类关联列填编号或名字都行'],
+    ['ui.importPick', '选择 CSV 文件'],
+    ['ui.importPicked', '已读取「{name}」'],
+    ['ui.importTemplate', '下载模板'],
+    ['ui.importTemplateHint', '模板带一行示例，改掉或删掉再导入'],
+    ['ui.importReady', '{count} 行可以导入'],
+    ['ui.importIssues', '{count} 行有问题，改好再导'],
+    ['ui.importLine', '第 {line} 行'],
+    ['ui.importIgnored', '这几列没认出来：{columns}'],
+    ['ui.importConfirm', '导入 {count} 条'],
+    ['ui.importEmpty', '文件里没有可导入的数据行'],
+    ['ui.importIdle', '选好文件后，这里先列出能导入的与要改的，确认无误再落库'],
+    ['ui.importNoHeader', '第一行得是表头，需要的列：{columns}'],
+    ['ui.importLimit', '一次最多 {limit} 行，后面的没读'],
+    ['ui.importBadEnum', '{value} 不是{field}的取值'],
+    ['ui.importBadRelation', '{value} 找不到对应的{field}'],
+    ['ui.importDone', '已导入 {count} 条'],
+    ['ui.importPartial', '导入 {ok} 条，{bad} 条被服务端拒掉'],
+    ['ui.importRejected', '第 {line} 行：{message}'],
+    ['ui.importFailed', '导入失败，请稍后重试'],
     ['ui.viewPlaceholder', '选择视图'],
     ['ui.saveView', '存为视图'],
     ['ui.renameView', '重命名'],
@@ -5576,6 +6045,28 @@ function messagesSource(n) {
     ['ui.create', 'create'],
     ['ui.export', 'export'],
     ['ui.cancelExport', 'cancelExport'],
+    ['ui.import', 'import'],
+    ['ui.importTitle', 'importTitle'],
+    ['ui.importHint', 'importHint'],
+    ['ui.importPick', 'importPick'],
+    ['ui.importPicked', 'importPicked'],
+    ['ui.importTemplate', 'importTemplate'],
+    ['ui.importTemplateHint', 'importTemplateHint'],
+    ['ui.importReady', 'importReady'],
+    ['ui.importIssues', 'importIssues'],
+    ['ui.importLine', 'importLine'],
+    ['ui.importIgnored', 'importIgnored'],
+    ['ui.importConfirm', 'importConfirm'],
+    ['ui.importEmpty', 'importEmpty'],
+    ['ui.importIdle', 'importIdle'],
+    ['ui.importNoHeader', 'importNoHeader'],
+    ['ui.importLimit', 'importLimit'],
+    ['ui.importBadEnum', 'importBadEnum'],
+    ['ui.importBadRelation', 'importBadRelation'],
+    ['ui.importDone', 'importDone'],
+    ['ui.importPartial', 'importPartial'],
+    ['ui.importRejected', 'importRejected'],
+    ['ui.importFailed', 'importFailed'],
     ['ui.viewPlaceholder', 'viewPlaceholder'],
     ['ui.saveView', 'saveView'],
     ['ui.renameView', 'renameView'],
@@ -5814,6 +6305,161 @@ ${relationLoad}
       : '';
   const relationSearchBlock = vueRelationSearchBlock(n);
   const relationCascadeBlock = vueRelationCascadeBlock(fields);
+  // CSV 导入：脚本与弹层分两块拼。关联列的候选直接复用页面上已加载的那份（名字→编号靠它）
+  const importRelations =
+    relations.length > 0
+      ? relations.map((field) => `${field.key}: ${field.key}Options.value`).join(', ')
+      : '';
+  const importScript = `
+/*
+ * CSV 导入：选文件 → 先在本地把「能导入的」与「有问题的」分开 → 只把能导入的交上去。
+ * 校验跑的是与弹层同一套 validate（领域层 parse 里做的）：必填、字数、重名与手工新建一致；
+ * 服务端还会再过一遍唯一键与字段权限，拒掉的连行号回来。
+ */
+const importVisible = ref(false);
+const importFileName = ref('');
+const importResult = ref<${entity}CsvParseResult | null>(null);
+const importIssues = ref<{ key: string; line: number; message: string }[]>([]);
+const importSaving = ref(false);
+
+function resetImport() {
+  importFileName.value = '';
+  importResult.value = null;
+  importIssues.value = [];
+}
+
+function openImport() {
+  importVisible.value = true;
+  resetImport();
+}
+
+function closeImport() {
+  importVisible.value = false;
+  resetImport();
+}
+
+// 一条问题 = 行号 + 句子；句子自己带着字段名（字典里那句），不再拼一遍「字段：」
+function toImportIssues(issues: ${entity}CsvIssue[]) {
+  return issues.map((issue, index) => ({
+    key: String(issue.line) + '-' + index,
+    line: issue.line,
+    message: issue.message,
+  }));
+}
+
+async function pickImportFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  // 清空 value：改完文件再选同一个，change 才会再触发
+  input.value = '';
+  if (!file) return;
+  importFileName.value = file.name;
+  const text = await file.text();
+  const parsed = parse${entity}Csv(text, {
+    t,
+    // 判重名只拿得到当前页：批内重名这一层自己拦，跨页重名交给服务端 422
+    existingNames: snapshot.value.result.rows.map((row) => row.${n.nameField}),
+    relations: { ${importRelations} },
+  });
+  importResult.value = parsed;
+  importIssues.value = toImportIssues(parsed.issues);
+}
+
+function downloadImportTemplate() {
+  downloadCsv(\`${n.fileBase}-template.csv\`, ${lowerFirst(entity)}ImportTemplate(t));
+}
+
+async function confirmImport() {
+  const parsed = importResult.value;
+  if (!parsed || parsed.rows.length === 0) return;
+  importSaving.value = true;
+  try {
+    const receipt = await store.import${entity}s(
+      parsed.rows.map((row) => ({ line: row.line, input: to${entity}Input(row.draft) })),
+    );
+    if (receipt.errors.length > 0) {
+      // 部分成功：收下的已经进列表，被拒的那几行留在弹层里 —— 两边的数都不让人猜
+      importIssues.value = toImportIssues(receipt.errors);
+      importResult.value = { ...parsed, rows: [] };
+      pushToast(
+        receipt.created.length > 0
+          ? t('${n.fileBase}.ui.importPartial', {
+              ok: receipt.created.length,
+              bad: receipt.errors.length,
+            })
+          : t('${n.fileBase}.ui.importFailed'),
+      );
+      return;
+    }
+    pushToast(t('${n.fileBase}.ui.importDone', { count: receipt.created.length }));
+    closeImport();
+  } finally {
+    importSaving.value = false;
+  }
+}
+`;
+  const importDialog = `
+  <!-- CSV 导入：先看清哪些行能进、哪些行有问题，再一次性提交能进的那些 -->
+  <t-dialog
+    v-model:visible="importVisible"
+    :header="t('${n.fileBase}.ui.importTitle')"
+    :footer="false"
+    width="620px"
+  >
+    <div class="tds-import">
+      <p class="tds-import-hint">{{ t('${n.fileBase}.ui.importHint') }}</p>
+      <div class="tds-import-bar">
+        <label class="tds-import-pick">
+          <input type="file" accept=".csv,text/csv" @change="pickImportFile" />
+          <span>{{ t('${n.fileBase}.ui.importPick') }}</span>
+        </label>
+        <t-button variant="text" size="small" @click="downloadImportTemplate">{{
+          t('${n.fileBase}.ui.importTemplate')
+        }}</t-button>
+        <span class="tds-import-note">{{ t('${n.fileBase}.ui.importTemplateHint') }}</span>
+      </div>
+      <p v-if="importFileName" class="tds-import-file">
+        {{ t('${n.fileBase}.ui.importPicked', { name: importFileName }) }}
+      </p>
+      <template v-if="importResult">
+        <div class="tds-import-summary">
+          <span v-if="importResult.rows.length > 0" class="tds-import-ready">{{ t('${n.fileBase}.ui.importReady', { count: importResult.rows.length }) }}</span>
+          <span v-if="importIssues.length > 0" class="tds-import-bad">
+            {{ t('${n.fileBase}.ui.importIssues', { count: importIssues.length }) }}
+          </span>
+        </div>
+        <p v-if="importResult.ignored.length > 0" class="tds-import-ignored">
+          {{
+            t('${n.fileBase}.ui.importIgnored', {
+              columns: importResult.ignored.join(t('${n.fileBase}.ui.listSeparator')),
+            })
+          }}
+        </p>
+        <ol v-if="importIssues.length > 0" class="tds-import-issues">
+          <li v-for="issue in importIssues" :key="issue.key">
+            <span class="tds-import-line">{{ t('${n.fileBase}.ui.importLine', { line: issue.line }) }}</span>
+            <span class="tds-import-message">{{ issue.message }}</span>
+          </li>
+        </ol>
+        <p v-else-if="importResult.rows.length === 0" class="tds-import-empty">
+          {{ t('${n.fileBase}.ui.importEmpty') }}
+        </p>
+      </template>
+      <p v-else class="tds-import-idle">{{ t('${n.fileBase}.ui.importIdle') }}</p>
+      <div class="tds-import-footer">
+        <t-button variant="outline" @click="closeImport">{{ t('${n.fileBase}.ui.cancel') }}</t-button>
+        <t-button
+          theme="primary"
+          :loading="importSaving"
+          :disabled="importResult === null || importResult.rows.length === 0"
+          @click="confirmImport"
+        >
+          {{ t('${n.fileBase}.ui.importConfirm', { count: importResult?.rows.length ?? 0 }) }}
+        </t-button>
+      </div>
+    </div>
+  </t-dialog>
+`;
 
   return `<script lang="ts" setup>
 import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
@@ -5836,16 +6482,21 @@ import {
   ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
 ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
+  parse${entity}Csv,
   parse${entity}Views,
   pin${entity}View,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
   move${entity}View,
+  to${entity}Input,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
   ${lowerFirst(entity)}${cap(statusField)}Theme,
+  ${lowerFirst(entity)}ImportTemplate,
+  type ${entity}CsvIssue,
+  type ${entity}CsvParseResult,
   type ${entity}Input,
   type ${entity}Item,
   type ${entity}SortKey,
@@ -6532,7 +7183,7 @@ async function runExport() {
   );
   downloadCsv(\`${n.fileBase}-\${csvStamp()}.csv\`, toCsv([header, ...body]));
 }
-
+${importScript}
 function onFilter(key: string, value: string) {
   // 换条件等于换结果集，之前的勾选不再对应眼前的行
   selectedKeys.value = [];
@@ -6748,6 +7399,7 @@ function saveAnyway(input: ${entity}Input) {
     <template #actions>
       <t-button v-if="canWrite" theme="primary" @click="openCreate">{{ t('${n.fileBase}.ui.create') }}</t-button>
       <t-button variant="outline" :loading="exporting" @click="exportCsv">{{ t('${n.fileBase}.ui.export') }}</t-button>
+      <t-button v-if="canWrite" variant="outline" @click="openImport">{{ t('${n.fileBase}.ui.import') }}</t-button>
       <t-button v-if="exporting" variant="text" size="small" @click="cancelExport">{{ t('${n.fileBase}.ui.cancelExport') }}</t-button>
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
     </template>
@@ -6808,7 +7460,7 @@ ${scopeSlot}
       @pick="(value) => (batchValue = value)"
     />
   </t-dialog>
-
+${importDialog}
   <!-- 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 -->
   <Toasts />
 </template>
@@ -6908,8 +7560,187 @@ ${relationLoad}
       : '';
   const relationSearchBlock = reactRelationSearchBlock(n);
   const relationCascadeBlock = reactRelationCascadeBlock(n.fields);
+  // CSV 导入：脚本与弹层两块。逻辑与 Vue 一致，只是 state 换成 useState
+  const importRelations =
+    relations.length > 0
+      ? relations.map((field) => `${field.key}: ${field.key}Options`).join(', ')
+      : '';
+  const importScript = `
+  /*
+   * CSV 导入：选文件 → 先在本地把「能导入的」与「有问题的」分开 → 只把能导入的交上去。
+   * 校验跑的是与弹层同一套 validate（领域层 parse 里做的）；服务端再过一遍唯一键与字段权限，
+   * 拒掉的连行号回来。部分成功也照实说，不把整批当失败。
+   */
+  const [importVisible, setImportVisible] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importResult, setImportResult] = useState<${entity}CsvParseResult | null>(null);
+  const [importIssues, setImportIssues] = useState<
+    { key: string; line: number; message: string }[]
+  >([]);
+  const [importSaving, setImportSaving] = useState(false);
 
-  return `import { useEffect, useRef, useState } from 'react';
+  const resetImport = () => {
+    setImportFileName('');
+    setImportResult(null);
+    setImportIssues([]);
+  };
+
+  const openImport = () => {
+    setImportVisible(true);
+    resetImport();
+  };
+
+  const closeImport = () => {
+    setImportVisible(false);
+    resetImport();
+  };
+
+  // 一条问题 = 行号 + 句子；句子自己带着字段名（字典里那句），不再拼一遍「字段：」
+  const toImportIssues = (issues: ${entity}CsvIssue[]) =>
+    issues.map((issue, index) => ({
+      key: String(issue.line) + '-' + index,
+      line: issue.line,
+      message: issue.message,
+    }));
+
+  const pickImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    // 清空 value：改完文件再选同一个，change 才会再触发
+    input.value = '';
+    if (!file) return;
+    setImportFileName(file.name);
+    const text = await file.text();
+    const parsed = parse${entity}Csv(text, {
+      t,
+      // 判重名只拿得到当前页：批内重名这一层自己拦，跨页重名交给服务端 422
+      existingNames: snapshot.result.rows.map((row) => row.${n.nameField}),
+      relations: { ${importRelations} },
+    });
+    setImportResult(parsed);
+    setImportIssues(toImportIssues(parsed.issues));
+  };
+
+  const downloadImportTemplate = () => {
+    downloadCsv(\`${n.fileBase}-template.csv\`, ${lowerFirst(entity)}ImportTemplate(t));
+  };
+
+  const confirmImport = async () => {
+    const parsed = importResult;
+    if (!parsed || parsed.rows.length === 0) return;
+    setImportSaving(true);
+    try {
+      const receipt = await store.import${entity}s(
+        parsed.rows.map((row) => ({ line: row.line, input: to${entity}Input(row.draft) })),
+      );
+      if (receipt.errors.length > 0) {
+        // 部分成功：收下的已经进列表，被拒的那几行留在弹层里 —— 两边的数都不让人猜
+        setImportIssues(toImportIssues(receipt.errors));
+        setImportResult({ ...parsed, rows: [] });
+        pushToast(
+          receipt.created.length > 0
+            ? t('${n.fileBase}.ui.importPartial', {
+                ok: receipt.created.length,
+                bad: receipt.errors.length,
+              })
+            : t('${n.fileBase}.ui.importFailed'),
+        );
+        return;
+      }
+      pushToast(t('${n.fileBase}.ui.importDone', { count: receipt.created.length }));
+      closeImport();
+    } finally {
+      setImportSaving(false);
+    }
+  };
+`;
+  const importDialog = `
+      {/* CSV 导入：先看清哪些行能进、哪些行有问题，再一次性提交能进的那些 */}
+      <Dialog
+        visible={importVisible}
+        header={t('${n.fileBase}.ui.importTitle')}
+        footer={false}
+        width="620px"
+        onClose={closeImport}
+      >
+        <div className="tds-import">
+          <p className="tds-import-hint">{t('${n.fileBase}.ui.importHint')}</p>
+          <div className="tds-import-bar">
+            <label className="tds-import-pick">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(event) => void pickImportFile(event)}
+              />
+              <span>{t('${n.fileBase}.ui.importPick')}</span>
+            </label>
+            <Button variant="text" size="small" onClick={downloadImportTemplate}>
+              {t('${n.fileBase}.ui.importTemplate')}
+            </Button>
+            <span className="tds-import-note">{t('${n.fileBase}.ui.importTemplateHint')}</span>
+          </div>
+          {importFileName ? (
+            <p className="tds-import-file">
+              {t('${n.fileBase}.ui.importPicked', { name: importFileName })}
+            </p>
+          ) : null}
+          {importResult ? (
+            <>
+              <div className="tds-import-summary">
+                {importResult.rows.length > 0 ? (
+                  <span className="tds-import-ready">
+                    {t('${n.fileBase}.ui.importReady', { count: importResult.rows.length })}
+                  </span>
+                ) : null}
+                {importIssues.length > 0 ? (
+                  <span className="tds-import-bad">
+                    {t('${n.fileBase}.ui.importIssues', { count: importIssues.length })}
+                  </span>
+                ) : null}
+              </div>
+              {importResult.ignored.length > 0 ? (
+                <p className="tds-import-ignored">
+                  {t('${n.fileBase}.ui.importIgnored', {
+                    columns: importResult.ignored.join(t('${n.fileBase}.ui.listSeparator')),
+                  })}
+                </p>
+              ) : null}
+              {importIssues.length > 0 ? (
+                <ol className="tds-import-issues">
+                  {importIssues.map((issue) => (
+                    <li key={issue.key}>
+                      <span className="tds-import-line">
+                        {t('${n.fileBase}.ui.importLine', { line: issue.line })}
+                      </span>
+                      <span className="tds-import-message">{issue.message}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : importResult.rows.length === 0 ? (
+                <p className="tds-import-empty">{t('${n.fileBase}.ui.importEmpty')}</p>
+              ) : null}
+            </>
+          ) : (
+            <p className="tds-import-idle">{t('${n.fileBase}.ui.importIdle')}</p>
+          )}
+          <div className="tds-import-footer">
+            <Button variant="outline" onClick={closeImport}>
+              {t('${n.fileBase}.ui.cancel')}
+            </Button>
+            <Button
+              theme="primary"
+              loading={importSaving}
+              disabled={importResult === null || importResult.rows.length === 0}
+              onClick={() => void confirmImport()}
+            >
+              {t('${n.fileBase}.ui.importConfirm', { count: importResult?.rows.length ?? 0 })}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+`;
+
+  return `import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
@@ -6931,16 +7762,21 @@ import {
   ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
 ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
+  parse${entity}Csv,
   parse${entity}Views,
   pin${entity}View,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
   move${entity}View,
+  to${entity}Input,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
   upsert${entity}View,
   ${lowerFirst(entity)}${cap(statusField)}Theme,
+  ${lowerFirst(entity)}ImportTemplate,
+  type ${entity}CsvIssue,
+  type ${entity}CsvParseResult,
   type ${entity}Input,
   type ${entity}Item,
   type ${entity}SortKey,
@@ -7644,7 +8480,7 @@ ${
       setExporting(false);
     }
   };
-
+${importScript}
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editing, setEditing] = useState<${entity}Item | null>(null);
   // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
@@ -7831,6 +8667,11 @@ ${statSelectOn(n, '    ')}
             <Button variant="outline" loading={exporting} onClick={exportCsv}>
               {t('${n.fileBase}.ui.export')}
             </Button>
+            {canWrite ? (
+              <Button variant="outline" onClick={openImport}>
+                {t('${n.fileBase}.ui.import')}
+              </Button>
+            ) : null}
             {exporting ? (
               <Button variant="text" size="small" onClick={cancelExport}>
                 {t('${n.fileBase}.ui.cancelExport')}
@@ -7898,7 +8739,7 @@ ${statSelectOn(n, '    ')}
           onPick={setBatchValue}
         />
       </Dialog>
-
+${importDialog}
       {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}
       <Toasts />
     </>

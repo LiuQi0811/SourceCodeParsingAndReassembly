@@ -2495,6 +2495,15 @@ body {
   box-shadow: var(--tds-shadow-brand);
 }
 
+/* 禁用态：TDesign 用 background-color 表达「不可点」，但上面那层渐变是 background-image，
+   会把禁用的底色整个盖住 —— 看着还能按。这里把渐变与投影都撤掉，只留组件自己的灰底 */
+.t-button--theme-primary.t-button--variant-base.t-is-disabled,
+.t-button--theme-primary.t-button--variant-base[disabled] {
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+
 /* 卡片里的散装输入框（首页那种直接放的 <t-input>）：同样给灰底与高度，
    否则白卡上会突然出现一条 32px 的描边细框 */
 .tds-panel-body .t-input {
@@ -2852,4 +2861,177 @@ body {
   .tds-page > * {
     animation: none;
   }
+}
+
+/* ---------- CSV 导入：一个弹层里走完「选文件 → 看清 → 交代完」 ---------- */
+/* 不做「上传后转圈等结果」：先把能导入的和有问题的分成两份清单，
+   人看清楚了再按导入 —— 一份表里有三行错，不该让另外两百行跟着陪跑 */
+.tds-import {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tds-space-3);
+  padding-bottom: 2px;
+}
+
+.tds-import-hint {
+  margin: 0;
+  font-size: var(--tds-font-label);
+  line-height: 1.55;
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-import-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-3);
+  flex-wrap: wrap;
+}
+
+/* 选文件做成胶囊按钮：原生的 <input type=file> 长得各浏览器都不一样，
+   而且「选择文件 / 未选择任何文件」这行字跟这套界面完全不搭。
+   控件留在原地（可聚焦、可键盘触发），只是看不见 */
+.tds-import-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-brand-weak);
+  color: var(--tds-color-brand);
+  font-size: var(--tds-font-label);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    border-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-import-pick:hover {
+  border-color: var(--tds-color-brand);
+  background: color-mix(in srgb, var(--tds-color-brand) 12%, transparent);
+}
+
+.tds-import-pick:focus-within {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+.tds-import-pick input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tds-import-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--tds-color-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.tds-import-file {
+  margin: 0;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.tds-import-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 两格结论用胶囊：绿的是能进的，红的是要改的 —— 不用读句子也看得出各占一半还是一边倒 */
+.tds-import-ready,
+.tds-import-bad {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: var(--tds-radius-pill);
+  font-size: var(--tds-font-meta);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tds-import-ready {
+  background: var(--tds-color-success-weak);
+  color: var(--tds-color-success);
+}
+
+.tds-import-bad {
+  background: var(--tds-color-error-weak);
+  color: var(--tds-color-error);
+}
+
+.tds-import-ignored,
+.tds-import-empty {
+  margin: 0;
+  font-size: var(--tds-font-meta);
+  line-height: 1.5;
+  color: var(--tds-color-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+/* 还没选文件时的一句交代：不说清下一步做什么，弹层下面就是一块空白 */
+.tds-import-idle {
+  margin: 0;
+  padding: var(--tds-space-4) 0 var(--tds-space-2);
+  font-size: var(--tds-font-meta);
+  line-height: 1.55;
+  color: var(--tds-color-text-tertiary);
+}
+
+/* 问题清单自己滚：一份 200 行的表错 30 行时，弹层不该被撑到两屏高 */
+.tds-import-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 8px 12px;
+  max-height: 216px;
+  overflow-y: auto;
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-fill);
+  list-style: none;
+}
+
+.tds-import-issues li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: var(--tds-font-meta);
+  line-height: 1.5;
+}
+
+.tds-import-line {
+  flex: none;
+  min-width: 62px;
+  color: var(--tds-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tds-import-message {
+  min-width: 0;
+  color: var(--tds-color-text);
+  overflow-wrap: anywhere;
+}
+
+/* 底部按钮与表单弹层同一套做法：贴底、上面一条发丝线 */
+.tds-import-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--tds-space-3);
+  margin-top: var(--tds-space-2);
+  padding: var(--tds-space-4) 0 0;
+  border-top: 1px solid var(--tds-color-line);
 }

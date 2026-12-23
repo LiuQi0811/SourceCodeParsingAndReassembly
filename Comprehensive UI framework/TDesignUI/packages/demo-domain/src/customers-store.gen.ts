@@ -11,6 +11,7 @@ import {
   exportCustomers,
   exportCustomersCsv,
   fetchCustomers,
+  importCustomers,
   patchCustomer,
   patchCustomers,
   removeCustomer,
@@ -33,6 +34,9 @@ const writer: CustomerWriter = {
     hasApiBackend() ? patchCustomers(ids, patch, expected) : Promise.resolve(),
   patchOne: (id, patch, expectedUpdatedAt) =>
     hasApiBackend() ? patchCustomer(id, patch, expectedUpdatedAt) : Promise.resolve(),
+  // 导入一批：没后端时不发请求，store 自己在内存里落地（演示也能走完整个流程）
+  importMany: (rows) =>
+    hasApiBackend() ? importCustomers(rows) : Promise.resolve({ created: [], errors: [] }),
 };
 
 export const customerListStore = createCustomerListStore(

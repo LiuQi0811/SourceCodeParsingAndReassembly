@@ -20,6 +20,8 @@ import {
   type TicketExportQuery,
   type TicketCsvColumn,
   type TicketExportJobHooks,
+  type TicketImportRow,
+  type TicketImportReceipt,
   type TicketActivity,
 } from './tickets.gen';
 
@@ -323,4 +325,26 @@ export async function fetchTicketActivity(id: string): Promise<TicketActivity[]>
     from: asText(row.from),
     to: asText(row.to),
   }));
+}
+
+/**
+ * 批量导入：POST /<path>/import + { rows }，一次交一批。
+ * 服务端逐行校验唯一键与字段级权限：能收的收下、拒掉的连同行号回来。
+ * 回包里 created 缺失或不是一个数组时当「一条都没收」，但错误照常读 —— 别让人以为成功。
+ */
+export async function importTickets(rows: TicketImportRow[]): Promise<TicketImportReceipt> {
+  const payload = await api.post<unknown>(`${TICKET_API_PATH}/import`, { rows });
+  const record = (payload ?? {}) as { created?: unknown; errors?: unknown };
+  const created = readRows(record.created).map(toTicketItem);
+  const errors = Array.isArray(record.errors)
+    ? record.errors.map((item) => {
+        const row = (item ?? {}) as Record<string, unknown>;
+        return {
+          line: Number.isFinite(Number(row.line)) ? Number(row.line) : 0,
+          field: asText(row.field),
+          message: asText(row.message),
+        };
+      })
+    : [];
+  return { created, errors };
 }

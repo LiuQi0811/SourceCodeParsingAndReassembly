@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { CustomerFormDialog } from '../components/gen/CustomerFormDialog';
@@ -22,16 +22,21 @@ import {
   CUSTOMER_VIEW_PREF_VERSION,
   invisibleCustomerFields,
   describeCustomerFilter,
+  parseCustomerCsv,
   parseCustomerViews,
   pinCustomerView,
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
   moveCustomerView,
+  toCustomerInput,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
   upsertCustomerView,
   customerStatusTheme,
+  customerImportTemplate,
+  type CustomerCsvIssue,
+  type CustomerCsvParseResult,
   type CustomerInput,
   type CustomerItem,
   type CustomerSortKey,
@@ -743,6 +748,94 @@ export default function CustomersPage({
     }
   };
 
+  /*
+   * CSV 导入：选文件 → 先在本地把「能导入的」与「有问题的」分开 → 只把能导入的交上去。
+   * 校验跑的是与弹层同一套 validate（领域层 parse 里做的）；服务端再过一遍唯一键与字段权限，
+   * 拒掉的连行号回来。部分成功也照实说，不把整批当失败。
+   */
+  const [importVisible, setImportVisible] = useState(false);
+  const [importFileName, setImportFileName] = useState('');
+  const [importResult, setImportResult] = useState<CustomerCsvParseResult | null>(null);
+  const [importIssues, setImportIssues] = useState<
+    { key: string; line: number; message: string }[]
+  >([]);
+  const [importSaving, setImportSaving] = useState(false);
+
+  const resetImport = () => {
+    setImportFileName('');
+    setImportResult(null);
+    setImportIssues([]);
+  };
+
+  const openImport = () => {
+    setImportVisible(true);
+    resetImport();
+  };
+
+  const closeImport = () => {
+    setImportVisible(false);
+    resetImport();
+  };
+
+  // 一条问题 = 行号 + 句子；句子自己带着字段名（字典里那句），不再拼一遍「字段：」
+  const toImportIssues = (issues: CustomerCsvIssue[]) =>
+    issues.map((issue, index) => ({
+      key: String(issue.line) + '-' + index,
+      line: issue.line,
+      message: issue.message,
+    }));
+
+  const pickImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    // 清空 value：改完文件再选同一个，change 才会再触发
+    input.value = '';
+    if (!file) return;
+    setImportFileName(file.name);
+    const text = await file.text();
+    const parsed = parseCustomerCsv(text, {
+      t,
+      // 判重名只拿得到当前页：批内重名这一层自己拦，跨页重名交给服务端 422
+      existingNames: snapshot.result.rows.map((row) => row.name),
+      relations: {},
+    });
+    setImportResult(parsed);
+    setImportIssues(toImportIssues(parsed.issues));
+  };
+
+  const downloadImportTemplate = () => {
+    downloadCsv(`customers-template.csv`, customerImportTemplate(t));
+  };
+
+  const confirmImport = async () => {
+    const parsed = importResult;
+    if (!parsed || parsed.rows.length === 0) return;
+    setImportSaving(true);
+    try {
+      const receipt = await store.importCustomers(
+        parsed.rows.map((row) => ({ line: row.line, input: toCustomerInput(row.draft) })),
+      );
+      if (receipt.errors.length > 0) {
+        // 部分成功：收下的已经进列表，被拒的那几行留在弹层里 —— 两边的数都不让人猜
+        setImportIssues(toImportIssues(receipt.errors));
+        setImportResult({ ...parsed, rows: [] });
+        pushToast(
+          receipt.created.length > 0
+            ? t('customers.ui.importPartial', {
+                ok: receipt.created.length,
+                bad: receipt.errors.length,
+              })
+            : t('customers.ui.importFailed'),
+        );
+        return;
+      }
+      pushToast(t('customers.ui.importDone', { count: receipt.created.length }));
+      closeImport();
+    } finally {
+      setImportSaving(false);
+    }
+  };
+
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editing, setEditing] = useState<CustomerItem | null>(null);
   // 重名检查要排除自己：弹层拿到的名字列表里不该有正在编辑的这条
@@ -922,6 +1015,11 @@ export default function CustomersPage({
             <Button variant="outline" loading={exporting} onClick={exportCsv}>
               {t('customers.ui.export')}
             </Button>
+            {canWrite ? (
+              <Button variant="outline" onClick={openImport}>
+                {t('customers.ui.import')}
+              </Button>
+            ) : null}
             {exporting ? (
               <Button variant="text" size="small" onClick={cancelExport}>
                 {t('customers.ui.cancelExport')}
@@ -990,6 +1088,90 @@ export default function CustomersPage({
           inline
           onPick={setBatchValue}
         />
+      </Dialog>
+
+      {/* CSV 导入：先看清哪些行能进、哪些行有问题，再一次性提交能进的那些 */}
+      <Dialog
+        visible={importVisible}
+        header={t('customers.ui.importTitle')}
+        footer={false}
+        width="620px"
+        onClose={closeImport}
+      >
+        <div className="tds-import">
+          <p className="tds-import-hint">{t('customers.ui.importHint')}</p>
+          <div className="tds-import-bar">
+            <label className="tds-import-pick">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(event) => void pickImportFile(event)}
+              />
+              <span>{t('customers.ui.importPick')}</span>
+            </label>
+            <Button variant="text" size="small" onClick={downloadImportTemplate}>
+              {t('customers.ui.importTemplate')}
+            </Button>
+            <span className="tds-import-note">{t('customers.ui.importTemplateHint')}</span>
+          </div>
+          {importFileName ? (
+            <p className="tds-import-file">
+              {t('customers.ui.importPicked', { name: importFileName })}
+            </p>
+          ) : null}
+          {importResult ? (
+            <>
+              <div className="tds-import-summary">
+                {importResult.rows.length > 0 ? (
+                  <span className="tds-import-ready">
+                    {t('customers.ui.importReady', { count: importResult.rows.length })}
+                  </span>
+                ) : null}
+                {importIssues.length > 0 ? (
+                  <span className="tds-import-bad">
+                    {t('customers.ui.importIssues', { count: importIssues.length })}
+                  </span>
+                ) : null}
+              </div>
+              {importResult.ignored.length > 0 ? (
+                <p className="tds-import-ignored">
+                  {t('customers.ui.importIgnored', {
+                    columns: importResult.ignored.join(t('customers.ui.listSeparator')),
+                  })}
+                </p>
+              ) : null}
+              {importIssues.length > 0 ? (
+                <ol className="tds-import-issues">
+                  {importIssues.map((issue) => (
+                    <li key={issue.key}>
+                      <span className="tds-import-line">
+                        {t('customers.ui.importLine', { line: issue.line })}
+                      </span>
+                      <span className="tds-import-message">{issue.message}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : importResult.rows.length === 0 ? (
+                <p className="tds-import-empty">{t('customers.ui.importEmpty')}</p>
+              ) : null}
+            </>
+          ) : (
+            <p className="tds-import-idle">{t('customers.ui.importIdle')}</p>
+          )}
+          <div className="tds-import-footer">
+            <Button variant="outline" onClick={closeImport}>
+              {t('customers.ui.cancel')}
+            </Button>
+            <Button
+              theme="primary"
+              loading={importSaving}
+              disabled={importResult === null || importResult.rows.length === 0}
+              onClick={() => void confirmImport()}
+            >
+              {t('customers.ui.importConfirm', { count: importResult?.rows.length ?? 0 })}
+            </Button>
+          </div>
+        </div>
       </Dialog>
 
       {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}
