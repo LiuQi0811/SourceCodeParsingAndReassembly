@@ -9,6 +9,11 @@ export interface RequestOptions {
   query?: QueryParams;
   /** 对象会被 JSON.stringify 并自动带 Content-Type；字符串原样发送 */
   body?: unknown;
+  /**
+   * 原样交给 fetch 的请求体（Blob / ArrayBuffer / FormData）：不 stringify、不碰 Content-Type。
+   * 上传文件走这个口，body 那套 JSON 约定管不了二进制。
+   */
+  rawBody?: BodyInit;
   headers?: Record<string, string>;
   /** 调用方自己的取消信号，会与超时信号合并 */
   signal?: AbortSignal;
@@ -184,7 +189,10 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
 
     const headers: Record<string, string> = { ...defaultHeaders, ...requestOptions.headers };
     let body: BodyInit | undefined;
-    if (requestOptions.body !== undefined) {
+    if (requestOptions.rawBody !== undefined) {
+      // 二进制 / FormData 原样发：Content-Type 由调用方给（FormData 交给 fetch 自己拼 boundary）
+      body = requestOptions.rawBody;
+    } else if (requestOptions.body !== undefined) {
       if (typeof requestOptions.body === 'string') {
         body = requestOptions.body;
       } else {

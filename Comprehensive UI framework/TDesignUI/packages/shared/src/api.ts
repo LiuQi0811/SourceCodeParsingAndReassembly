@@ -94,4 +94,7 @@ export const api = {
     apiRequest<T>(path, { ...options, method: 'PATCH', body }),
   del: <T>(path: string, body?: unknown, options?: ApiOptions) =>
     apiRequest<T>(path, { ...options, method: 'DELETE', body }),
+  /** 上传：请求体是原始字节 / FormData，不经过 JSON 那一套 */
+  upload: <T>(path: string, rawBody: BodyInit, options?: ApiOptions) =>
+    apiRequest<T>(path, { ...options, method: 'POST', rawBody }),
 };

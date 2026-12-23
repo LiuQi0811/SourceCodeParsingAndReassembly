@@ -12,6 +12,8 @@ export * from './paging';
 export * from './date';
 export * from './ratio';
 export * from './csv';
+export * from './attachment';
+export * from './upload';
 export * from './nav';
 export * from './columnView';
 export * from './sort';
