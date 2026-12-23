@@ -55,7 +55,7 @@
   --tds-space-6: 24px;
   --tds-space-8: 32px;
   --tds-space-page: 24px;
-  --tds-space-block: 16px;
+  --tds-space-block: 20px;
   --tds-nav-height: 60px;
 
   /* 版面：内容区固定最大宽，宽屏不再无限拉伸 —— 表格横向排得下 12 列靠这个 */
@@ -92,6 +92,26 @@
 
   /* 表格滚动边缘的投影：浅色下压深色，深色下只剩一道更黑的暗边（配合 1px 边线才看得出来） */
   --tds-scroll-shade: rgb(15 23 42 / 30%);
+
+  /* ---------- ColorOS 17 语法 ----------
+     官网那套里真正能搬进后台的只有五条：渐变色是唯一高饱和元素、标题字重与字号
+     拉得很开、明度翻转当章节分隔、大圆角、毛玻璃吸顶。下面四组就是这五条的数据。 */
+  /* 主渐变：紫 → 靛 → 青。只给「主按钮 / 概览数字 / 品牌标记」用，
+     一旦铺到背景或边框上，页面的信息层级就会被渐变抢走 */
+  --tds-gradient-brand: linear-gradient(120deg, #4b32e8 0%, #7d4bff 36%, #2f7bff 70%, #00c4ee 100%);
+  /* 渐变文字：同一套色但两端压深一点，小字号的对比度才够 */
+  --tds-gradient-text: linear-gradient(96deg, #3b2bd0 0%, #6b3ff0 46%, #0b6ff0 78%, #00a8d8 100%);
+  /* 暖渐变只出现在「看板 / 概览」这类强调块上，一个页面最多一处 */
+  --tds-gradient-warm: linear-gradient(140deg, #ff9a3c 0%, #f4568b 58%, #8b4bf0 100%);
+  /* 标题负字距：字越大越要收，否则大字会散 */
+  --tds-tracking-tight: -0.02em;
+  /* 毛玻璃吸顶：半透明白 + 背景模糊 + 底下一条发丝线 */
+  --tds-glass-bg: rgb(255 255 255 / 72%);
+  --tds-glass-blur: saturate(180%) blur(20px);
+  /* 浮起来的东西（弹层、toast、悬浮卡）比面板多一层远处的投影 */
+  --tds-shadow-float: 0 12px 32px rgb(16 24 40 / 8%);
+  /* 聚焦光晕：取代把边框加粗，输入时是一圈淡品牌色 */
+  --tds-ring-brand: 0 0 0 3px color-mix(in srgb, var(--tds-color-brand) 16%, transparent);
 }
 
 :root[theme-mode='dark'] {
@@ -124,4 +144,11 @@
   --tds-shadow-brand: 0 6px 18px rgb(0 0 0 / 55%);
   --tds-shadow-overlay: 0 16px 48px rgb(0 0 0 / 62%);
   --tds-scroll-shade: rgb(0 0 0 / 60%);
+
+  /* 深色下渐变要提亮一档：同一组色压在 #17171a 上会整体发闷，
+     文字渐变尤其明显（#3b2bd0 在深底上几乎读不出来） */
+  --tds-gradient-brand: linear-gradient(120deg, #6b4dff 0%, #9a6bff 36%, #4d9bff 70%, #22d3ee 100%);
+  --tds-gradient-text: linear-gradient(96deg, #8f7bff 0%, #a98cff 46%, #62a8ff 78%, #35d6f0 100%);
+  --tds-glass-bg: rgb(28 28 31 / 72%);
+  --tds-shadow-float: 0 12px 32px rgb(0 0 0 / 55%);
 }

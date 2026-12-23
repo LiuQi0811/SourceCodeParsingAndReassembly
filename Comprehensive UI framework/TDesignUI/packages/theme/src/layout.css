@@ -18,16 +18,38 @@ body {
 .tds-shell {
   min-height: 100vh;
   background-color: var(--tds-color-bg);
-  /* 顶上压一层极淡的品牌色晕：ColorOS 壁纸那种「水生」感的来源。
-     只铺一屏高，滚下去就回到纯底色，不影响表格区的对比 */
-  background-image: radial-gradient(
-    1200px 520px at 50% -260px,
-    color-mix(in srgb, var(--tds-color-brand) 7%, transparent),
-    transparent 70%
-  );
+  /* 顶上两团极淡的色晕（紫在左、青在右）：ColorOS 壁纸那种「水生」感的来源。
+     只铺一屏高，滚下去就回到纯底色，不影响表格区的对比。
+     两团都是 4~6% 的浓度 —— 再深一档就会和白卡抢注意力 */
+  background-image:
+    radial-gradient(
+      900px 460px at 18% -220px,
+      color-mix(in srgb, #6b3ff0 9%, transparent),
+      transparent 68%
+    ),
+    radial-gradient(
+      1000px 420px at 82% -260px,
+      color-mix(in srgb, #00b8e6 8%, transparent),
+      transparent 70%
+    );
   background-repeat: no-repeat;
   /* 切深浅色时底色跟着过渡一档，不是「啪」地换一张脸 */
   transition: background-color var(--tds-motion-base) var(--tds-ease-out);
+}
+
+/* 深色下同一组晕要更浓才看得见：9% 的紫压在 #17171a 上等于没画 */
+:root[theme-mode='dark'] .tds-shell {
+  background-image:
+    radial-gradient(
+      900px 460px at 18% -200px,
+      color-mix(in srgb, #7d4bff 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      1000px 420px at 82% -240px,
+      color-mix(in srgb, #00b8e6 12%, transparent),
+      transparent 72%
+    );
 }
 
 /* 顶栏半透明 + 背景模糊：内容滚到它下面时透出一点底色，比一条实心白条轻 */
@@ -37,9 +59,9 @@ body {
   gap: var(--tds-space-2);
   padding: 0 var(--tds-space-page);
   height: var(--tds-nav-height);
-  background: color-mix(in srgb, var(--tds-color-surface) 76%, transparent);
-  backdrop-filter: saturate(180%) blur(18px);
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  background: var(--tds-glass-bg);
+  backdrop-filter: var(--tds-glass-blur);
+  -webkit-backdrop-filter: var(--tds-glass-blur);
   box-shadow: 0 1px 0 var(--tds-color-line);
   position: sticky;
   top: 0;
@@ -64,7 +86,7 @@ body {
   width: 20px;
   height: 20px;
   border-radius: 7px;
-  background: linear-gradient(135deg, var(--tds-color-brand), var(--tds-color-brand-hover));
+  background: var(--tds-gradient-brand);
 }
 
 .tds-links {
@@ -159,8 +181,10 @@ body {
 }
 
 /* ---------- 页面通用 ---------- */
+/* 上下留白按 ColorOS 17 的节奏放大：官网页一屏只放一件事，留白比内容还多。
+   后台不敢放到那个程度，只把 12/48 抬到 20/56 —— 页头与第一张卡之间终于吸得上一口气 */
 .tds-page {
-  padding: 12px 0 48px;
+  padding: 20px 0 56px;
 }
 
 /* 页头：标题在左、页面级动作在右，两者底边对齐 */
@@ -350,12 +374,14 @@ body {
 
 .tds-hero--left h1 {
   margin: 0 0 6px;
-  font-size: 26px;
-  /* 大标题不靠加粗撑气势：600 字重 + 一点点负字距，字面才干净；
-     700 以上在 26px 这个尺度上会糊成一团黑 */
+  /* ColorOS 官网的字号台阶是断崖式：页头标题直接拉到 32px，和正文 14px 差一倍多。
+     后台不能再往上走 —— 再大一档，列表页首屏就只剩标题了 */
+  font-size: 32px;
+  /* 大标题不靠加粗撑气势：600 字重 + 一点负字距，字面才干净；
+     700 以上在 32px 这个尺度上会糊成一团黑 */
   font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.4px;
+  line-height: 1.24;
+  letter-spacing: var(--tds-tracking-tight);
   color: var(--tds-color-text);
 }
 
@@ -573,6 +599,24 @@ body {
   padding: var(--tds-space-4) var(--tds-space-6);
 }
 
+/* 概览面板：一屏里唯一允许带底色的一张卡 —— 左右两团极淡的紫与青，
+   让它和下面纯白的表格卡分层，又不像贴了一张彩色海报。
+   数字本身已经是渐变字了，这一层只给到 6~7%，再多就抢数字 */
+.tds-panel--stat {
+  background-image:
+    radial-gradient(
+      620px 200px at 4% -60px,
+      color-mix(in srgb, #6b3ff0 7%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      560px 180px at 96% -70px,
+      color-mix(in srgb, #00b8e6 6%, transparent),
+      transparent 72%
+    );
+  background-repeat: no-repeat;
+}
+
 /* 概览面板：「概览」这两个字在屏幕上是多余的（下面就是「共 / 待处理 / …」），
    但在语义上仍该有个标题，所以只做视觉隐藏，读屏还能读到。 */
 .tds-panel--stat .tds-panel-head {
@@ -768,12 +812,28 @@ body {
 }
 
 .tds-stat-value {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.6px;
+  line-height: 1.12;
+  letter-spacing: -0.8px;
   font-variant-numeric: tabular-nums;
-  color: var(--tds-color-text);
+  /* 数字是这一屏唯一允许走渐变的地方（ColorOS 17 首屏那个「17」就是这么做的）：
+     四格并排时渐变的色相在各格之间轮转，比四个纯黑数字更有生气。
+     -webkit-text-fill-color 必须一起给：只写 color: transparent 在 Edge / Safari 上会剩一块色块 */
+  background-image: var(--tds-gradient-text);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+/* 但是：弱化格、悬停格与生效格必须回到纯色 —— 渐变文字吃掉了 color，
+   状态切换（悬停亮成主题色、生效常亮）会一整套失效，数字永远停在渐变上 */
+.tds-stat[data-variant='outline'] .tds-stat-value,
+.tds-stat[data-clickable='true']:hover .tds-stat-value,
+.tds-stat[data-active='true'] .tds-stat-value {
+  background-image: none;
+  -webkit-text-fill-color: currentcolor;
 }
 
 /* 单位小一号、颜色降一档，数字才是这一格的主角（单位和数字之间留一个空格，读屏也顺） */
@@ -1723,7 +1783,9 @@ body {
 
 .tds-table tbody tr.is-clickable:hover td,
 .tds-table tbody tr:hover td {
-  background: var(--tds-color-fill-hover);
+  /* 悬停底色掺 4% 品牌色：纯灰的悬停条在灰底页面上几乎没有信号，
+     掺一点紫之后「鼠标在哪一行」不用找 */
+  background: color-mix(in srgb, var(--tds-color-brand) 4%, var(--tds-color-fill-hover));
 }
 
 /* 冲突行：服务端说这条被别人改过，左边给一条警示色，行内挂一句说明 */
@@ -2288,8 +2350,21 @@ body {
   transform: scale(0.97);
 }
 
-/* 主按钮悬停浮一点：胶囊本来就靠颜色区分，加一层淡蓝投影才算「抬起来了」 */
+/* 主按钮：从纯色改成渐变（ColorOS 17 里唯一的高饱和元素就是这个方向）。
+   只覆盖 background-image，不碰 background-color —— TDesign 的 loading / disabled
+   两种状态是改 background-color 实现的，跟着一起改会把禁用态也染成渐变 */
+.t-button--theme-primary.t-button--variant-base {
+  background-image: var(--tds-gradient-brand);
+  border-color: transparent;
+  /* 渐变本身比纯色「轻」，不补一层浅投影，按钮会像是贴在卡上 */
+  box-shadow: 0 2px 10px color-mix(in srgb, #4b32e8 22%, transparent);
+}
+
+/* 悬停：整块提亮 6% 并浮出一层投影。不做位移 —— 渐变色块一挪，
+   边缘会出现一条 1px 的色带 */
 .t-button--theme-primary.t-button--variant-base:hover {
+  background-image: var(--tds-gradient-brand);
+  filter: brightness(1.06);
   box-shadow: var(--tds-shadow-brand);
 }
 
@@ -2601,5 +2676,53 @@ body {
   .tds-toast-enter-active,
   .tds-toast-leave-active {
     transition: none;
+  }
+}
+
+/* ---------- 进场：页面从上往下「落」一次 ---------- */
+/* ColorOS 17 官网每一屏都是滚动到才淡入（12px + 透明度，一次）。
+   后台不需要 IntersectionObserver —— 一屏本来就只有四块，直接按 DOM 顺序错开即可：
+   页头先到、概览条跟上、工具条与表格最后，观感是「这一页刚铺开」，不是四个盒子同时闪。
+   只动 opacity 与 translateY，不动宽高，所以不影响任何一次布局测量 */
+@keyframes tds-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tds-page > * {
+  animation: tds-rise 420ms var(--tds-ease-out) both;
+}
+
+.tds-page > :nth-child(2) {
+  animation-delay: 60ms;
+}
+
+.tds-page > :nth-child(3) {
+  animation-delay: 120ms;
+}
+
+.tds-page > :nth-child(4) {
+  animation-delay: 180ms;
+}
+
+.tds-page > :nth-child(n + 5) {
+  animation-delay: 220ms;
+}
+
+/* 表格行不做进场：14 行各错开 20ms 会变成「瀑布」，滚动时看着像卡 */
+.tds-page .tds-table tbody tr {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-page > * {
+    animation: none;
   }
 }
