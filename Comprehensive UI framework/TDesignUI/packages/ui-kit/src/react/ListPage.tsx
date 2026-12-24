@@ -94,6 +94,13 @@ export function ListPage<T>({
   // 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
   const showPager = total > 0 && pageSize > 0;
   const showLoading = status === 'loading' && rows.length === 0;
+  /*
+   * 首屏加载时铺骨架而不是只留一句「加载中」：
+   * 行数与每页条数对齐（最多 6 行，再多就是一片灰），列数与当前可见列一致。
+   */
+  const skeletonRows = Math.min(Math.max(pageSize || 6, 4), 6);
+  /** 有搜索输入框才提「/」：只有标签筛选时这句话是假的 */
+  const hasQueryText = query.some((field) => field.type === 'input');
   const rank = (key: string) => {
     const index = columnOrder.indexOf(key);
     // 排过的列按记下的顺序在前，没进顺序表的保持 spec 原序跟在后面
@@ -170,6 +177,32 @@ export function ListPage<T>({
     return () => window.removeEventListener('resize', syncTableEdge);
   }, [rows.length, tableMinWidth]);
 
+  /*
+   * 「/」聚焦搜索：列表页最常见的动作是「先搜一下」，手从键盘挪到鼠标再点输入框
+   * 是这一屏最容易省掉的一步。有查询区才挂监听，页面上没有搜索框时不留空快捷键。
+   */
+  const pageRoot = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== '/') return;
+      // 正在别的输入框里写字（备注、搜索、弹层）就别抢：这里的「/」是字面斜杠
+      const target = event.target as HTMLElement | null;
+      // 事件可能挂在 window 上（target 没有 tagName），这里先兜住再判断
+      const tag = (target?.tagName ?? '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable)
+        return;
+      const input = pageRoot.current?.querySelector<HTMLInputElement>('.tds-query input');
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const startResize = (event: ReactPointerEvent<HTMLElement>, column: ListColumn<T>) => {
     const th = (event.currentTarget as HTMLElement).closest('th');
     if (!th) return;
@@ -221,7 +254,7 @@ export function ListPage<T>({
   };
 
   return (
-    <div className="tds-page">
+    <div className="tds-page" ref={pageRoot}>
       {/* 页头：标题在左，页面级动作（新建 / 导出）在右，两者底边对齐 */}
       <div className="tds-page-head">
         <PageHero title={title} subtitle={subtitle} />
@@ -245,11 +278,19 @@ export function ListPage<T>({
             <div className="tds-panel-head">
               <h2 className="tds-panel-title">{queryTitle}</h2>
               {/* 重置放在标题栏右侧：筛选条件再多也站在原地，不用滚到底部找 */}
-              {filterResetLabel ? (
+              {hasQueryText || filterResetLabel ? (
                 <div className="tds-panel-actions">
-                  <Button variant="text" size="small" onClick={() => onFilterReset?.()}>
-                    {filterResetLabel}
-                  </Button>
+                  {hasQueryText ? (
+                    <span className="tds-shortcut-hint">
+                      <kbd className="tds-kbd">/</kbd>
+                      {copy.searchShortcut}
+                    </span>
+                  ) : null}
+                  {filterResetLabel ? (
+                    <Button variant="text" size="small" onClick={() => onFilterReset?.()}>
+                      {filterResetLabel}
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -273,7 +314,25 @@ export function ListPage<T>({
             {toolbar ? <div className="tds-panel-actions">{toolbar}</div> : null}
           </div>
           <div className="tds-panel-body">
-            {showLoading ? <Alert theme="info" message={copy.loading} /> : null}
+            {/* 首次加载铺一张表的骨架：行高与真实行同为 54px，数据回来时表格原地出现、不上下跳 */}
+            {showLoading ? (
+              <div className="tds-skeleton" aria-busy="true" aria-live="polite">
+                <span className="tds-skeleton-sr">{copy.loading}</span>
+                {Array.from({ length: skeletonRows }, (_, rowIndex) => (
+                  <div
+                    key={rowIndex}
+                    className="tds-skeleton-row"
+                    style={{
+                      gridTemplateColumns: `repeat(${Math.max(visibleColumns.length, 1)}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {visibleColumns.map((column) => (
+                      <span key={column.key} className="tds-skeleton-bar" />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : null}
 
             {/* 失败不清空：错误提示与上次的数据同时存在，重试就地重拉 */}
             {status === 'error' ? (

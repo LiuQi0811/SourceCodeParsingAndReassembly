@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Tag } from 'tdesign-vue-next';
+import { Loading, Tag } from 'tdesign-vue-next';
 import type { RelatedListProps } from '../contract';
 
 /*

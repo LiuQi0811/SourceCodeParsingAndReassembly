@@ -1638,3 +1638,159 @@ describe('AttachmentField', () => {
     expect(wrapper.find('.tds-attach-drop').exists()).toBe(false);
   });
 });
+
+describe('列表首屏骨架与「/」快捷键', () => {
+  interface Row {
+    id: string;
+    title: string;
+    owner: string;
+  }
+  const columns: ListColumn<Row>[] = [
+    { key: 'title', label: '标题' },
+    { key: 'owner', label: '负责人' },
+    { key: 'status', label: '状态' },
+  ];
+  const blank: Row[] = [];
+  const base = {
+    title: '工单中心',
+    listTitle: '工单',
+    columns,
+    rows: blank,
+    rowKey: (row: Row) => row.id,
+  };
+
+  it('加载中铺一张表的骨架：行数跟每页条数、格数跟列数，读屏仍听得到「正在加载数据…」', () => {
+    const wrapper = mount(ListPage, { props: { ...base, status: 'loading', pageSize: 5 } });
+    expect(wrapper.find('.tds-skeleton').attributes('aria-busy')).toBe('true');
+    expect(wrapper.find('.tds-skeleton-sr').text()).toBe('正在加载数据…');
+    const rows = wrapper.findAll('.tds-skeleton-row');
+    expect(rows).toHaveLength(5);
+    expect(rows[0]!.findAll('.tds-skeleton-bar')).toHaveLength(3);
+    // 还在加载就说「暂无数据」是错的
+    expect(wrapper.find('.tds-empty').exists()).toBe(false);
+  });
+
+  it('骨架最多 6 行、最少 4 行：一页 20 条也不铺成一片灰', () => {
+    const wide = mount(ListPage, { props: { ...base, status: 'loading', pageSize: 20 } });
+    expect(wide.findAll('.tds-skeleton-row')).toHaveLength(6);
+    const narrow = mount(ListPage, { props: { ...base, status: 'loading', pageSize: 2 } });
+    expect(narrow.findAll('.tds-skeleton-row')).toHaveLength(4);
+  });
+
+  it('数据回来骨架就撤：换成真表，不再叠着灰条', () => {
+    const wrapper = mount(ListPage, {
+      props: {
+        ...base,
+        rows: [{ id: 'T-1', title: '登录页偶发白屏', owner: '陈默' }],
+        status: 'ready',
+      },
+    });
+    expect(wrapper.find('.tds-skeleton').exists()).toBe(false);
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1);
+  });
+
+  it('按 / 就把光标放进搜索框，标题栏右侧挂一枚 kbd 提示', () => {
+    const query: QueryField[] = [
+      { key: 'keyword', type: 'input', value: '', placeholder: '搜索标题或负责人' },
+    ];
+    const wrapper = mount(ListPage, { props: { ...base, query }, attachTo: document.body });
+    expect(wrapper.find('.tds-shortcut-hint').text()).toContain('/');
+    const input = wrapper.find('.tds-query input').element as HTMLInputElement;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
+    expect(document.activeElement).toBe(input);
+    wrapper.unmount();
+  });
+
+  it('在输入框里按 / 不抢：那是字面斜杠', () => {
+    const query: QueryField[] = [{ key: 'keyword', type: 'input', value: '', placeholder: '搜索' }];
+    const wrapper = mount(ListPage, { props: { ...base, query }, attachTo: document.body });
+    const input = wrapper.find('.tds-query input').element as HTMLInputElement;
+    const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('只有标签筛选时不留 kbd：页面上根本没有搜索框', () => {
+    const query: QueryField[] = [
+      { key: 'status', type: 'tags', label: '状态', value: 'all', options: [] },
+    ];
+    const wrapper = mount(ListPage, {
+      props: { ...base, rows: [{ id: 'T-1', title: 'x', owner: 'y' }], query },
+    });
+    expect(wrapper.find('.tds-shortcut-hint').exists()).toBe(false);
+  });
+});
+
+describe('详情骨架、上下条与键盘', () => {
+  const fields = [
+    { key: 'title', label: '标题', value: '登录页偶发白屏' },
+    { key: 'owner', label: '负责人', value: '陈默' },
+  ];
+  const base = { title: '工单详情', backLabel: '返回列表', fields };
+  const neighbors = {
+    prev: { label: '上一单标题', href: '/tickets/T-13', hint: 'T-13' },
+    next: { label: '下一单标题', href: '/tickets/T-7', hint: 'T-7' },
+    position: '第 1 / 14 条',
+  };
+
+  it('加载中铺字段骨架，不再是一个转圈', () => {
+    const wrapper = mount(DetailPage, { props: { ...base, status: 'loading' } });
+    expect(wrapper.findAll('.tds-detail-skeleton-item')).toHaveLength(8);
+    expect(wrapper.find('.tds-detail-grid').exists()).toBe(false);
+  });
+
+  it('上下条：名字与编号都画出来，点一下只回传 href', async () => {
+    const wrapper = mount(DetailPage, { props: { ...base, status: 'ready', neighbors } });
+    const links = wrapper.findAll('.tds-detail-nav-link');
+    expect(links).toHaveLength(2);
+    expect(links[0]!.attributes('href')).toBe('/tickets/T-13');
+    expect(links[0]!.find('.tds-detail-nav-label').text()).toBe('上一单标题');
+    expect(wrapper.find('.tds-detail-nav-pos').text()).toBe('第 1 / 14 条');
+    await links[1]!.trigger('click');
+    expect(wrapper.emitted('follow')?.[0]).toEqual(['/tickets/T-7']);
+  });
+
+  it('第一条没有上一条：左边置灰不可点，右边照常', () => {
+    const wrapper = mount(DetailPage, {
+      props: { ...base, status: 'ready', neighbors: { next: neighbors.next } },
+    });
+    expect(wrapper.find('.tds-detail-nav-link.is-disabled').exists()).toBe(true);
+    expect(wrapper.findAll('.tds-detail-nav-link:not(.is-disabled)')).toHaveLength(1);
+  });
+
+  it('加载中、找不到时不画上下条：没有「相邻」可言', () => {
+    const loading = mount(DetailPage, { props: { ...base, status: 'loading', neighbors } });
+    expect(loading.find('.tds-detail-nav').exists()).toBe(false);
+    const missing = mount(DetailPage, { props: { ...base, status: 'missing', neighbors } });
+    expect(missing.find('.tds-detail-nav').exists()).toBe(false);
+  });
+
+  it('键盘：E 打开编辑，↑↓ 在相邻记录之间走', () => {
+    const wrapper = mount(DetailPage, {
+      props: { ...base, status: 'ready', actionLabel: '编辑工单', neighbors },
+      attachTo: document.body,
+    });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
+    expect(wrapper.emitted('action')).toHaveLength(1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    expect(wrapper.emitted('follow')?.[0]).toEqual(['/tickets/T-7']);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
+    expect(wrapper.emitted('follow')?.[1]).toEqual(['/tickets/T-13']);
+    wrapper.unmount();
+  });
+
+  it('在输入框里按 e 不会跳去编辑：那是字面字母', () => {
+    const wrapper = mount(DetailPage, {
+      props: { ...base, status: 'ready', actionLabel: '编辑工单' },
+      attachTo: document.body,
+    });
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+    expect(wrapper.emitted('action')).toBeUndefined();
+    input.remove();
+    wrapper.unmount();
+  });
+});

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Button, Loading, Tag } from 'tdesign-react';
+import { useEffect } from 'react';
+import { Button, Tag } from 'tdesign-react';
 import { attachmentGlyph, attachmentKind, formatBytes } from '@tdesignui/shared';
 import { resolveDetailWide, type DetailField, type DetailPageProps } from '../contract';
 import { PageHero } from './PageHero';
@@ -13,6 +14,9 @@ export interface DetailPageReactProps extends DetailPageProps {
   /** 字段带 href 时点下去的去处：页面接路由，组件自己不认识 router */
   onFollow?: (href: string) => void;
 }
+
+/** 加载时的骨架格数：字段还没回来，先把「这里有 8 格字段」的样子铺出来 */
+const SKELETON_ITEMS = 8;
 
 /*
  * 只读详情：字段从契约来，加载 / 找不到 / 出错三种状态由 status 决定。
@@ -31,6 +35,7 @@ export function DetailPage({
   status,
   error,
   missingText = '这条记录不存在，可能已经被删除',
+  neighbors,
   onBack,
   onAction,
   onFollow,
@@ -40,6 +45,42 @@ export function DetailPage({
     sections && sections.length > 0
       ? sections.filter((section) => section.fields.length > 0)
       : [{ title: '', fields }];
+
+  // 上下条只在真拿到记录时才画：加载中、找不到时没有「相邻」可言
+  const nav = status === 'ready' ? neighbors : undefined;
+  const hasNav = Boolean(nav?.prev || nav?.next);
+
+  /*
+   * 键盘：e 编辑、↑/↓（或 ←/→）在相邻记录之间走。
+   * 都在输入框里打字时让路；带 ⌘/Ctrl/Alt 的组合键不接管，留给浏览器与系统。
+   */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      // 事件可能挂在 window 上（target 没有 tagName），这里先兜住再判断
+      const tag = (target?.tagName ?? '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable)
+        return;
+      if (status !== 'ready') return;
+      if (event.key === 'e') {
+        if (!actionLabel) return;
+        event.preventDefault();
+        onAction?.();
+        return;
+      }
+      if (!neighbors) return;
+      const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+      const backward = event.key === 'ArrowUp' || event.key === 'ArrowLeft';
+      if (!forward && !backward) return;
+      const neighbor = forward ? neighbors.next : neighbors.prev;
+      if (!neighbor) return;
+      event.preventDefault();
+      onFollow?.(neighbor.href);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [status, actionLabel, neighbors, onAction, onFollow]);
 
   function renderField(field: DetailField, wide: boolean): ReactNode {
     return (
@@ -113,6 +154,12 @@ export function DetailPage({
           meta={meta}
         />
         <div className="tds-detail-actions">
+          {/* 快捷键提示贴着按钮放：先看见按钮，再看到它还有个键位 */}
+          {status === 'ready' && actionLabel ? (
+            <span className="tds-detail-keys">
+              <kbd className="tds-kbd">E</kbd>
+            </span>
+          ) : null}
           {actionLabel ? (
             <Button theme="primary" onClick={onAction}>
               {actionLabel}
@@ -124,10 +171,71 @@ export function DetailPage({
         </div>
       </div>
 
+      {/* 上下条：按列表当前顺序在相邻记录之间走，位置说明靠右 */}
+      {hasNav ? (
+        <nav className="tds-detail-nav">
+          {nav?.prev ? (
+            <a
+              className="tds-detail-nav-link"
+              href={nav.prev.href}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                onFollow?.(nav.prev?.href as string);
+              }}
+            >
+              <svg className="tds-detail-nav-arrow" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M10 3.5 5.5 8l4.5 4.5" />
+              </svg>
+              <span className="tds-detail-nav-label">{nav.prev.label}</span>
+              {nav.prev.hint ? <span className="tds-detail-nav-hint">{nav.prev.hint}</span> : null}
+            </a>
+          ) : (
+            // 到头的方向留一个灰的方向词：只画箭头会被读成破折号
+            <span className="tds-detail-nav-link is-disabled">
+              <svg className="tds-detail-nav-arrow" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M10 3.5 5.5 8l4.5 4.5" />
+              </svg>
+              <span className="tds-detail-nav-label">{nav?.labels?.prev || '上一条'}</span>
+            </span>
+          )}
+          {nav?.next ? (
+            <a
+              className="tds-detail-nav-link"
+              href={nav.next.href}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                event.preventDefault();
+                onFollow?.(nav.next?.href as string);
+              }}
+            >
+              <span className="tds-detail-nav-label">{nav.next.label}</span>
+              {nav.next.hint ? <span className="tds-detail-nav-hint">{nav.next.hint}</span> : null}
+              <svg className="tds-detail-nav-arrow" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3.5 10.5 8 6 12.5" />
+              </svg>
+            </a>
+          ) : (
+            <span className="tds-detail-nav-link is-disabled">
+              <span className="tds-detail-nav-label">{nav?.labels?.next || '下一条'}</span>
+              <svg className="tds-detail-nav-arrow" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3.5 10.5 8 6 12.5" />
+              </svg>
+            </span>
+          )}
+          {nav?.position ? <span className="tds-detail-nav-pos">{nav.position}</span> : null}
+        </nav>
+      ) : null}
+
       {status === 'loading' ? (
-        <div className="tds-detail-loading">
-          <Loading size="small" />
-          <span>加载中…</span>
+        // 加载中铺一屏字段骨架：形状与真数据一致，取回来时内容原地填进去，不会先闪一个转圈再整页重排
+        <div className="tds-detail-skeleton" aria-busy="true">
+          {Array.from({ length: SKELETON_ITEMS }, (_, index) => (
+            <div key={index} className="tds-detail-skeleton-item">
+              <span className="tds-skeleton-bar" />
+              <span className="tds-skeleton-bar" />
+            </div>
+          ))}
         </div>
       ) : status === 'error' ? (
         <ErrorState

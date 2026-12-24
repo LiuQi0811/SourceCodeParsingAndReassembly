@@ -25,6 +25,7 @@ export const DEFAULT_LIST_PAGE_TEXTS: ListPageTexts = {
   saving: '保存中…',
   conflict: '已被别人改过',
   conflictTitle: '服务端说这条已被别人改过，列表已刷新成最新',
+  searchShortcut: '按一下聚焦搜索',
 };
 
 export const DEFAULT_FORM_SECTION_TEXTS: FormSectionTexts = {

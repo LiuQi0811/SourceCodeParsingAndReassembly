@@ -272,6 +272,42 @@ const pagerText = computed(() =>
 const showPager = computed(() => props.total > 0 && props.pageSize > 0);
 const showLoading = computed(() => props.status === 'loading' && props.rows.length === 0);
 
+/*
+ * 首屏加载时铺骨架而不是只留一句「加载中」：
+ * 行数与每页条数对齐（最多 6 行，再多就是一片灰），列数与当前可见列一致。
+ */
+const skeletonRows = computed(() => Math.min(Math.max(props.pageSize || 6, 4), 6));
+const skeletonStyle = computed(() => ({
+  gridTemplateColumns: `repeat(${Math.max(visibleColumns.value.length, 1)}, minmax(0, 1fr))`,
+}));
+/** 有搜索输入框才提「/」：只有标签筛选时这句话是假的 */
+const hasQueryText = computed(() => props.query.some((field) => field.type === 'input'));
+
+/*
+ * 「/」聚焦搜索：列表页最常见的动作是「先搜一下」，手从键盘挪到鼠标再点输入框
+ * 是这一屏最容易省掉的一步。有查询区才挂监听，页面上没有搜索框时不留空快捷键。
+ */
+const pageRoot = ref<HTMLElement | null>(null);
+
+function onShortcut(event: KeyboardEvent) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key !== '/') return;
+  // 正在别的输入框里写字（备注、搜索、弹层）就别抢：这里的「/」是字面斜杠
+  const target = event.target as HTMLElement | null;
+  // 事件可能挂在 window 上（target 没有 tagName），这里先兜住再判断
+  const tag = (target?.tagName ?? '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable)
+    return;
+  const input = pageRoot.value?.querySelector<HTMLInputElement>('.tds-query input');
+  if (!input) return;
+  event.preventDefault();
+  input.focus();
+  input.select();
+}
+
+onMounted(() => window.addEventListener('keydown', onShortcut));
+onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut));
+
 /** 默认取同名字段：列定义不必为每一列都写一个函数 */
 function cellText(column: ListColumn<T>, row: T): string {
   if (column.text) return column.text(row);
@@ -285,7 +321,7 @@ function visibleActions(row: T) {
 </script>
 
 <template>
-  <div class="tds-page">
+  <div ref="pageRoot" class="tds-page">
     <!-- 页头：标题在左，页面级动作（新建 / 导出）在右，两者底边对齐 -->
     <div class="tds-page-head">
       <PageHero :title="props.title" :subtitle="props.subtitle" />
@@ -312,10 +348,17 @@ function visibleActions(row: T) {
         <div class="tds-panel-head">
           <h2 class="tds-panel-title">{{ props.queryTitle }}</h2>
           <!-- 重置放在标题栏右侧：筛选条件再多也站在原地，不用滚到底部找 -->
-          <div v-if="props.filterResetLabel" class="tds-panel-actions">
-            <Button variant="text" size="small" @click="emit('filterReset')">{{
-              props.filterResetLabel
-            }}</Button>
+          <div v-if="hasQueryText || props.filterResetLabel" class="tds-panel-actions">
+            <span v-if="hasQueryText" class="tds-shortcut-hint"
+              ><kbd class="tds-kbd">/</kbd>{{ copy.searchShortcut }}</span
+            >
+            <Button
+              v-if="props.filterResetLabel"
+              variant="text"
+              size="small"
+              @click="emit('filterReset')"
+              >{{ props.filterResetLabel }}</Button
+            >
           </div>
         </div>
         <div class="tds-panel-body">
@@ -343,7 +386,21 @@ function visibleActions(row: T) {
           </div>
         </div>
         <div class="tds-panel-body">
-          <Alert v-if="showLoading" theme="info" :message="copy.loading" />
+          <!--
+            首次加载：铺一张表的骨架。行高与真实行同为 54px，
+            数据回来时表格原地出现、不上下跳；读屏仍能听到「正在加载数据…」。
+          -->
+          <div v-if="showLoading" class="tds-skeleton" aria-busy="true" aria-live="polite">
+            <span class="tds-skeleton-sr">{{ copy.loading }}</span>
+            <div
+              v-for="row in skeletonRows"
+              :key="row"
+              class="tds-skeleton-row"
+              :style="skeletonStyle"
+            >
+              <span v-for="column in visibleColumns" :key="column.key" class="tds-skeleton-bar" />
+            </div>
+          </div>
 
           <!-- 失败不清空：错误提示与上次的数据同时存在，重试就地重拉 -->
           <div v-if="props.status === 'error'" class="tds-alert-row">

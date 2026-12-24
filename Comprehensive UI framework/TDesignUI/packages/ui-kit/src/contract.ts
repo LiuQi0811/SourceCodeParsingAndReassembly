@@ -215,6 +215,8 @@ export interface ListPageTexts {
   /** 行内冲突标记与它的悬停说明 */
   conflict: string;
   conflictTitle: string;
+  /** 查询区标题右侧的快捷键说明：kbd 里画「/」，后面跟这句 */
+  searchShortcut: string;
 }
 
 /**
@@ -548,6 +550,32 @@ export interface DetailField {
 
 export type DetailStatus = 'loading' | 'ready' | 'error' | 'missing';
 
+/**
+ * 相邻的一条记录：详情页里的「上一条 / 下一条」。
+ * 顺序由页面按列表当前的排序与筛选算好，组件只负责画成链接 —— 它不认识路由，也查不到数据。
+ */
+export interface DetailNeighbor {
+  /** 目标记录的名字（如「登录页偶发白屏」），箭头旁边那一句 */
+  label: string;
+  /** 站内路径；点下去走 follow，真跳转交给页面 */
+  href: string;
+  /** 编号之类的一行小字（如 T-7） */
+  hint?: string;
+}
+
+/** 上下条导航：两个方向都可以缺（第一条没有上一条），整块不给时间就不渲染 */
+export interface DetailNeighbors {
+  prev?: DetailNeighbor;
+  next?: DetailNeighbor;
+  /** 整句位置说明（如「第 3 / 14 条」）：组件不拼文案，数字由页面算 */
+  position?: string;
+  /**
+   * 没有相邻记录时那个方向留什么字（如「上一条」/「下一条」）。
+   * 只画一个灰箭头会让人以为是破折号；不传就只留箭头。
+   */
+  labels?: { prev: string; next: string };
+}
+
 /** 反向区里的一行：一句标题、一条去哪儿的路径，可选的半句说明与状态胶囊 */
 export interface RelatedRow {
   key: string;
@@ -662,6 +690,11 @@ export interface DetailPageProps {
   error?: string;
   /** status === 'missing' 时的一句话 */
   missingText?: string;
+  /**
+   * 上一条 / 下一条：详情页最常见的动作是「顺着列表往下看」，
+   * 不必回列表再点一次。只传 href 与名字，跳转仍由页面接 follow。
+   */
+  neighbors?: DetailNeighbors;
 }
 
 /**

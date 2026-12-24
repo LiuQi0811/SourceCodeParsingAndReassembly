@@ -3233,3 +3233,222 @@ a.tds-attach-item:hover {
 .tds-detail-value .tds-attach-list {
   max-width: 420px;
 }
+
+/* ===== 骨架屏：首屏还没有数据时，先按真实结构铺几行灰条 =====
+   一句「加载中」只说明在等；骨架提前把「这里会有一张表 / 一屏字段」画出来，
+   数据回来时高度不跳，人也知道该往哪儿看。行高与真实行对齐（54px）。 */
+.tds-skeleton {
+  position: relative;
+  display: grid;
+  gap: 0;
+  padding: 2px 0 4px;
+}
+
+/* 视觉上藏起来，读屏仍能念出「加载中」 */
+.tds-skeleton-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.tds-skeleton-row {
+  display: grid;
+  gap: 24px;
+  align-items: center;
+  height: 54px;
+  padding: 0 16px 0 20px;
+  border-bottom: 1px solid var(--tds-color-line);
+}
+
+.tds-skeleton-row:last-child {
+  border-bottom: 0;
+}
+
+/* 一道从左掠到右的高光，比整块闪烁安静：整块闪会像页面在抖 */
+.tds-skeleton-bar {
+  height: 12px;
+  border-radius: var(--tds-radius-pill);
+  background: linear-gradient(
+    90deg,
+    var(--tds-color-fill) 20%,
+    var(--tds-color-line) 40%,
+    var(--tds-color-fill) 60%
+  );
+  background-size: 300% 100%;
+  animation: tds-skeleton-sweep 1.5s var(--tds-ease-out) infinite;
+}
+
+/* 每列宽窄不同才像表格：全一样宽的条读起来像进度条 */
+.tds-skeleton-bar:nth-child(3n + 1) {
+  width: 72%;
+}
+
+.tds-skeleton-bar:nth-child(3n + 2) {
+  width: 92%;
+}
+
+.tds-skeleton-bar:nth-child(3n) {
+  width: 54%;
+}
+
+@keyframes tds-skeleton-sweep {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* 详情页骨架：两列字段格，标签短、值长 */
+.tds-detail-skeleton {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 40px;
+  padding: 6px 0 10px;
+}
+
+.tds-detail-skeleton-item {
+  display: grid;
+  gap: 10px;
+}
+
+.tds-detail-skeleton-item .tds-skeleton-bar:first-child {
+  width: 64px;
+  height: 10px;
+}
+
+.tds-detail-skeleton-item .tds-skeleton-bar:last-child {
+  width: 58%;
+}
+
+.tds-detail-skeleton-item:nth-child(4n + 2) .tds-skeleton-bar:last-child,
+.tds-detail-skeleton-item:nth-child(4n + 3) .tds-skeleton-bar:last-child {
+  width: 76%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-skeleton-bar {
+    animation: none;
+  }
+}
+
+/* ===== 快捷键提示：一处小 kbd，说明这一屏按什么有捷径 ===== */
+.tds-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--tds-color-line);
+  border-radius: 5px;
+  background: var(--tds-color-surface);
+  color: var(--tds-color-text-tertiary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* 面板标题栏右侧的快捷键说明：只在鼠标移上去时强调，平时是安静的一行小字 */
+.tds-shortcut-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-shortcut-hint .tds-kbd {
+  margin-right: 1px;
+}
+
+/* ===== 详情页上下条：按列表当前顺序在相邻记录之间走 ===== */
+.tds-detail-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 7px 14px 7px 8px;
+  border-radius: var(--tds-radius-lg);
+  background: var(--tds-color-surface);
+  box-shadow: var(--tds-shadow-panel);
+}
+
+.tds-detail-nav-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 10px;
+  border-radius: var(--tds-radius-pill);
+  color: var(--tds-color-text);
+  text-decoration: none;
+  transition: background var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-detail-nav-link:hover {
+  background: var(--tds-color-fill);
+}
+
+.tds-detail-nav-link.is-disabled {
+  color: var(--tds-color-text-tertiary);
+  pointer-events: none;
+}
+
+.tds-detail-nav-link.is-disabled .tds-detail-nav-label {
+  font-weight: 500;
+}
+
+.tds-detail-nav-arrow {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--tds-color-text-tertiary);
+  align-self: center;
+}
+
+.tds-detail-nav-link:hover .tds-detail-nav-arrow {
+  color: var(--tds-color-brand);
+}
+
+.tds-detail-nav-label {
+  max-width: 240px;
+  overflow: hidden;
+  font-size: var(--tds-font-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-detail-nav-hint {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-detail-nav-pos {
+  margin-left: auto;
+  padding-right: 4px;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 详情页操作区右侧的快捷键说明 */
+.tds-detail-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+}
