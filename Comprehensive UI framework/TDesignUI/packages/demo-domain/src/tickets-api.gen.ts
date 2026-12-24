@@ -15,6 +15,7 @@ import {
   type TicketInput,
   type TicketItem,
   type TicketBatchPatch,
+  type TicketPatch,
   type TicketPage,
   type TicketQuery,
   type TicketExportQuery,
@@ -289,10 +290,10 @@ export async function patchTickets(
   };
 }
 
-/** 逐条改一条：批量接口不存在时 store 用它退回；带版本号时后端照样会拦 */
+/** 逐条改一条：批量接口不存在时 store 用它退回，详情页撤回一条流水也走这里；带版本号时后端照样会拦 */
 export async function patchTicket(
   id: string,
-  patch: TicketBatchPatch,
+  patch: TicketPatch,
   expectedUpdatedAt?: string,
 ): Promise<unknown> {
   return api.patch<unknown>(

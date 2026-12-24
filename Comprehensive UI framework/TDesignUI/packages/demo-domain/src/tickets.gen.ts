@@ -615,6 +615,8 @@ export type TicketCsvSource = (
 ) => Promise<string | null>;
 /** 批量改字段：只开放枚举（状态/优先级这类），避免一次批量把人名、工时也改掉 */
 export type TicketBatchPatch = Partial<Pick<TicketInput, 'priority' | 'status'>>;
+/** 单条改字段：比批量宽——每一个可写字段都能改。「撤回某条处理记录」改的可能是标题、工时、日期，不是只有枚举 */
+export type TicketPatch = Partial<TicketInput>;
 /** 写一条的选项：force = 人已经看过 409，明确要用自己这版覆盖对方的改动 */
 export interface TicketWriteOptions {
   force?: boolean;
@@ -638,7 +640,7 @@ export type TicketWriter = {
     patch: TicketBatchPatch,
     expected?: Record<string, string>,
   ) => Promise<unknown>;
-  patchOne?: (id: string, patch: TicketBatchPatch, expectedUpdatedAt?: string) => Promise<unknown>;
+  patchOne?: (id: string, patch: TicketPatch, expectedUpdatedAt?: string) => Promise<unknown>;
   /** 批量导入：后端有 POST /<集合>/import 才给；不传就在本地逐条落地 */
   importMany?: (rows: TicketImportRow[]) => Promise<TicketImportReceipt>;
 };

@@ -15,6 +15,7 @@ import {
   type CustomerInput,
   type CustomerItem,
   type CustomerBatchPatch,
+  type CustomerPatch,
   type CustomerPage,
   type CustomerQuery,
   type CustomerExportQuery,
@@ -284,10 +285,10 @@ export async function patchCustomers(
   };
 }
 
-/** 逐条改一条：批量接口不存在时 store 用它退回；带版本号时后端照样会拦 */
+/** 逐条改一条：批量接口不存在时 store 用它退回，详情页撤回一条流水也走这里；带版本号时后端照样会拦 */
 export async function patchCustomer(
   id: string,
-  patch: CustomerBatchPatch,
+  patch: CustomerPatch,
   expectedUpdatedAt?: string,
 ): Promise<unknown> {
   return api.patch<unknown>(

@@ -2070,6 +2070,10 @@ function domainSource(n) {
   lines.push(
     `export type ${entity}BatchPatch = Partial<Pick<${entity}Input, ${enumFields.map((field) => q(field.key)).join(' | ')}>>;`,
   );
+  lines.push(
+    `/** 单条改字段：比批量宽——每一个可写字段都能改。「撤回某条处理记录」改的可能是标题、工时、日期，不是只有枚举 */`,
+  );
+  lines.push(`export type ${entity}Patch = Partial<${entity}Input>;`);
   lines.push(`/** 写一条的选项：force = 人已经看过 409，明确要用自己这版覆盖对方的改动 */`);
   lines.push(`export interface ${entity}WriteOptions {`);
   lines.push('  force?: boolean;');
@@ -2093,7 +2097,7 @@ function domainSource(n) {
     `  patchMany?: (ids: string[], patch: ${entity}BatchPatch, expected?: Record<string, string>) => Promise<unknown>;`,
   );
   lines.push(
-    `  patchOne?: (id: string, patch: ${entity}BatchPatch, expectedUpdatedAt?: string) => Promise<unknown>;`,
+    `  patchOne?: (id: string, patch: ${entity}Patch, expectedUpdatedAt?: string) => Promise<unknown>;`,
   );
   lines.push('  /** 批量导入：后端有 POST /<集合>/import 才给；不传就在本地逐条落地 */');
   lines.push(`  importMany?: (rows: ${entity}ImportRow[]) => Promise<${entity}ImportReceipt>;`);
@@ -3723,6 +3727,7 @@ function apiSource(n) {
     `type ${entity}Input`,
     `type ${entity}Item`,
     `type ${entity}BatchPatch`,
+    `type ${entity}Patch`,
     `type ${entity}Page`,
     `type ${entity}Query`,
     `type ${entity}ExportQuery`,
@@ -4034,10 +4039,10 @@ export async function patch${entity}s(
   };
 }
 
-/** 逐条改一条：批量接口不存在时 store 用它退回；带版本号时后端照样会拦 */
+/** 逐条改一条：批量接口不存在时 store 用它退回，详情页撤回一条流水也走这里；带版本号时后端照样会拦 */
 export async function patch${entity}(
   id: string,
-  patch: ${entity}BatchPatch,
+  patch: ${entity}Patch,
   expectedUpdatedAt?: string,
 ): Promise<unknown> {
   return api.patch<unknown>(
@@ -6067,6 +6072,12 @@ function messagesSource(n) {
           ['ui.activityAnonymous', '有人'],
           // 中文没有词间空格：把{field}贴着写；值两侧留空格，数字与汉字才不挤在一起
           ['ui.activityLine', '{actor}把{field}从 {from} 改成 {to}'],
+          // 撤回：按钮、进行中、成功回执、悬停说明、失败兜底
+          ['ui.revert', '撤回'],
+          ['ui.reverting', '撤回中…'],
+          ['ui.reverted', '已把{field}撤回'],
+          ['ui.revertHint', '改回这次改动之前的取值'],
+          ['ui.revertFailed', '撤回没成功，稍后再试'],
         ]
       : []),
     // 反向区：每块一个小标题、一句空态，外加「看全部 N 条」——中文在这，英文查 i18n.enUS.reverse.<key>
@@ -6231,6 +6242,11 @@ function messagesSource(n) {
           ['ui.activityCount', 'activityCount'],
           ['ui.activityAnonymous', 'activityAnonymous'],
           ['ui.activityLine', 'activityLine'],
+          ['ui.revert', 'revert'],
+          ['ui.reverting', 'reverting'],
+          ['ui.reverted', 'reverted'],
+          ['ui.revertHint', 'revertHint'],
+          ['ui.revertFailed', 'revertFailed'],
         ]
       : []),
     ['ui.loading', 'loading'],
@@ -9644,12 +9660,54 @@ ${indent}  // 原始时间，给 <time datetime> 用
 ${indent}  raw: row.at,
 ${indent}  // 列表上只显示 MM-DD HH:mm：年份在这种「最近发生」的流水里没信息量
 ${indent}  at: row.at.slice(5, 16),
+${indent}  // 撤回要改回的是「这条之前的那个值」：字段名与旧值原样交给撤回函数
+${indent}  field: row.field,
+${indent}  from: row.from,
+${indent}  revertable: canRevert(row),
 ${indent}  text: t(${q(`${n.fileBase}.ui.activityLine`)}, {
 ${indent}    actor: row.actor || t(${q(`${n.fileBase}.ui.activityAnonymous`)}),
 ${indent}    field: activityFieldLabel(row.field),
 ${indent}    from: activityValueLabel(row.field, row.from),
 ${indent}    to: activityValueLabel(row.field, row.to),
 ${indent}  }),`;
+}
+
+/**
+ * 撤回一条流水的那几段：能不能撤、怎么把字符串还原成字段类型、撤了之后怎么办。
+ * 两端同一份判断口径 —— 「这条之后又被人改过」就不给撤，否则撤回会把别人的改动一起盖掉。
+ */
+function activityRevertFns(
+  n,
+  { recordType = `${n.entity}Activity`, itemExpr = 'item.value' } = {},
+) {
+  const numericKeys = n.groups.numberFields.map((field) => field.key);
+  const asNumberCases = numericKeys.map((key) => `    case ${q(key)}:`).join('\n');
+  const coerceBody = numericKeys.length
+    ? `  switch (field) {
+${asNumberCases}
+      // 流水里记的是字符串，落库要还原成数字，否则 12 会被当成 \`'12'\` 写回去
+      return Number(value);
+    default:
+      return value;
+  }`
+    : '  return value;';
+  return `// 这条流水说的是哪个字段，现在等于什么：只在「值没再被人动过」时才允许撤回
+function currentValueOf(field: string): string {
+  const data = ${itemExpr} as unknown as Record<string, unknown> | null;
+  return String(data?.[field] ?? '');
+}
+
+// 撤回的前提：这条之前有值（新建那条 from 是空串，没得回）、现在仍是它改成的那个值。
+// 中间被人再改过就不给撤 —— 撤回去等于把别人后来的改动一起抹掉
+function canRevert(row: ${recordType}): boolean {
+  return row.from !== '' && row.to !== row.from && currentValueOf(row.field) === row.to;
+}
+
+// 流水里的值一律是字符串，写回时按字段本来的类型还原
+function activityPatchValue(field: string, value: string): string | number {
+${coerceBody}
+}
+`;
 }
 
 function vueDetailSource(n) {
@@ -9796,10 +9854,13 @@ ${relations.map((field) => `  ${field.key}: ${field.key}Options.value,`).join('\
     ? `
 /*
  * 处理记录：谁在什么时候把哪个字段从什么改成了什么。
- * 这块改不了任何东西，只负责把服务端记下的流水念成人话。
+ * 平时只读；每条流水能撤回一条（改回它之前的取值），撤回本身也会变成一条新流水。
  */
 const activityRows = ref<${entity}Activity[]>([]);
 const activityStatus = ref<'loading' | 'ready' | 'error'>('loading');
+// 正在撤回的那条：按钮置灰用，也顺手挡住连点发出的第二个请求
+const revertingId = ref('');
+const activityError = ref('');
 
 async function loadActivity(id: string) {
   if (id === '') {
@@ -9827,7 +9888,31 @@ watch(
   () => void loadActivity(item.value?.id ?? ''),
 );
 
-${activityLabelFns(n)}
+${activityLabelFns(n)}${activityRevertFns(n)}
+// 撤回：把这条改回它之前的取值。写回本身也是一次改动 —— 服务端会再记一条流水，
+// 所以「撤回过」也看得见，历史里不留一个无声的空洞
+async function revertEntry(entry: { id: string; field: string; from: string }) {
+  const data = item.value;
+  if (!data || revertingId.value !== '') return;
+  revertingId.value = entry.id;
+  activityError.value = '';
+  try {
+    // 带上打开这条时的版本号：中途别人又改过，后端 409 拦下来，而不是把我这份盖上去
+    await patch${entity}(
+      data.id,
+      { [entry.field]: activityPatchValue(entry.field, entry.from) } as ${entity}Patch,
+      data.updatedAt,
+    );
+    pushToast(t('${n.fileBase}.ui.reverted', { field: activityFieldLabel(entry.field) }));
+    // 重新拉这一条：值回来了，流水里也多出「改回去」那一条
+    await load();
+  } catch (err) {
+    activityError.value = err instanceof Error ? err.message : t('${n.fileBase}.ui.revertFailed');
+  } finally {
+    revertingId.value = '';
+  }
+}
+
 // 一条流水拼成一句话：字段名与取值都查字典，切语言时会跟着重算
 const activityItems = computed(() =>
   activityRows.value.map((row) => ({
@@ -9838,9 +9923,9 @@ ${activityItemsExpr(n, { indent: '    ' })}
 `
     : '';
 
-  // 模板里的那一块：标题 + 条数，然后一行一条；空态、失败态各一句话
+  // 模板里的那一块：标题 + 条数，然后一行一条；能撤的那条右侧挂一个「撤回」
   const activityTemplate = n.activity
-    ? `  <!-- 处理记录：一行一条，最近的在最上；只读，和编辑弹层没有关系 -->
+    ? `  <!-- 处理记录：一行一条，最近的在最上；能撤回的那条右侧挂按钮，其余只有一句话 -->
   <section class="tds-activity" aria-labelledby="tds-activity-title">
     <header class="tds-activity-head">
       <h2 id="tds-activity-title" class="tds-activity-title">
@@ -9863,9 +9948,22 @@ ${activityItemsExpr(n, { indent: '    ' })}
       <li v-for="entry in activityItems" :key="entry.id" class="tds-activity-item">
         <span class="tds-activity-dot" aria-hidden="true" />
         <p class="tds-activity-line">{{ entry.text }}</p>
+        <button
+          v-if="entry.revertable"
+          type="button"
+          class="tds-activity-revert"
+          :title="t('${n.fileBase}.ui.revertHint')"
+          :disabled="revertingId === entry.id"
+          @click="revertEntry(entry)"
+        >
+          {{ revertingId === entry.id ? t('${n.fileBase}.ui.reverting') : t('${n.fileBase}.ui.revert') }}
+        </button>
         <time class="tds-activity-time" :datetime="entry.raw">{{ entry.at }}</time>
       </li>
     </ol>
+    <p v-if="activityError" class="tds-activity-note is-error" role="alert">
+      {{ activityError }}
+    </p>
   </section>
 `
     : '';
@@ -9881,9 +9979,9 @@ import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
   fetch${entity}s,
   get${entity},
-${n.activity ? `  fetch${entity}Activity,\n` : ''}  update${entity},
+${n.activity ? `  fetch${entity}Activity,\n  patch${entity},\n` : ''}  update${entity},
   type ${entity}Input,
-${n.activity ? `  type ${entity}Activity,\n  ${entity.toUpperCase()}_ACTIVITY_LIMIT,\n` : ''}  ${statusTheme},
+${n.activity ? `  type ${entity}Activity,\n  type ${entity}Patch,\n  ${entity.toUpperCase()}_ACTIVITY_LIMIT,\n` : ''}  ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 ${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}${hasReverse ? `${related.domainImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';
@@ -11186,10 +11284,13 @@ ${load}
   const activityScript = n.activity
     ? `  /*
    * 处理记录：谁在什么时候把哪个字段从什么改成了什么。
-   * 这块改不了任何东西，只负责把服务端记下的流水念成人话。
+   * 平时只读；每条流水能撤回一条（改回它之前的取值），撤回本身也会变成一条新流水。
    */
   const [activityRows, setActivityRows] = useState<${entity}Activity[]>([]);
   const [activityStatus, setActivityStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  // 正在撤回的那条：按钮置灰用，也顺手挡住连点发出的第二个请求
+  const [revertingId, setRevertingId] = useState('');
+  const [activityError, setActivityError] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -11215,7 +11316,30 @@ ${load}
     // 保存过（reloadToken 变了）和换记录都要重取；这条流水不跟语言走，所以不依赖 t
   }, [id, reloadToken]);
 
-${activityLabelFns(n, { indent: '  ' })}
+${activityLabelFns(n, { indent: '  ' })}${activityRevertFns(n, { itemExpr: 'item' })}
+  // 撤回：把这条改回它之前的取值。写回本身也是一次改动 —— 服务端会再记一条流水，
+  // 所以「撤回过」也看得见，历史里不留一个无声的空洞
+  const revertEntry = async (entry: { id: string; field: string; from: string }) => {
+    if (!item || revertingId !== '') return;
+    setRevertingId(entry.id);
+    setActivityError('');
+    try {
+      // 带上打开这条时的版本号：中途别人又改过，后端 409 拦下来，而不是把我这份盖上去
+      await patch${entity}(
+        item.id,
+        { [entry.field]: activityPatchValue(entry.field, entry.from) } as ${entity}Patch,
+        item.updatedAt,
+      );
+      pushToast(t('${n.fileBase}.ui.reverted', { field: activityFieldLabel(entry.field) }));
+      // 重新拉这一条：值回来了，流水里也多出「改回去」那一条
+      setReloadToken((token) => token + 1);
+    } catch (err) {
+      setActivityError(err instanceof Error ? err.message : t('${n.fileBase}.ui.revertFailed'));
+    } finally {
+      setRevertingId('');
+    }
+  };
+
   // 一条流水拼成一句话：字段名与取值都查字典，切语言时跟着重算
   const activityItems = activityRows.map((row) => ({
 ${activityItemsExpr(n, { indent: '    ' })}
@@ -11224,9 +11348,9 @@ ${activityItemsExpr(n, { indent: '    ' })}
 `
     : '';
 
-  // 模板里的那一块：标题 + 条数，然后一行一条；空态、失败态各一句话
+  // 模板里的那一块：标题 + 条数，然后一行一条；能撤的那条右侧挂一个「撤回」
   const activityTemplate = n.activity
-    ? `      {/* 处理记录：一行一条，最近的在最上；只读，和编辑弹层没有关系 */}
+    ? `      {/* 处理记录：一行一条，最近的在最上；能撤回的那条右侧挂按钮，其余只有一句话 */}
       <section className="tds-activity" aria-labelledby="tds-activity-title">
         <header className="tds-activity-head">
           <h2 id="tds-activity-title" className="tds-activity-title">
@@ -11250,6 +11374,19 @@ ${activityItemsExpr(n, { indent: '    ' })}
               <li key={entry.id} className="tds-activity-item">
                 <span className="tds-activity-dot" aria-hidden="true" />
                 <p className="tds-activity-line">{entry.text}</p>
+                {entry.revertable ? (
+                  <button
+                    type="button"
+                    className="tds-activity-revert"
+                    title={t('${n.fileBase}.ui.revertHint')}
+                    disabled={revertingId === entry.id}
+                    onClick={() => void revertEntry(entry)}
+                  >
+                    {revertingId === entry.id
+                      ? t('${n.fileBase}.ui.reverting')
+                      : t('${n.fileBase}.ui.revert')}
+                  </button>
+                ) : null}
                 <time className="tds-activity-time" dateTime={entry.raw}>
                   {entry.at}
                 </time>
@@ -11257,6 +11394,11 @@ ${activityItemsExpr(n, { indent: '    ' })}
             ))}
           </ol>
         )}
+        {activityError !== '' ? (
+          <p className="tds-activity-note is-error" role="alert">
+            {activityError}
+          </p>
+        ) : null}
       </section>
 `
     : '';
@@ -11277,9 +11419,9 @@ import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
   fetch${entity}s,
   get${entity},
-${n.activity ? `  fetch${entity}Activity,\n` : ''}  update${entity},
+${n.activity ? `  fetch${entity}Activity,\n  patch${entity},\n` : ''}  update${entity},
   type ${entity}Input,
-${n.activity ? `  type ${entity}Activity,\n  ${entity.toUpperCase()}_ACTIVITY_LIMIT,\n` : ''}  ${statusTheme},
+${n.activity ? `  type ${entity}Activity,\n  type ${entity}Patch,\n  ${entity.toUpperCase()}_ACTIVITY_LIMIT,\n` : ''}  ${statusTheme},
   ${enumFields.map((field) => `type ${enumTypeName(n, field)}`).join(',\n  ')},
 ${relations.length > 0 || factRelations.length > 0 ? `${relationImports}\n` : ''}${hasReverse ? `${related.domainImports}\n` : ''}  type ${entity}Item,
 } from '@tdesignui/demo-domain';

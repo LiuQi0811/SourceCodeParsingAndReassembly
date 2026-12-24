@@ -14,9 +14,11 @@ import {
   fetchTickets,
   getTicket,
   fetchTicketActivity,
+  patchTicket,
   updateTicket,
   type TicketInput,
   type TicketActivity,
+  type TicketPatch,
   TICKET_ACTIVITY_LIMIT,
   ticketStatusTheme,
   type TicketPriority,
@@ -308,10 +310,13 @@ watch(
 
 /*
  * 处理记录：谁在什么时候把哪个字段从什么改成了什么。
- * 这块改不了任何东西，只负责把服务端记下的流水念成人话。
+ * 平时只读；每条流水能撤回一条（改回它之前的取值），撤回本身也会变成一条新流水。
  */
 const activityRows = ref<TicketActivity[]>([]);
 const activityStatus = ref<'loading' | 'ready' | 'error'>('loading');
+// 正在撤回的那条：按钮置灰用，也顺手挡住连点发出的第二个请求
+const revertingId = ref('');
+const activityError = ref('');
 
 async function loadActivity(id: string) {
   if (id === '') {
@@ -357,6 +362,52 @@ function activityFieldLabel(field: string): string {
   const label = t(key);
   return label === key ? field : label;
 }
+// 这条流水说的是哪个字段，现在等于什么：只在「值没再被人动过」时才允许撤回
+function currentValueOf(field: string): string {
+  const data = item.value as unknown as Record<string, unknown> | null;
+  return String(data?.[field] ?? '');
+}
+
+// 撤回的前提：这条之前有值（新建那条 from 是空串，没得回）、现在仍是它改成的那个值。
+// 中间被人再改过就不给撤 —— 撤回去等于把别人后来的改动一起抹掉
+function canRevert(row: TicketActivity): boolean {
+  return row.from !== '' && row.to !== row.from && currentValueOf(row.field) === row.to;
+}
+
+// 流水里的值一律是字符串，写回时按字段本来的类型还原
+function activityPatchValue(field: string, value: string): string | number {
+  switch (field) {
+    case 'hours':
+      // 流水里记的是字符串，落库要还原成数字，否则 12 会被当成 `'12'` 写回去
+      return Number(value);
+    default:
+      return value;
+  }
+}
+
+// 撤回：把这条改回它之前的取值。写回本身也是一次改动 —— 服务端会再记一条流水，
+// 所以「撤回过」也看得见，历史里不留一个无声的空洞
+async function revertEntry(entry: { id: string; field: string; from: string }) {
+  const data = item.value;
+  if (!data || revertingId.value !== '') return;
+  revertingId.value = entry.id;
+  activityError.value = '';
+  try {
+    // 带上打开这条时的版本号：中途别人又改过，后端 409 拦下来，而不是把我这份盖上去
+    await patchTicket(
+      data.id,
+      { [entry.field]: activityPatchValue(entry.field, entry.from) } as TicketPatch,
+      data.updatedAt,
+    );
+    pushToast(t('tickets.ui.reverted', { field: activityFieldLabel(entry.field) }));
+    // 重新拉这一条：值回来了，流水里也多出「改回去」那一条
+    await load();
+  } catch (err) {
+    activityError.value = err instanceof Error ? err.message : t('tickets.ui.revertFailed');
+  } finally {
+    revertingId.value = '';
+  }
+}
 
 // 一条流水拼成一句话：字段名与取值都查字典，切语言时会跟着重算
 const activityItems = computed(() =>
@@ -366,6 +417,10 @@ const activityItems = computed(() =>
     raw: row.at,
     // 列表上只显示 MM-DD HH:mm：年份在这种「最近发生」的流水里没信息量
     at: row.at.slice(5, 16),
+    // 撤回要改回的是「这条之前的那个值」：字段名与旧值原样交给撤回函数
+    field: row.field,
+    from: row.from,
+    revertable: canRevert(row),
     text: t('tickets.ui.activityLine', {
       actor: row.actor || t('tickets.ui.activityAnonymous'),
       field: activityFieldLabel(row.field),
@@ -574,7 +629,7 @@ function saveAnyway(input: TicketInput) {
     @action="openEdit"
     @follow="follow"
   />
-  <!-- 处理记录：一行一条，最近的在最上；只读，和编辑弹层没有关系 -->
+  <!-- 处理记录：一行一条，最近的在最上；能撤回的那条右侧挂按钮，其余只有一句话 -->
   <section class="tds-activity" aria-labelledby="tds-activity-title">
     <header class="tds-activity-head">
       <h2 id="tds-activity-title" class="tds-activity-title">
@@ -597,9 +652,22 @@ function saveAnyway(input: TicketInput) {
       <li v-for="entry in activityItems" :key="entry.id" class="tds-activity-item">
         <span class="tds-activity-dot" aria-hidden="true" />
         <p class="tds-activity-line">{{ entry.text }}</p>
+        <button
+          v-if="entry.revertable"
+          type="button"
+          class="tds-activity-revert"
+          :title="t('tickets.ui.revertHint')"
+          :disabled="revertingId === entry.id"
+          @click="revertEntry(entry)"
+        >
+          {{ revertingId === entry.id ? t('tickets.ui.reverting') : t('tickets.ui.revert') }}
+        </button>
         <time class="tds-activity-time" :datetime="entry.raw">{{ entry.at }}</time>
       </li>
     </ol>
+    <p v-if="activityError" class="tds-activity-note is-error" role="alert">
+      {{ activityError }}
+    </p>
   </section>
 
   <TicketFormDialog
