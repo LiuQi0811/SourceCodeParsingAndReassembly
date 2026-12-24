@@ -64,6 +64,7 @@ export function ListPage<T>({
   columnOrder = [],
   columnWidths = {},
   columnHint,
+  onShare,
   texts,
   headerActions,
   toolbar,
@@ -101,6 +102,32 @@ export function ListPage<T>({
   const skeletonRows = Math.min(Math.max(pageSize || 6, 4), 6);
   /** 有搜索输入框才提「/」：只有标签筛选时这句话是假的 */
   const hasQueryText = query.some((field) => field.type === 'input');
+  /*
+   * 「复制链接」：回执在按钮上停两秒——贴着按钮比弹 toast 近，
+   * 也不用页面在两端各写一份计时器。复制失败说「复制失败」，让人从地址栏手动拿。
+   */
+  const [shareState, setShareState] = useState<'' | 'done' | 'fail'>('');
+  const shareTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (shareTimer.current) clearTimeout(shareTimer.current);
+    },
+    [],
+  );
+  const shareLabel =
+    shareState === 'done' ? copy.shareDone : shareState === 'fail' ? copy.shareFail : copy.share;
+  const handleShare = () => {
+    if (!onShare) return;
+    // 复制本身可能是异步的（Clipboard API），统一按 Promise 收口
+    void Promise.resolve()
+      .then(() => onShare())
+      .then((ok) => setShareState(ok === true ? 'done' : 'fail'))
+      .catch(() => setShareState('fail'))
+      .finally(() => {
+        if (shareTimer.current) clearTimeout(shareTimer.current);
+        shareTimer.current = setTimeout(() => setShareState(''), 2200);
+      });
+  };
   const rank = (key: string) => {
     const index = columnOrder.indexOf(key);
     // 排过的列按记下的顺序在前，没进顺序表的保持 spec 原序跟在后面
@@ -278,13 +305,24 @@ export function ListPage<T>({
             <div className="tds-panel-head">
               <h2 className="tds-panel-title">{queryTitle}</h2>
               {/* 重置放在标题栏右侧：筛选条件再多也站在原地，不用滚到底部找 */}
-              {hasQueryText || filterResetLabel ? (
+              {hasQueryText || filterResetLabel || onShare ? (
                 <div className="tds-panel-actions">
                   {hasQueryText ? (
                     <span className="tds-shortcut-hint">
                       <kbd className="tds-kbd">/</kbd>
                       {copy.searchShortcut}
                     </span>
+                  ) : null}
+                  {/* 「复制链接」贴着筛选走：要分享的就是「这一组条件」 */}
+                  {onShare ? (
+                    <Button
+                      variant="text"
+                      size="small"
+                      className={shareState === 'done' ? 'tds-share-done' : undefined}
+                      onClick={handleShare}
+                    >
+                      {shareLabel}
+                    </Button>
                   ) : null}
                   {filterResetLabel ? (
                     <Button variant="text" size="small" onClick={() => onFilterReset?.()}>

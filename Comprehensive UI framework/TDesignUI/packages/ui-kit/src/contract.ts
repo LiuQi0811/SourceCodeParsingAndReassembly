@@ -217,6 +217,12 @@ export interface ListPageTexts {
   conflictTitle: string;
   /** 查询区标题右侧的快捷键说明：kbd 里画「/」，后面跟这句 */
   searchShortcut: string;
+  /** 「复制链接」按钮本身 */
+  share: string;
+  /** 复制成功后的短暂回执 */
+  shareDone: string;
+  /** 复制失败：让人从地址栏手动拿 */
+  shareFail: string;
 }
 
 /**
@@ -276,6 +282,13 @@ export interface ListPageProps<T> {
   columnWidths?: Readonly<Record<string, number>>;
   /** 列设置面板底部的状态说明（「已同步到账号」/「仅保存在本机」）；不传就不显示 */
   columnHint?: string;
+  /**
+   * 「复制链接」：把眼前这一屏的地址交给剪贴板，返回复制成功与否，
+   * 组件拿它显示「链接已复制」/「复制失败」。不传就不渲染那个按钮。
+   * 为什么返回布尔而不是让页面自己弹 toast：按钮旁边一句回执更近，
+   * 也不用页面在两端各写一份计时器。
+   */
+  onShare?: () => boolean | Promise<boolean>;
   /** 组件自带的零碎文案；不传就是中文默认，页面按当前语言整包覆盖 */
   texts?: Partial<ListPageTexts>;
 }

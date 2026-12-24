@@ -18,6 +18,7 @@ export * from './nav';
 export * from './columnView';
 export * from './sort';
 export * from './preferences';
+export * from './clipboard';
 export * from './i18n';
 export * from './messages';
 export * from './locale-sync';

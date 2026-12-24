@@ -308,6 +308,39 @@ function onShortcut(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onShortcut));
 onBeforeUnmount(() => window.removeEventListener('keydown', onShortcut));
 
+/*
+ * 「复制链接」：把这一屏的地址交给剪贴板。回执就在按钮上停两秒——
+ * 再近一点是 toast，但那要页面自己写一套计时器，两端还得各写一份。
+ */
+const shareState = ref<'' | 'done' | 'fail'>('');
+let shareTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function onShareClick() {
+  if (!props.onShare) return;
+  // 两条路都要给 ok 一个值：抛出来的错在这一层吞掉，只留「没复制成功」这个结论
+  let ok: boolean;
+  try {
+    ok = (await props.onShare()) === true;
+  } catch {
+    ok = false;
+  }
+  shareState.value = ok ? 'done' : 'fail';
+  if (shareTimer) clearTimeout(shareTimer);
+  shareTimer = setTimeout(() => (shareState.value = ''), 2200);
+}
+
+onBeforeUnmount(() => {
+  if (shareTimer) clearTimeout(shareTimer);
+});
+
+const shareLabel = computed(() =>
+  shareState.value === 'done'
+    ? copy.value.shareDone
+    : shareState.value === 'fail'
+      ? copy.value.shareFail
+      : copy.value.share,
+);
+
 /** 默认取同名字段：列定义不必为每一列都写一个函数 */
 function cellText(column: ListColumn<T>, row: T): string {
   if (column.text) return column.text(row);
@@ -348,9 +381,21 @@ function visibleActions(row: T) {
         <div class="tds-panel-head">
           <h2 class="tds-panel-title">{{ props.queryTitle }}</h2>
           <!-- 重置放在标题栏右侧：筛选条件再多也站在原地，不用滚到底部找 -->
-          <div v-if="hasQueryText || props.filterResetLabel" class="tds-panel-actions">
+          <div
+            v-if="hasQueryText || props.filterResetLabel || props.onShare"
+            class="tds-panel-actions"
+          >
             <span v-if="hasQueryText" class="tds-shortcut-hint"
               ><kbd class="tds-kbd">/</kbd>{{ copy.searchShortcut }}</span
+            >
+            <!-- 「复制链接」贴着筛选走：要分享的就是「这一组条件」 -->
+            <Button
+              v-if="props.onShare"
+              variant="text"
+              size="small"
+              :class="{ 'tds-share-done': shareState === 'done' }"
+              @click="onShareClick"
+              >{{ shareLabel }}</Button
             >
             <Button
               v-if="props.filterResetLabel"

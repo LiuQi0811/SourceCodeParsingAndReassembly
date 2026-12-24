@@ -3368,6 +3368,13 @@ a.tds-attach-item:hover {
   margin-right: 1px;
 }
 
+/* 「已复制」那两秒换成成功色：回执要能一眼看见，否则点了像没反应 */
+.tds-panel-actions .tds-share-done,
+.tds-panel-actions .tds-share-done:hover {
+  color: var(--tds-color-success);
+  font-weight: 600;
+}
+
 /* ===== 详情页上下条：按列表当前顺序在相邻记录之间走 ===== */
 .tds-detail-nav {
   display: flex;

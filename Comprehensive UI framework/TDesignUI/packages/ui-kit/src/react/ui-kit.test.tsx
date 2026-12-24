@@ -1950,6 +1950,47 @@ describe('列表首屏骨架与「/」快捷键', () => {
   });
 });
 
+describe('列表「复制链接」', () => {
+  interface Row {
+    id: string;
+    title: string;
+  }
+  const base = {
+    title: '工单中心',
+    listTitle: '工单',
+    columns: [{ key: 'title', label: '标题' }] as ListColumn<Row>[],
+    rows: [{ id: 'T-1', title: '登录页偶发白屏' }] as Row[],
+    rowKey: (row: Row) => row.id,
+    query: [{ key: 'keyword', type: 'input', value: '', placeholder: '搜索' }] as QueryField[],
+  };
+  const shareButton = () => screen.getByRole('button', { name: '复制链接' });
+
+  it('给了 onShare 才出现按钮，点一下复制成功就说「链接已复制」', async () => {
+    const onShare = vi.fn(() => true);
+    render(<ListPage {...base} onShare={onShare} />);
+    await act(async () => {
+      fireEvent.click(shareButton());
+    });
+    expect(onShare).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '链接已复制' })).toBeTruthy();
+  });
+
+  it('复制失败不假装成功：说「复制失败」，让人从地址栏手动拿', async () => {
+    render(<ListPage {...base} onShare={() => Promise.resolve(false)} />);
+    await act(async () => {
+      fireEvent.click(shareButton());
+    });
+    expect(screen.getByRole('button', { name: '复制失败' })).toBeTruthy();
+  });
+
+  it('页面不接 onShare 就不渲染：没配剪贴板的业务不该看到一个死按钮', () => {
+    const { container } = render(<ListPage {...base} />);
+    expect(container.querySelector('.tds-panel-actions')?.textContent ?? '').not.toContain(
+      '复制链接',
+    );
+  });
+});
+
 describe('详情骨架、上下条与键盘', () => {
   const fields = [
     { key: 'title', label: '标题', value: '登录页偶发白屏' },
