@@ -5966,6 +5966,9 @@ function messagesSource(n) {
     ['action.edit', '修改'],
     ['action.delete', '删除'],
     ['action.deleteConfirm', '删除后不可恢复，确定删除「{name}」？'],
+    ['ui.batchEdit', '批量修改'],
+    ['ui.batchField', '要改的字段'],
+    ['ui.batchValue', '改成'],
     ['ui.batchHeader', '批量改{label}'],
     ['ui.batchConfirm', '确定修改'],
     ['ui.batchHint', '选中的 {count} 条一起改，更新日期刷新为今天。'],
@@ -6137,6 +6140,9 @@ function messagesSource(n) {
     ['action.edit', 'edit'],
     ['action.delete', 'delete'],
     ['action.deleteConfirm', 'deleteConfirm'],
+    ['ui.batchEdit', 'batchEdit'],
+    ['ui.batchField', 'batchField'],
+    ['ui.batchValue', 'batchValue'],
     ['ui.batchHeader', 'batchHeader'],
     ['ui.batchConfirm', 'batchConfirm'],
     ['ui.batchHint', 'batchHint'],
@@ -6343,6 +6349,17 @@ function vuePageSource(n) {
   const { entity, fields, statusField } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  // 批量改的字段清单：只有枚举字段能批量改；字段多于一档时先选字段再选值
+  const batchFieldsCode = enumFields
+    .map(
+      (field) => `    {
+      key: '${field.key}',
+      label: t('${n.fileBase}.field.${field.key}'),
+      options: ${enumConstName(n, field)},
+      text: (value: string) => t('${n.fileBase}.enum.${field.key}.' + value),
+    },`,
+    )
+    .join('\n');
   const rangeFields = n.groups.rangeFields;
   // 逾期筛选：spec 在日期字段上声明了 overdue 才有这一格
   const overdueField = n.overdue;
@@ -6621,6 +6638,8 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   ${lowerFirst(entity)}ImportTemplate,
   type ${entity}CsvIssue,
   type ${entity}CsvParseResult,
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  type ${entity}BatchPatch,
   type ${entity}Input,
   type ${entity}Item,
   type ${entity}SharedView,
@@ -6628,7 +6647,6 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}Snapshot,
   type ${entity}UrlState,
   type ${entity}View,
-  type ${enumTypeName(n, statusFieldMeta)},
   ${enumFields
     .filter((field) => !field.filterMultiple)
     .map((field) => `type ${enumFilterTypeName(n, field)}`)
@@ -7236,12 +7254,9 @@ const batchActions = computed<ListBatchAction[]>(() =>
           confirm: (count) => t('${n.fileBase}.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
         {
-          key: 'batch-status',
-          label: t('${n.fileBase}.ui.batchHeader', {
-            label: t('${n.fileBase}.field.${n.statusField}'),
-          }),
+          key: 'batch-edit',
+          label: t('${n.fileBase}.ui.batchEdit'),
           variant: 'outline',
         },
       ]
@@ -7250,10 +7265,10 @@ const batchActions = computed<ListBatchAction[]>(() =>
 
 async function onBatchAction(key: string, rows: ${entity}Item[], keys: string[]) {
   if (!canWrite.value) return;
-  if (key !== 'delete' && key !== 'batch-status') return;
+  if (key !== 'delete' && key !== 'batch-edit') return;
   // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
   const ids = keys.length > 0 ? [...keys] : rows.map((row) => row.id);
-  if (key === 'batch-status') {
+  if (key === 'batch-edit') {
     batchTargets.value = ids;
     batchError.value = '';
     batchVisible.value = true;
@@ -7268,22 +7283,42 @@ async function onBatchAction(key: string, rows: ${entity}Item[], keys: string[])
 }
 
 /*
- * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+ * 批量改：只开放枚举字段。先选字段、再选值，落库仍然是一次 PATCH；
  * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
  */
 const batchVisible = ref(false);
 const batchSaving = ref(false);
 const batchError = ref('');
 const batchTargets = ref<string[]>([]);
-const batchValue = ref<string>(${q(statusFieldMeta.options[1]?.value ?? statusFieldMeta.options[0].value)});
-const batchChoices: string[] = ${JSON.stringify(statusFieldMeta.options.map((option) => option.value))};
+const batchFields = computed(() => [
+${batchFieldsCode}
+]);
+const batchFieldKey = ref<string>(batchFields.value[0]?.key ?? '');
+// 换字段就把值落到那一档的第一项：不然「改成」还挂着上一个字段的值，看着像已选好
+function pickBatchField(key: string) {
+  batchFieldKey.value = key;
+  batchValue.value = batchChoices.value[0] ?? '';
+}
+const batchChoices = computed<string[]>(() => {
+  const field = batchFields.value.find((item) => item.key === batchFieldKey.value);
+  return field ? field.options.map((option) => option.value) : [];
+});
+const batchValue = ref<string>(batchChoices.value[0] ?? '');
+const batchField = computed(() =>
+  batchFields.value.find((item) => item.key === batchFieldKey.value),
+);
 
-async function applyBatchStatus() {
+async function applyBatchPatch() {
+  const field = batchField.value;
+  if (!field || batchValue.value === '') {
+    batchError.value = '先选一个值';
+    return;
+  }
   batchSaving.value = true;
   batchError.value = '';
   const ok = await store.patch${entity}s(batchTargets.value, {
-    ${statusField}: batchValue.value as ${enumTypeName(n, statusFieldMeta)},
-  });
+    [field.key]: batchValue.value,
+  } as ${entity}BatchPatch);
   batchSaving.value = false;
   if (!ok) {
     batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
@@ -7662,16 +7697,26 @@ ${scopeSlot}
 
   <t-dialog
     v-model:visible="batchVisible"
-    :header="t('${n.fileBase}.ui.batchHeader', { label: t('${n.fileBase}.field.${statusField}') })"
+    :header="t('${n.fileBase}.ui.batchHeader', { label: batchField?.label ?? '' })"
     :confirm-btn="{ content: t('${n.fileBase}.ui.batchConfirm'), loading: batchSaving }"
-    @confirm="applyBatchStatus"
+    @confirm="applyBatchPatch"
   >
     <p class="tds-hint">{{ t('${n.fileBase}.ui.batchHint', { count: batchTargets.length }) }}</p>
+    <!-- 字段多于一档时才让人选字段：只有一个枚举字段的页面不该多一格废话 -->
     <TagPicker
-      :label="t('${n.fileBase}.field.${statusField}')"
+      v-if="batchFields.length > 1"
+      :label="t('${n.fileBase}.ui.batchField')"
+      :options="batchFields.map((item) => item.key)"
+      :selected="batchFieldKey"
+      :text="(value) => batchFields.find((item) => item.key === value)?.label ?? value"
+      inline
+      @pick="pickBatchField"
+    />
+    <TagPicker
+      :label="t('${n.fileBase}.ui.batchValue')"
       :options="batchChoices"
       :selected="batchValue"
-      :text="${statusField}Text"
+      :text="batchField?.text ?? ((value) => value)"
       :error="batchError"
       inline
       @pick="(value) => (batchValue = value)"
@@ -7688,6 +7733,17 @@ function reactPageSource(n) {
   const { entity, fields, statusField } = n;
   const statusFieldMeta = fields.find((field) => field.key === statusField);
   const enumFields = fields.filter((field) => field.type === 'enum');
+  // 批量改的字段清单：只有枚举字段能批量改；字段多于一档时先选字段再选值
+  const batchFieldsCode = enumFields
+    .map(
+      (field) => `    {
+      key: '${field.key}',
+      label: t('${n.fileBase}.field.${field.key}'),
+      options: ${enumConstName(n, field)},
+      text: (value: string) => t('${n.fileBase}.enum.${field.key}.' + value),
+    },`,
+    )
+    .join('\n');
   const rangeFields = n.groups.rangeFields;
   // 逾期筛选：spec 在日期字段上声明了 overdue 才有这一格
   const overdueField = n.overdue;
@@ -7997,6 +8053,8 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   ${lowerFirst(entity)}ImportTemplate,
   type ${entity}CsvIssue,
   type ${entity}CsvParseResult,
+  ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
+  type ${entity}BatchPatch,
   type ${entity}Input,
   type ${entity}Item,
   type ${entity}SharedView,
@@ -8004,7 +8062,6 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}Snapshot,
   type ${entity}UrlState,
   type ${entity}View,
-  type ${enumTypeName(n, statusFieldMeta)},
   ${enumFields
     .filter((field) => !field.filterMultiple)
     .map((field) => `type ${enumFilterTypeName(n, field)}`)
@@ -8641,12 +8698,9 @@ ${
           confirm: (count) => t('${n.fileBase}.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
         {
-          key: 'batch-status',
-          label: t('${n.fileBase}.ui.batchHeader', {
-            label: t('${n.fileBase}.field.${n.statusField}'),
-          }),
+          key: 'batch-edit',
+          label: t('${n.fileBase}.ui.batchEdit'),
           variant: 'outline',
         },
       ]
@@ -8654,10 +8708,10 @@ ${
 
   const onBatchAction = async (key: string, picked: ${entity}Item[], keys: string[]) => {
     if (!canWrite) return;
-    if (key !== 'delete' && key !== 'batch-status') return;
+    if (key !== 'delete' && key !== 'batch-edit') return;
     // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
     const ids = keys.length > 0 ? [...keys] : picked.map((row) => row.id);
-    if (key === 'batch-status') {
+    if (key === 'batch-edit') {
       setBatchTargets(ids);
       setBatchError('');
       setBatchVisible(true);
@@ -8672,24 +8726,36 @@ ${
   };
 
   /*
-   * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+   * 批量改：只开放枚举字段。先选字段、再选值，落库仍然是一次 PATCH；
    * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
    */
   const [batchVisible, setBatchVisible] = useState(false);
   const [batchSaving, setBatchSaving] = useState(false);
   const [batchError, setBatchError] = useState('');
   const [batchTargets, setBatchTargets] = useState<string[]>([]);
-  const [batchValue, setBatchValue] = useState<string>(
-    ${q(statusFieldMeta.options[1]?.value ?? statusFieldMeta.options[0].value)},
-  );
-  const batchChoices = ${JSON.stringify(statusFieldMeta.options.map((option) => option.value))};
+  const batchFields = [
+${batchFieldsCode}
+  ];
+  const [batchFieldKey, setBatchFieldKey] = useState<string>(batchFields[0]?.key ?? '');
+  const batchField = batchFields.find((item) => item.key === batchFieldKey) ?? batchFields[0];
+  const [batchValue, setBatchValue] = useState<string>(batchFields[0]?.options[0]?.value ?? '');
+  // 换字段就把值落到那一档的第一项：不然「改成」还挂着上一个字段的值，看着像已选好
+  const pickBatchField = (key: string) => {
+    setBatchFieldKey(key);
+    const next = batchFields.find((item) => item.key === key);
+    setBatchValue(next?.options[0]?.value ?? '');
+  };
 
-  const applyBatchStatus = async () => {
+  const applyBatchPatch = async () => {
+    if (!batchField || batchValue === '') {
+      setBatchError('先选一个值');
+      return;
+    }
     setBatchSaving(true);
     setBatchError('');
     const ok = await store.patch${entity}s(batchTargets, {
-      ${statusField}: batchValue as ${enumTypeName(n, statusFieldMeta)},
-    });
+      [batchField.key]: batchValue,
+    } as ${entity}BatchPatch);
     setBatchSaving(false);
     if (!ok) {
       setBatchError(store.get().error ?? '批量修改失败，请稍后重试');
@@ -9030,19 +9096,30 @@ ${statSelectOn(n, '    ')}
 
       <Dialog
         visible={batchVisible}
-        header={t('${n.fileBase}.ui.batchHeader', { label: t('${n.fileBase}.field.${statusField}') })}
+        header={t('${n.fileBase}.ui.batchHeader', { label: batchField?.label ?? '' })}
         confirmBtn={{ content: t('${n.fileBase}.ui.batchConfirm'), loading: batchSaving }}
-        onConfirm={applyBatchStatus}
+        onConfirm={applyBatchPatch}
         onClose={() => setBatchVisible(false)}
       >
         <p className="tds-hint">
           {t('${n.fileBase}.ui.batchHint', { count: batchTargets.length })}
         </p>
+        {/* 字段多于一档时才让人选字段：只有一个枚举字段的页面不该多一格废话 */}
+        {batchFields.length > 1 ? (
+          <TagPicker
+            label={t('${n.fileBase}.ui.batchField')}
+            options={batchFields.map((item) => item.key)}
+            selected={batchFieldKey}
+            text={(value) => batchFields.find((item) => item.key === value)?.label ?? value}
+            inline
+            onPick={pickBatchField}
+          />
+        ) : null}
         <TagPicker
-          label={t('${n.fileBase}.field.${statusField}')}
-          options={batchChoices}
+          label={t('${n.fileBase}.ui.batchValue')}
+          options={batchField ? batchField.options.map((option) => option.value) : []}
           selected={batchValue}
-          text={(value) => ${statusField}Text(value)}
+          text={batchField?.text ?? ((value: string) => value)}
           error={batchError}
           inline
           onPick={setBatchValue}

@@ -38,6 +38,9 @@ import {
   customerImportTemplate,
   type CustomerCsvIssue,
   type CustomerCsvParseResult,
+  CUSTOMER_LEVEL_OPTIONS,
+  CUSTOMER_STATUS_OPTIONS,
+  type CustomerBatchPatch,
   type CustomerInput,
   type CustomerItem,
   type CustomerSharedView,
@@ -45,7 +48,6 @@ import {
   type CustomerSnapshot,
   type CustomerUrlState,
   type CustomerView,
-  type CustomerStatus,
   type CustomerLevelFilter,
 } from '@tdesignui/demo-domain';
 import {
@@ -676,12 +678,9 @@ export default function CustomersPage({
           confirm: (count) => t('customers.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
         {
-          key: 'batch-status',
-          label: t('customers.ui.batchHeader', {
-            label: t('customers.field.status'),
-          }),
+          key: 'batch-edit',
+          label: t('customers.ui.batchEdit'),
           variant: 'outline',
         },
       ]
@@ -689,10 +688,10 @@ export default function CustomersPage({
 
   const onBatchAction = async (key: string, picked: CustomerItem[], keys: string[]) => {
     if (!canWrite) return;
-    if (key !== 'delete' && key !== 'batch-status') return;
+    if (key !== 'delete' && key !== 'batch-edit') return;
     // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
     const ids = keys.length > 0 ? [...keys] : picked.map((row) => row.id);
-    if (key === 'batch-status') {
+    if (key === 'batch-edit') {
       setBatchTargets(ids);
       setBatchError('');
       setBatchVisible(true);
@@ -707,22 +706,47 @@ export default function CustomersPage({
   };
 
   /*
-   * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+   * 批量改：只开放枚举字段。先选字段、再选值，落库仍然是一次 PATCH；
    * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
    */
   const [batchVisible, setBatchVisible] = useState(false);
   const [batchSaving, setBatchSaving] = useState(false);
   const [batchError, setBatchError] = useState('');
   const [batchTargets, setBatchTargets] = useState<string[]>([]);
-  const [batchValue, setBatchValue] = useState<string>('pending');
-  const batchChoices = ['active', 'pending', 'paused'];
+  const batchFields = [
+    {
+      key: 'level',
+      label: t('customers.field.level'),
+      options: CUSTOMER_LEVEL_OPTIONS,
+      text: (value: string) => t('customers.enum.level.' + value),
+    },
+    {
+      key: 'status',
+      label: t('customers.field.status'),
+      options: CUSTOMER_STATUS_OPTIONS,
+      text: (value: string) => t('customers.enum.status.' + value),
+    },
+  ];
+  const [batchFieldKey, setBatchFieldKey] = useState<string>(batchFields[0]?.key ?? '');
+  const batchField = batchFields.find((item) => item.key === batchFieldKey) ?? batchFields[0];
+  const [batchValue, setBatchValue] = useState<string>(batchFields[0]?.options[0]?.value ?? '');
+  // 换字段就把值落到那一档的第一项：不然「改成」还挂着上一个字段的值，看着像已选好
+  const pickBatchField = (key: string) => {
+    setBatchFieldKey(key);
+    const next = batchFields.find((item) => item.key === key);
+    setBatchValue(next?.options[0]?.value ?? '');
+  };
 
-  const applyBatchStatus = async () => {
+  const applyBatchPatch = async () => {
+    if (!batchField || batchValue === '') {
+      setBatchError('先选一个值');
+      return;
+    }
     setBatchSaving(true);
     setBatchError('');
     const ok = await store.patchCustomers(batchTargets, {
-      status: batchValue as CustomerStatus,
-    });
+      [batchField.key]: batchValue,
+    } as CustomerBatchPatch);
     setBatchSaving(false);
     if (!ok) {
       setBatchError(store.get().error ?? '批量修改失败，请稍后重试');
@@ -1150,17 +1174,28 @@ export default function CustomersPage({
 
       <Dialog
         visible={batchVisible}
-        header={t('customers.ui.batchHeader', { label: t('customers.field.status') })}
+        header={t('customers.ui.batchHeader', { label: batchField?.label ?? '' })}
         confirmBtn={{ content: t('customers.ui.batchConfirm'), loading: batchSaving }}
-        onConfirm={applyBatchStatus}
+        onConfirm={applyBatchPatch}
         onClose={() => setBatchVisible(false)}
       >
         <p className="tds-hint">{t('customers.ui.batchHint', { count: batchTargets.length })}</p>
+        {/* 字段多于一档时才让人选字段：只有一个枚举字段的页面不该多一格废话 */}
+        {batchFields.length > 1 ? (
+          <TagPicker
+            label={t('customers.ui.batchField')}
+            options={batchFields.map((item) => item.key)}
+            selected={batchFieldKey}
+            text={(value) => batchFields.find((item) => item.key === value)?.label ?? value}
+            inline
+            onPick={pickBatchField}
+          />
+        ) : null}
         <TagPicker
-          label={t('customers.field.status')}
-          options={batchChoices}
+          label={t('customers.ui.batchValue')}
+          options={batchField ? batchField.options.map((option) => option.value) : []}
           selected={batchValue}
-          text={(value) => statusText(value)}
+          text={batchField?.text ?? ((value: string) => value)}
           error={batchError}
           inline
           onPick={setBatchValue}

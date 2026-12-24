@@ -44,6 +44,9 @@ import {
   ticketImportTemplate,
   type TicketCsvIssue,
   type TicketCsvParseResult,
+  TICKET_PRIORITY_OPTIONS,
+  TICKET_STATUS_OPTIONS,
+  type TicketBatchPatch,
   type TicketInput,
   type TicketItem,
   type TicketSharedView,
@@ -51,7 +54,6 @@ import {
   type TicketSnapshot,
   type TicketUrlState,
   type TicketView,
-  type TicketStatus,
   type TicketPriorityFilter,
   type TicketStatusFilter,
 } from '@tdesignui/demo-domain';
@@ -698,12 +700,9 @@ const batchActions = computed<ListBatchAction[]>(() =>
           confirm: (count) => t('tickets.ui.batchDeleteConfirm', { count }),
         },
         // 只开放枚举字段：一次批量把人名、工时也改掉，后果比改错状态严重
-        // 按钮文案直接借「批量改{label}」那句：表头与按钮本来就该是同一句话
         {
-          key: 'batch-status',
-          label: t('tickets.ui.batchHeader', {
-            label: t('tickets.field.status'),
-          }),
+          key: 'batch-edit',
+          label: t('tickets.ui.batchEdit'),
           variant: 'outline',
         },
       ]
@@ -712,10 +711,10 @@ const batchActions = computed<ListBatchAction[]>(() =>
 
 async function onBatchAction(key: string, rows: TicketItem[], keys: string[]) {
   if (!canWrite.value) return;
-  if (key !== 'delete' && key !== 'batch-status') return;
+  if (key !== 'delete' && key !== 'batch-edit') return;
   // 勾选跨页也能攒，所以按主键办；一次批量请求，后端没有批量接口时 store 自己退回逐条
   const ids = keys.length > 0 ? [...keys] : rows.map((row) => row.id);
-  if (key === 'batch-status') {
+  if (key === 'batch-edit') {
     batchTargets.value = ids;
     batchError.value = '';
     batchVisible.value = true;
@@ -730,22 +729,53 @@ async function onBatchAction(key: string, rows: TicketItem[], keys: string[]) {
 }
 
 /*
- * 批量改状态：先选值再落库。没选中的主键在手，弹层里改完一次 PATCH 全改掉；
+ * 批量改：只开放枚举字段。先选字段、再选值，落库仍然是一次 PATCH；
  * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
  */
 const batchVisible = ref(false);
 const batchSaving = ref(false);
 const batchError = ref('');
 const batchTargets = ref<string[]>([]);
-const batchValue = ref<string>('doing');
-const batchChoices: string[] = ['open', 'doing', 'done'];
+const batchFields = computed(() => [
+  {
+    key: 'priority',
+    label: t('tickets.field.priority'),
+    options: TICKET_PRIORITY_OPTIONS,
+    text: (value: string) => t('tickets.enum.priority.' + value),
+  },
+  {
+    key: 'status',
+    label: t('tickets.field.status'),
+    options: TICKET_STATUS_OPTIONS,
+    text: (value: string) => t('tickets.enum.status.' + value),
+  },
+]);
+const batchFieldKey = ref<string>(batchFields.value[0]?.key ?? '');
+// 换字段就把值落到那一档的第一项：不然「改成」还挂着上一个字段的值，看着像已选好
+function pickBatchField(key: string) {
+  batchFieldKey.value = key;
+  batchValue.value = batchChoices.value[0] ?? '';
+}
+const batchChoices = computed<string[]>(() => {
+  const field = batchFields.value.find((item) => item.key === batchFieldKey.value);
+  return field ? field.options.map((option) => option.value) : [];
+});
+const batchValue = ref<string>(batchChoices.value[0] ?? '');
+const batchField = computed(() =>
+  batchFields.value.find((item) => item.key === batchFieldKey.value),
+);
 
-async function applyBatchStatus() {
+async function applyBatchPatch() {
+  const field = batchField.value;
+  if (!field || batchValue.value === '') {
+    batchError.value = '先选一个值';
+    return;
+  }
   batchSaving.value = true;
   batchError.value = '';
   const ok = await store.patchTickets(batchTargets.value, {
-    status: batchValue.value as TicketStatus,
-  });
+    [field.key]: batchValue.value,
+  } as TicketBatchPatch);
   batchSaving.value = false;
   if (!ok) {
     batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
@@ -1214,16 +1244,26 @@ function saveAnyway(input: TicketInput) {
 
   <t-dialog
     v-model:visible="batchVisible"
-    :header="t('tickets.ui.batchHeader', { label: t('tickets.field.status') })"
+    :header="t('tickets.ui.batchHeader', { label: batchField?.label ?? '' })"
     :confirm-btn="{ content: t('tickets.ui.batchConfirm'), loading: batchSaving }"
-    @confirm="applyBatchStatus"
+    @confirm="applyBatchPatch"
   >
     <p class="tds-hint">{{ t('tickets.ui.batchHint', { count: batchTargets.length }) }}</p>
+    <!-- 字段多于一档时才让人选字段：只有一个枚举字段的页面不该多一格废话 -->
     <TagPicker
-      :label="t('tickets.field.status')"
+      v-if="batchFields.length > 1"
+      :label="t('tickets.ui.batchField')"
+      :options="batchFields.map((item) => item.key)"
+      :selected="batchFieldKey"
+      :text="(value) => batchFields.find((item) => item.key === value)?.label ?? value"
+      inline
+      @pick="pickBatchField"
+    />
+    <TagPicker
+      :label="t('tickets.ui.batchValue')"
       :options="batchChoices"
       :selected="batchValue"
-      :text="statusText"
+      :text="batchField?.text ?? ((value) => value)"
       :error="batchError"
       inline
       @pick="(value) => (batchValue = value)"
