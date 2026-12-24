@@ -1462,6 +1462,151 @@ async function shareChecks(page, label, base) {
   );
 }
 
+const SHARED_API = 'http://localhost:8099/api/shared-preferences/views:tickets';
+
+// 共享区的读回：没存过是 404，返回 null 好区分「空」和「没这个端点」
+async function readSharedView(page) {
+  return page.evaluate(async (url) => {
+    const res = await fetch(url, { headers: { Authorization: 'Bearer mock-u-admin' } });
+    if (res.status === 404) return null;
+    return res.json();
+  }, SHARED_API);
+}
+
+async function sharedViewChecks(page, label, base) {
+  // 先把共享区清干净：每端各跑一遍，上一端留下的条目会让「共享给同事」直接显示成「取消共享」
+  await page.evaluate(async (url) => {
+    await fetch(url, { method: 'DELETE', headers: { Authorization: 'Bearer mock-u-admin' } });
+  }, SHARED_API);
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(900);
+
+  const saveBtn = page.getByRole('button', { name: '存为视图' }).first();
+  check(`${label} 视图：筛选栏有「存为视图」`, (await saveBtn.count()) === 1);
+  await saveBtn.click();
+  await page.locator('.tds-views-input input').first().fill('冒烟共享视图');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(800);
+
+  // 自己的视图被选中、还没发布：按钮是「共享给同事」
+  const shareBtn = page.getByRole('button', { name: '共享给同事' }).first();
+  check(`${label} 视图：存完视图出现「共享给同事」`, (await shareBtn.count()) === 1);
+  await shareBtn.click();
+  await page.waitForTimeout(900);
+
+  const hint = await page
+    .locator('.tds-views')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 视图：发布后说「已共享给同事」`,
+    /已共享给同事/.test(hint),
+    hint.replace(/\s+/g, ' '),
+  );
+
+  const stored = await readSharedView(page);
+  check(
+    `${label} 视图：共享区真存下了，发布者是 admin`,
+    Array.isArray(stored?.value) &&
+      stored.value.some((one) => one.name === '冒烟共享视图' && one.owner === 'u-admin'),
+    JSON.stringify(stored).slice(0, 160),
+  );
+
+  // 发布过的那条：按钮翻成「取消共享」，改名 / 删除还在（还是自己的视图）
+  const unshareBtn = page.getByRole('button', { name: '取消共享' }).first();
+  check(`${label} 视图：发布过的按钮翻成「取消共享」`, (await unshareBtn.count()) === 1);
+  check(
+    `${label} 视图：发布后自己那份视图仍可改名`,
+    (await page.getByRole('button', { name: '重命名' }).count()) === 1,
+  );
+
+  await unshareBtn.click();
+  await page.waitForTimeout(900);
+  const hint2 = await page
+    .locator('.tds-views')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 视图：撤回后说「已取消共享」`,
+    /已取消共享/.test(hint2),
+    hint2.replace(/\s+/g, ' '),
+  );
+  const after = await readSharedView(page);
+  check(
+    `${label} 视图：撤回后共享区清空`,
+    after === null || !Array.isArray(after.value) || after.value.length === 0,
+    JSON.stringify(after).slice(0, 120),
+  );
+
+  // 权限边界落在端点这一层：只读账号能读、写被 403 挡回来
+  const perms = await page.evaluate(async (url) => {
+    const read = await fetch(url, { headers: { Authorization: 'Bearer mock-u-viewer' } });
+    const write = await fetch(url, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer mock-u-viewer', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: 1, value: [] }),
+    });
+    return { read: read.status, write: write.status };
+  }, SHARED_API);
+  check(
+    `${label} 视图：只读账号能读共享区`,
+    perms.read === 200 || perms.read === 404,
+    `read=${perms.read}`,
+  );
+  check(`${label} 视图：只读账号写共享区被 403 挡`, perms.write === 403, `write=${perms.write}`);
+
+  // 同事共享出来的视图：能套用，但改名 / 置顶 / 删除一概不给
+  await openPage(page, `${base}/tickets?status=done&page=2&sort=dueAt&pageSize=20`);
+  await page.waitForTimeout(900);
+  const searchNow = new URL(page.url()).search.replace(/^\?/, '');
+  await page.evaluate(
+    async ({ url, search }) => {
+      await fetch(url, {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: 1,
+          value: [
+            {
+              id: 'view-teammate',
+              name: '同事的已完成',
+              search,
+              pinned: false,
+              owner: 'u-editor',
+              ownerName: '林一',
+            },
+          ],
+        }),
+      });
+    },
+    { url: SHARED_API, search: searchNow },
+  );
+  await page.reload();
+  await page.waitForTimeout(900);
+  const sharedBar = await page
+    .locator('.tds-views')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 视图：同事共享的视图能套用，并说明是谁共享的`,
+    /林一/.test(sharedBar),
+    sharedBar.replace(/\s+/g, ' '),
+  );
+  check(
+    `${label} 视图：套用同事的视图时改名 / 删除都不给`,
+    (await page.getByRole('button', { name: '重命名' }).count()) === 0 &&
+      (await page.getByRole('button', { name: '删除视图' }).count()) === 0,
+    sharedBar.replace(/\s+/g, ' '),
+  );
+  // 收尾：把共享区清空，下一端从干净的状态开始
+  await page.evaluate(async (url) => {
+    await fetch(url, { method: 'DELETE', headers: { Authorization: 'Bearer mock-u-admin' } });
+  }, SHARED_API);
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -1504,6 +1649,7 @@ async function runVue(browser) {
   await attachmentChecks(page, 'Vue', VUE);
   await navChecks(page, 'Vue', VUE);
   await shareChecks(page, 'Vue', VUE);
+  await sharedViewChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -1539,6 +1685,7 @@ async function runReact(browser) {
   await attachmentChecks(page, 'React', REACT);
   await navChecks(page, 'React', REACT);
   await shareChecks(page, 'React', REACT);
+  await sharedViewChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }

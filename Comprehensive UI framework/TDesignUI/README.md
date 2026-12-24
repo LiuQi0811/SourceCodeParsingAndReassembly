@@ -710,6 +710,20 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 边界：只复制、不生成短链或二维码；不对链接做「有效期」——URL 就是这台前端的状态，后端换数据后同一链接看到的是新数据；页面在 iframe 里被浏览器拒绝剪贴板时同样只会说「复制失败」，不会退化成别的手段。
 
+### 共享视图：把这一屏发给同事，他那边直接能套用
+
+复制链接解决的是「临时看一眼」，可「我们组每天就看这一屏」还是得每次贴链接。这一轮让视图本身能跨账号：**自己的视图还能发布到集合的共享区，别人打开列表就在下拉里看到，选一下就是同一组筛选**。
+
+- 存储：新端点是 `/shared-preferences/<key>`，键沿用视图那套（`views:tickets` / `views:customers`），**只是换了个桶**。个人偏好是「我的」，共享偏好是「这个集合的」。`packages/shared/src/preferences.ts` 里 `readSharedPreference` / `writeSharedPreference` / `clearSharedPreference` 与个人那三兄弟同一套守卫（没后端就不发请求、版本不符当没存过）；共享区最后一条被撤回时直接 `DELETE`，不在服务端留一个空数组。
+- 权限：**读只要登录，写要这个集合的写权限**（`tickets:write`）。mock 里按 `key` 冒号后半段推集合名，没权限回 403 并写清缺哪个；前端拿到 `false` 就照实说「共享失败：需要这个集合的写权限」，不假装发布成功。只读账号（`viewer`）验证过：`GET` 200/404，`PUT` 403。
+- 契约：ui-kit 的 `SavedViews` 多四个 props——`sharedViews`、`activeSharedId`、`shareLabel` / `unshareLabel`、`sharedHint`，多两个事件 `publish` / `unpublish`。共享条在下拉里带「共享 · 」前缀，value 加 `shared:` 前缀——**因为「自己发布的共享视图」与个人那条是同一个 id**，不加前缀两个选项的 value 会撞，选中后分不清是哪一段。
+- 只读语义：选中共享条时只显示一句说明（页面拼好「由 林一 共享，只能套用」，没名字就退回「同事共享的视图，只能套用」），改名 / 置顶 / 上移 / 下移 / 删除一概不渲染——这些操作改的是「我的视图」，别人的视图不该被动到。自己发布出去的那条仍算自己的：按钮组照旧，只把「共享给同事」翻成「取消共享」。
+- 一处容易做错的地方：自己发布的视图与共享区里那条 search 相同，两边的「命中」判断会同时成立。页面先判「自己的视图命中」再判共享条（`activeSharedView` 在自己的 `activeView` 命中时让位），否则自己那条一发布就变成只读态，连改名都点不到。
+
+实测：`npm test` **806 用例**（shared 3 条：读的路径编码、404/版本不符算没有、PUT 403 回 false 与无后端零请求；ui-kit 两端各 4 条：共享条进下拉且 `shared:` 前缀、选中共享条只给说明与「取消共享」、自己的视图才给「共享给同事」、发布过翻成「取消共享」；生成器的领域层 1 条：按 id 回查发布者、`mine` 判定、坏条目连同 owner 一起丢），`npm run verify` 通过（37 文件 + 双端 build），`npm run smoke` **254/254** 全绿（每端 13 项：存视图后出现「共享给同事」、发布后说「已共享给同事」、共享区里真有这条且 `owner` 是 admin、按钮翻成「取消共享」、发布后自己那份仍可改名、撤回后说「已取消共享」且共享区清空、只读账号读得到写被 403 挡、同事共享的条能套用并点名、套用时改名与删除都不在）。
+
+边界：**整份读-改-写**——发布与撤回都是把共享区整个 `PUT` 覆盖，两个人同时发布时后写的赢；真后端应做成逐条端点（`PUT /shared-views/<key>/<id>`）。UI 上只有 `mine` 的条目给「取消共享」，但服务端并不按 owner 拒绝——有写权限的人理论上能覆盖整份；要防这个得在服务端按 owner 校验，这一版没做。
+
 ### 字段级编辑权限：按钮级权限不够用了
 
 前面所有权限都是「按钮级」：有 `tickets:write` 就能新建、修改、删除。真实业务里还有更细的一档——**同一张表，某些字段只有特定角色能改**（工单的「处理备注」常常记着客户信息与排查细节，普通处理人可见不可改）。这一轮把这一档做进 spec，而不是散落在页面里：
@@ -1888,20 +1902,20 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                                     | 行数  | 重复情况                         |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / ratio / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 1983  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 5036  | 单一来源，换示例时整包丢弃       |
-| billing-domain（index / bills）                                                                                                                                          | 261   | 单一来源，账单业务规则只写一次   |
-| ui-kit（14 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值 + 回执队列）                                                                               | 4617  | props 契约单一来源，渲染各写一份 |
-| 单测（35 个 test 文件，707 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数 + 回执队列）                                                                         | 10267 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                         | 2518  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 4367  | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 4290  | 同上                             |
-| 账单 Vue 端（App / router / main / 三个页面）                                                                                                                            | 227   | 只多了一个 BillsPage + 一行路由  |
-| 账单 React 端（App / routes / main / 三个页面）                                                                                                                          | 223   | 同上                             |
+| shared（index / subscribe / theme / storage / http / error / paging / date / ratio / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 2170  | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 5730  | 单一来源，换示例时整包丢弃       |
+| billing-domain（index / bills）                                                                                                                                          | 235   | 单一来源，账单业务规则只写一次   |
+| ui-kit（14 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值 + 回执队列）                                                                               | 5614  | props 契约单一来源，渲染各写一份 |
+| 单测（37 个 test 文件，806 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数 + 回执队列）                                                                         | 10631 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                                         | 3170  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 4888  | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 4869  | 同上                             |
+| 账单 Vue 端（App / router / main / 三个页面）                                                                                                                            | 200   | 只多了一个 BillsPage + 一行路由  |
+| 账单 React 端（App / routes / main / 三个页面）                                                                                                                          | 205   | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 9107 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）14415 行 + 10267 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 10162 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）16919 行 + 10631 行测试，是同一份真相只写一次的直接成本。
 
-其中 ui-kit 的 158 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 150 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
+其中 ui-kit 的 221 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 165 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
 （数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。共享层之后每一刀都在加行，表中数字随之重算。）
 
