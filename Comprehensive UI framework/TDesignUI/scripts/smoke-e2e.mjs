@@ -1061,6 +1061,20 @@ async function visualChecks(page, label, base) {
   );
 
   // 已暂停的客户仍算「还在合作」：T-5 待处理 + 客户 C-1005 已暂停，截止日期该留着。
+  // 前面的用例会顺手把「待处理那屏第一条」改成已完成，可能正好轮到它 —— 这里先把这一格摆回
+  // 「未完成」，断言要验的是「客户已暂停 ≠ 不催截止日期」，不该被跑动顺序左右
+  await page.evaluate(async () => {
+    const read = await fetch('http://localhost:8099/api/tickets/T-5', {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    const item = read.ok ? await read.json() : null;
+    if (item?.status === 'open') return;
+    await fetch('http://localhost:8099/api/tickets/T-5', {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'open' }),
+    });
+  });
   // 这条要等关联记录取回来才会多出第二格，所以先等格子数
   await openPage(page, `${base}/tickets/T-5`, '.tds-hero-facts li');
   await page
@@ -1828,6 +1842,136 @@ async function batchMultiFieldChecks(page, label, base) {
   }
 }
 
+// 批量改完能整批撤回：回执条说清改成了什么；点撤回后每条都回到原值，
+// 而「别人抢先改过的那条」不动 —— 别把别人的改动盖回去
+async function batchUndoChecks(page, label, base) {
+  const openIds = () =>
+    page.evaluate(async () => {
+      const res = await fetch('http://localhost:8099/api/tickets?status=open&page=1&pageSize=200', {
+        headers: { Authorization: 'Bearer mock-u-admin' },
+      });
+      const body = await res.json();
+      return (body.rows ?? []).map((row) => row.id);
+    });
+
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(900);
+  const beforeIds = await openIds();
+  const targets = beforeIds.slice(0, 2);
+  check(`${label} 批量撤回：起手有两条待处理可勾`, targets.length === 2, `${beforeIds.length} 条`);
+
+  const boxes = page.locator('tbody tr .t-checkbox');
+  for (let i = 0; i < 2; i += 1) {
+    await boxes.nth(i).scrollIntoViewIfNeeded();
+    await boxes.nth(i).click({ force: true });
+    await page.waitForTimeout(250);
+  }
+
+  await page.getByRole('button', { name: '批量修改' }).first().click();
+  await page.waitForTimeout(500);
+  const dialog = page.locator('.t-dialog').first();
+  const only = dialog.locator('.tds-batch-row').nth(1);
+  await only.getByText('状态', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await only.getByText('处理中', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await dialog.getByRole('button', { name: '确定修改' }).first().click();
+  await page.waitForTimeout(1600);
+
+  // 回执条：说清几条、改成了什么，并挂两个出口
+  const notice = page.locator('.tds-notice').first();
+  check(`${label} 批量撤回：改完列表上方出现回执条`, (await notice.count()) === 1);
+  const noticeText = (await notice.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(
+    `${label} 批量撤回：回执说清几条改成了什么`,
+    /刚把 2 条改成状态 处理中/.test(noticeText),
+    noticeText.slice(0, 60),
+  );
+  check(
+    `${label} 批量撤回：回执上有「撤回这次批量」与「知道了」`,
+    (await notice.locator('.tds-notice__action').count()) === 1 &&
+      (await notice.locator('.tds-notice__dismiss').count()) === 1,
+  );
+
+  // 别人抢先改过其中一条：撤回时该跳它，另一条照退
+  const hijacked = targets[1];
+  const stolen = await page.evaluate(async (id) => {
+    const res = await fetch(`http://localhost:8099/api/tickets/${id}`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'open' }),
+    });
+    return res.ok;
+  }, hijacked);
+  check(`${label} 批量撤回：造一条「别人抢先改回」的记录`, stolen === true);
+
+  await notice.locator('.tds-notice__action').first().click();
+  await page.waitForTimeout(2200);
+  const toast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 批量撤回：只退没被碰过的那条，另一条报出来`,
+    /撤回 1 条；1 条已被人改过/.test(toast),
+    toast || '没有 toast',
+  );
+  check(
+    `${label} 批量撤回：撤完回执条自己收起来`,
+    (await page.locator('.tds-notice').count()) === 0,
+  );
+
+  const stored = await page.evaluate(
+    async ([a, b]) => {
+      const read = async (id) => {
+        const res = await fetch(`http://localhost:8099/api/tickets/${id}`, {
+          headers: { Authorization: 'Bearer mock-u-admin' },
+        });
+        return res.ok ? res.json() : null;
+      };
+      return [await read(a), await read(b)];
+    },
+    [targets[0], hijacked],
+  );
+  check(
+    `${label} 批量撤回：真改回了原值`,
+    stored[0]?.status === 'open' && stored[1]?.status === 'open',
+    `${stored[0]?.id}=${stored[0]?.status} ${stored[1]?.id}=${stored[1]?.status}`,
+  );
+
+  // 再改一批，用「知道了」关掉：值留着，回执走
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(900);
+  const one = page.locator('tbody tr .t-checkbox').first();
+  await one.scrollIntoViewIfNeeded();
+  await one.click({ force: true });
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: '批量修改' }).first().click();
+  await page.waitForTimeout(500);
+  const single = dialog.locator('.tds-batch-row').nth(1);
+  await single.getByText('优先级', { exact: true }).first().click();
+  await page.waitForTimeout(250);
+  await single.getByText('P0 紧急', { exact: true }).first().click();
+  await page.waitForTimeout(250);
+  await dialog.getByRole('button', { name: '确定修改' }).first().click();
+  await page.waitForTimeout(1600);
+  const closing = page.locator('.tds-notice').first();
+  check(`${label} 批量撤回：只改一个字段时回执说的是字段名`, (await closing.count()) === 1);
+  const closingText = (await closing.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(
+    `${label} 批量撤回：回执按字段名念`,
+    /刚把 1 条改成优先级 P0 紧急/.test(closingText),
+    closingText.slice(0, 60),
+  );
+  await closing.locator('.tds-notice__dismiss').first().click();
+  await page.waitForTimeout(600);
+  check(
+    `${label} 批量撤回：点「知道了」只收起回执，不回退`,
+    (await page.locator('.tds-notice').count()) === 0,
+  );
+}
+
 // 撤回一条处理记录：改回去、值真回来了、这件事本身也进流水；值已经变了的那条不给按钮
 async function revertChecks(page, label, base) {
   // 先改一次工时，让「处理记录」最新一条是本轮改动 —— 只有这样才有可撤的那条
@@ -2002,6 +2146,7 @@ async function runVue(browser) {
   await sharedViewChecks(page, 'Vue', VUE);
   await batchEditChecks(page, 'Vue', VUE);
   await batchMultiFieldChecks(page, 'Vue', VUE);
+  await batchUndoChecks(page, 'Vue', VUE);
   await revertChecks(page, 'Vue', VUE);
   await activityFilterChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
@@ -2042,6 +2187,7 @@ async function runReact(browser) {
   await sharedViewChecks(page, 'React', REACT);
   await batchEditChecks(page, 'React', REACT);
   await batchMultiFieldChecks(page, 'React', REACT);
+  await batchUndoChecks(page, 'React', REACT);
   await revertChecks(page, 'React', REACT);
   await activityFilterChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
