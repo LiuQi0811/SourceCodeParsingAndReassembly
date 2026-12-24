@@ -6033,6 +6033,11 @@ function messagesSource(n) {
     ['ui.saving', '保存中…'],
     ['ui.conflict', '已被别人改过'],
     ['ui.conflictTitle', '服务端说这条已被别人改过，列表已刷新成最新'],
+    ['ui.searchShortcut', '按一下聚焦搜索'],
+    // 详情页上下条：两个方向的名字 + 中间那句位置说明
+    ['ui.prevItem', '上一条'],
+    ['ui.nextItem', '下一条'],
+    ['ui.positionIn', '第 {index} / {total} 条'],
     // 控件自己的空占位：字段没写 placeholder 时用
     ['ui.datePlaceholder', '请选择日期'],
     ['ui.selectPlaceholder', '请选择'],
@@ -6169,6 +6174,10 @@ function messagesSource(n) {
     ['ui.saving', 'saving'],
     ['ui.conflict', 'conflict'],
     ['ui.conflictTitle', 'conflictTitle'],
+    ['ui.searchShortcut', 'searchShortcut'],
+    ['ui.prevItem', 'prevItem'],
+    ['ui.nextItem', 'nextItem'],
+    ['ui.positionIn', 'positionIn'],
     ['ui.datePlaceholder', 'datePlaceholder'],
     ['ui.selectPlaceholder', 'selectPlaceholder'],
     ['ui.batchDelete', 'batchDelete'],
@@ -7328,6 +7337,7 @@ const listTexts = computed(() => ({
   saving: t('${n.fileBase}.ui.saving'),
   conflict: t('${n.fileBase}.ui.conflict'),
   conflictTitle: t('${n.fileBase}.ui.conflictTitle'),
+  searchShortcut: t('${n.fileBase}.ui.searchShortcut'),
 }));
 
 function openCreate() {
@@ -7947,6 +7957,7 @@ export default function ${n.pageComponent}({
     saving: t('${n.fileBase}.ui.saving'),
     conflict: t('${n.fileBase}.ui.conflict'),
     conflictTitle: t('${n.fileBase}.ui.conflictTitle'),
+    searchShortcut: t('${n.fileBase}.ui.searchShortcut'),
   };
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
@@ -9573,6 +9584,8 @@ const { t } = useI18n();
 ${detailEnumTextBlock(n)}const item = ref<${entity}Item | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
+// 上下条要用的相邻记录（编号 + 名字）：详情页没有列表 store，取一次放这儿
+const siblings = ref<readonly { id: string; label: string }[]>([]);
 
 // 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
 const heroBadge = computed(() =>
@@ -9619,7 +9632,67 @@ async function load() {
     error.value = err instanceof Error ? err.message : t(${q(`${n.fileBase}.ui.loadFailed`)});
     status.value = 'error';
   }
+  // 相邻记录和主体并行取：拿到就用，拿不到只是少一条上下条，详情照常看
+  if (item.value) void loadSiblings();
 }
+
+/*
+ * 上下条的顺序：详情页没有列表 store，按同一套默认筛选拉一页编号来算。
+ * 列表那边带着搜索条件时，这里的顺序可能与进来前那一屏不同 —— 宁可差异，
+ * 也不让「下一条」在筛过的列表里点过来就消失。失败就整块不出现。
+ */
+async function loadSiblings() {
+  try {
+    const page = await fetch${entity}s({
+      ...DEFAULT_${entity.toUpperCase()}_FILTER,
+      page: 1,
+      pageSize: 200,
+    });
+    siblings.value = page.rows.map((row) => ({
+      id: row.id,
+      label: String(row.${n.nameField} ?? ''),
+    }));
+  } catch {
+    siblings.value = [];
+  }
+}
+
+/*
+ * 上一条 / 下一条：href 带着列表传来的 from，
+ * 这样从筛过的列表点进来，看完几条再「返回列表」还是原来那一屏。
+ */
+const neighbors = computed(() => {
+  const data = item.value;
+  if (!data) return undefined;
+  const index = siblings.value.findIndex((row) => row.id === data.id);
+  if (index < 0) return undefined;
+  const from = typeof route.query.from === 'string' ? route.query.from : '';
+  const hrefOf = (id: string) =>
+    \`/${n.fileBase}/\${id}\${from ? \`?from=\${encodeURIComponent(from)}\` : ''}\`;
+  const pick = (offset: number) => {
+    const row = siblings.value[index + offset];
+    return row ? { label: row.label, href: hrefOf(row.id), hint: row.id } : undefined;
+  };
+  return {
+    prev: pick(-1),
+    next: pick(1),
+    position: t(${q(`${n.fileBase}.ui.positionIn`)}, {
+      index: index + 1,
+      total: siblings.value.length,
+    }),
+    // 到头那一侧留个方向词，只画灰箭头会被读成破折号
+    labels: {
+      prev: t(${q(`${n.fileBase}.ui.prevItem`)}),
+      next: t(${q(`${n.fileBase}.ui.nextItem`)}),
+    },
+  };
+});
+
+// 同一路由只换 :id（上下条、站内链接）时组件不会重新挂载，盯一下参数再取一次
+watch(
+  () => String(route.params.id ?? ''),
+  () => void load(),
+);
 
 ${
   hasReverse
@@ -9782,6 +9855,7 @@ function saveAnyway(input: ${entity}Input) {
     :back-label="t('${n.fileBase}.backLabel')"
     :action-label="t('${n.fileBase}.editLabel')"
     :fields="allFields"${n.fields.some((field) => field.section) ? '\n    :sections="detailSections"' : ''}
+    :neighbors="neighbors"
     :status="status"
     :error="error"
     @back="back"
@@ -10913,6 +10987,8 @@ ${detailEnumTextBlock(n, '  ')}  const { id = '' } = useParams();
   const [item, setItem] = useState<${entity}Item | null>(null);
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [error, setError] = useState('');
+  // 上下条要用的相邻记录（编号 + 名字）：详情页没有列表 store，取一次放这儿
+  const [siblings, setSiblings] = useState<readonly { id: string; label: string }[]>([]);
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
 ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${related.script}${
@@ -10940,6 +11016,26 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${relate
     // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken${gatedReads.length > 0 ? ', permissionSig' : ''}]);
+  /*
+   * 相邻记录：与主体并行取，拿到就用；拿不到只是少一条上下条，详情照常看。
+   * 顺序按默认筛选取一页编号来算 —— 列表带着搜索条件时可能与那一屏不同，宁可差异。
+   */
+  useEffect(() => {
+    let alive = true;
+    void fetch${entity}s({ ...DEFAULT_${entity.toUpperCase()}_FILTER, page: 1, pageSize: 200 })
+      .then((page) => {
+        if (!alive) return;
+        setSiblings(
+          page.rows.map((row) => ({ id: row.id, label: String(row.${n.nameField} ?? '') })),
+        );
+      })
+      .catch(() => {
+        if (alive) setSiblings([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, reloadToken]);
 ${factStateBlock}${factLoadBlock}
   /*
    * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。
@@ -11078,6 +11174,35 @@ ${detailFactEntries(
     : ''
 }
 
+  /*
+   * 上一条 / 下一条：href 带着列表传来的 from，
+   * 这样从筛过的列表点进来，看完几条再「返回列表」还是原来那一屏。
+   */
+  const from = searchParams.get('from') ?? '';
+  const siblingIndex = item ? siblings.findIndex((row) => row.id === item.id) : -1;
+  const neighborHref = (nextId: string) =>
+    \`/${n.fileBase}/\${nextId}\${from ? \`?from=\${encodeURIComponent(from)}\` : ''}\`;
+  const neighborAt = (offset: number) => {
+    const row = siblingIndex < 0 ? undefined : siblings[siblingIndex + offset];
+    return row ? { label: row.label, href: neighborHref(row.id), hint: row.id } : undefined;
+  };
+  const neighbors =
+    item && siblingIndex >= 0
+      ? {
+          prev: neighborAt(-1),
+          next: neighborAt(1),
+          position: t(${q(`${n.fileBase}.ui.positionIn`)}, {
+            index: siblingIndex + 1,
+            total: siblings.length,
+          }),
+          // 到头那一侧留个方向词，只画灰箭头会被读成破折号
+          labels: {
+            prev: t(${q(`${n.fileBase}.ui.prevItem`)}),
+            next: t(${q(`${n.fileBase}.ui.nextItem`)}),
+          },
+        }
+      : undefined;
+
   return (
     <>
       <DetailPage
@@ -11088,6 +11213,7 @@ ${detailFactEntries(
         backLabel={t('${n.fileBase}.backLabel')}
         actionLabel={t('${n.fileBase}.editLabel')}
         fields={allFields}${n.fields.some((field) => field.section) ? '\n        sections={detailSections}' : ''}
+        neighbors={neighbors}
         status={status}
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/${n.fileBase}'))}

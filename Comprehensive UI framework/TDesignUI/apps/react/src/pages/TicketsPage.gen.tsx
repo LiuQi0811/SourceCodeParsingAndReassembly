@@ -159,6 +159,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     saving: t('tickets.ui.saving'),
     conflict: t('tickets.ui.conflict'),
     conflictTitle: t('tickets.ui.conflictTitle'),
+    searchShortcut: t('tickets.ui.searchShortcut'),
   };
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions

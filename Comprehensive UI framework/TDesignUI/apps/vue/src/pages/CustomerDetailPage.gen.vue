@@ -49,6 +49,8 @@ const statusText = (value: CustomerStatus) => t(`customers.enum.status.${value}`
 const item = ref<CustomerItem | null>(null);
 const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
 const error = ref('');
+// 上下条要用的相邻记录（编号 + 名字）：详情页没有列表 store，取一次放这儿
+const siblings = ref<readonly { id: string; label: string }[]>([]);
 
 // 页头：状态胶囊 + 元信息（编号 · 更新时间）。数据还没回来就不传，别先闪一个空胶囊
 const heroBadge = computed(() =>
@@ -106,7 +108,67 @@ async function load() {
     error.value = err instanceof Error ? err.message : t('customers.ui.loadFailed');
     status.value = 'error';
   }
+  // 相邻记录和主体并行取：拿到就用，拿不到只是少一条上下条，详情照常看
+  if (item.value) void loadSiblings();
 }
+
+/*
+ * 上下条的顺序：详情页没有列表 store，按同一套默认筛选拉一页编号来算。
+ * 列表那边带着搜索条件时，这里的顺序可能与进来前那一屏不同 —— 宁可差异，
+ * 也不让「下一条」在筛过的列表里点过来就消失。失败就整块不出现。
+ */
+async function loadSiblings() {
+  try {
+    const page = await fetchCustomers({
+      ...DEFAULT_CUSTOMER_FILTER,
+      page: 1,
+      pageSize: 200,
+    });
+    siblings.value = page.rows.map((row) => ({
+      id: row.id,
+      label: String(row.name ?? ''),
+    }));
+  } catch {
+    siblings.value = [];
+  }
+}
+
+/*
+ * 上一条 / 下一条：href 带着列表传来的 from，
+ * 这样从筛过的列表点进来，看完几条再「返回列表」还是原来那一屏。
+ */
+const neighbors = computed(() => {
+  const data = item.value;
+  if (!data) return undefined;
+  const index = siblings.value.findIndex((row) => row.id === data.id);
+  if (index < 0) return undefined;
+  const from = typeof route.query.from === 'string' ? route.query.from : '';
+  const hrefOf = (id: string) =>
+    `/customers/${id}${from ? `?from=${encodeURIComponent(from)}` : ''}`;
+  const pick = (offset: number) => {
+    const row = siblings.value[index + offset];
+    return row ? { label: row.label, href: hrefOf(row.id), hint: row.id } : undefined;
+  };
+  return {
+    prev: pick(-1),
+    next: pick(1),
+    position: t('customers.ui.positionIn', {
+      index: index + 1,
+      total: siblings.value.length,
+    }),
+    // 到头那一侧留个方向词，只画灰箭头会被读成破折号
+    labels: {
+      prev: t('customers.ui.prevItem'),
+      next: t('customers.ui.nextItem'),
+    },
+  };
+});
+
+// 同一路由只换 :id（上下条、站内链接）时组件不会重新挂载，盯一下参数再取一次
+watch(
+  () => String(route.params.id ?? ''),
+  () => void load(),
+);
 
 // 反向区跟着主体走：主体先在、这一块后到，取的过程中不挡住详情本身
 onMounted(async () => {
@@ -340,6 +402,7 @@ function saveAnyway(input: CustomerInput) {
     :action-label="t('customers.editLabel')"
     :fields="allFields"
     :sections="detailSections"
+    :neighbors="neighbors"
     :status="status"
     :error="error"
     @back="back"

@@ -950,6 +950,7 @@ const listTexts = computed(() => ({
   saving: t('tickets.ui.saving'),
   conflict: t('tickets.ui.conflict'),
   conflictTitle: t('tickets.ui.conflictTitle'),
+  searchShortcut: t('tickets.ui.searchShortcut'),
 }));
 
 function openCreate() {

@@ -154,6 +154,7 @@ export default function CustomersPage({
     saving: t('customers.ui.saving'),
     conflict: t('customers.ui.conflict'),
     conflictTitle: t('customers.ui.conflictTitle'),
+    searchShortcut: t('customers.ui.searchShortcut'),
   };
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions

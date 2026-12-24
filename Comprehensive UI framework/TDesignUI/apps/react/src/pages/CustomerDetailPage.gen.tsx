@@ -62,6 +62,8 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   const [item, setItem] = useState<CustomerItem | null>(null);
   const [status, setStatus] = useState<DetailStatus>('loading');
   const [error, setError] = useState('');
+  // 上下条要用的相邻记录（编号 + 名字）：详情页没有列表 store，取一次放这儿
+  const [siblings, setSiblings] = useState<readonly { id: string; label: string }[]>([]);
   // 保存成功后加一，让下面的加载 effect 重新取这一条
   const [reloadToken, setReloadToken] = useState(0);
   const auth = useAuth();
@@ -152,6 +154,24 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
     // t 是随语言换的 useCallback：放进依赖会在切语言时重取一遍，只为一句错误文案不值当
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, reloadToken, permissionSig]);
+  /*
+   * 相邻记录：与主体并行取，拿到就用；拿不到只是少一条上下条，详情照常看。
+   * 顺序按默认筛选取一页编号来算 —— 列表带着搜索条件时可能与那一屏不同，宁可差异。
+   */
+  useEffect(() => {
+    let alive = true;
+    void fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 200 })
+      .then((page) => {
+        if (!alive) return;
+        setSiblings(page.rows.map((row) => ({ id: row.id, label: String(row.name ?? '') })));
+      })
+      .catch(() => {
+        if (alive) setSiblings([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, reloadToken]);
 
   /*
    * 编辑：与列表页共用同一个弹层（生成的 CustomerFormDialog），字段和校验都没有第二份。
@@ -327,6 +347,35 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
       ]
     : [];
 
+  /*
+   * 上一条 / 下一条：href 带着列表传来的 from，
+   * 这样从筛过的列表点进来，看完几条再「返回列表」还是原来那一屏。
+   */
+  const from = searchParams.get('from') ?? '';
+  const siblingIndex = item ? siblings.findIndex((row) => row.id === item.id) : -1;
+  const neighborHref = (nextId: string) =>
+    `/customers/${nextId}${from ? `?from=${encodeURIComponent(from)}` : ''}`;
+  const neighborAt = (offset: number) => {
+    const row = siblingIndex < 0 ? undefined : siblings[siblingIndex + offset];
+    return row ? { label: row.label, href: neighborHref(row.id), hint: row.id } : undefined;
+  };
+  const neighbors =
+    item && siblingIndex >= 0
+      ? {
+          prev: neighborAt(-1),
+          next: neighborAt(1),
+          position: t('customers.ui.positionIn', {
+            index: siblingIndex + 1,
+            total: siblings.length,
+          }),
+          // 到头那一侧留个方向词，只画灰箭头会被读成破折号
+          labels: {
+            prev: t('customers.ui.prevItem'),
+            next: t('customers.ui.nextItem'),
+          },
+        }
+      : undefined;
+
   return (
     <>
       <DetailPage
@@ -339,6 +388,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
         actionLabel={t('customers.editLabel')}
         fields={allFields}
         sections={detailSections}
+        neighbors={neighbors}
         status={status}
         error={error}
         onBack={() => navigate(safeBackTarget(searchParams.get('from'), '/customers'))}
