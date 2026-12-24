@@ -1707,6 +1707,127 @@ async function batchEditChecks(page, label, base) {
   );
 }
 
+// 批量改多个字段：一行一个字段，再加一行就同时改两个 —— 落库仍是一次 PATCH，
+// 两个字段都得真的写进去（优先级默认 P0、状态挑已完成），少写一个就等于没做到
+async function batchMultiFieldChecks(page, label, base) {
+  const openIds = () =>
+    page.evaluate(async () => {
+      const res = await fetch('http://localhost:8099/api/tickets?status=open&page=1&pageSize=200', {
+        headers: { Authorization: 'Bearer mock-u-admin' },
+      });
+      const body = await res.json();
+      return (body.rows ?? []).map((row) => row.id);
+    });
+
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(900);
+  const beforeIds = await openIds();
+  const target = beforeIds[0] ?? '';
+
+  const box = page.locator('tbody tr').first().locator('.t-checkbox').first();
+  await box.scrollIntoViewIfNeeded();
+  await box.click({ force: true });
+  await page.waitForTimeout(400);
+
+  await page.getByRole('button', { name: '批量修改' }).first().click();
+  await page.waitForTimeout(500);
+  const dialog = page.locator('.t-dialog').first();
+  // 列头 + 一行清单 = 2 行；再加一档才有第二行
+  const rowsOf = () => dialog.locator('.tds-batch-row').count();
+  check(`${label} 批量多字段：打开时只有一行清单`, (await rowsOf()) === 2, `${await rowsOf()} 行`);
+
+  await dialog.getByRole('button', { name: '再加一个字段' }).first().click();
+  await page.waitForTimeout(400);
+  check(`${label} 批量多字段：加一行后有两行清单`, (await rowsOf()) === 3, `${await rowsOf()} 行`);
+  const two = await dialog.innerText().catch(() => '');
+  check(
+    `${label} 批量多字段：标题说清是几个字段`,
+    /批量改 2 个字段/.test(two),
+    two.replace(/\s+/g, ' ').slice(0, 40),
+  );
+  // 加满两个枚举字段后不该再给「再加一个字段」：能改的字段就这两个
+  check(
+    `${label} 批量多字段：字段加满后收起「再加一个字段」`,
+    (await dialog.getByRole('button', { name: '再加一个字段' }).count()) === 0,
+  );
+
+  // 第二行：字段挑状态、值挑已完成；第一行留在优先级默认的 P0
+  const second = dialog.locator('.tds-batch-row').nth(2);
+  await second.getByText('状态', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await second.getByText('已完成', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+
+  await dialog.getByRole('button', { name: '确定修改' }).first().click();
+  await page.waitForTimeout(1600);
+  const toast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 批量多字段：改完说「已更新 1 条」`,
+    /已更新 1 条/.test(toast),
+    toast || '没有 toast',
+  );
+
+  const stored = target
+    ? await page.evaluate(async (id) => {
+        const res = await fetch(`http://localhost:8099/api/tickets/${id}`, {
+          headers: { Authorization: 'Bearer mock-u-admin' },
+        });
+        return res.ok ? res.json() : null;
+      }, target)
+    : null;
+  check(
+    `${label} 批量多字段：一次 PATCH 把状态与优先级都写进去`,
+    stored?.status === 'done' && stored?.priority === 'p0',
+    `${target} status=${stored?.status} priority=${stored?.priority}`,
+  );
+  const afterIds = await openIds();
+  check(
+    `${label} 批量多字段：改的那条离开「待处理」这屏`,
+    !afterIds.includes(target),
+    `剩 ${afterIds.length} 条`,
+  );
+
+  // 减一行：重新打开，加一行再移除，清单回到一行、标题也退回字段名
+  const again = page.locator('tbody tr').first().locator('.t-checkbox').first();
+  await again.scrollIntoViewIfNeeded();
+  await again.click({ force: true });
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: '批量修改' }).first().click();
+  await page.waitForTimeout(500);
+  await dialog.getByRole('button', { name: '再加一个字段' }).first().click();
+  await page.waitForTimeout(300);
+  await dialog
+    .locator('.tds-batch-row')
+    .nth(2)
+    .getByRole('button', { name: '移除' })
+    .first()
+    .click();
+  await page.waitForTimeout(400);
+  check(
+    `${label} 批量多字段：移除一行后只剩一行清单`,
+    (await rowsOf()) === 2,
+    `${await rowsOf()} 行`,
+  );
+  const back = await dialog.innerText().catch(() => '');
+  check(
+    `${label} 批量多字段：标题退回单个字段名`,
+    /批量改优先级/.test(back),
+    back.replace(/\s+/g, ' ').slice(0, 40),
+  );
+  // 收尾：关掉弹层、取消勾选，别把「已选 1 条」的批量栏留给下一条用例
+  await dialog.getByRole('button', { name: '取消' }).first().click();
+  await page.waitForTimeout(300);
+  const clear = page.getByRole('button', { name: '清空选择' }).first();
+  if (await clear.count()) {
+    await clear.click();
+    await page.waitForTimeout(300);
+  }
+}
+
 // 撤回一条处理记录：改回去、值真回来了、这件事本身也进流水；值已经变了的那条不给按钮
 async function revertChecks(page, label, base) {
   // 先改一次工时，让「处理记录」最新一条是本轮改动 —— 只有这样才有可撤的那条
@@ -1825,6 +1946,7 @@ async function runVue(browser) {
   await shareChecks(page, 'Vue', VUE);
   await sharedViewChecks(page, 'Vue', VUE);
   await batchEditChecks(page, 'Vue', VUE);
+  await batchMultiFieldChecks(page, 'Vue', VUE);
   await revertChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
@@ -1863,6 +1985,7 @@ async function runReact(browser) {
   await shareChecks(page, 'React', REACT);
   await sharedViewChecks(page, 'React', REACT);
   await batchEditChecks(page, 'React', REACT);
+  await batchMultiFieldChecks(page, 'React', REACT);
   await revertChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
