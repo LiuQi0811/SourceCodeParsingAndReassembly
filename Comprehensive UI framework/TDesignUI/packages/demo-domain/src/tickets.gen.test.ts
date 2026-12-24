@@ -1429,10 +1429,24 @@ describe('工单中心领域：URL 状态', () => {
     expect(shared.map((view) => view.id)).toEqual(['v-1', 'v-2']);
     expect(shared[0]).toMatchObject({ owner: 'u-admin', ownerName: '管理员', mine: true });
     expect(shared[1]).toMatchObject({ owner: 'u-editor', mine: false });
-    // 没登录 / 旧数据没 owner：谁也不算「我的」
+    // 没登录 / 旧数据没 owner：谁也不算「我的」；没 rev 的旧条一律当 0 版
     expect(parseTicketSharedViews([{ id: 'v-4', name: '四号' }], '')).toEqual([
-      { id: 'v-4', name: '四号', search: '', pinned: false, owner: '', ownerName: '', mine: false },
+      {
+        id: 'v-4',
+        name: '四号',
+        search: '',
+        pinned: false,
+        owner: '',
+        ownerName: '',
+        mine: false,
+        rev: 0,
+      },
     ]);
+    // rev 读得回来：发布过两次的那条是第 2 版
+    expect(
+      parseTicketSharedViews([{ id: 'v-5', name: '五号', owner: 'u-admin', rev: 2 }], 'u-admin')[0]
+        ?.rev,
+    ).toBe(2);
     expect(parseTicketSharedViews(null, 'u-admin')).toEqual([]);
   });
 

@@ -1705,6 +1705,46 @@ function domainSource(n) {
   lines.push("    .join('&');");
   lines.push('}');
 
+  // 详情页算「上一条 / 下一条」要跟列表同一串人：把列表那一屏的查询串还原成一份查询。
+  // 一律用默认筛选编号的话，从「处理中」那屏点进去，点「下一条」就跳到别屏的单子上了
+  lines.push('');
+  lines.push('/**');
+  lines.push(' * 把列表那一屏的查询串还原成一份查询（详情页算相邻记录用）。');
+  lines.push(
+    ' * 筛选与排序都照抄，页码固定 1、条数给足：这里要的是「那一屏的整个顺序」，不是分页。',
+  );
+  lines.push(' * 查询串坏了不该让详情页打不开 —— 认不出的参数按默认值处理，等于没筛。');
+  lines.push(' */');
+  lines.push(
+    `export function ${lowerFirst(entity)}QueryFromSearch(search: string, pageSize = 200): ${entity}Query {`,
+  );
+  lines.push('  const query: Record<string, unknown> = {};');
+  lines.push('  // 传进来的可能是完整路径（列表给的 `route.fullPath`：/tickets?status=open），');
+  lines.push('  // 也可能只是查询串（?status=open 或 status=open）—— 只认问号后面那一段');
+  lines.push("  const mark = search.indexOf('?');");
+  lines.push("  const raw = mark >= 0 ? search.slice(mark + 1) : search.replace(/^\\?/, '');");
+  lines.push('  for (const [key, value] of new URLSearchParams(raw)) {');
+  lines.push('    query[key] = value;');
+  lines.push('  }');
+  lines.push(`  const state = read${entity}UrlState(query);`);
+  lines.push(`  const sorts = to${entity}SortsParam(state.sorts);`);
+  // 从默认筛选起手，把这一屏真正带着的筛选键盖上去：筛选有哪些键由 spec 决定，
+  // 这里不点名具体字段 —— 换一张业务表（客户没有 priority）也照样跑
+  lines.push(
+    `  const filter: Record<string, unknown> = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`,
+  );
+  lines.push('  for (const key of Object.keys(filter)) {');
+  lines.push('    const value = (state as unknown as Record<string, unknown>)[key];');
+  lines.push('    if (value !== undefined) filter[key] = value;');
+  lines.push('  }');
+  lines.push('  return {');
+  lines.push(`    ...(filter as unknown as ${entity}Filter),`);
+  lines.push('    ...(sorts ? { sorts } : {}),');
+  lines.push('    page: 1,');
+  lines.push('    pageSize,');
+  lines.push('  };');
+  lines.push('}');
+
   // 视图 = 存下来的一段查询串（筛选 / 排序 / 列设置都在里面）。存哪儿由页面决定，
   // 领域层只管结构校验与「同名替换」：一份坏偏好不能让页面打不开
   lines.push('');
@@ -1756,6 +1796,11 @@ function domainSource(n) {
   lines.push('  ownerName: string;');
   lines.push('  /** 这条是我发布的：只有这种情况才给「取消共享」 */');
   lines.push('  mine: boolean;');
+  lines.push('  /**');
+  lines.push('   * 这条在共享区里的版本号：发布 / 再发布一次各加一，取消共享就把这条带走。');
+  lines.push('   * 共享区是整份写的一张表，有了它才能判断「我要动的这条，还是我读到的那一版吗」');
+  lines.push('   */');
+  lines.push('  rev: number;');
   lines.push('}');
   lines.push('');
   lines.push('/**');
@@ -1777,7 +1822,13 @@ function domainSource(n) {
   lines.push('    const source = sources.get(view.id) ?? {};');
   lines.push("    const owner = typeof source.owner === 'string' ? source.owner : '';");
   lines.push("    const ownerName = typeof source.ownerName === 'string' ? source.ownerName : '';");
-  lines.push("    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId };");
+  lines.push('    // 旧数据里没有 rev（都是 0），版本校验对它们只会更宽松，不会把人挡在门外');
+  lines.push(
+    "    const rev = typeof source.rev === 'number' && Number.isFinite(source.rev) ? source.rev : 0;",
+  );
+  lines.push(
+    "    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId, rev };",
+  );
   lines.push('  });');
   lines.push('}');
   lines.push('');
@@ -5736,10 +5787,24 @@ describe('${n.title}领域：URL 状态', () => {
     expect(shared.map((view) => view.id)).toEqual(['v-1', 'v-2']);
     expect(shared[0]).toMatchObject({ owner: 'u-admin', ownerName: '管理员', mine: true });
     expect(shared[1]).toMatchObject({ owner: 'u-editor', mine: false });
-    // 没登录 / 旧数据没 owner：谁也不算「我的」
+    // 没登录 / 旧数据没 owner：谁也不算「我的」；没 rev 的旧条一律当 0 版
     expect(parse${entity}SharedViews([{ id: 'v-4', name: '四号' }], '')).toEqual([
-      { id: 'v-4', name: '四号', search: '', pinned: false, owner: '', ownerName: '', mine: false },
+      {
+        id: 'v-4',
+        name: '四号',
+        search: '',
+        pinned: false,
+        owner: '',
+        ownerName: '',
+        mine: false,
+        rev: 0,
+      },
     ]);
+    // rev 读得回来：发布过两次的那条是第 2 版
+    expect(
+      parse${entity}SharedViews([{ id: 'v-5', name: '五号', owner: 'u-admin', rev: 2 }], 'u-admin')[0]
+        ?.rev,
+    ).toBe(2);
     expect(parse${entity}SharedViews(null, 'u-admin')).toEqual([]);
   });
 
@@ -6093,6 +6158,13 @@ function messagesSource(n) {
           ['ui.reverted', '已把{field}撤回'],
           ['ui.revertHint', '改回这次改动之前的取值'],
           ['ui.revertFailed', '撤回没成功，稍后再试'],
+          // 导出：按钮与文件里的五个列名（导出的是给人看的表，列名说人话）
+          ['ui.activityExport', '导出 CSV'],
+          ['activity.colAt', '时间'],
+          ['activity.colActor', '操作人'],
+          ['activity.colField', '字段'],
+          ['activity.colFrom', '原值'],
+          ['activity.colTo', '新值'],
         ]
       : []),
     // 反向区：每块一个小标题、一句空态，外加「看全部 N 条」——中文在这，英文查 i18n.enUS.reverse.<key>
@@ -6127,6 +6199,7 @@ function messagesSource(n) {
     ['ui.sharedOn', '已共享给同事'],
     ['ui.sharedOff', '已取消共享'],
     ['ui.sharedFail', '共享失败：需要这个集合的写权限'],
+    ['ui.sharedConflict', '这条视图刚被别人改过，没覆盖；刷新后再试'],
     ['ui.sharedHint', '同事共享的视图，只能套用'],
     ['ui.sharedBy', '由 {name} 共享，只能套用'],
     // 详情页上下条：两个方向的名字 + 中间那句位置说明
@@ -6270,6 +6343,13 @@ function messagesSource(n) {
           ['ui.revertFailed', 'revertFailed'],
           ['ui.activityAllFields', 'activityAllFields'],
           ['ui.activityFilterEmpty', 'activityFilterEmpty'],
+          // 导出：按钮与文件表头五列
+          ['ui.activityExport', 'activityExport'],
+          ['activity.colAt', 'activityColAt'],
+          ['activity.colActor', 'activityColActor'],
+          ['activity.colField', 'activityColField'],
+          ['activity.colFrom', 'activityColFrom'],
+          ['activity.colTo', 'activityColTo'],
         ]
       : []),
     ['ui.loading', 'loading'],
@@ -6294,6 +6374,7 @@ function messagesSource(n) {
     ['ui.sharedOn', 'sharedOn'],
     ['ui.sharedOff', 'sharedOff'],
     ['ui.sharedFail', 'sharedFail'],
+    ['ui.sharedConflict', 'sharedConflict'],
     ['ui.sharedHint', 'sharedHint'],
     ['ui.sharedBy', 'sharedBy'],
     ['ui.prevItem', 'prevItem'],
@@ -6720,6 +6801,7 @@ ${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
   writeRemotePreference,
   writeSharedPreference,
   type ColumnView,
+  type KeyValueStorage,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
@@ -7198,35 +7280,72 @@ function loadSharedViews() {
 }
 loadSharedViews();
 
-/** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
-function publishView(id: string) {
+/*
+ * 发布 / 取消共享都不整份覆盖：共享区是所有人共用的一张表，
+ * 拿本页读到的那份写回去，会把别人刚发布的条一起抹掉。
+ * 所以一律「先读远端最新 → 只动我这一条 → 写回去」，并对要动的那条做版本校验：
+ * 远端这条的 rev 与我读到的不一样，说明这期间有人改过它，宁可报冲突也不盖上去。
+ */
+async function publishView(id: string) {
   const view = views.value.find((item) => item.id === id);
   if (!view) return;
   const user = auth.value.user;
-  const next = [
-    { ...view, owner: user?.id ?? '', ownerName: user?.name ?? '' },
-    ...sharedViews.value.filter((item) => item.id !== id),
-  ];
-  void writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
-    (ok) => {
-      viewHint.value = ok
-        ? t('${n.fileBase}.ui.sharedOn')
-        : t('${n.fileBase}.ui.sharedFail');
-      loadSharedViews();
-    },
+  const viewerId = user?.id ?? '';
+  const remote = parse${entity}SharedViews(
+    await readSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION),
+    viewerId,
   );
+  const known = sharedViews.value.find((item) => item.id === id);
+  const latest = remote.find((item) => item.id === id);
+  if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+    // 别人在这期间重发或改过这条：旧的我盖上去等于吞掉他的改动
+    viewHint.value = t('${n.fileBase}.ui.sharedConflict');
+    loadSharedViews();
+    return;
+  }
+  const next = [
+    {
+      ...view,
+      owner: user?.id ?? '',
+      ownerName: user?.name ?? '',
+      // 每发布一次版本加一：下一次谁手里还拿着旧版，就会被这条挡住
+      rev: (latest?.rev ?? 0) + 1,
+    },
+    ...remote.filter((item) => item.id !== id),
+  ];
+  const ok = await writeSharedPreference(
+    VIEWS_KEY,
+    ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
+    next,
+  );
+  viewHint.value = ok
+    ? t('${n.fileBase}.ui.sharedOn')
+    : t('${n.fileBase}.ui.sharedFail');
+  loadSharedViews();
 }
 
-function unpublishView(id: string) {
-  const next = sharedViews.value.filter((item) => item.id !== id);
-  const write =
-    next.length > 0
-      ? writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next)
-      : clearSharedPreference(VIEWS_KEY);
-  void write.then((ok) => {
-    viewHint.value = ok ? t('${n.fileBase}.ui.sharedOff') : t('${n.fileBase}.ui.sharedFail');
+async function unpublishView(id: string) {
+  const viewerId = auth.value.user?.id ?? '';
+  const remote = parse${entity}SharedViews(
+    await readSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION),
+    viewerId,
+  );
+  const known = sharedViews.value.find((item) => item.id === id);
+  const latest = remote.find((item) => item.id === id);
+  if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+    // 这条被谁重发过：现在撤掉的是他那一版，先别动
+    viewHint.value = t('${n.fileBase}.ui.sharedConflict');
     loadSharedViews();
-  });
+    return;
+  }
+  // 只从远端最新那份里摘掉我这条，别人新加的照旧留着
+  const next = remote.filter((item) => item.id !== id);
+  const ok =
+    next.length > 0
+      ? await writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next)
+      : await clearSharedPreference(VIEWS_KEY);
+  viewHint.value = ok ? t('${n.fileBase}.ui.sharedOff') : t('${n.fileBase}.ui.sharedFail');
+  loadSharedViews();
 }
 
 function persistViews(next: ${entity}View[]) {
@@ -7424,8 +7543,58 @@ interface BatchUndoRow {
   patch: Record<string, string>;
 }
 
-const batchUndo = ref<{ changes: BatchDraft[]; rows: BatchUndoRow[] } | null>(null);
+// 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
+interface BatchUndoState {
+  changes: BatchDraft[];
+  rows: BatchUndoRow[];
+}
+
+/*
+ * 撤回窗口跟着标签页走：刷新之后还该撤得动，关掉这一页就该忘掉。
+ * 落 sessionStorage 而不是 localStorage ——「半小时后回来还能撤」不是这里的承诺；
+ * 也不跨标签页共享，一个窗口里撤的东西不该从另一个窗口点。
+ */
+const BATCH_UNDO_KEY = 'tds-batch-undo:${n.fileBase}';
+const BATCH_UNDO_VERSION = 1;
+
+function undoWindow(): KeyValueStorage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.sessionStorage;
+  } catch {
+    // 隐私模式禁用了 storage：没有窗口就等于不提供撤回，不影响改
+    return null;
+  }
+}
+
+// 读回来的东西要验一遍结构：手改过的、老版本的，一律当没存过
+function isBatchUndoState(value: unknown): value is BatchUndoState {
+  if (typeof value !== 'object' || value === null) return false;
+  const state = value as Record<string, unknown>;
+  if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
+  if (state.changes.length === 0 || state.rows.length === 0) return false;
+  return state.rows.every((row) => {
+    if (typeof row !== 'object' || row === null) return false;
+    const one = row as Record<string, unknown>;
+    return (
+      typeof one.id === 'string' &&
+      typeof one.updatedAt === 'string' &&
+      typeof one.patch === 'object' &&
+      one.patch !== null
+    );
+  });
+}
+
+const batchUndo = ref<BatchUndoState | null>(
+  readPersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, isBatchUndoState),
+);
 const batchUndoing = ref(false);
+
+// 一改就落盘、一撤或一点「知道了」就擦掉：窗口期里刷新不会把「还能撤」弄丢
+function rememberBatchUndo(next: BatchUndoState | null) {
+  batchUndo.value = next;
+  if (next) writePersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, next);
+  else clearPersisted(undoWindow(), BATCH_UNDO_KEY);
+}
 
 function undoRowsFor(ids: string[], changes: BatchDraft[]): BatchUndoRow[] {
   const out: BatchUndoRow[] = [];
@@ -7475,10 +7644,11 @@ async function applyBatchPatch() {
   batchVisible.value = false;
   selectedKeys.value = [];
   // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
-  batchUndo.value =
+  rememberBatchUndo(
     snapshotRows.length === batchTargets.value.length
       ? { changes: batchDrafts.value.map((draft) => ({ ...draft })), rows: snapshotRows }
-      : null;
+      : null,
+  );
   pushToast(
     t(${q(`${n.fileBase}.ui.batchUpdated`)}, { count: batchTargets.value.length }),
   );
@@ -7524,7 +7694,8 @@ async function undoBatch() {
     }
   }
   batchUndoing.value = false;
-  batchUndo.value = null;
+  // 撤完了就把窗口关掉：这批已经退回去，再点一次没有意义
+  rememberBatchUndo(null);
   await store.refresh();
   pushToast(
     skipped === 0
@@ -7871,7 +8042,7 @@ ${scopeSlot}
       >
         {{ batchUndoing ? t('${n.fileBase}.ui.batchUndoing') : t('${n.fileBase}.ui.batchUndo') }}
       </button>
-      <button type="button" class="tds-notice__dismiss" @click="batchUndo = null">
+      <button type="button" class="tds-notice__dismiss" @click="rememberBatchUndo(null)">
         {{ t('${n.fileBase}.ui.batchUndoDismiss') }}
       </button>
     </template>
@@ -8353,6 +8524,7 @@ ${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
   writeRemotePreference,
   writeSharedPreference,
   type ColumnView,
+  type KeyValueStorage,
 } from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
@@ -8882,32 +9054,69 @@ ${
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
-  const publishView = (id: string) => {
+  /*
+   * 发布 / 取消共享都不整份覆盖：共享区是所有人共用的一张表，
+   * 拿本页读到的那份写回去，会把别人刚发布的条一起抹掉。
+   * 所以一律「先读远端最新 → 只动我这一条 → 写回去」，并对要动的那条做版本校验：
+   * 远端这条的 rev 与我读到的不一样，说明这期间有人改过它，宁可报冲突也不盖上去。
+   */
+  const publishView = async (id: string) => {
     const view = views.find((item) => item.id === id);
     if (!view) return;
-    const next = [
-      { ...view, owner: auth.user?.id ?? '', ownerName: auth.user?.name ?? '' },
-      ...sharedViews.filter((item) => item.id !== id),
-    ];
-    void writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
-      (ok) => {
-        setViewHint(ok ? t('${n.fileBase}.ui.sharedOn') : t('${n.fileBase}.ui.sharedFail'));
-        loadSharedViews();
-      },
+    const viewerId = auth.user?.id ?? '';
+    const remote = parse${entity}SharedViews(
+      await readSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION),
+      viewerId,
     );
+    const known = sharedViews.find((item) => item.id === id);
+    const latest = remote.find((item) => item.id === id);
+    if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+      // 别人在这期间重发或改过这条：旧的我盖上去等于吞掉他的改动
+      setViewHint(t('${n.fileBase}.ui.sharedConflict'));
+      loadSharedViews();
+      return;
+    }
+    const next = [
+      {
+        ...view,
+        owner: auth.user?.id ?? '',
+        ownerName: auth.user?.name ?? '',
+        // 每发布一次版本加一：下一次谁手里还拿着旧版，就会被这条挡住
+        rev: (latest?.rev ?? 0) + 1,
+      },
+      ...remote.filter((item) => item.id !== id),
+    ];
+    const ok = await writeSharedPreference(
+      VIEWS_KEY,
+      ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
+      next,
+    );
+    setViewHint(ok ? t('${n.fileBase}.ui.sharedOn') : t('${n.fileBase}.ui.sharedFail'));
+    loadSharedViews();
   };
 
-  const unpublishView = (id: string) => {
-    const next = sharedViews.filter((item) => item.id !== id);
-    const write =
-      next.length > 0
-        ? writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next)
-        : clearSharedPreference(VIEWS_KEY);
-    void write.then((ok) => {
-      setViewHint(ok ? t('${n.fileBase}.ui.sharedOff') : t('${n.fileBase}.ui.sharedFail'));
+  const unpublishView = async (id: string) => {
+    const viewerId = auth.user?.id ?? '';
+    const remote = parse${entity}SharedViews(
+      await readSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION),
+      viewerId,
+    );
+    const known = sharedViews.find((item) => item.id === id);
+    const latest = remote.find((item) => item.id === id);
+    if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+      // 这条被谁重发过：现在撤掉的是他那一版，先别动
+      setViewHint(t('${n.fileBase}.ui.sharedConflict'));
       loadSharedViews();
-    });
+      return;
+    }
+    // 只从远端最新那份里摘掉我这条，别人新加的照旧留着
+    const next = remote.filter((item) => item.id !== id);
+    const ok =
+      next.length > 0
+        ? await writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next)
+        : await clearSharedPreference(VIEWS_KEY);
+    setViewHint(ok ? t('${n.fileBase}.ui.sharedOff') : t('${n.fileBase}.ui.sharedFail'));
+    loadSharedViews();
   };
 
   const toggleColumn = (key: string) => {
@@ -9075,10 +9284,58 @@ ${batchFieldsCode}
     patch: Record<string, string>;
   }
 
-  const [batchUndo, setBatchUndo] = useState<{
+  // 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
+  interface BatchUndoState {
     changes: BatchDraft[];
     rows: BatchUndoRow[];
-  } | null>(null);
+  }
+
+  /*
+   * 撤回窗口跟着标签页走：刷新之后还该撤得动，关掉这一页就该忘掉。
+   * 落 sessionStorage 而不是 localStorage ——「半小时后回来还能撤」不是这里的承诺；
+   * 也不跨标签页共享，一个窗口里撤的东西不该从另一个窗口点。
+   */
+  const BATCH_UNDO_KEY = 'tds-batch-undo:${n.fileBase}';
+  const BATCH_UNDO_VERSION = 1;
+
+  const undoWindow = (): KeyValueStorage | null => {
+    try {
+      return typeof window === 'undefined' ? null : window.sessionStorage;
+    } catch {
+      // 隐私模式禁用了 storage：没有窗口就等于不提供撤回，不影响改
+      return null;
+    }
+  };
+
+  // 读回来的东西要验一遍结构：手改过的、老版本的，一律当没存过
+  const isBatchUndoState = (value: unknown): value is BatchUndoState => {
+    if (typeof value !== 'object' || value === null) return false;
+    const state = value as Record<string, unknown>;
+    if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
+    if (state.changes.length === 0 || state.rows.length === 0) return false;
+    return state.rows.every((row) => {
+      if (typeof row !== 'object' || row === null) return false;
+      const one = row as Record<string, unknown>;
+      return (
+        typeof one.id === 'string' &&
+        typeof one.updatedAt === 'string' &&
+        typeof one.patch === 'object' &&
+        one.patch !== null
+      );
+    });
+  };
+
+  const [batchUndo, setBatchUndo] = useState<BatchUndoState | null>(() =>
+    readPersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, isBatchUndoState),
+  );
+
+  // 一改就落盘、一撤或一点「知道了」就擦掉：窗口期里刷新不会把「还能撤」弄丢
+  const rememberBatchUndo = (next: BatchUndoState | null) => {
+    setBatchUndo(next);
+    if (next) writePersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, next);
+    else clearPersisted(undoWindow(), BATCH_UNDO_KEY);
+  };
+
   const [batchUndoing, setBatchUndoing] = useState(false);
 
   const undoRowsFor = (ids: string[], changes: BatchDraft[]): BatchUndoRow[] => {
@@ -9121,7 +9378,7 @@ ${batchFieldsCode}
     setBatchVisible(false);
     setSelectedKeys([]);
     // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
-    setBatchUndo(
+    rememberBatchUndo(
       snapshotRows.length === batchTargets.length
         ? { changes: batchDrafts.map((draft) => ({ ...draft })), rows: snapshotRows }
         : null,
@@ -9168,7 +9425,8 @@ ${batchFieldsCode}
       }
     }
     setBatchUndoing(false);
-    setBatchUndo(null);
+    // 撤完了就把窗口关掉：这批已经退回去，再点一次没有意义
+    rememberBatchUndo(null);
     await store.refresh();
     pushToast(
       skipped === 0
@@ -9513,7 +9771,7 @@ ${statSelectOn(n, '    ')}
               <button
                 type="button"
                 className="tds-notice__dismiss"
-                onClick={() => setBatchUndo(null)}
+                onClick={() => rememberBatchUndo(null)}
               >
                 {t(${q(`${n.fileBase}.ui.batchUndoDismiss`)})}
               </button>
@@ -10126,6 +10384,10 @@ ${indent}  at: row.at.slice(5, 16),
 ${indent}  // 撤回要改回的是「这条之前的那个值」：字段名与旧值原样交给撤回函数
 ${indent}  field: row.field,
 ${indent}  from: row.from,
+${indent}  // 导出要分开的三样：谁改的、改前、改后（句子里是拼好的，文件里要各占一列）
+${indent}  actor: row.actor || t(${q(`${n.fileBase}.ui.activityAnonymous`)}),
+${indent}  fromText: activityValueLabel(row.field, row.from),
+${indent}  toText: activityValueLabel(row.field, row.to),
 ${indent}  revertable: canRevert(row),
 ${indent}  text: t(${q(`${n.fileBase}.ui.activityLine`)}, {
 ${indent}    actor: row.actor || t(${q(`${n.fileBase}.ui.activityAnonymous`)}),
@@ -10190,6 +10452,8 @@ function vueDetailSource(n) {
     relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0 || hasReverse;
   // 摘要里有人话日期（as: 'daysFromToday'）才把 dateWithDelta 引进来，其余页面不多一行 import
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
+  // 处理记录能导出：详情页要用到 CSV 那三件（转义、写文件、文件名时间戳）
+  if (n.activity) sharedNames.push('csvStamp', 'downloadCsv', 'toCsv');
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
   if (factNeedsRatio(n)) sharedNames.push('amountWithRatio');
@@ -10404,6 +10668,34 @@ const activityVisible = computed(() =>
     : activityItems.value.filter((entry) => entry.field === activityFieldFilter.value),
 );
 
+/*
+ * 导出一份处理记录：要复盘「这单被谁来回拨过」的时候，屏幕上只能看，带不走。
+ * 导的是「现在筛出来的那几条」—— 屏幕上看到什么，文件里就是什么；
+ * 时间用原始值，导出不该丢年份与秒。
+ */
+function exportActivity() {
+  const rows = activityVisible.value;
+  if (rows.length === 0) return;
+  const header = [
+    t(${q(`${n.fileBase}.activity.colAt`)}),
+    t(${q(`${n.fileBase}.activity.colActor`)}),
+    t(${q(`${n.fileBase}.activity.colField`)}),
+    t(${q(`${n.fileBase}.activity.colFrom`)}),
+    t(${q(`${n.fileBase}.activity.colTo`)}),
+  ];
+  const body = rows.map((entry) => [
+    entry.raw,
+    entry.actor,
+    activityFieldLabel(entry.field),
+    entry.fromText,
+    entry.toText,
+  ]);
+  downloadCsv(
+    \`${n.fileBase}-activity-\${item.value?.id ?? 'unknown'}-\${csvStamp()}.csv\`,
+    toCsv([header, ...body]),
+  );
+}
+
 `
     : '';
 
@@ -10418,6 +10710,15 @@ const activityVisible = computed(() =>
       <span v-if="activityStatus === 'ready'" class="tds-activity-count">
         {{ t('${n.fileBase}.ui.activityCount', { count: activityVisible.length }) }}
       </span>
+      <!-- 导出这一屏：复盘要带走一份，屏幕上只能看 -->
+      <button
+        v-if="activityStatus === 'ready' && activityVisible.length > 0"
+        type="button"
+        class="tds-activity-export"
+        @click="exportActivity"
+      >
+        {{ t('${n.fileBase}.ui.activityExport') }}
+      </button>
     </header>
     <!-- 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 -->
     <TagPicker
@@ -10475,6 +10776,7 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
+  ${lowerFirst(entity)}QueryFromSearch,
   fetch${entity}s,
   get${entity},
 ${n.activity ? `  fetch${entity}Activity,\n  patch${entity},\n` : ''}  update${entity},
@@ -10546,17 +10848,14 @@ async function load() {
 }
 
 /*
- * 上下条的顺序：详情页没有列表 store，按同一套默认筛选拉一页编号来算。
- * 列表那边带着搜索条件时，这里的顺序可能与进来前那一屏不同 —— 宁可差异，
- * 也不让「下一条」在筛过的列表里点过来就消失。失败就整块不出现。
+ * 上下条的顺序：跟着「进来前那一屏」的筛选与排序走 —— 列表按状态筛过、按截止日期排过，
+ * 这里就按同一套编号；一律用默认筛选的话，从「处理中」那屏点进来，点「下一条」会跳到别屏的单子。
+ * 没带 from（直接敲地址、站内链接）就退回默认筛选。失败就整块不出现，详情照常看。
  */
 async function loadSiblings() {
+  const from = typeof route.query.from === 'string' ? route.query.from : '';
   try {
-    const page = await fetch${entity}s({
-      ...DEFAULT_${entity.toUpperCase()}_FILTER,
-      page: 1,
-      pageSize: 200,
-    });
+    const page = await fetch${entity}s(${lowerFirst(entity)}QueryFromSearch(from));
     siblings.value = page.rows.map((row) => ({
       id: row.id,
       label: String(row.${n.nameField} ?? ''),
@@ -11645,6 +11944,8 @@ function reactDetailSource(n) {
   const authNeeded =
     relations.length > 0 || gatedReads.length > 0 || factRelations.length > 0 || hasReverse;
   const sharedNames = ['isHttpError', 'readFieldErrors', 'safeBackTarget'];
+  // 处理记录能导出：详情页要用到 CSV 那三件（转义、写文件、文件名时间戳）
+  if (n.activity) sharedNames.push('csvStamp', 'downloadCsv', 'toCsv');
   if (authNeeded) sharedNames.push('allows');
   if (factNeedsDelta(n)) sharedNames.push('dateWithDelta');
   if (factNeedsRatio(n)) sharedNames.push('amountWithRatio');
@@ -11857,6 +12158,33 @@ ${activityItemsExpr(n, { indent: '    ' })}
       ? activityItems
       : activityItems.filter((entry) => entry.field === activityFieldFilter);
 
+  /*
+   * 导出一份处理记录：要复盘「这单被谁来回拨过」的时候，屏幕上只能看，带不走。
+   * 导的是「现在筛出来的那几条」—— 屏幕上看到什么，文件里就是什么；
+   * 时间用原始值，导出不该丢年份与秒。
+   */
+  const exportActivity = () => {
+    if (activityVisible.length === 0) return;
+    const header = [
+      t(${q(`${n.fileBase}.activity.colAt`)}),
+      t(${q(`${n.fileBase}.activity.colActor`)}),
+      t(${q(`${n.fileBase}.activity.colField`)}),
+      t(${q(`${n.fileBase}.activity.colFrom`)}),
+      t(${q(`${n.fileBase}.activity.colTo`)}),
+    ];
+    const body = activityVisible.map((entry) => [
+      entry.raw,
+      entry.actor,
+      activityFieldLabel(entry.field),
+      entry.fromText,
+      entry.toText,
+    ]);
+    downloadCsv(
+      \`${n.fileBase}-activity-\${item?.id ?? 'unknown'}-\${csvStamp()}.csv\`,
+      toCsv([header, ...body]),
+    );
+  };
+
 `
     : '';
 
@@ -11872,6 +12200,12 @@ ${activityItemsExpr(n, { indent: '    ' })}
             <span className="tds-activity-count">
               {t('${n.fileBase}.ui.activityCount', { count: activityVisible.length })}
             </span>
+          ) : null}
+          {/* 导出这一屏：复盘要带走一份，屏幕上只能看 */}
+          {activityStatus === 'ready' && activityVisible.length > 0 ? (
+            <button type="button" className="tds-activity-export" onClick={exportActivity}>
+              {t('${n.fileBase}.ui.activityExport')}
+            </button>
           ) : null}
         </header>
         {/* 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 */}
@@ -11944,6 +12278,7 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_${entity.toUpperCase()}_FILTER,
+  ${lowerFirst(entity)}QueryFromSearch,
   fetch${entity}s,
   get${entity},
 ${n.activity ? `  fetch${entity}Activity,\n  patch${entity},\n` : ''}  update${entity},
@@ -12000,11 +12335,14 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${relate
   }, [id, reloadToken${gatedReads.length > 0 ? ', permissionSig' : ''}]);
   /*
    * 相邻记录：与主体并行取，拿到就用；拿不到只是少一条上下条，详情照常看。
-   * 顺序按默认筛选取一页编号来算 —— 列表带着搜索条件时可能与那一屏不同，宁可差异。
+   * 顺序跟着「进来前那一屏」的筛选与排序走 —— 列表按状态筛过、按截止日期排过，这里就按同一套编号；
+   * 一律用默认筛选的话，从「处理中」那屏点进来点「下一条」会跳到别屏的单子。没带 from 就退回默认筛选。
    */
+  // 查询串取成字符串进依赖：直接放 searchParams 每次渲染都是新对象，会一直重取
+  const fromSearch = searchParams.get('from') ?? '';
   useEffect(() => {
     let alive = true;
-    void fetch${entity}s({ ...DEFAULT_${entity.toUpperCase()}_FILTER, page: 1, pageSize: 200 })
+    void fetch${entity}s(${lowerFirst(entity)}QueryFromSearch(fromSearch))
       .then((page) => {
         if (!alive) return;
         setSiblings(
@@ -12017,7 +12355,7 @@ ${relationBlock}${relationSearchBlock}${relationCascadeBlock}${authHook}${relate
     return () => {
       alive = false;
     };
-  }, [id, reloadToken]);
+  }, [id, reloadToken, fromSearch]);
 ${factStateBlock}${factLoadBlock}
   /*
    * 编辑：与列表页共用同一个弹层（生成的 ${entity}FormDialog），字段和校验都没有第二份。

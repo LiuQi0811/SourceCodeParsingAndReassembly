@@ -11,6 +11,7 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_TICKET_FILTER,
+  ticketQueryFromSearch,
   fetchTickets,
   getTicket,
   fetchTicketActivity,
@@ -33,11 +34,14 @@ import {
 } from '@tdesignui/demo-domain';
 import {
   allows,
+  csvStamp,
   dateWithDelta,
+  downloadCsv,
   isHttpError,
   parseAttachments,
   readFieldErrors,
   safeBackTarget,
+  toCsv,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
@@ -128,17 +132,14 @@ async function load() {
 }
 
 /*
- * 上下条的顺序：详情页没有列表 store，按同一套默认筛选拉一页编号来算。
- * 列表那边带着搜索条件时，这里的顺序可能与进来前那一屏不同 —— 宁可差异，
- * 也不让「下一条」在筛过的列表里点过来就消失。失败就整块不出现。
+ * 上下条的顺序：跟着「进来前那一屏」的筛选与排序走 —— 列表按状态筛过、按截止日期排过，
+ * 这里就按同一套编号；一律用默认筛选的话，从「处理中」那屏点进来，点「下一条」会跳到别屏的单子。
+ * 没带 from（直接敲地址、站内链接）就退回默认筛选。失败就整块不出现，详情照常看。
  */
 async function loadSiblings() {
+  const from = typeof route.query.from === 'string' ? route.query.from : '';
   try {
-    const page = await fetchTickets({
-      ...DEFAULT_TICKET_FILTER,
-      page: 1,
-      pageSize: 200,
-    });
+    const page = await fetchTickets(ticketQueryFromSearch(from));
     siblings.value = page.rows.map((row) => ({
       id: row.id,
       label: String(row.title ?? ''),
@@ -420,6 +421,10 @@ const activityItems = computed(() =>
     // 撤回要改回的是「这条之前的那个值」：字段名与旧值原样交给撤回函数
     field: row.field,
     from: row.from,
+    // 导出要分开的三样：谁改的、改前、改后（句子里是拼好的，文件里要各占一列）
+    actor: row.actor || t('tickets.ui.activityAnonymous'),
+    fromText: activityValueLabel(row.field, row.from),
+    toText: activityValueLabel(row.field, row.to),
     revertable: canRevert(row),
     text: t('tickets.ui.activityLine', {
       actor: row.actor || t('tickets.ui.activityAnonymous'),
@@ -450,6 +455,34 @@ const activityVisible = computed(() =>
     ? activityItems.value
     : activityItems.value.filter((entry) => entry.field === activityFieldFilter.value),
 );
+
+/*
+ * 导出一份处理记录：要复盘「这单被谁来回拨过」的时候，屏幕上只能看，带不走。
+ * 导的是「现在筛出来的那几条」—— 屏幕上看到什么，文件里就是什么；
+ * 时间用原始值，导出不该丢年份与秒。
+ */
+function exportActivity() {
+  const rows = activityVisible.value;
+  if (rows.length === 0) return;
+  const header = [
+    t('tickets.activity.colAt'),
+    t('tickets.activity.colActor'),
+    t('tickets.activity.colField'),
+    t('tickets.activity.colFrom'),
+    t('tickets.activity.colTo'),
+  ];
+  const body = rows.map((entry) => [
+    entry.raw,
+    entry.actor,
+    activityFieldLabel(entry.field),
+    entry.fromText,
+    entry.toText,
+  ]);
+  downloadCsv(
+    `tickets-activity-${item.value?.id ?? 'unknown'}-${csvStamp()}.csv`,
+    toCsv([header, ...body]),
+  );
+}
 
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
@@ -659,6 +692,15 @@ function saveAnyway(input: TicketInput) {
       <span v-if="activityStatus === 'ready'" class="tds-activity-count">
         {{ t('tickets.ui.activityCount', { count: activityVisible.length }) }}
       </span>
+      <!-- 导出这一屏：复盘要带走一份，屏幕上只能看 -->
+      <button
+        v-if="activityStatus === 'ready' && activityVisible.length > 0"
+        type="button"
+        class="tds-activity-export"
+        @click="exportActivity"
+      >
+        {{ t('tickets.ui.activityExport') }}
+      </button>
     </header>
     <!-- 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 -->
     <TagPicker

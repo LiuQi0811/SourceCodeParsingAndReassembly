@@ -142,6 +142,7 @@ describe('客户中心领域：列表状态机', () => {
         usedCredit: '2500000',
         signedAt: '2026-12-01',
         note: '合作备注样例',
+        contracts: '合同扫描件样例',
       }),
       new Date(2026, 0, 2),
     );
@@ -165,6 +166,7 @@ describe('客户中心领域：列表状态机', () => {
         usedCredit: '2500000',
         signedAt: '2026-12-01',
         note: '合作备注样例',
+        contracts: '合同扫描件样例',
       }),
     );
     expect(updated?.id).toBe(target.id);
@@ -351,6 +353,7 @@ describe('客户中心领域：列表状态机', () => {
           usedCredit: '2500000',
           signedAt: '2026-12-01',
           note: '合作备注样例',
+          contracts: '合同扫描件样例',
         }),
       ),
     ).toBeNull();
@@ -375,6 +378,7 @@ describe('客户中心领域：列表状态机', () => {
           usedCredit: '2500000',
           signedAt: '2026-12-01',
           note: '合作备注样例',
+          contracts: '合同扫描件样例',
         }),
       ),
     ).not.toBeNull();
@@ -407,6 +411,7 @@ describe('客户中心领域：列表状态机', () => {
       usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
+      contracts: '合同扫描件样例',
     });
     const saving = store.updateCustomer(first.id, draft);
 
@@ -441,6 +446,7 @@ describe('客户中心领域：列表状态机', () => {
       usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
+      contracts: '合同扫描件样例',
     });
 
     expect(await store.updateCustomer(first.id, draft)).toBeNull();
@@ -569,6 +575,7 @@ describe('客户中心领域：列表状态机', () => {
       usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
+      contracts: '合同扫描件样例',
     });
     expect(await store.updateCustomer(first.id, draft)).toBeNull();
 
@@ -611,6 +618,7 @@ describe('客户中心领域：列表状态机', () => {
       usedCredit: '2500000',
       signedAt: '2026-12-01',
       note: '合作备注样例',
+      contracts: '合同扫描件样例',
     });
 
     const pending = store.updateCustomer(first.id, draft);
@@ -1371,10 +1379,26 @@ describe('客户中心领域：URL 状态', () => {
     expect(shared.map((view) => view.id)).toEqual(['v-1', 'v-2']);
     expect(shared[0]).toMatchObject({ owner: 'u-admin', ownerName: '管理员', mine: true });
     expect(shared[1]).toMatchObject({ owner: 'u-editor', mine: false });
-    // 没登录 / 旧数据没 owner：谁也不算「我的」
+    // 没登录 / 旧数据没 owner：谁也不算「我的」；没 rev 的旧条一律当 0 版
     expect(parseCustomerSharedViews([{ id: 'v-4', name: '四号' }], '')).toEqual([
-      { id: 'v-4', name: '四号', search: '', pinned: false, owner: '', ownerName: '', mine: false },
+      {
+        id: 'v-4',
+        name: '四号',
+        search: '',
+        pinned: false,
+        owner: '',
+        ownerName: '',
+        mine: false,
+        rev: 0,
+      },
     ]);
+    // rev 读得回来：发布过两次的那条是第 2 版
+    expect(
+      parseCustomerSharedViews(
+        [{ id: 'v-5', name: '五号', owner: 'u-admin', rev: 2 }],
+        'u-admin',
+      )[0]?.rev,
+    ).toBe(2);
     expect(parseCustomerSharedViews(null, 'u-admin')).toEqual([]);
   });
 
@@ -1558,7 +1582,15 @@ describe('客户中心领域：URL 状态', () => {
     const parsed = parseCustomerCsv(
       toCsv([
         customerImportHeaders(),
-        [sample.name, sample.owner, sample.level, sample.status, sample.signedAt, sample.note],
+        [
+          sample.name,
+          sample.owner,
+          sample.level,
+          sample.status,
+          sample.signedAt,
+          sample.note,
+          sample.contracts,
+        ],
       ]),
     );
     expect(parsed.ignored).toEqual([]);
@@ -1581,6 +1613,7 @@ describe('客户中心领域：URL 状态', () => {
       sample.status,
       sample.signedAt,
       sample.note,
+      sample.contracts,
     ];
     const broken = [...cells];
     // 清掉一个必填格：该拦的只有第 3 行，第 2 行不该被连坐
@@ -1601,6 +1634,7 @@ describe('客户中心领域：URL 状态', () => {
       sample.status,
       sample.signedAt,
       sample.note,
+      sample.contracts,
     ];
     const parsed = parseCustomerCsv(toCsv([customerImportHeaders(), cells, cells]));
     expect(parsed.rows).toHaveLength(1);

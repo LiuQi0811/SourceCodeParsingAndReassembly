@@ -379,6 +379,35 @@ export function toTicketUrlSearch(state: TicketUrlState): string {
     .join('&');
 }
 
+/**
+ * 把列表那一屏的查询串还原成一份查询（详情页算相邻记录用）。
+ * 筛选与排序都照抄，页码固定 1、条数给足：这里要的是「那一屏的整个顺序」，不是分页。
+ * 查询串坏了不该让详情页打不开 —— 认不出的参数按默认值处理，等于没筛。
+ */
+export function ticketQueryFromSearch(search: string, pageSize = 200): TicketQuery {
+  const query: Record<string, unknown> = {};
+  // 传进来的可能是完整路径（列表给的 `route.fullPath`：/tickets?status=open），
+  // 也可能只是查询串（?status=open 或 status=open）—— 只认问号后面那一段
+  const mark = search.indexOf('?');
+  const raw = mark >= 0 ? search.slice(mark + 1) : search.replace(/^\?/, '');
+  for (const [key, value] of new URLSearchParams(raw)) {
+    query[key] = value;
+  }
+  const state = readTicketUrlState(query);
+  const sorts = toTicketSortsParam(state.sorts);
+  const filter: Record<string, unknown> = { ...DEFAULT_TICKET_FILTER };
+  for (const key of Object.keys(filter)) {
+    const value = (state as unknown as Record<string, unknown>)[key];
+    if (value !== undefined) filter[key] = value;
+  }
+  return {
+    ...(filter as unknown as TicketFilter),
+    ...(sorts ? { sorts } : {}),
+    page: 1,
+    pageSize,
+  };
+}
+
 /** 一个账号最多存这么多视图，超了丢最老的 */
 export const TICKET_VIEW_LIMIT = 20;
 /** 视图偏好的键与版本：跟着登录账号走，结构变了靠版本号丢弃旧值 */
@@ -422,6 +451,11 @@ export interface TicketSharedView extends TicketView {
   ownerName: string;
   /** 这条是我发布的：只有这种情况才给「取消共享」 */
   mine: boolean;
+  /**
+   * 这条在共享区里的版本号：发布 / 再发布一次各加一，取消共享就把这条带走。
+   * 共享区是整份写的一张表，有了它才能判断「我要动的这条，还是我读到的那一版吗」
+   */
+  rev: number;
 }
 
 /**
@@ -441,7 +475,9 @@ export function parseTicketSharedViews(raw: unknown, viewerId: string): TicketSh
     const source = sources.get(view.id) ?? {};
     const owner = typeof source.owner === 'string' ? source.owner : '';
     const ownerName = typeof source.ownerName === 'string' ? source.ownerName : '';
-    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId };
+    // 旧数据里没有 rev（都是 0），版本校验对它们只会更宽松，不会把人挡在门外
+    const rev = typeof source.rev === 'number' && Number.isFinite(source.rev) ? source.rev : 0;
+    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId, rev };
   });
 }
 

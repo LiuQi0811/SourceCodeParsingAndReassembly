@@ -15,6 +15,7 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_TICKET_FILTER,
+  ticketQueryFromSearch,
   fetchTickets,
   getTicket,
   fetchTicketActivity,
@@ -37,11 +38,14 @@ import {
 } from '@tdesignui/demo-domain';
 import {
   allows,
+  csvStamp,
   dateWithDelta,
+  downloadCsv,
   isHttpError,
   parseAttachments,
   readFieldErrors,
   safeBackTarget,
+  toCsv,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 /** 详情分段：字段键 → 段标题（编号 / 状态 / 更新时间归页头，不在这里） */
@@ -186,11 +190,14 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
   }, [id, reloadToken]);
   /*
    * 相邻记录：与主体并行取，拿到就用；拿不到只是少一条上下条，详情照常看。
-   * 顺序按默认筛选取一页编号来算 —— 列表带着搜索条件时可能与那一屏不同，宁可差异。
+   * 顺序跟着「进来前那一屏」的筛选与排序走 —— 列表按状态筛过、按截止日期排过，这里就按同一套编号；
+   * 一律用默认筛选的话，从「处理中」那屏点进来点「下一条」会跳到别屏的单子。没带 from 就退回默认筛选。
    */
+  // 查询串取成字符串进依赖：直接放 searchParams 每次渲染都是新对象，会一直重取
+  const fromSearch = searchParams.get('from') ?? '';
   useEffect(() => {
     let alive = true;
-    void fetchTickets({ ...DEFAULT_TICKET_FILTER, page: 1, pageSize: 200 })
+    void fetchTickets(ticketQueryFromSearch(fromSearch))
       .then((page) => {
         if (!alive) return;
         setSiblings(page.rows.map((row) => ({ id: row.id, label: String(row.title ?? '') })));
@@ -201,7 +208,7 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     return () => {
       alive = false;
     };
-  }, [id, reloadToken]);
+  }, [id, reloadToken, fromSearch]);
   // 页头事实里有 when.via：要判的是关联记录上的字段，那条记录得单独取一趟
   const [factCustomer, setFactCustomer] = useState<CustomerItem | null>(null);
   const [factCcCustomer, setFactCcCustomer] = useState<CustomerItem[]>([]);
@@ -438,6 +445,10 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     // 撤回要改回的是「这条之前的那个值」：字段名与旧值原样交给撤回函数
     field: row.field,
     from: row.from,
+    // 导出要分开的三样：谁改的、改前、改后（句子里是拼好的，文件里要各占一列）
+    actor: row.actor || t('tickets.ui.activityAnonymous'),
+    fromText: activityValueLabel(row.field, row.from),
+    toText: activityValueLabel(row.field, row.to),
     revertable: canRevert(row),
     text: t('tickets.ui.activityLine', {
       actor: row.actor || t('tickets.ui.activityAnonymous'),
@@ -460,6 +471,33 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     activityFieldFilter === 'all'
       ? activityItems
       : activityItems.filter((entry) => entry.field === activityFieldFilter);
+
+  /*
+   * 导出一份处理记录：要复盘「这单被谁来回拨过」的时候，屏幕上只能看，带不走。
+   * 导的是「现在筛出来的那几条」—— 屏幕上看到什么，文件里就是什么；
+   * 时间用原始值，导出不该丢年份与秒。
+   */
+  const exportActivity = () => {
+    if (activityVisible.length === 0) return;
+    const header = [
+      t('tickets.activity.colAt'),
+      t('tickets.activity.colActor'),
+      t('tickets.activity.colField'),
+      t('tickets.activity.colFrom'),
+      t('tickets.activity.colTo'),
+    ];
+    const body = activityVisible.map((entry) => [
+      entry.raw,
+      entry.actor,
+      activityFieldLabel(entry.field),
+      entry.fromText,
+      entry.toText,
+    ]);
+    downloadCsv(
+      `tickets-activity-${item?.id ?? 'unknown'}-${csvStamp()}.csv`,
+      toCsv([header, ...body]),
+    );
+  };
 
   const fields: DetailField[] = item
     ? [
@@ -619,6 +657,12 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
             <span className="tds-activity-count">
               {t('tickets.ui.activityCount', { count: activityVisible.length })}
             </span>
+          ) : null}
+          {/* 导出这一屏：复盘要带走一份，屏幕上只能看 */}
+          {activityStatus === 'ready' && activityVisible.length > 0 ? (
+            <button type="button" className="tds-activity-export" onClick={exportActivity}>
+              {t('tickets.ui.activityExport')}
+            </button>
           ) : null}
         </header>
         {/* 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 */}

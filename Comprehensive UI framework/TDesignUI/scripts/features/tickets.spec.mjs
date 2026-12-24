@@ -121,6 +121,13 @@ export default {
         revertFailed: 'Could not undo — try again later',
         activityAllFields: 'All fields',
         activityFilterEmpty: 'No changes to this field yet',
+        // 导出处理记录：按钮与文件表头
+        activityExport: 'Export CSV',
+        activityColAt: 'Time',
+        activityColActor: 'Changed by',
+        activityColField: 'Field',
+        activityColFrom: 'From',
+        activityColTo: 'To',
         create: 'New ticket',
         export: 'Export CSV',
         cancelExport: 'Cancel',
@@ -213,6 +220,8 @@ export default {
         sharedOn: 'Shared with team',
         sharedOff: 'No longer shared',
         sharedFail: 'Share failed: needs write access',
+        sharedConflict:
+          'Someone else just changed this view — nothing was overwritten; refresh and retry',
         sharedHint: 'Shared by a teammate · read only',
         sharedBy: 'Shared by {name} · read only',
         prevItem: 'Previous',

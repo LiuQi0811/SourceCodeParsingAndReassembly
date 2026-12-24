@@ -2271,6 +2271,40 @@ button.tds-batch-remove:hover {
 }
 
 /*
+ * 导出这一屏：条数右边一个小胶囊，推到最右。
+ * 这一栏是「看」的地方，导出只是顺手 —— 灰线灰字，悬停才亮，不抢牌子按钮的眼。
+ */
+.tds-activity-export {
+  align-self: center;
+  flex: none;
+  margin-left: auto;
+  padding: 2px 12px;
+  border: 1px solid var(--tds-color-border);
+  border-radius: var(--tds-radius-pill);
+  background: transparent;
+  color: var(--tds-color-text-secondary);
+  font-family: inherit;
+  font-size: var(--tds-font-meta);
+  line-height: 1.6;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.tds-activity-export:hover {
+  color: var(--tds-color-brand);
+  border-color: var(--tds-color-brand);
+  background: var(--tds-color-brand-weak);
+}
+
+.tds-activity-export:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/*
  * 按字段筛流水：一排小一号的分段控件，贴在条数下面。详情页那一栏宽度有限，
  * 字段多了自然换行（TagPicker 的 Space 带 break-line），不需要额外处理。
  */

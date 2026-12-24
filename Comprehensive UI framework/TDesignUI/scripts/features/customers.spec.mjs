@@ -65,6 +65,7 @@ export default {
         usedCredit: 'Used credit (CNY)',
         signedAt: 'Signed on',
         note: 'Note',
+        contracts: 'Contract scans',
       },
       enums: {
         level: { strategic: 'Strategic', major: 'Major', normal: 'Regular' },
@@ -228,6 +229,7 @@ export default {
         合作状态: 'Relationship',
         商业条款: 'Commercials',
         备注: 'Notes',
+        合同: 'Contracts',
       },
       // 校验消息：{label} 是字段名（查 field.<字段>），其余是参数；键名见 gen-feature.mjs 的 validationZh
       validation: {
@@ -344,6 +346,19 @@ export default {
       placeholder: '合作背景、付款习惯，最多 200 个字',
       hint: '多行文本，可不填',
     },
+    {
+      key: 'contracts',
+      section: '合同',
+      label: '合同扫描件',
+      // 一句话就是全部声明：表单里出「选文件 / 拖入」，列表里出「2 个附件」，
+      // 详情里出能点开的文件行。值是一段 JSON 串，文件本身走上传接口
+      type: 'attachment',
+      // 合同只收签字盖章的成品：PDF 或拍/扫的照片，不要 Office 原件
+      accept: 'image/*,.pdf',
+      maxCount: 3,
+      maxSize: 10485760,
+      hint: '签字盖章的合同（PDF 或照片）；单个不超过 10MB，最多 3 个',
+    },
   ],
   seed: [
     {
@@ -356,6 +371,21 @@ export default {
       usedCredit: 1200000,
       signedAt: '2024-03-12',
       note: '月结 60 天，季度对账',
+      // 附件值是 JSON 串（结构见 shared 的 AttachmentItem）：样例给两条带扩展名的，列表与详情才有东西看
+      contracts: JSON.stringify([
+        {
+          name: '云仓年度框架合同-2024.pdf',
+          url: 'https://example.com/contracts/yuncang-2024.pdf',
+          size: 2480000,
+          type: 'application/pdf',
+        },
+        {
+          name: '补充协议-2025扫描件.jpg',
+          url: 'https://example.com/contracts/yuncang-2025-addon.jpg',
+          size: 1320000,
+          type: 'image/jpeg',
+        },
+      ]),
       updatedAt: '2026-11-28',
     },
     {

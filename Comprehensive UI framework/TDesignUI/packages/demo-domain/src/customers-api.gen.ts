@@ -47,6 +47,12 @@ function asEnum<T extends string>(
   return options.some((option) => option.value === value) ? (value as T) : fallback;
 }
 
+/** 附件在库里是一段 JSON 串；后端直接给数组也认，统一兜成串，别让页面拿到 [object Object] */
+function asAttachments(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return Array.isArray(value) ? JSON.stringify(value) : '[]';
+}
+
 /** 后端字段名 / 类型对不上时按默认值兜住，别让页面拿到 undefined */
 export function toCustomerItem(raw: unknown): CustomerItem {
   const record = (raw ?? {}) as Record<string, unknown>;
@@ -56,7 +62,7 @@ export function toCustomerItem(raw: unknown): CustomerItem {
     owner: asText(record.owner),
     note: asText(record.note),
     signedAt: asText(record.signedAt),
-
+    contracts: asAttachments(record.contracts),
     creditLimit: asNumber(record.creditLimit),
     usedCredit: asNumber(record.usedCredit),
     level: asEnum(record.level, CUSTOMER_LEVEL_OPTIONS, 'strategic'),

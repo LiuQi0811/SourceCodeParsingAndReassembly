@@ -13,6 +13,7 @@ import type {
 } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
+  customerQueryFromSearch,
   fetchCustomers,
   getCustomer,
   updateCustomer,
@@ -31,6 +32,7 @@ import {
   allows,
   amountWithRatio,
   isHttpError,
+  parseAttachments,
   readFieldErrors,
   safeBackTarget,
 } from '@tdesignui/shared';
@@ -42,6 +44,7 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   usedCredit: '商业条款',
   signedAt: '商业条款',
   note: '备注',
+  contracts: '合同',
 };
 
 /** 客户详情：字段只读展示，编辑走与列表页同一个弹层；数据来自 getCustomer（后端或样例），404 落到「不存在」 */
@@ -156,11 +159,14 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
   }, [id, reloadToken, permissionSig]);
   /*
    * 相邻记录：与主体并行取，拿到就用；拿不到只是少一条上下条，详情照常看。
-   * 顺序按默认筛选取一页编号来算 —— 列表带着搜索条件时可能与那一屏不同，宁可差异。
+   * 顺序跟着「进来前那一屏」的筛选与排序走 —— 列表按状态筛过、按截止日期排过，这里就按同一套编号；
+   * 一律用默认筛选的话，从「处理中」那屏点进来点「下一条」会跳到别屏的单子。没带 from 就退回默认筛选。
    */
+  // 查询串取成字符串进依赖：直接放 searchParams 每次渲染都是新对象，会一直重取
+  const fromSearch = searchParams.get('from') ?? '';
   useEffect(() => {
     let alive = true;
-    void fetchCustomers({ ...DEFAULT_CUSTOMER_FILTER, page: 1, pageSize: 200 })
+    void fetchCustomers(customerQueryFromSearch(fromSearch))
       .then((page) => {
         if (!alive) return;
         setSiblings(page.rows.map((row) => ({ id: row.id, label: String(row.name ?? '') })));
@@ -171,7 +177,7 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
     return () => {
       alive = false;
     };
-  }, [id, reloadToken]);
+  }, [id, reloadToken, fromSearch]);
 
   /*
    * 编辑：与列表页共用同一个弹层（生成的 CustomerFormDialog），字段和校验都没有第二份。
@@ -281,6 +287,14 @@ export default function CustomerDetailPage({ extraFields = [] }: CustomerDetailP
           ? []
           : [{ key: 'signedAt', label: t('customers.field.signedAt'), value: item.signedAt }]),
         { key: 'note', label: t('customers.field.note'), value: item.note, wide: true },
+        {
+          key: 'contracts',
+          label: t('customers.field.contracts'),
+          value: '',
+          attachments: parseAttachments(item.contracts),
+          attachmentsEmpty: t('customers.ui.noAttachment'),
+          wide: true,
+        },
       ]
     : [];
 

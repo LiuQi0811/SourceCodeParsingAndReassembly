@@ -16,7 +16,7 @@ import {
   type CustomerInput,
   type CustomerItem,
 } from '@tdesignui/demo-domain';
-import { allows } from '@tdesignui/shared';
+import { allows, uploadFile } from '@tdesignui/shared';
 import { useAuth } from '../../useAuth';
 import { useI18n } from '../../i18n';
 /** 分段：spec 里每个字段声明的 section；没列在这里的字段落在无标题的那一段 */
@@ -29,6 +29,7 @@ const FORM_SECTION: Readonly<Record<string, string>> = {
   usedCredit: '商业条款',
   signedAt: '商业条款',
   note: '备注',
+  contracts: '合同',
 };
 
 /*
@@ -197,6 +198,19 @@ const formFields = computed<FormField[]>(() =>
         placeholder: t('customers.form.note.placeholder'),
         hint: t('customers.form.note.hint'),
         error: shown.value.note,
+      },
+      {
+        key: 'contracts',
+        type: 'attachment',
+        label: t('customers.field.contracts'),
+        value: draft.value.contracts,
+        accept: 'image/*,.pdf',
+        maxCount: 3,
+        maxSize: 10485760,
+        upload: (file) =>
+          uploadFile(file, { path: '/upload', accept: 'image/*,.pdf', maxSize: 10485760 }),
+        hint: t('customers.form.contracts.hint'),
+        error: shown.value.contracts,
       },
     ] as FormField[]
   ).filter((field) => !invisible.value.includes(field.key as keyof CustomerDraft)),

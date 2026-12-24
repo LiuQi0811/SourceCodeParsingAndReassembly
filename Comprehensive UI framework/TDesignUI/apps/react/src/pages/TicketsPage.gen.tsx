@@ -88,6 +88,7 @@ import {
   writeRemotePreference,
   writeSharedPreference,
   type ColumnView,
+  type KeyValueStorage,
 } from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../useAuth';
@@ -657,30 +658,65 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
-  const publishView = (id: string) => {
+  /*
+   * 发布 / 取消共享都不整份覆盖：共享区是所有人共用的一张表，
+   * 拿本页读到的那份写回去，会把别人刚发布的条一起抹掉。
+   * 所以一律「先读远端最新 → 只动我这一条 → 写回去」，并对要动的那条做版本校验：
+   * 远端这条的 rev 与我读到的不一样，说明这期间有人改过它，宁可报冲突也不盖上去。
+   */
+  const publishView = async (id: string) => {
     const view = views.find((item) => item.id === id);
     if (!view) return;
-    const next = [
-      { ...view, owner: auth.user?.id ?? '', ownerName: auth.user?.name ?? '' },
-      ...sharedViews.filter((item) => item.id !== id),
-    ];
-    void writeSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION, next).then((ok) => {
-      setViewHint(ok ? t('tickets.ui.sharedOn') : t('tickets.ui.sharedFail'));
+    const viewerId = auth.user?.id ?? '';
+    const remote = parseTicketSharedViews(
+      await readSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION),
+      viewerId,
+    );
+    const known = sharedViews.find((item) => item.id === id);
+    const latest = remote.find((item) => item.id === id);
+    if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+      // 别人在这期间重发或改过这条：旧的我盖上去等于吞掉他的改动
+      setViewHint(t('tickets.ui.sharedConflict'));
       loadSharedViews();
-    });
+      return;
+    }
+    const next = [
+      {
+        ...view,
+        owner: auth.user?.id ?? '',
+        ownerName: auth.user?.name ?? '',
+        // 每发布一次版本加一：下一次谁手里还拿着旧版，就会被这条挡住
+        rev: (latest?.rev ?? 0) + 1,
+      },
+      ...remote.filter((item) => item.id !== id),
+    ];
+    const ok = await writeSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION, next);
+    setViewHint(ok ? t('tickets.ui.sharedOn') : t('tickets.ui.sharedFail'));
+    loadSharedViews();
   };
 
-  const unpublishView = (id: string) => {
-    const next = sharedViews.filter((item) => item.id !== id);
-    const write =
-      next.length > 0
-        ? writeSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION, next)
-        : clearSharedPreference(VIEWS_KEY);
-    void write.then((ok) => {
-      setViewHint(ok ? t('tickets.ui.sharedOff') : t('tickets.ui.sharedFail'));
+  const unpublishView = async (id: string) => {
+    const viewerId = auth.user?.id ?? '';
+    const remote = parseTicketSharedViews(
+      await readSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION),
+      viewerId,
+    );
+    const known = sharedViews.find((item) => item.id === id);
+    const latest = remote.find((item) => item.id === id);
+    if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+      // 这条被谁重发过：现在撤掉的是他那一版，先别动
+      setViewHint(t('tickets.ui.sharedConflict'));
       loadSharedViews();
-    });
+      return;
+    }
+    // 只从远端最新那份里摘掉我这条，别人新加的照旧留着
+    const next = remote.filter((item) => item.id !== id);
+    const ok =
+      next.length > 0
+        ? await writeSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION, next)
+        : await clearSharedPreference(VIEWS_KEY);
+    setViewHint(ok ? t('tickets.ui.sharedOff') : t('tickets.ui.sharedFail'));
+    loadSharedViews();
   };
 
   const toggleColumn = (key: string) => {
@@ -859,10 +895,58 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     patch: Record<string, string>;
   }
 
-  const [batchUndo, setBatchUndo] = useState<{
+  // 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
+  interface BatchUndoState {
     changes: BatchDraft[];
     rows: BatchUndoRow[];
-  } | null>(null);
+  }
+
+  /*
+   * 撤回窗口跟着标签页走：刷新之后还该撤得动，关掉这一页就该忘掉。
+   * 落 sessionStorage 而不是 localStorage ——「半小时后回来还能撤」不是这里的承诺；
+   * 也不跨标签页共享，一个窗口里撤的东西不该从另一个窗口点。
+   */
+  const BATCH_UNDO_KEY = 'tds-batch-undo:tickets';
+  const BATCH_UNDO_VERSION = 1;
+
+  const undoWindow = (): KeyValueStorage | null => {
+    try {
+      return typeof window === 'undefined' ? null : window.sessionStorage;
+    } catch {
+      // 隐私模式禁用了 storage：没有窗口就等于不提供撤回，不影响改
+      return null;
+    }
+  };
+
+  // 读回来的东西要验一遍结构：手改过的、老版本的，一律当没存过
+  const isBatchUndoState = (value: unknown): value is BatchUndoState => {
+    if (typeof value !== 'object' || value === null) return false;
+    const state = value as Record<string, unknown>;
+    if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
+    if (state.changes.length === 0 || state.rows.length === 0) return false;
+    return state.rows.every((row) => {
+      if (typeof row !== 'object' || row === null) return false;
+      const one = row as Record<string, unknown>;
+      return (
+        typeof one.id === 'string' &&
+        typeof one.updatedAt === 'string' &&
+        typeof one.patch === 'object' &&
+        one.patch !== null
+      );
+    });
+  };
+
+  const [batchUndo, setBatchUndo] = useState<BatchUndoState | null>(() =>
+    readPersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, isBatchUndoState),
+  );
+
+  // 一改就落盘、一撤或一点「知道了」就擦掉：窗口期里刷新不会把「还能撤」弄丢
+  const rememberBatchUndo = (next: BatchUndoState | null) => {
+    setBatchUndo(next);
+    if (next) writePersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, next);
+    else clearPersisted(undoWindow(), BATCH_UNDO_KEY);
+  };
+
   const [batchUndoing, setBatchUndoing] = useState(false);
 
   const undoRowsFor = (ids: string[], changes: BatchDraft[]): BatchUndoRow[] => {
@@ -905,7 +989,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     setBatchVisible(false);
     setSelectedKeys([]);
     // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
-    setBatchUndo(
+    rememberBatchUndo(
       snapshotRows.length === batchTargets.length
         ? { changes: batchDrafts.map((draft) => ({ ...draft })), rows: snapshotRows }
         : null,
@@ -952,7 +1036,8 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       }
     }
     setBatchUndoing(false);
-    setBatchUndo(null);
+    // 撤完了就把窗口关掉：这批已经退回去，再点一次没有意义
+    rememberBatchUndo(null);
     await store.refresh();
     pushToast(
       skipped === 0
@@ -1394,7 +1479,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
               <button
                 type="button"
                 className="tds-notice__dismiss"
-                onClick={() => setBatchUndo(null)}
+                onClick={() => rememberBatchUndo(null)}
               >
                 {t('tickets.ui.batchUndoDismiss')}
               </button>

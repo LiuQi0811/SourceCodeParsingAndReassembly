@@ -53,6 +53,7 @@ import {
   type CustomerLevelFilter,
 } from '@tdesignui/demo-domain';
 import {
+  attachmentSummary,
   allows,
   clearPersisted,
   clearRemotePreference,
@@ -79,6 +80,7 @@ import {
   writeRemotePreference,
   writeSharedPreference,
   type ColumnView,
+  type KeyValueStorage,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
 import { useRoute, useRouter } from 'vue-router';
@@ -282,6 +284,16 @@ const columns = computed<ListColumn<CustomerItem>[]>(() => [
   },
   { key: 'signedAt', label: t('customers.field.signedAt'), width: '118px' },
   { key: 'note', label: t('customers.field.note') },
+  {
+    key: 'contracts',
+    label: t('customers.field.contracts'),
+    width: '118px',
+    text: (row) =>
+      attachmentSummary(row.contracts, {
+        count: (count) => t('customers.ui.attachmentCount', { count }),
+        empty: t('customers.ui.noAttachment'),
+      }),
+  },
   { key: 'updatedAt', label: t('customers.col.updatedAt'), width: '112px' },
 ]);
 
@@ -297,6 +309,7 @@ const SPEC_COLUMN_KEYS = new Set<string>([
   'usedCredit',
   'signedAt',
   'note',
+  'contracts',
   'updatedAt',
 ]);
 
@@ -569,31 +582,66 @@ function loadSharedViews() {
 }
 loadSharedViews();
 
-/** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
-function publishView(id: string) {
+/*
+ * 发布 / 取消共享都不整份覆盖：共享区是所有人共用的一张表，
+ * 拿本页读到的那份写回去，会把别人刚发布的条一起抹掉。
+ * 所以一律「先读远端最新 → 只动我这一条 → 写回去」，并对要动的那条做版本校验：
+ * 远端这条的 rev 与我读到的不一样，说明这期间有人改过它，宁可报冲突也不盖上去。
+ */
+async function publishView(id: string) {
   const view = views.value.find((item) => item.id === id);
   if (!view) return;
   const user = auth.value.user;
-  const next = [
-    { ...view, owner: user?.id ?? '', ownerName: user?.name ?? '' },
-    ...sharedViews.value.filter((item) => item.id !== id),
-  ];
-  void writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next).then((ok) => {
-    viewHint.value = ok ? t('customers.ui.sharedOn') : t('customers.ui.sharedFail');
+  const viewerId = user?.id ?? '';
+  const remote = parseCustomerSharedViews(
+    await readSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION),
+    viewerId,
+  );
+  const known = sharedViews.value.find((item) => item.id === id);
+  const latest = remote.find((item) => item.id === id);
+  if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+    // 别人在这期间重发或改过这条：旧的我盖上去等于吞掉他的改动
+    viewHint.value = t('customers.ui.sharedConflict');
     loadSharedViews();
-  });
+    return;
+  }
+  const next = [
+    {
+      ...view,
+      owner: user?.id ?? '',
+      ownerName: user?.name ?? '',
+      // 每发布一次版本加一：下一次谁手里还拿着旧版，就会被这条挡住
+      rev: (latest?.rev ?? 0) + 1,
+    },
+    ...remote.filter((item) => item.id !== id),
+  ];
+  const ok = await writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next);
+  viewHint.value = ok ? t('customers.ui.sharedOn') : t('customers.ui.sharedFail');
+  loadSharedViews();
 }
 
-function unpublishView(id: string) {
-  const next = sharedViews.value.filter((item) => item.id !== id);
-  const write =
-    next.length > 0
-      ? writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next)
-      : clearSharedPreference(VIEWS_KEY);
-  void write.then((ok) => {
-    viewHint.value = ok ? t('customers.ui.sharedOff') : t('customers.ui.sharedFail');
+async function unpublishView(id: string) {
+  const viewerId = auth.value.user?.id ?? '';
+  const remote = parseCustomerSharedViews(
+    await readSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION),
+    viewerId,
+  );
+  const known = sharedViews.value.find((item) => item.id === id);
+  const latest = remote.find((item) => item.id === id);
+  if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
+    // 这条被谁重发过：现在撤掉的是他那一版，先别动
+    viewHint.value = t('customers.ui.sharedConflict');
     loadSharedViews();
-  });
+    return;
+  }
+  // 只从远端最新那份里摘掉我这条，别人新加的照旧留着
+  const next = remote.filter((item) => item.id !== id);
+  const ok =
+    next.length > 0
+      ? await writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next)
+      : await clearSharedPreference(VIEWS_KEY);
+  viewHint.value = ok ? t('customers.ui.sharedOff') : t('customers.ui.sharedFail');
+  loadSharedViews();
 }
 
 function persistViews(next: CustomerView[]) {
@@ -798,8 +846,58 @@ interface BatchUndoRow {
   patch: Record<string, string>;
 }
 
-const batchUndo = ref<{ changes: BatchDraft[]; rows: BatchUndoRow[] } | null>(null);
+// 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
+interface BatchUndoState {
+  changes: BatchDraft[];
+  rows: BatchUndoRow[];
+}
+
+/*
+ * 撤回窗口跟着标签页走：刷新之后还该撤得动，关掉这一页就该忘掉。
+ * 落 sessionStorage 而不是 localStorage ——「半小时后回来还能撤」不是这里的承诺；
+ * 也不跨标签页共享，一个窗口里撤的东西不该从另一个窗口点。
+ */
+const BATCH_UNDO_KEY = 'tds-batch-undo:customers';
+const BATCH_UNDO_VERSION = 1;
+
+function undoWindow(): KeyValueStorage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.sessionStorage;
+  } catch {
+    // 隐私模式禁用了 storage：没有窗口就等于不提供撤回，不影响改
+    return null;
+  }
+}
+
+// 读回来的东西要验一遍结构：手改过的、老版本的，一律当没存过
+function isBatchUndoState(value: unknown): value is BatchUndoState {
+  if (typeof value !== 'object' || value === null) return false;
+  const state = value as Record<string, unknown>;
+  if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
+  if (state.changes.length === 0 || state.rows.length === 0) return false;
+  return state.rows.every((row) => {
+    if (typeof row !== 'object' || row === null) return false;
+    const one = row as Record<string, unknown>;
+    return (
+      typeof one.id === 'string' &&
+      typeof one.updatedAt === 'string' &&
+      typeof one.patch === 'object' &&
+      one.patch !== null
+    );
+  });
+}
+
+const batchUndo = ref<BatchUndoState | null>(
+  readPersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, isBatchUndoState),
+);
 const batchUndoing = ref(false);
+
+// 一改就落盘、一撤或一点「知道了」就擦掉：窗口期里刷新不会把「还能撤」弄丢
+function rememberBatchUndo(next: BatchUndoState | null) {
+  batchUndo.value = next;
+  if (next) writePersisted(undoWindow(), BATCH_UNDO_KEY, BATCH_UNDO_VERSION, next);
+  else clearPersisted(undoWindow(), BATCH_UNDO_KEY);
+}
 
 function undoRowsFor(ids: string[], changes: BatchDraft[]): BatchUndoRow[] {
   const out: BatchUndoRow[] = [];
@@ -849,10 +947,11 @@ async function applyBatchPatch() {
   batchVisible.value = false;
   selectedKeys.value = [];
   // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
-  batchUndo.value =
+  rememberBatchUndo(
     snapshotRows.length === batchTargets.value.length
       ? { changes: batchDrafts.value.map((draft) => ({ ...draft })), rows: snapshotRows }
-      : null;
+      : null,
+  );
   pushToast(t('customers.ui.batchUpdated', { count: batchTargets.value.length }));
 }
 
@@ -896,7 +995,8 @@ async function undoBatch() {
     }
   }
   batchUndoing.value = false;
-  batchUndo.value = null;
+  // 撤完了就把窗口关掉：这批已经退回去，再点一次没有意义
+  rememberBatchUndo(null);
   await store.refresh();
   pushToast(
     skipped === 0
@@ -1329,7 +1429,7 @@ function saveAnyway(input: CustomerInput) {
       <button type="button" class="tds-notice__action" :disabled="batchUndoing" @click="undoBatch">
         {{ batchUndoing ? t('customers.ui.batchUndoing') : t('customers.ui.batchUndo') }}
       </button>
-      <button type="button" class="tds-notice__dismiss" @click="batchUndo = null">
+      <button type="button" class="tds-notice__dismiss" @click="rememberBatchUndo(null)">
         {{ t('customers.ui.batchUndoDismiss') }}
       </button>
     </template>

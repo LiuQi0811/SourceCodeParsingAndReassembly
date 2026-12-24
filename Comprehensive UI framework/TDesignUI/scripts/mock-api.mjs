@@ -162,6 +162,21 @@ const customerSeed = [
     usedCredit: 1200000,
     signedAt: '2024-03-12',
     note: '月结 60 天，季度对账',
+    // 合同扫描件：附件字段存 JSON 串（客户端只当字符串收，列表出摘要、详情出文件行）
+    contracts: JSON.stringify([
+      {
+        name: '云仓年度框架合同-2024.pdf',
+        url: 'https://example.com/contracts/yuncang-2024.pdf',
+        size: 2480000,
+        type: 'application/pdf',
+      },
+      {
+        name: '补充协议-2025扫描件.jpg',
+        url: 'https://example.com/contracts/yuncang-2025-addon.jpg',
+        size: 1320000,
+        type: 'image/jpeg',
+      },
+    ]),
     updatedAt: '2026-11-28',
   },
   {
@@ -299,6 +314,8 @@ const collections = {
     // 报「哪条记录删不掉」时用它取人话名字：客户用 name，工单用 title
     nameField: 'name',
     texts: ['name', 'owner', 'note'],
+    // 合同扫描件：库里是一段 JSON 数组串，收数组 / 单对象 / 串都认（见 pick）
+    jsons: ['contracts'],
     numbers: ['creditLimit', 'usedCredit'],
     enums: [
       { key: 'level', fallback: 'normal', values: ['strategic', 'major', 'normal'] },
@@ -329,6 +346,7 @@ const collections = {
       usedCredit: '已用额度（元）',
       signedAt: '签约日期',
       note: '合作备注',
+      contracts: '合同扫描件',
     },
     valueLabels: {
       level: { strategic: '战略客户', major: '重点客户', normal: '普通客户' },

@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import type { DetailField, HeroFact, RelatedRow } from '@tdesignui/ui-kit/contract';
 import {
   DEFAULT_CUSTOMER_FILTER,
+  customerQueryFromSearch,
   fetchCustomers,
   getCustomer,
   updateCustomer,
@@ -23,6 +24,7 @@ import {
   allows,
   amountWithRatio,
   isHttpError,
+  parseAttachments,
   readFieldErrors,
   safeBackTarget,
 } from '@tdesignui/shared';
@@ -36,6 +38,7 @@ const DETAIL_SECTION: Readonly<Record<string, string>> = {
   usedCredit: '商业条款',
   signedAt: '商业条款',
   note: '备注',
+  contracts: '合同',
 };
 
 // 详情按路由参数取一条：配了后端走 GET /customers/:id，没配就从样例里找
@@ -113,17 +116,14 @@ async function load() {
 }
 
 /*
- * 上下条的顺序：详情页没有列表 store，按同一套默认筛选拉一页编号来算。
- * 列表那边带着搜索条件时，这里的顺序可能与进来前那一屏不同 —— 宁可差异，
- * 也不让「下一条」在筛过的列表里点过来就消失。失败就整块不出现。
+ * 上下条的顺序：跟着「进来前那一屏」的筛选与排序走 —— 列表按状态筛过、按截止日期排过，
+ * 这里就按同一套编号；一律用默认筛选的话，从「处理中」那屏点进来，点「下一条」会跳到别屏的单子。
+ * 没带 from（直接敲地址、站内链接）就退回默认筛选。失败就整块不出现，详情照常看。
  */
 async function loadSiblings() {
+  const from = typeof route.query.from === 'string' ? route.query.from : '';
   try {
-    const page = await fetchCustomers({
-      ...DEFAULT_CUSTOMER_FILTER,
-      page: 1,
-      pageSize: 200,
-    });
+    const page = await fetchCustomers(customerQueryFromSearch(from));
     siblings.value = page.rows.map((row) => ({
       id: row.id,
       label: String(row.name ?? ''),
@@ -251,6 +251,14 @@ const fields = computed<DetailField[]>(() => {
       ? []
       : [{ key: 'signedAt', label: t('customers.field.signedAt'), value: data.signedAt }]),
     { key: 'note', label: t('customers.field.note'), value: data.note, wide: true },
+    {
+      key: 'contracts',
+      label: t('customers.field.contracts'),
+      value: '',
+      attachments: parseAttachments(data.contracts),
+      attachmentsEmpty: t('customers.ui.noAttachment'),
+      wide: true,
+    },
   ];
 });
 

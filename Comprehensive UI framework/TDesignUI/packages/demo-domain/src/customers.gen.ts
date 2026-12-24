@@ -42,13 +42,14 @@ export interface CustomerItem {
   usedCredit: number;
   signedAt: string;
   note: string;
+  contracts: string;
   updatedAt: string;
 }
 
 /** 新建 / 修改时需要用户填写的那部分；读权限门后的字段可以不传——不归这个账号填，服务端保持原值 */
 export type CustomerInput = Pick<
   CustomerItem,
-  'name' | 'owner' | 'level' | 'status' | 'signedAt' | 'note'
+  'name' | 'owner' | 'level' | 'status' | 'signedAt' | 'note' | 'contracts'
 > &
   Partial<Pick<CustomerItem, 'creditLimit' | 'usedCredit'>>;
 
@@ -63,6 +64,8 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     usedCredit: 1200000,
     signedAt: '2024-03-12',
     note: '月结 60 天，季度对账',
+    contracts:
+      '[{"name":"云仓年度框架合同-2024.pdf","url":"https://example.com/contracts/yuncang-2024.pdf","size":2480000,"type":"application/pdf"},{"name":"补充协议-2025扫描件.jpg","url":"https://example.com/contracts/yuncang-2025-addon.jpg","size":1320000,"type":"image/jpeg"}]',
     updatedAt: '2026-11-28',
   },
   {
@@ -75,6 +78,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     usedCredit: 560000,
     signedAt: '2025-01-06',
     note: '',
+    contracts: '',
     updatedAt: '2026-11-25',
   },
   {
@@ -87,6 +91,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     usedCredit: 30000,
     signedAt: '2026-10-30',
     note: '合同法务审核中',
+    contracts: '',
     updatedAt: '2026-11-20',
   },
   {
@@ -99,6 +104,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     usedCredit: 4850000,
     signedAt: '2023-07-18',
     note: '战略框架协议，年框采购',
+    contracts: '',
     updatedAt: '2026-11-18',
   },
   {
@@ -111,6 +117,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     usedCredit: 420000,
     signedAt: '2025-05-21',
     note: '回款逾期，暂停发货',
+    contracts: '',
     updatedAt: '2026-11-12',
   },
   {
@@ -123,6 +130,7 @@ export const CUSTOMER_CATALOG: readonly CustomerItem[] = [
     usedCredit: 180000,
     signedAt: '2025-09-09',
     note: '',
+    contracts: '',
     updatedAt: '2026-11-06',
   },
 ];
@@ -339,6 +347,35 @@ export function toCustomerUrlSearch(state: CustomerUrlState): string {
     .join('&');
 }
 
+/**
+ * 把列表那一屏的查询串还原成一份查询（详情页算相邻记录用）。
+ * 筛选与排序都照抄，页码固定 1、条数给足：这里要的是「那一屏的整个顺序」，不是分页。
+ * 查询串坏了不该让详情页打不开 —— 认不出的参数按默认值处理，等于没筛。
+ */
+export function customerQueryFromSearch(search: string, pageSize = 200): CustomerQuery {
+  const query: Record<string, unknown> = {};
+  // 传进来的可能是完整路径（列表给的 `route.fullPath`：/tickets?status=open），
+  // 也可能只是查询串（?status=open 或 status=open）—— 只认问号后面那一段
+  const mark = search.indexOf('?');
+  const raw = mark >= 0 ? search.slice(mark + 1) : search.replace(/^\?/, '');
+  for (const [key, value] of new URLSearchParams(raw)) {
+    query[key] = value;
+  }
+  const state = readCustomerUrlState(query);
+  const sorts = toCustomerSortsParam(state.sorts);
+  const filter: Record<string, unknown> = { ...DEFAULT_CUSTOMER_FILTER };
+  for (const key of Object.keys(filter)) {
+    const value = (state as unknown as Record<string, unknown>)[key];
+    if (value !== undefined) filter[key] = value;
+  }
+  return {
+    ...(filter as unknown as CustomerFilter),
+    ...(sorts ? { sorts } : {}),
+    page: 1,
+    pageSize,
+  };
+}
+
 /** 一个账号最多存这么多视图，超了丢最老的 */
 export const CUSTOMER_VIEW_LIMIT = 20;
 /** 视图偏好的键与版本：跟着登录账号走，结构变了靠版本号丢弃旧值 */
@@ -382,6 +419,11 @@ export interface CustomerSharedView extends CustomerView {
   ownerName: string;
   /** 这条是我发布的：只有这种情况才给「取消共享」 */
   mine: boolean;
+  /**
+   * 这条在共享区里的版本号：发布 / 再发布一次各加一，取消共享就把这条带走。
+   * 共享区是整份写的一张表，有了它才能判断「我要动的这条，还是我读到的那一版吗」
+   */
+  rev: number;
 }
 
 /**
@@ -401,7 +443,9 @@ export function parseCustomerSharedViews(raw: unknown, viewerId: string): Custom
     const source = sources.get(view.id) ?? {};
     const owner = typeof source.owner === 'string' ? source.owner : '';
     const ownerName = typeof source.ownerName === 'string' ? source.ownerName : '';
-    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId };
+    // 旧数据里没有 rev（都是 0），版本校验对它们只会更宽松，不会把人挡在门外
+    const rev = typeof source.rev === 'number' && Number.isFinite(source.rev) ? source.rev : 0;
+    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId, rev };
   });
 }
 
@@ -1199,6 +1243,7 @@ export function createCustomerListStore(
         usedCredit: input.usedCredit ?? 0,
         signedAt: input.signedAt,
         note: input.note.trim(),
+        contracts: input.contracts,
         updatedAt: formatDate(today),
       };
       // 后端给了就以后端那条为准（编号、日期以服务端为准），没给就用本地编号
@@ -1234,6 +1279,7 @@ export function createCustomerListStore(
         usedCredit: input.usedCredit ?? base.usedCredit,
         signedAt: input.signedAt,
         note: input.note.trim(),
+        contracts: input.contracts,
         updatedAt: formatDate(new Date()),
       };
       if (source) {
@@ -1445,6 +1491,7 @@ export interface CustomerDraft {
   usedCredit: string;
   signedAt: string;
   note: string;
+  contracts: string;
 }
 
 export type CustomerDraftErrors = Partial<Record<keyof CustomerDraft, string>>;
@@ -1468,6 +1515,7 @@ export function createEmptyCustomerDraft(): CustomerDraft {
     usedCredit: '',
     signedAt: '',
     note: '',
+    contracts: '[]',
   };
 }
 
@@ -1505,6 +1553,7 @@ const VALIDATION_LABELS: Record<string, string> = {
   usedCredit: '已用额度（元）',
   signedAt: '签约日期',
   note: '合作备注',
+  contracts: '合同扫描件',
 };
 
 function fillTemplate(template: string, params: Record<string, string | number>): string {
@@ -1624,6 +1673,7 @@ export function toCustomerInput(
     usedCredit: draft.usedCredit.trim() === '' ? 0 : Number(draft.usedCredit.trim()),
     signedAt: draft.signedAt.trim(),
     note: draft.note.trim(),
+    contracts: draft.contracts.trim(),
   };
   // 看不见的字段整个不发：服务端按「没带这个键 = 不动」处理，别拿空值把人家的数覆盖掉
   for (const key of hidden) delete (input as Record<string, unknown>)[key];
@@ -1640,6 +1690,7 @@ export function toCustomerDraft(item: CustomerItem): CustomerDraft {
     usedCredit: String(item.usedCredit ?? ''),
     signedAt: item.signedAt ?? '',
     note: item.note ?? '',
+    contracts: item.contracts ?? '',
   };
 }
 
