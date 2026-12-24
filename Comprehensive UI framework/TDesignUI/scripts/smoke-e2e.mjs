@@ -1362,6 +1362,63 @@ async function attachmentChecks(page, label, base) {
   await fetch(`${API}/_reset`, { method: 'POST' }).catch(() => null);
 }
 
+async function navChecks(page, label, base) {
+  // 1) 详情：上下条按列表顺序给出相邻记录，位置也对得上
+  await openPage(page, `${base}/tickets/T-1`, 'h1');
+  await page.waitForTimeout(1200);
+  const nav = page.locator('.tds-detail-nav').first();
+  const navCount = await nav.count();
+  const navText = navCount ? (await nav.innerText()).replace(/\s+/g, ' ') : '';
+  check(`${label} 详情：第一条只画下一条`, navCount === 1 && /上一条/.test(navText), navText);
+  const pos = await page
+    .locator('.tds-detail-nav-pos')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 详情：位置说「第 1 / 14 条」`, /1 \/ 14/.test(pos), pos);
+
+  // 2) 键盘 ↓：得真的换一条，位置与地址一起动
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(1600);
+  const afterPos = await page
+    .locator('.tds-detail-nav-pos')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 详情：按 ↓ 走到下一条`,
+    /\/tickets\/T-2$/.test(page.url()) && /2 \/ 14/.test(afterPos),
+    `${page.url()} · ${afterPos}`,
+  );
+
+  // 3) 键盘 E：打开编辑弹层，Esc 关掉，别把后面的用例带进弹层
+  await page.keyboard.press('e');
+  const dialog = page.locator('.t-dialog:visible').first();
+  const opened = await dialog
+    .waitFor({ timeout: 15000 })
+    .then(() => true)
+    .catch(() => false);
+  check(`${label} 详情：按 E 打开编辑弹层`, opened);
+  if (opened) await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+
+  // 4) 列表：按 / 把光标送进搜索框
+  await openPage(page, `${base}/tickets`, 'h1');
+  await page.waitForTimeout(900);
+  const hint = await page
+    .locator('.tds-shortcut-hint')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 列表：筛选标题栏有「/」提示`, /\//.test(hint), hint);
+  await page.locator('h1').first().click();
+  await page.keyboard.press('/');
+  await page.waitForTimeout(250);
+  const focused = await page.evaluate(() => document.activeElement?.className ?? '');
+  check(`${label} 列表：按 / 光标进搜索框`, /t-input__inner/.test(focused), focused);
+  await page.keyboard.press('Escape');
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -1398,6 +1455,7 @@ async function runVue(browser) {
   await visualChecks(page, 'Vue', VUE);
   await importChecks(page, 'Vue', VUE);
   await attachmentChecks(page, 'Vue', VUE);
+  await navChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -1427,6 +1485,7 @@ async function runReact(browser) {
   await visualChecks(page, 'React', REACT);
   await importChecks(page, 'React', REACT);
   await attachmentChecks(page, 'React', REACT);
+  await navChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }
