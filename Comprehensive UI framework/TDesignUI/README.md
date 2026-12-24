@@ -697,6 +697,19 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 边界：`DELETE` 失败时本机已经回到默认，但远端旧值还在，下次登录会盖回来（下次拖列又会覆盖它，属于可接受的取舍）；「账号已同步」只代表这一次请求成功，不保证另一台机器的页面已经刷新；恢复默认不碰筛选/排序/页码/勾选，也不重置每页条数；按钮点了没有二次确认——它只是视图，业务数据一条没动。
 
+### 分享这屏：一条链接，别人打开就是同一张表
+
+视图跟着账号走，别人看不见；可「你看一下这个筛选」这件事每天都在发生。而 URL 里本来就是唯一真相——筛选、关键字、排序、列设置（`hide` / `cols` / `widths`）、页码、每页条数全在里面。缺的只是一个不让人去地址栏抠字符串的入口：
+
+- `packages/shared/src/clipboard.ts` 收口复制：`copyText(text)` 先走 `navigator.clipboard.writeText`，被拒或不存在（局域网 IP 的 http 页面就是这种）时退回屏幕外的 `textarea` + `execCommand('copy')`，最后把 textarea 从 DOM 里摘干净。两条都不通就回 `false`，**不抛**——复制是锦上添花，不能把页面拦住。
+- ui-kit 的 `ListPage` 多一个 `onShare?: () => boolean | Promise<boolean>`：传了才在筛选标题栏右侧出现「复制链接」（和 `/` 提示、重置条件同一排）。回执写在按钮上——「链接已复制」变成功色、两秒后自己还原，「复制失败」也一样；失败就让人从地址栏手动拿，不弹窗也不去抢选中地址栏。为什么不走页面 toast：那要页面在两端各写一份计时器，而这句话离手指最近的位置就是那个按钮。
+- 生成器的页面侧只有一行：`shareView` = `copyText(window.location.href)`。文案走字典（`ui.share` / `ui.shareDone` / `ui.shareFail`，英文 Copy link / Link copied / Copy failed），两端共用。
+- 分享的是**眼前这一屏**：带着当前页码与每页条数（不是「视图」那种回到第 1 页的语义）；`from` 这类来源参数是页面内部的，跟着 URL 一起走但对面只是拿它当返回地址。
+
+实测：`npm test` 795 用例（shared 3 条：走 Clipboard API 并原样传文本 / 被拒时退 `execCommand` 且 DOM 收干净 / 两条都不通回 `false` 不抛；ui-kit 两端各 3 条：给了 `onShare` 才渲染、成功说「链接已复制」、失败说「复制失败」），`npm run verify` 通过（37 文件 + 双端 build），`npm run smoke` **230/230** 全绿（每端新增 4 项：筛选栏有「复制链接」、点了说「链接已复制」、剪贴板读回来就是 `…/tickets?status=open&pageSize=20`、2.2 秒后回到「复制链接」）。headless 里 `writeText` 默认被拒，冒烟上下文显式给了 `clipboard-read` / `clipboard-write`，不然这一项测的是失败分支。
+
+边界：只复制、不生成短链或二维码；不对链接做「有效期」——URL 就是这台前端的状态，后端换数据后同一链接看到的是新数据；页面在 iframe 里被浏览器拒绝剪贴板时同样只会说「复制失败」，不会退化成别的手段。
+
 ### 字段级编辑权限：按钮级权限不够用了
 
 前面所有权限都是「按钮级」：有 `tickets:write` 就能新建、修改、删除。真实业务里还有更细的一档——**同一张表，某些字段只有特定角色能改**（工单的「处理备注」常常记着客户信息与排查细节，普通处理人可见不可改）。这一轮把这一档做进 spec，而不是散落在页面里：

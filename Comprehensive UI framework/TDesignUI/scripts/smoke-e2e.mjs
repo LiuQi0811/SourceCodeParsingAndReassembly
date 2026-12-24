@@ -1419,10 +1419,57 @@ async function navChecks(page, label, base) {
   await page.keyboard.press('Escape');
 }
 
+async function shareChecks(page, label, base) {
+  // 带一个筛选进去：分享的价值就在于「把这一组条件原样交出去」
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(900);
+
+  const button = page.getByRole('button', { name: '复制链接' }).first();
+  check(`${label} 列表：筛选栏有「复制链接」`, (await button.count()) === 1);
+
+  await button.click();
+  await page.waitForTimeout(500);
+  // 回执就写在按钮上，两秒后自还原
+  const after = await page
+    .locator('.tds-panel-actions')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 列表：复制后说「链接已复制」`,
+    /链接已复制/.test(after),
+    after.replace(/\s+/g, ' '),
+  );
+
+  const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+  check(
+    `${label} 列表：剪贴板里是这一屏的地址`,
+    copied.includes('/tickets') && copied.includes('status=open'),
+    copied,
+  );
+
+  // 两秒后回到原文案，不是一直亮着「已复制」
+  await page.waitForTimeout(2200);
+  const restored = await page
+    .locator('.tds-panel-actions')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 列表：回执两秒后自动还原`,
+    /复制链接/.test(restored),
+    restored.replace(/\s+/g, ' '),
+  );
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
-  const context = await browser.newContext({ locale: 'zh-CN' });
+  // 剪贴板权限要显式给：headless 里 writeText 会被拒，不看权限的用例就测不到「链接已复制」
+  const context = await browser.newContext({
+    locale: 'zh-CN',
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
   const page = await context.newPage();
   const loggedIn = await login(page, VUE);
   check(
@@ -1456,12 +1503,17 @@ async function runVue(browser) {
   await importChecks(page, 'Vue', VUE);
   await attachmentChecks(page, 'Vue', VUE);
   await navChecks(page, 'Vue', VUE);
+  await shareChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
 
 async function runReact(browser) {
-  const context = await browser.newContext({ locale: 'zh-CN' });
+  // 剪贴板权限要显式给：headless 里 writeText 会被拒，不看权限的用例就测不到「链接已复制」
+  const context = await browser.newContext({
+    locale: 'zh-CN',
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
   const page = await context.newPage();
   const loggedIn = await login(page, REACT);
   check(`React 登录（${ACCOUNT.user}）`, (await page.locator('tbody tr').count()) === 6);
@@ -1486,6 +1538,7 @@ async function runReact(browser) {
   await importChecks(page, 'React', REACT);
   await attachmentChecks(page, 'React', REACT);
   await navChecks(page, 'React', REACT);
+  await shareChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }
