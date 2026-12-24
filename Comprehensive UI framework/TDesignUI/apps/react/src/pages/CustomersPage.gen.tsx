@@ -51,6 +51,7 @@ import {
   clearPersisted,
   clearRemotePreference,
   columnViewPreferenceKey,
+  copyText,
   csvStamp,
   defaultStorage,
   downloadCsv,
@@ -155,7 +156,16 @@ export default function CustomersPage({
     conflict: t('customers.ui.conflict'),
     conflictTitle: t('customers.ui.conflictTitle'),
     searchShortcut: t('customers.ui.searchShortcut'),
+    share: t('customers.ui.share'),
+    shareDone: t('customers.ui.shareDone'),
+    shareFail: t('customers.ui.shareFail'),
   };
+
+  /*
+   * 「复制链接」：把这一屏的地址（筛选、排序、列设置、页码都在 URL 上）交给剪贴板。
+   * 返回复制成功与否，按钮旁边那句回执由组件自己排。
+   */
+  const shareView = async (): Promise<boolean> => copyText(window.location.href);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
@@ -991,6 +1001,7 @@ export default function CustomersPage({
         columnOrder={columnOrder}
         columnWidths={columnWidths}
         columnHint={columnHint}
+        onShare={shareView}
         texts={listTexts}
         onSortChange={(key, additive) => store.setSort(key as CustomerSortKey, additive)}
         onColumnToggle={toggleColumn}

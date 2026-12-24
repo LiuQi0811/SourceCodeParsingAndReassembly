@@ -50,6 +50,7 @@ import {
   clearPersisted,
   clearRemotePreference,
   columnViewPreferenceKey,
+  copyText,
   csvStamp,
   defaultStorage,
   downloadCsv,
@@ -911,7 +912,18 @@ const listTexts = computed(() => ({
   conflict: t('customers.ui.conflict'),
   conflictTitle: t('customers.ui.conflictTitle'),
   searchShortcut: t('customers.ui.searchShortcut'),
+  share: t('customers.ui.share'),
+  shareDone: t('customers.ui.shareDone'),
+  shareFail: t('customers.ui.shareFail'),
 }));
+
+/*
+ * 「复制链接」：把这一屏的地址（筛选、排序、列设置、页码都在 URL 上）交给剪贴板。
+ * 返回复制成功与否，按钮旁边那句回执由组件自己排。
+ */
+async function shareView(): Promise<boolean> {
+  return copyText(window.location.href);
+}
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -1011,6 +1023,7 @@ function saveAnyway(input: CustomerInput) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    :on-share="shareView"
     :texts="listTexts"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"

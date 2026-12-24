@@ -6034,6 +6034,10 @@ function messagesSource(n) {
     ['ui.conflict', '已被别人改过'],
     ['ui.conflictTitle', '服务端说这条已被别人改过，列表已刷新成最新'],
     ['ui.searchShortcut', '按一下聚焦搜索'],
+    // 「复制链接」：按钮本身与两秒回执（成功 / 失败）
+    ['ui.share', '复制链接'],
+    ['ui.shareDone', '链接已复制'],
+    ['ui.shareFail', '复制失败'],
     // 详情页上下条：两个方向的名字 + 中间那句位置说明
     ['ui.prevItem', '上一条'],
     ['ui.nextItem', '下一条'],
@@ -6175,6 +6179,9 @@ function messagesSource(n) {
     ['ui.conflict', 'conflict'],
     ['ui.conflictTitle', 'conflictTitle'],
     ['ui.searchShortcut', 'searchShortcut'],
+    ['ui.share', 'share'],
+    ['ui.shareDone', 'shareDone'],
+    ['ui.shareFail', 'shareFail'],
     ['ui.prevItem', 'prevItem'],
     ['ui.nextItem', 'nextItem'],
     ['ui.positionIn', 'positionIn'],
@@ -6561,6 +6568,7 @@ import {
   clearPersisted,
   clearRemotePreference,
   columnViewPreferenceKey,
+  copyText,
   csvStamp,
   defaultStorage,
   downloadCsv,
@@ -7338,7 +7346,18 @@ const listTexts = computed(() => ({
   conflict: t('${n.fileBase}.ui.conflict'),
   conflictTitle: t('${n.fileBase}.ui.conflictTitle'),
   searchShortcut: t('${n.fileBase}.ui.searchShortcut'),
+  share: t('${n.fileBase}.ui.share'),
+  shareDone: t('${n.fileBase}.ui.shareDone'),
+  shareFail: t('${n.fileBase}.ui.shareFail'),
 }));
+
+/*
+ * 「复制链接」：把这一屏的地址（筛选、排序、列设置、页码都在 URL 上）交给剪贴板。
+ * 返回复制成功与否，按钮旁边那句回执由组件自己排。
+ */
+async function shareView(): Promise<boolean> {
+  return copyText(window.location.href);
+}
 
 function openCreate() {
   if (!canWrite.value) return;
@@ -7437,6 +7456,7 @@ function saveAnyway(input: ${entity}Input) {
     :column-order="columnOrder"
     :column-widths="columnWidths"
     :column-hint="columnHint"
+    :on-share="shareView"
     :texts="listTexts"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
@@ -7855,6 +7875,7 @@ import {
   clearPersisted,
   clearRemotePreference,
   columnViewPreferenceKey,
+  copyText,
   csvStamp,
   defaultStorage,
   downloadCsv,
@@ -7958,7 +7979,16 @@ export default function ${n.pageComponent}({
     conflict: t('${n.fileBase}.ui.conflict'),
     conflictTitle: t('${n.fileBase}.ui.conflictTitle'),
     searchShortcut: t('${n.fileBase}.ui.searchShortcut'),
+    share: t('${n.fileBase}.ui.share'),
+    shareDone: t('${n.fileBase}.ui.shareDone'),
+    shareFail: t('${n.fileBase}.ui.shareFail'),
   };
+
+  /*
+   * 「复制链接」：把这一屏的地址（筛选、排序、列设置、页码都在 URL 上）交给剪贴板。
+   * 返回复制成功与否，按钮旁边那句回执由组件自己排。
+   */
+  const shareView = async (): Promise<boolean> => copyText(window.location.href);
 
   // 按钮级权限：没配后端的演示模式一律放行，配了后端就看登录用户的 permissions
   const auth = useAuth();
@@ -8715,7 +8745,8 @@ ${statSelectOn(n, '    ')}
         columnOrder={columnOrder}
         columnWidths={columnWidths}
         columnHint={columnHint}
-    texts={listTexts}
+        onShare={shareView}
+        texts={listTexts}
         onSortChange={(key, additive) => store.setSort(key as ${entity}SortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
