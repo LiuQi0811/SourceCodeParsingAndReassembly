@@ -1902,6 +1902,61 @@ async function revertChecks(page, label, base) {
   );
 }
 
+// 详情页按字段筛流水：一条单子被改过几轮之后，「工时到底被谁动过」得能只看这一列
+async function activityFilterChecks(page, label, base) {
+  await openPage(page, `${base}/tickets/T-1`, '.tds-activity');
+  await page.waitForTimeout(1100);
+  const section = page.locator('.tds-activity').first();
+  await section.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+
+  const allRows = await section.locator('.tds-activity-item').count();
+  const seg = section.locator('.tds-seg').first();
+  check(
+    `${label} 流水筛选：处理记录里有一行按字段筛`,
+    (await seg.count()) === 1,
+    `seg ${await seg.count()}`,
+  );
+  const segText = (await seg.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(
+    `${label} 流水筛选：选项是「全部字段」加上真出现过的字段`,
+    /全部字段/.test(segText) && /预计工时（小时）/.test(segText),
+    segText.slice(0, 80),
+  );
+
+  // 只看工时：筛出来的每一条都得是那个字段，条数也该跟着变
+  await seg.getByText('预计工时（小时）', { exact: true }).first().click();
+  await page.waitForTimeout(700);
+  const hoursRows = await section.locator('.tds-activity-item').count();
+  const lines = await section.locator('.tds-activity-line').allInnerTexts();
+  check(
+    `${label} 流水筛选：只看工时，剩下全是工时那几条`,
+    hoursRows > 0 && hoursRows < allRows && lines.every((line) => /工时/.test(line)),
+    `${allRows} → ${hoursRows}`,
+  );
+  const countText = (
+    await section
+      .locator('.tds-activity-count')
+      .innerText()
+      .catch(() => '')
+  ).trim();
+  check(
+    `${label} 流水筛选：条数跟着筛出来的走`,
+    new RegExp(`共 ${hoursRows} 条`).test(countText),
+    countText,
+  );
+
+  // 点回全部：一行不少地回来
+  await seg.getByText('全部字段', { exact: true }).first().click();
+  await page.waitForTimeout(700);
+  const backRows = await section.locator('.tds-activity-item').count();
+  check(
+    `${label} 流水筛选：点回「全部字段」恢复原样`,
+    backRows === allRows,
+    `${hoursRows} → ${backRows}（应回到 ${allRows}）`,
+  );
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -1948,6 +2003,7 @@ async function runVue(browser) {
   await batchEditChecks(page, 'Vue', VUE);
   await batchMultiFieldChecks(page, 'Vue', VUE);
   await revertChecks(page, 'Vue', VUE);
+  await activityFilterChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -1987,6 +2043,7 @@ async function runReact(browser) {
   await batchEditChecks(page, 'React', REACT);
   await batchMultiFieldChecks(page, 'React', REACT);
   await revertChecks(page, 'React', REACT);
+  await activityFilterChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }
