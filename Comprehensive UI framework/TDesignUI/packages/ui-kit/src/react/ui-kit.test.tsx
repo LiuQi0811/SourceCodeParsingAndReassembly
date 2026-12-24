@@ -1792,6 +1792,78 @@ describe('SavedViews', () => {
     const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
     expect(shown.value).toBe('置顶 · 常用客户');
   });
+
+  const noop = () => undefined;
+
+  it('共享条也进下拉：只有共享条时下拉照样在，选中它值带 shared: 前缀', () => {
+    const { container } = render(
+      <SavedViews
+        views={[]}
+        sharedViews={[{ id: 'v-9', name: '逾期工单', ownerName: '林一' }]}
+        activeSharedId="v-9"
+        onApply={noop}
+        onSave={noop}
+        onRename={noop}
+        onPin={noop}
+        onMove={noop}
+        onRemove={noop}
+      />,
+    );
+    const shown = container.querySelector('.t-select .t-input__inner') as HTMLInputElement;
+    expect(shown.value).toBe('共享 · 逾期工单');
+  });
+
+  it('选中共享条只剩说明与「取消共享」：改名、置顶、挪位、删除全不出现', () => {
+    const onUnpublish = vi.fn();
+    const { container, getByRole } = render(
+      <SavedViews
+        views={[{ id: 'v-1', name: '我的视图' }]}
+        sharedViews={[{ id: 'v-1', name: '我的视图', ownerName: '管理员', mine: true }]}
+        activeSharedId="v-1"
+        sharedHint="由 管理员 共享，只能套用"
+        onApply={noop}
+        onSave={noop}
+        onRename={noop}
+        onPin={noop}
+        onMove={noop}
+        onRemove={noop}
+        onUnpublish={onUnpublish}
+      />,
+    );
+    const text = container.textContent ?? '';
+    expect(text).toContain('由 管理员 共享，只能套用');
+    expect(text).not.toContain('重命名');
+    expect(text).not.toContain('删除视图');
+    fireEvent.click(getByRole('button', { name: '取消共享' }));
+    expect(onUnpublish).toHaveBeenCalledWith('v-1');
+  });
+
+  it('自己的视图被选中才给「共享给同事」；发布过的那条按钮翻成「取消共享」', () => {
+    const onPublish = vi.fn();
+    const onUnpublish = vi.fn();
+    const base = {
+      views: [{ id: 'v-1', name: '我的视图' }],
+      activeId: 'v-1',
+      onApply: noop,
+      onSave: noop,
+      onRename: noop,
+      onPin: noop,
+      onMove: noop,
+      onRemove: noop,
+      onPublish,
+      onUnpublish,
+    };
+    const first = render(<SavedViews {...base} />);
+    fireEvent.click(first.getByRole('button', { name: '共享给同事' }));
+    expect(onPublish).toHaveBeenCalledWith('v-1');
+    first.unmount();
+
+    const second = render(
+      <SavedViews {...base} sharedViews={[{ id: 'v-1', name: '我的视图', mine: true }]} />,
+    );
+    fireEvent.click(second.getByRole('button', { name: '取消共享' }));
+    expect(onUnpublish).toHaveBeenCalledWith('v-1');
+  });
 });
 
 describe('AttachmentField', () => {

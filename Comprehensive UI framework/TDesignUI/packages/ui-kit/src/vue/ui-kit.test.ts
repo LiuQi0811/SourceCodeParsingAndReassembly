@@ -1449,6 +1449,7 @@ describe('SavedViews', () => {
       '置顶',
       '上移',
       '下移',
+      '共享给同事',
       '删除视图',
     ]);
     // 只有一条视图，上移没有去处；下移同样到头
@@ -1543,6 +1544,57 @@ describe('SavedViews', () => {
       { label: '置顶 · 常用客户', value: 'v-1' },
       { label: '逾期客户', value: 'v-2' },
     ]);
+  });
+
+  it('共享条也进下拉，带「共享 · 」前缀与 shared: 前缀的 value；自己一条没有时下拉照样在', async () => {
+    const wrapper = mount(SavedViews, {
+      props: {
+        views: [],
+        sharedViews: [{ id: 'v-9', name: '逾期工单', ownerName: '林一' }],
+      },
+    });
+    const select = wrapper.findComponent(Select);
+    expect(select.exists()).toBe(true);
+    expect(select.props('options')).toEqual([{ label: '共享 · 逾期工单', value: 'shared:v-9' }]);
+    // 选中共享条时下拉的值带前缀，两条 id 同名也不会串
+    await wrapper.setProps({ activeSharedId: 'v-9' });
+    expect(wrapper.findComponent(Select).props('value')).toBe('shared:v-9');
+  });
+
+  it('选中共享条只剩说明与「取消共享」：改名、置顶、挪位、删除全不出现', async () => {
+    const wrapper = mount(SavedViews, {
+      props: {
+        views: [{ id: 'v-1', name: '我的视图' }],
+        sharedViews: [{ id: 'v-1', name: '我的视图', ownerName: '管理员', mine: true }],
+        activeSharedId: 'v-1',
+        sharedHint: '由 管理员 共享，只能套用',
+      },
+    });
+    const text = wrapper.text();
+    expect(text).toContain('由 管理员 共享，只能套用');
+    expect(text).toContain('取消共享');
+    expect(text).not.toContain('重命名');
+    expect(text).not.toContain('删除视图');
+    const unpublish = wrapper.findAll('button').find((item) => item.text() === '取消共享')!;
+    await unpublish.trigger('click');
+    expect(wrapper.emitted('unpublish')?.[0]).toEqual(['v-1']);
+  });
+
+  it('自己的视图被选中才给「共享给同事」；发布过的那条按钮翻成「取消共享」', async () => {
+    const wrapper = mount(SavedViews, {
+      props: { views: [{ id: 'v-1', name: '我的视图' }], activeId: 'v-1' },
+    });
+    const share = wrapper.findAll('button').find((item) => item.text() === '共享给同事')!;
+    await share.trigger('click');
+    expect(wrapper.emitted('publish')?.[0]).toEqual(['v-1']);
+
+    // 已发布：共享区里有同 id 且 mine 的条目，按钮变成「取消共享」
+    await wrapper.setProps({
+      sharedViews: [{ id: 'v-1', name: '我的视图', mine: true }],
+    });
+    const unshare = wrapper.findAll('button').find((item) => item.text() === '取消共享')!;
+    await unshare.trigger('click');
+    expect(wrapper.emitted('unpublish')?.[0]).toEqual(['v-1']);
   });
 });
 

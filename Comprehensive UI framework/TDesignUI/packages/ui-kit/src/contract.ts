@@ -144,10 +144,26 @@ export interface SavedView {
   pinned?: boolean;
 }
 
+/** 别人共享出来的一条视图：任何人都能套用，但改名 / 置顶 / 挪位 / 删除都轮不到你 */
+export interface SharedView {
+  id: string;
+  name: string;
+  /** 共享者的显示名；后端没给就只剩一句「由同事共享」 */
+  ownerLabel?: string;
+  /** 后端原样带出来的发布者名字：ownerLabel 缺省时用它对上，省得每个页面都手写一次映射 */
+  ownerName?: string;
+  /** 这条是自己发布出去的：只有这种情况才给「取消共享」 */
+  mine?: boolean;
+}
+
 export interface SavedViewsProps {
   views: readonly SavedView[];
+  /** 这个集合里别人共享出来的视图：只读，能套用 */
+  sharedViews?: readonly SharedView[];
   /** 当前查询串正好等于某个视图时，把它标成选中 */
   activeId?: string;
+  /** 命中的是共享视图时传它的 id：此时不给改名、置顶、挪位、删除 */
+  activeSharedId?: string;
   placeholder?: string;
   /** 点「存为视图」时输入框里预填的名字（页面按当前筛选拼好传进来） */
   defaultName?: string;
@@ -158,6 +174,14 @@ export interface SavedViewsProps {
   moveUpLabel?: string;
   moveDownLabel?: string;
   deleteLabel?: string;
+  /** 把自己这条视图发布给同事；只在自己的视图被选中时出现 */
+  shareLabel?: string;
+  /** 从共享区撤回自己发布的那条 */
+  unshareLabel?: string;
+  /** 下拉里共享条的文案前缀，默认「共享 · 」 */
+  sharedPrefix?: string;
+  /** 选中共享条时替换掉那一排按钮的说明 */
+  sharedHint?: string;
   hint?: string;
 }
 
