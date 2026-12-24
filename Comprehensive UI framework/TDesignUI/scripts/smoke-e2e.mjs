@@ -5,6 +5,7 @@
  * 需要三个进程同时在跑（mock 8099 + Vue 5180 + React 5190），且本机要装 Edge 或 Chrome。
  * 用法：先 `npm run mock:api` / `npm run dev:vue` / `npm run dev:react`，再 `npm run smoke`。
  */
+import fs from 'node:fs';
 import { chromium } from 'playwright';
 
 /* page.evaluate 的入参会被序列化到浏览器里执行：这几个名字在那边是全局 */
@@ -1844,6 +1845,209 @@ async function batchMultiFieldChecks(page, label, base) {
 
 // 批量改完能整批撤回：回执条说清改成了什么；点撤回后每条都回到原值，
 // 而「别人抢先改过的那条」不动 —— 别把别人的改动盖回去
+/*
+ * 这一组：把「能带走、能顺着走、能撤、不会被别人盖掉、附件能存」这五件事各验一遍。
+ * 它开头就把假后端打回种子：自己造数据，不靠前序用例留下的状态。
+ */
+async function batch5Checks(page, label, base) {
+  await page.evaluate(async () => {
+    await fetch('http://localhost:8099/api/_reset', { method: 'POST' });
+  });
+
+  // ---------- ① 详情页导出处理记录 ----------
+  await openPage(
+    page,
+    `${base}/tickets/T-1?from=${encodeURIComponent('status=open')}`,
+    '.tds-activity',
+  );
+  await page.waitForTimeout(900);
+  check(
+    `${label} 处理记录：这一屏上有「导出 CSV」`,
+    (await page.locator('.tds-activity-export').count()) === 1,
+  );
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    page.locator('.tds-activity-export').first().click(),
+  ]);
+  const actFile = download.suggestedFilename();
+  check(
+    `${label} 处理记录：文件按记录编号与日期命名`,
+    /^tickets-activity-T-1-\d{8}\.csv$/.test(actFile),
+    actFile,
+  );
+  const actCsv = fs.readFileSync(await download.path(), 'utf8');
+  check(
+    `${label} 处理记录：表头是时间/操作人/字段/原值/新值`,
+    /时间,操作人,字段,原值,新值/.test(actCsv.split(/\r?\n/)[0] ?? ''),
+    actCsv.split(/\r?\n/)[0] ?? '',
+  );
+  const listedRows = await page.locator('.tds-activity-item').count();
+  const csvRows = actCsv.trim().split(/\r?\n/).length - 1;
+  check(
+    `${label} 处理记录：导出的条数就是屏上那几条`,
+    csvRows === listedRows,
+    `csv=${csvRows} 屏上=${listedRows}`,
+  );
+
+  // ---------- ② 上一条 / 下一条跟着来源筛选走 ----------
+  const doingIds = await page.evaluate(async () => {
+    const res = await fetch('http://localhost:8099/api/tickets?status=doing&page=1&pageSize=200', {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    const body = await res.json();
+    return (body.rows ?? []).map((row) => row.id);
+  });
+  await openPage(page, `${base}/tickets?status=doing&pageSize=20`);
+  await page.waitForTimeout(800);
+  await page
+    .locator('tbody tr')
+    .first()
+    .click({ position: { x: 320, y: 14 } });
+  await page.waitForTimeout(1500);
+  const positionText = (await page.locator('.tds-detail-nav').first().innerText()).replace(
+    /\s+/g,
+    ' ',
+  );
+  check(
+    `${label} 上下条：位置说明按进来那一屏算，不是全表`,
+    positionText.includes(`/ ${doingIds.length} 条`),
+    positionText,
+  );
+  await page.locator('.tds-detail-nav a').last().click();
+  await page.waitForTimeout(1500);
+  const nextId = new URL(page.url()).pathname.split('/').pop();
+  check(
+    `${label} 上下条：下一条还在「处理中」那一屏里`,
+    doingIds.includes(nextId),
+    `${nextId} 不在 ${doingIds.join(',')}`,
+  );
+
+  // ---------- ③ 撤回窗口跨刷新还在 ----------
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(800);
+  const boxes = page.locator('tbody tr .t-checkbox');
+  for (let i = 0; i < 2; i += 1) {
+    await boxes.nth(i).scrollIntoViewIfNeeded();
+    await boxes.nth(i).click({ force: true });
+    await page.waitForTimeout(200);
+  }
+  await page.getByRole('button', { name: '批量修改' }).first().click();
+  await page.waitForTimeout(500);
+  const undoDialog = page.locator('.t-dialog').first();
+  const undoRow = undoDialog.locator('.tds-batch-row').nth(1);
+  await undoRow.getByText('状态', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await undoRow.getByText('已完成', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await undoDialog.getByRole('button', { name: '确定修改' }).first().click();
+  await page.waitForTimeout(1800);
+  check(`${label} 撤回窗口：改完先有回执条`, (await page.locator('.tds-notice').count()) === 1);
+  // 刷新这一页：窗口是从 sessionStorage 读回来的
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(1200);
+  check(`${label} 撤回窗口：刷新之后回执还在`, (await page.locator('.tds-notice').count()) === 1);
+  await page.locator('.tds-notice__action').first().click();
+  await page.waitForTimeout(2400);
+  const undoToast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 撤回窗口：刷新后照样整批退回去`, /已撤回 2 条/.test(undoToast), undoToast);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(1000);
+  check(
+    `${label} 撤回窗口：撤完再刷新，回执不会再冒出来`,
+    (await page.locator('.tds-notice').count()) === 0,
+  );
+
+  // ---------- ④ 共享视图逐条版本校验 ----------
+  await openPage(page, `${base}/tickets?status=open`);
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: '存为视图' }).first().click();
+  await page.waitForTimeout(400);
+  await page.locator('.tds-views input').first().fill('待处理清单');
+  await page.getByRole('button', { name: '保存', exact: true }).first().click();
+  await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: '共享给同事' }).first().click();
+  await page.waitForTimeout(1600);
+  const sharedKey = encodeURIComponent('views:tickets');
+  const published = await page.evaluate(async (key) => {
+    const res = await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    return res.ok ? res.json() : null;
+  }, sharedKey);
+  check(
+    `${label} 共享视图：发布时带上版本号 rev=1`,
+    published?.value?.[0]?.rev === 1,
+    JSON.stringify(published?.value?.[0] ?? null),
+  );
+  // 造「别人重发过一次」：把远端那条的 rev 加一
+  await page.evaluate(async (key) => {
+    const read = await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    const payload = await read.json();
+    const value = (payload.value ?? []).map((view, index) =>
+      index === 0 ? { ...view, rev: (view.rev ?? 0) + 1 } : view,
+    );
+    await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version: payload.version, value }),
+    });
+  }, sharedKey);
+  await page.getByRole('button', { name: '取消共享' }).first().click();
+  await page.waitForTimeout(1800);
+  const conflictHint = (
+    await page
+      .locator('.tds-views .tds-hint')
+      .first()
+      .innerText()
+      .catch(() => '')
+  ).replace(/\s+/g, ' ');
+  check(
+    `${label} 共享视图：别人改过就报冲突，不覆盖`,
+    /刚被别人改过/.test(conflictHint),
+    conflictHint,
+  );
+  const kept = await page.evaluate(async (key) => {
+    const res = await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    return res.ok ? res.json() : null;
+  }, sharedKey);
+  check(
+    `${label} 共享视图：冲突之后共享区还是他那版`,
+    kept?.value?.[0]?.rev === 2,
+    JSON.stringify(kept?.value?.[0] ?? null),
+  );
+
+  // ---------- ⑤ 客户：合同扫描件 ----------
+  await openPage(page, `${base}/customers`);
+  await page.waitForTimeout(800);
+  const custRow = (await page.locator('tbody tr').first().innerText()).replace(/\s+/g, ' ');
+  check(`${label} 客户合同：列表里出附件摘要`, /2 个附件/.test(custRow), custRow.slice(0, 90));
+  await openPage(page, `${base}/customers/C-1001`, 'h1');
+  await page.waitForTimeout(1000);
+  const custBody = await page.locator('body').innerText();
+  check(
+    `${label} 客户合同：详情里摆出两份扫描件`,
+    custBody.includes('合同扫描件') &&
+      custBody.includes('云仓年度框架合同-2024.pdf') &&
+      custBody.includes('补充协议-2025扫描件.jpg'),
+  );
+  await page.getByRole('button', { name: '编辑客户' }).first().click();
+  await page.waitForTimeout(800);
+  const custDialog = await page.locator('.t-dialog').first().innerText();
+  check(`${label} 客户合同：编辑弹层里也有这一栏`, custDialog.includes('合同扫描件'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+}
+
 async function batchUndoChecks(page, label, base) {
   const openIds = () =>
     page.evaluate(async () => {
@@ -2150,6 +2354,7 @@ async function runVue(browser) {
   await revertChecks(page, 'Vue', VUE);
   await activityFilterChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
+  await batch5Checks(page, 'Vue', VUE);
   await context.close();
 }
 
@@ -2191,6 +2396,7 @@ async function runReact(browser) {
   await revertChecks(page, 'React', REACT);
   await activityFilterChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
+  await batch5Checks(page, 'React', REACT);
   await context.close();
 }
 
