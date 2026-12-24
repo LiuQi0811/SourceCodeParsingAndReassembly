@@ -1607,6 +1607,106 @@ async function sharedViewChecks(page, label, base) {
   }, SHARED_API);
 }
 
+// 批量改任意枚举字段：勾一条 → 选字段 → 选值 → 一次 PATCH。改的是状态，改完该行会从「待处理」这屏消失
+async function batchEditChecks(page, label, base) {
+  // 「待处理」这屏有哪些工单，用接口记下来：改完看差集，就知道到底改了哪一条
+  const openIds = () =>
+    page.evaluate(async () => {
+      const res = await fetch('http://localhost:8099/api/tickets?status=open&page=1&pageSize=200', {
+        headers: { Authorization: 'Bearer mock-u-admin' },
+      });
+      const body = await res.json();
+      return (body.rows ?? []).map((row) => row.id);
+    });
+
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(900);
+  const before = await page.locator('tbody tr').count();
+  const beforeIds = await openIds();
+
+  // TDesign 的复选框点击会被内部 span 拦住，直接点外壳并忽略命中检测
+  const box = page.locator('tbody tr').first().locator('.t-checkbox').first();
+  await box.scrollIntoViewIfNeeded();
+  await box.click({ force: true });
+  await page.waitForTimeout(400);
+
+  const edit = page.getByRole('button', { name: '批量修改' }).first();
+  check(`${label} 批量：勾上一条就出现「批量修改」`, (await edit.count()) === 1);
+  await edit.click();
+  await page.waitForTimeout(500);
+
+  const dialog = page.locator('.t-dialog').first();
+  const first = await dialog.innerText().catch(() => '');
+  check(
+    `${label} 批量：弹层先问改哪个字段`,
+    /要改的字段/.test(first) && /改成/.test(first),
+    first.replace(/\s+/g, ' ').slice(0, 140),
+  );
+  check(
+    `${label} 批量：标题跟着当前字段走`,
+    /批量改优先级/.test(first),
+    first.replace(/\s+/g, ' ').slice(0, 60),
+  );
+
+  // 换成状态：值那一排要跟着换成状态三档，而不是还挂着优先级的 P0/P1/P2
+  await dialog.getByText('状态', { exact: true }).first().click();
+  await page.waitForTimeout(400);
+  const swapped = await dialog.innerText().catch(() => '');
+  check(
+    `${label} 批量：换字段后值换成状态三档`,
+    /待处理/.test(swapped) &&
+      /处理中/.test(swapped) &&
+      /已完成/.test(swapped) &&
+      !/P0 紧急/.test(swapped),
+    swapped.replace(/\s+/g, ' ').slice(0, 140),
+  );
+  check(
+    `${label} 批量：标题跟着换成状态`,
+    /批量改状态/.test(swapped),
+    swapped.replace(/\s+/g, ' ').slice(0, 40),
+  );
+
+  await dialog.getByText('已完成', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await dialog.getByRole('button', { name: '确定修改' }).first().click();
+  await page.waitForTimeout(1500);
+
+  const toast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 批量：改完说「已更新 1 条」`, /已更新 1 条/.test(toast), toast || '没有 toast');
+
+  // 一次 PATCH 真落库：这屏（待处理）正好少掉一条，而少掉的那条确实变成已完成
+  const afterIds = await openIds();
+  const gone = beforeIds.filter((id) => !afterIds.includes(id));
+  check(
+    `${label} 批量：一次 PATCH 只挪走一条`,
+    gone.length === 1,
+    `少了 ${gone.join(' / ') || '无'}`,
+  );
+  const stored = gone.length
+    ? await page.evaluate(async (id) => {
+        const res = await fetch(`http://localhost:8099/api/tickets/${id}`, {
+          headers: { Authorization: 'Bearer mock-u-admin' },
+        });
+        return res.ok ? res.json() : null;
+      }, gone[0])
+    : null;
+  check(
+    `${label} 批量：改的那条落库成已完成`,
+    stored?.status === 'done',
+    `${gone[0] ?? '?'} status=${stored?.status}`,
+  );
+  const after = await page.locator('tbody tr').count();
+  check(
+    `${label} 批量：改完这条从「待处理」这屏消失`,
+    after === before - 1,
+    `${before} → ${after}`,
+  );
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -1650,6 +1750,7 @@ async function runVue(browser) {
   await navChecks(page, 'Vue', VUE);
   await shareChecks(page, 'Vue', VUE);
   await sharedViewChecks(page, 'Vue', VUE);
+  await batchEditChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -1686,6 +1787,7 @@ async function runReact(browser) {
   await navChecks(page, 'React', REACT);
   await shareChecks(page, 'React', REACT);
   await sharedViewChecks(page, 'React', REACT);
+  await batchEditChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }

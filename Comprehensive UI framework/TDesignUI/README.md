@@ -635,16 +635,19 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 边界：四档写死在生成器里，某个业务要 100 条/页得先改 spec 侧常量（后续可做成 spec 字段）；换档会回到第 1 页（第 3 页在 20 条/页下可能根本不存在），跨页已勾选的主键不受影响；导出不受每页条数约束，服务端导出仍是筛选后的全量。
 
-### 批量改状态：一次 `PATCH` 改一批，后端没实现就逐条退
+### 批量改字段：字段与值各挑一个，一次 `PATCH` 改一批
 
 批量删除之后，第二高频的批量动作是「这些一起改成已完成」。批量改和批量删不同：**只开放枚举字段**——一次把负责人、工时也改掉，比改错状态严重得多。
+
+一开始这个按钮只改了状态（「批量改状态」直接弹一排状态档）。可枚举字段一共有两个——优先级和状态，客户侧是等级和合作状态——为状态写死一条，其余每加一个枚举就得再抄一份弹层。现在收成一个入口：**先挑字段，再挑值**。字段只有一个的业务（比如只有一个枚举的实体）不显示字段那一行，弹层跟以前一样只有值；字段多于一个时多一行 `TagPicker`，换字段时值跟着落到新字段的第一档，标题也从「批量改优先级」跟着变成「批量改状态」——五个字的变化让人一眼知道自己在改什么。按钮本身统一叫「批量修改」。
 
 - 领域：新增 `<Entity>BatchPatch = Partial<Pick<<Entity>Input, 枚举键>>`，类型上就没有 `owner` / `hours`；store 加 `patch<Entity>s(ids, patch)`：空数组直接 `true`；有 `writer.patchMany` 就发**一次** `PATCH /<集合>` + `{ ids, patch }`，后端 404 时退成逐条 `writer.patchOne`（有些后端只实现了单条）；任何一条失败返回 `false` 且本地不动，成功才把「更新」日期刷成今天。纯本地演示没有后端，直接改内存里的行。
 - `-api` 多了 `patch<Entity>s` / `patch<Entity>(id, patch)`；`writer` 的两个新钩子都是可选的，不传就逐条走，语义与单条修改一致。
 - mock：集合级 `PATCH /<集合>` 把 `patch` 的键白名单到该集合的枚举字段，值也必须在枚举里，否则 `400`；返回 `{ updated, missing }`——不存在的编号只体现在 `missing` 计数上。
 - 批量也带版本：store 记着「每条我见过的 `updatedAt`」（每次取页都刷新这张表，跨页选中的那些也认得），`patch<Entity>s` 把它们当 `expected` 一起发出去；mock 逐条比对，对不上的**不写**、回在 `conflicts` 里，返回 `{ updated, missing, conflicts }`。改成的照旧落地，被拒的那几条不背锅，整页重取成服务端最新，`conflictIds` 交给列表标行，Alert 说「改了 N 条；M 条被别人改过，先没动它们」。
 - 逐条退回那条路也不盲写：`patchOne(id, patch, expectedUpdatedAt)` 把版本号塞进 body，单条 `PATCH` 走的就是和 `PUT` 同一套 409 校验。
-- 页面：批量栏多一个「批量改状态」，弹层用 ui-kit 的 `TagPicker` 选值，确认才发请求；成功清空勾选并关弹层，失败把错误留在弹层里、勾选还在，改完能直接重试。
+- 页面：批量栏一个「批量修改」，弹层用两格 ui-kit 的 `TagPicker`——「要改的字段」列出该实体的全部枚举字段（`enumFields` 推出来的 `batchFields`，每项自带 `label` 与 `text`，所以字段名和枚举文案都跟着语言走），「改成」的选项从当前字段的 `options` 现推（`batchChoices`）。换字段时把值重置到新字段的第一档，避免「字段是状态、值还写着 P0 紧急」这种错配提交。确认才发请求；成功清空勾选并关弹层，失败把错误留在弹层里、勾选还在，改完能直接重试。
+- 生成器里这只是两段模板：`batchFieldsCode` 按 `enumFields` 拼出字段清单，弹层那一格加 `v-if="batchFields.length > 1"`（React 用三元），单枚举的业务生成物里不会多出一行空控件。
 - 顺手修掉一个真 bug：**React 首屏一直停在「正在加载数据…」**。远端模式下 store 起手就是 `loading`，而页面「URL → store」的 effect 在 URL 是默认值时直接 return，没人触发第一次请求；Vue 侧 Setup 里无条件 `restore` 才躲过。补一条挂载 effect：`status === 'loading'` 就 `refresh()`。
 
 实测：Vue 勾 T-1（处理中）+ T-2（待处理）→「批量改状态」→ 已完成，两行状态与「更新」日期同时变，概览从 6 / 5 / 3 变成 5 / 4 / 5，mock 只收到一次 `PATCH /tickets` 再跟一次列表 `GET`；React 勾 T-3 / T-4 改成待处理同样只发一次 `PATCH`，数字 5 / 4 / 5 → 7 / 3 / 4。域名单测每个实体 +3（一次接口带 ids 与 patch、404 退逐条、失败本地不动），四道门禁与 `build:all` 全绿（419 用例，22 个 test 文件）。
@@ -652,6 +655,8 @@ const extraColumns: ListColumn<TicketItem>[] = [
 带版本的那一版（`13:52` 起）：React 客户列表勾 C-1001 + C-1002（都在 `active`），后台把 C-1002 改成「已暂停」/`13:52:02`，再点「批量改合作状态」→ 待签约：C-1001 变待签约 `13:52:15`，C-1002 保持对方的「已暂停」/`13:52:02`，行尾挂「已被别人改过」，顶部提示「改了 1 条；1 条被别人改过，先没动它们，列表已刷新成最新」，批量栏收起。Vue 工单列表同一遍（勾 T-1 + T-2，对方把 T-2 改成已完成 `/13:52:44`，批量改成已完成）：T-1 `13:52:53` 生效、T-2 留对方的 `13:52:44` 并被标出。域名单测每个实体 +1（回包里带冲突编号 → 带出去的 `expected` 是每条的 `updatedAt`、冲突标记落在被拒那条、整页重取成服务端那份）。
 
 边界：只覆盖枚举字段（人名、工时、日期要逐条改）；没有事务语义，`missing` 与 `conflicts` 都不回滚，改成的就是改成了；后端若返回 200 但只改了一部分却不报 `conflicts`，前端按全成功处理；集合级 `PATCH` 不是所有后端都有，404 退回逐条时请求数等于选中条数；没打开过的页里那几条没有版本号，`expected` 里缺省时后端按「不校验」放行。
+
+改成「挑字段 + 挑值」之后实测（`19:0x` 起，双端真 Edge）：Vue 工单列表 `?status=open` 勾 T-2 / T-5 / T-7 →「批量修改」→ 弹层标题「批量改优先级」、两格是「要改的字段」与「改成」→ 点「状态」，标题变「批量改状态」、值那一排换成「待处理 / 处理中 / 已完成」且不再挂着 P0/P1/P2 → 选「处理中」确定：toast「已更新 3 条」，`doing` 这屏从 5 条变 8 条、概览成 0 / 8 / 0，`PATCH /tickets` 只发一次；React 端同一条路径断言一致（8 条处理中，T-2 / T-5 / T-7 三行状态都是「处理中」）。冒烟新增 9 项 ×2 端：勾一条就出现「批量修改」、弹层先问改哪个字段、标题跟当前字段走、换字段后值换成状态三档且不再有优先级文案、改完的 toast、一次 `PATCH` 只挪走一条（改前改后各拉一次 `?status=open` 取差集）、被挪走那条落库 `status=done`、行数 6 → 5。合计 **272/272**（Vue 137 / React 135），`npm test` 806 用例、`typecheck` / `lint` / `format:check` / `build:all` 全绿。
 
 ### 列设置进 URL：一条链接复现同一张表
 
@@ -2183,7 +2188,7 @@ i18n: {
 
 - **Vue 用 computed，React 不 memo**：`listTexts` 在 Vue 端是 `computed(() => ({ … }))`，`t` 读的是 locale 那个 ref，切语言自动重算；React 端就是一个普通对象、每渲染重建一次。包 `useMemo` 反而要把 `t` 塞进依赖列表，得不偿失。
 - **React 的列设置计数必须写在 `visibleColumns` 之后**：先算就撞上 `const` 的暂时性死区（`Cannot access before initialization`），这段顺序是有意排的，注释也写在代码里。
-- **批量按钮一起换**：`批量删除` / `删除后不可恢复，确定删除选中的 N 条？` / `批量改状态` 原先写死在 `batchActions` 数组里，现在走 `ui.batchDelete` / `ui.batchDeleteConfirm` / `ui.batchHeader`（`label` 与表头共用同一句），`confirm(count)` 也改成 `t(…, { count })`。
+- **批量按钮一起换**：`批量删除` / `删除后不可恢复，确定删除选中的 N 条？` / `批量修改` 原先写死在 `batchActions` 数组里，现在走 `ui.batchDelete` / `ui.batchDeleteConfirm` / `ui.batchHeader`（`label` 与表头共用同一句），`confirm(count)` 也改成 `t(…, { count })`；批量弹层里那两格字段名与值也是字典（`ui.batchField`「要改的字段」、`ui.batchValue`「改成」、`ui.batchEdit`「批量修改」）。
 
 **实测（真 Edge，两端各 14 项，28/28 全过）**：中文下分页脚注「第 1 / 1 页，共 14 条」、列设置摘要「列设置 · 12/12」、操作列表头「操作」、勾一行后批量栏「已选 1 条」→ 切英文后同一批位置变成 `Page 1 / 1 · 14 rows` / `Columns · 12/12` / `Actions` / `1 selected`，批量栏出现 `Bulk update Status` 与 `Delete selected`，点删除弹出的确认是 `This cannot be undone. Delete the selected 1 rows?` → 打开弹层，日期框空占位是 `Pick a date` → 切回中文，脚注与占位都恢复。
 
