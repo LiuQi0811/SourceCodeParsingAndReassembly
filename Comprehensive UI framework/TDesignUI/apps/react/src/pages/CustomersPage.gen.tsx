@@ -23,6 +23,7 @@ import {
   invisibleCustomerFields,
   describeCustomerFilter,
   parseCustomerCsv,
+  parseCustomerSharedViews,
   parseCustomerViews,
   pinCustomerView,
   readCustomerUrlState,
@@ -39,6 +40,7 @@ import {
   type CustomerCsvParseResult,
   type CustomerInput,
   type CustomerItem,
+  type CustomerSharedView,
   type CustomerSortKey,
   type CustomerSnapshot,
   type CustomerUrlState,
@@ -50,6 +52,7 @@ import {
   allows,
   clearPersisted,
   clearRemotePreference,
+  clearSharedPreference,
   columnViewPreferenceKey,
   copyText,
   csvStamp,
@@ -62,6 +65,7 @@ import {
   readColumnView,
   readPersisted,
   readRemotePreference,
+  readSharedPreference,
   sanitizeSorts,
   toColumnView,
   toColumnViewQuery,
@@ -69,6 +73,7 @@ import {
   toQueryString,
   writePersisted,
   writeRemotePreference,
+  writeSharedPreference,
   type ColumnView,
 } from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -572,6 +577,59 @@ export default function CustomersPage({
     persistViews(removeCustomerView(views, activeView.id));
   };
 
+  /*
+   * 共享视图：这个集合大家都能看见的那一份，存在集合级偏好里（端点与个人偏好不同）。
+   * 读只要登录，写要集合写权限——没有权限就照实说「共享失败」，不假装发布成功。
+   */
+  const [sharedViews, setSharedViews] = useState<CustomerSharedView[]>([]);
+  // 自己那条视图命中当前筛选时先算自己的：自己发布出去的视图不该被当成「只能套用」的共享条
+  const activeSharedView = activeView
+    ? undefined
+    : sharedViews.find((view) => normalizeSearch(view.search) === currentSearch);
+  // 只说「同事共享」太含糊：知道是谁就点名，不知道才退回那句通用说明
+  const sharedHintText = activeSharedView?.ownerName
+    ? t('customers.ui.sharedBy', { name: activeSharedView.ownerName })
+    : t('customers.ui.sharedHint');
+
+  const loadSharedViews = () => {
+    const viewerId = auth.user?.id ?? '';
+    void readSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
+      setSharedViews(parseCustomerSharedViews(raw, viewerId));
+    });
+  };
+
+  useEffect(() => {
+    loadSharedViews();
+    // 共享区是「大家的那几条」：挂载拉一次，发布或撤回之后自己再拉
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
+  const publishView = (id: string) => {
+    const view = views.find((item) => item.id === id);
+    if (!view) return;
+    const next = [
+      { ...view, owner: auth.user?.id ?? '', ownerName: auth.user?.name ?? '' },
+      ...sharedViews.filter((item) => item.id !== id),
+    ];
+    void writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next).then((ok) => {
+      setViewHint(ok ? t('customers.ui.sharedOn') : t('customers.ui.sharedFail'));
+      loadSharedViews();
+    });
+  };
+
+  const unpublishView = (id: string) => {
+    const next = sharedViews.filter((item) => item.id !== id);
+    const write =
+      next.length > 0
+        ? writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next)
+        : clearSharedPreference(VIEWS_KEY);
+    void write.then((ok) => {
+      setViewHint(ok ? t('customers.ui.sharedOff') : t('customers.ui.sharedFail'));
+      loadSharedViews();
+    });
+  };
+
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
     if (hiding && visibleColumns.length <= 1) return;
@@ -1043,7 +1101,9 @@ export default function CustomersPage({
         toolbar={
           <SavedViews
             views={views}
+            sharedViews={sharedViews}
             activeId={activeView?.id ?? ''}
+            activeSharedId={activeSharedView?.id ?? ''}
             defaultName={defaultViewName}
             placeholder={t('customers.ui.viewPlaceholder')}
             saveLabel={t('customers.ui.saveView')}
@@ -1053,6 +1113,9 @@ export default function CustomersPage({
             moveUpLabel={t('customers.ui.moveUp')}
             moveDownLabel={t('customers.ui.moveDown')}
             deleteLabel={t('customers.ui.deleteView')}
+            shareLabel={t('customers.ui.shareView')}
+            unshareLabel={t('customers.ui.unshareView')}
+            sharedHint={sharedHintText}
             hint={viewHint}
             onApply={applyView}
             onSave={saveView}
@@ -1060,6 +1123,8 @@ export default function CustomersPage({
             onPin={pinView}
             onMove={moveView}
             onRemove={removeView}
+            onPublish={publishView}
+            onUnpublish={unpublishView}
           />
         }
       />

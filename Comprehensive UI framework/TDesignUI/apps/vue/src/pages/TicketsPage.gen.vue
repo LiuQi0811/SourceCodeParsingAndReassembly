@@ -29,6 +29,7 @@ import {
   ccCustomerIdsCascadeQuery,
   describeTicketFilter,
   parseTicketCsv,
+  parseTicketSharedViews,
   parseTicketViews,
   pinTicketView,
   readTicketUrlState,
@@ -45,6 +46,7 @@ import {
   type TicketCsvParseResult,
   type TicketInput,
   type TicketItem,
+  type TicketSharedView,
   type TicketSortKey,
   type TicketSnapshot,
   type TicketUrlState,
@@ -58,6 +60,7 @@ import {
   allows,
   clearPersisted,
   clearRemotePreference,
+  clearSharedPreference,
   columnViewPreferenceKey,
   copyText,
   csvStamp,
@@ -70,12 +73,14 @@ import {
   readColumnView,
   readPersisted,
   readRemotePreference,
+  readSharedPreference,
   toColumnView,
   toColumnViewQuery,
   toCsv,
   toQueryString,
   writePersisted,
   writeRemotePreference,
+  writeSharedPreference,
   type ColumnView,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
@@ -574,6 +579,59 @@ const defaultViewName = computed(() => {
 void readRemotePreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION).then((raw) => {
   views.value = parseTicketViews(raw);
 });
+
+/*
+ * 共享视图：这个集合大家都能看见的那一份，存在集合级偏好里（端点与个人偏好不同）。
+ * 读只要登录，写要集合写权限——没有权限就照实说「共享失败」，不假装发布成功。
+ */
+const sharedViews = ref<TicketSharedView[]>([]);
+// 自己那条视图命中当前筛选时先算自己的：自己发布出去的视图不该被当成「只能套用」的共享条
+const activeSharedView = computed(() =>
+  activeView.value
+    ? undefined
+    : sharedViews.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
+);
+// 只说「同事共享」太含糊：知道是谁就点名，不知道才退回那句通用说明
+const sharedHintText = computed(() =>
+  activeSharedView.value?.ownerName
+    ? t('tickets.ui.sharedBy', { name: activeSharedView.value.ownerName })
+    : t('tickets.ui.sharedHint'),
+);
+
+function loadSharedViews() {
+  const viewerId = auth.value.user?.id ?? '';
+  void readSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION).then((raw) => {
+    sharedViews.value = parseTicketSharedViews(raw, viewerId);
+  });
+}
+loadSharedViews();
+
+/** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
+function publishView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
+  const user = auth.value.user;
+  const next = [
+    { ...view, owner: user?.id ?? '', ownerName: user?.name ?? '' },
+    ...sharedViews.value.filter((item) => item.id !== id),
+  ];
+  void writeSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION, next).then((ok) => {
+    viewHint.value = ok ? t('tickets.ui.sharedOn') : t('tickets.ui.sharedFail');
+    loadSharedViews();
+  });
+}
+
+function unpublishView(id: string) {
+  const next = sharedViews.value.filter((item) => item.id !== id);
+  const write =
+    next.length > 0
+      ? writeSharedPreference(VIEWS_KEY, TICKET_VIEW_PREF_VERSION, next)
+      : clearSharedPreference(VIEWS_KEY);
+  void write.then((ok) => {
+    viewHint.value = ok ? t('tickets.ui.sharedOff') : t('tickets.ui.sharedFail');
+    loadSharedViews();
+  });
+}
 
 function persistViews(next: TicketView[]) {
   views.value = next;
@@ -1109,7 +1167,9 @@ function saveAnyway(input: TicketInput) {
     <template #toolbar>
       <SavedViews
         :views="views"
+        :shared-views="sharedViews"
         :active-id="activeView?.id ?? ''"
+        :active-shared-id="activeSharedView?.id ?? ''"
         :default-name="defaultViewName"
         :placeholder="t('tickets.ui.viewPlaceholder')"
         :save-label="t('tickets.ui.saveView')"
@@ -1119,6 +1179,9 @@ function saveAnyway(input: TicketInput) {
         :move-up-label="t('tickets.ui.moveUp')"
         :move-down-label="t('tickets.ui.moveDown')"
         :delete-label="t('tickets.ui.deleteView')"
+        :share-label="t('tickets.ui.shareView')"
+        :unshare-label="t('tickets.ui.unshareView')"
+        :shared-hint="sharedHintText"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"
@@ -1126,6 +1189,8 @@ function saveAnyway(input: TicketInput) {
         @pin="pinView"
         @move="moveView"
         @remove="removeView"
+        @publish="publishView"
+        @unpublish="unpublishView"
       />
     </template>
   </ListPage>

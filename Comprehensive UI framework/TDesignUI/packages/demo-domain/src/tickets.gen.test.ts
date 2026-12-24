@@ -19,6 +19,7 @@ import {
   moveTicketView,
   nextTicketId,
   parseTicketCsv,
+  parseTicketSharedViews,
   parseTicketViews,
   pinTicketView,
   readTicketUrlState,
@@ -1413,6 +1414,26 @@ describe('工单中心领域：URL 状态', () => {
     expect(parseTicketViews(null)).toEqual([]);
     expect(parseTicketViews({ id: 'v-1' })).toEqual([]);
     expect(parseTicketViews([{ id: 'v-9' }])).toEqual([]);
+  });
+
+  it('共享视图：结构照样校验，按 id 回查发布者并标出「是不是我发的」', () => {
+    const shared = parseTicketSharedViews(
+      [
+        { id: 'v-1', name: '一号', search: 'status=open', owner: 'u-admin', ownerName: '管理员' },
+        { id: 'v-2', name: '二号', search: '', owner: 'u-editor', ownerName: '林一' },
+        // 坏条目（没名字）连同它的 owner 一起丢掉，不能靠下标错位把别人认成自己
+        { id: 'v-3', owner: 'u-admin' },
+      ],
+      'u-admin',
+    );
+    expect(shared.map((view) => view.id)).toEqual(['v-1', 'v-2']);
+    expect(shared[0]).toMatchObject({ owner: 'u-admin', ownerName: '管理员', mine: true });
+    expect(shared[1]).toMatchObject({ owner: 'u-editor', mine: false });
+    // 没登录 / 旧数据没 owner：谁也不算「我的」
+    expect(parseTicketSharedViews([{ id: 'v-4', name: '四号' }], '')).toEqual([
+      { id: 'v-4', name: '四号', search: '', pinned: false, owner: '', ownerName: '', mine: false },
+    ]);
+    expect(parseTicketSharedViews(null, 'u-admin')).toEqual([]);
   });
 
   it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {

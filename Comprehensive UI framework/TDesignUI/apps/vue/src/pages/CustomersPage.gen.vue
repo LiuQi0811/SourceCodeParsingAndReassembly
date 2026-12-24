@@ -22,6 +22,7 @@ import {
   invisibleCustomerFields,
   describeCustomerFilter,
   parseCustomerCsv,
+  parseCustomerSharedViews,
   parseCustomerViews,
   pinCustomerView,
   readCustomerUrlState,
@@ -38,6 +39,7 @@ import {
   type CustomerCsvParseResult,
   type CustomerInput,
   type CustomerItem,
+  type CustomerSharedView,
   type CustomerSortKey,
   type CustomerSnapshot,
   type CustomerUrlState,
@@ -49,6 +51,7 @@ import {
   allows,
   clearPersisted,
   clearRemotePreference,
+  clearSharedPreference,
   columnViewPreferenceKey,
   copyText,
   csvStamp,
@@ -61,6 +64,7 @@ import {
   readColumnView,
   readPersisted,
   readRemotePreference,
+  readSharedPreference,
   sanitizeSorts,
   toColumnView,
   toColumnViewQuery,
@@ -68,6 +72,7 @@ import {
   toQueryString,
   writePersisted,
   writeRemotePreference,
+  writeSharedPreference,
   type ColumnView,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
@@ -532,6 +537,59 @@ const defaultViewName = computed(() => {
 void readRemotePreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
   views.value = parseCustomerViews(raw);
 });
+
+/*
+ * 共享视图：这个集合大家都能看见的那一份，存在集合级偏好里（端点与个人偏好不同）。
+ * 读只要登录，写要集合写权限——没有权限就照实说「共享失败」，不假装发布成功。
+ */
+const sharedViews = ref<CustomerSharedView[]>([]);
+// 自己那条视图命中当前筛选时先算自己的：自己发布出去的视图不该被当成「只能套用」的共享条
+const activeSharedView = computed(() =>
+  activeView.value
+    ? undefined
+    : sharedViews.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
+);
+// 只说「同事共享」太含糊：知道是谁就点名，不知道才退回那句通用说明
+const sharedHintText = computed(() =>
+  activeSharedView.value?.ownerName
+    ? t('customers.ui.sharedBy', { name: activeSharedView.value.ownerName })
+    : t('customers.ui.sharedHint'),
+);
+
+function loadSharedViews() {
+  const viewerId = auth.value.user?.id ?? '';
+  void readSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION).then((raw) => {
+    sharedViews.value = parseCustomerSharedViews(raw, viewerId);
+  });
+}
+loadSharedViews();
+
+/** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
+function publishView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
+  const user = auth.value.user;
+  const next = [
+    { ...view, owner: user?.id ?? '', ownerName: user?.name ?? '' },
+    ...sharedViews.value.filter((item) => item.id !== id),
+  ];
+  void writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next).then((ok) => {
+    viewHint.value = ok ? t('customers.ui.sharedOn') : t('customers.ui.sharedFail');
+    loadSharedViews();
+  });
+}
+
+function unpublishView(id: string) {
+  const next = sharedViews.value.filter((item) => item.id !== id);
+  const write =
+    next.length > 0
+      ? writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next)
+      : clearSharedPreference(VIEWS_KEY);
+  void write.then((ok) => {
+    viewHint.value = ok ? t('customers.ui.sharedOff') : t('customers.ui.sharedFail');
+    loadSharedViews();
+  });
+}
 
 function persistViews(next: CustomerView[]) {
   views.value = next;
@@ -1063,7 +1121,9 @@ function saveAnyway(input: CustomerInput) {
     <template #toolbar>
       <SavedViews
         :views="views"
+        :shared-views="sharedViews"
         :active-id="activeView?.id ?? ''"
+        :active-shared-id="activeSharedView?.id ?? ''"
         :default-name="defaultViewName"
         :placeholder="t('customers.ui.viewPlaceholder')"
         :save-label="t('customers.ui.saveView')"
@@ -1073,6 +1133,9 @@ function saveAnyway(input: CustomerInput) {
         :move-up-label="t('customers.ui.moveUp')"
         :move-down-label="t('customers.ui.moveDown')"
         :delete-label="t('customers.ui.deleteView')"
+        :share-label="t('customers.ui.shareView')"
+        :unshare-label="t('customers.ui.unshareView')"
+        :shared-hint="sharedHintText"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"
@@ -1080,6 +1143,8 @@ function saveAnyway(input: CustomerInput) {
         @pin="pinView"
         @move="moveView"
         @remove="removeView"
+        @publish="publishView"
+        @unpublish="unpublishView"
       />
     </template>
   </ListPage>

@@ -374,6 +374,37 @@ export function parseCustomerViews(raw: unknown): CustomerView[] {
   return views;
 }
 
+/** 别人共享出来的一条：结构同一份视图，多了共享者，以及「是不是我发的」 */
+export interface CustomerSharedView extends CustomerView {
+  /** 发布者的账号 id；旧数据或真后端没给就是空串 */
+  owner: string;
+  /** 发布者的显示名，没给就空串（页面回落到一句「同事共享的视图」） */
+  ownerName: string;
+  /** 这条是我发布的：只有这种情况才给「取消共享」 */
+  mine: boolean;
+}
+
+/**
+ * 读共享区：结构校验交给视图那一套（坏条目照样丢），再按 id 回查 owner。
+ * 为什么按 id 回查而不是按下标：校验会丢掉坏条目，两边的下标对不上。
+ */
+export function parseCustomerSharedViews(raw: unknown, viewerId: string): CustomerSharedView[] {
+  const sources = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item !== 'object' || item === null) continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.id === 'string') sources.set(record.id, record);
+    }
+  }
+  return parseCustomerViews(raw).map((view) => {
+    const source = sources.get(view.id) ?? {};
+    const owner = typeof source.owner === 'string' ? source.owner : '';
+    const ownerName = typeof source.ownerName === 'string' ? source.ownerName : '';
+    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId };
+  });
+}
+
 /** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面（置顶状态沿用旧的） */
 export function upsertCustomerView(
   views: readonly CustomerView[],

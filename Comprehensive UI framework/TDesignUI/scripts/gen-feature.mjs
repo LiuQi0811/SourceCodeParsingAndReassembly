@@ -1748,6 +1748,39 @@ function domainSource(n) {
   lines.push('  return views;');
   lines.push('}');
   lines.push('');
+  lines.push('/** 别人共享出来的一条：结构同一份视图，多了共享者，以及「是不是我发的」 */');
+  lines.push('export interface ' + entity + 'SharedView extends ' + entity + 'View {');
+  lines.push('  /** 发布者的账号 id；旧数据或真后端没给就是空串 */');
+  lines.push('  owner: string;');
+  lines.push('  /** 发布者的显示名，没给就空串（页面回落到一句「同事共享的视图」） */');
+  lines.push('  ownerName: string;');
+  lines.push('  /** 这条是我发布的：只有这种情况才给「取消共享」 */');
+  lines.push('  mine: boolean;');
+  lines.push('}');
+  lines.push('');
+  lines.push('/**');
+  lines.push(' * 读共享区：结构校验交给视图那一套（坏条目照样丢），再按 id 回查 owner。');
+  lines.push(' * 为什么按 id 回查而不是按下标：校验会丢掉坏条目，两边的下标对不上。');
+  lines.push(' */');
+  lines.push(
+    `export function parse${entity}SharedViews(raw: unknown, viewerId: string): ${entity}SharedView[] {`,
+  );
+  lines.push('  const sources = new Map<string, Record<string, unknown>>();');
+  lines.push('  if (Array.isArray(raw)) {');
+  lines.push('    for (const item of raw) {');
+  lines.push("      if (typeof item !== 'object' || item === null) continue;");
+  lines.push('      const record = item as Record<string, unknown>;');
+  lines.push("      if (typeof record.id === 'string') sources.set(record.id, record);");
+  lines.push('    }');
+  lines.push('  }');
+  lines.push(`  return parse${entity}Views(raw).map((view) => {`);
+  lines.push('    const source = sources.get(view.id) ?? {};');
+  lines.push("    const owner = typeof source.owner === 'string' ? source.owner : '';");
+  lines.push("    const ownerName = typeof source.ownerName === 'string' ? source.ownerName : '';");
+  lines.push("    return { ...view, owner, ownerName, mine: owner !== '' && owner === viewerId };");
+  lines.push('  });');
+  lines.push('}');
+  lines.push('');
   lines.push('/** 存一个视图：同一个 id 覆盖旧的，并把刚存的挪到最前面（置顶状态沿用旧的） */');
   lines.push(
     `export function upsert${entity}View(views: readonly ${entity}View[], view: ${entity}View): ${entity}View[] {`,
@@ -4451,6 +4484,7 @@ ${overdueField ? `  is${entity}Overdue,\n` : ''}  match${entity},
   move${entity}View,
   next${entity}Id,
   parse${entity}Csv,
+  parse${entity}SharedViews,
   parse${entity}Views,
   pin${entity}View,
   read${entity}UrlState,
@@ -5684,6 +5718,26 @@ describe('${n.title}领域：URL 状态', () => {
     expect(parse${entity}Views([{ id: 'v-9' }])).toEqual([]);
   });
 
+  it('共享视图：结构照样校验，按 id 回查发布者并标出「是不是我发的」', () => {
+    const shared = parse${entity}SharedViews(
+      [
+        { id: 'v-1', name: '一号', search: 'status=open', owner: 'u-admin', ownerName: '管理员' },
+        { id: 'v-2', name: '二号', search: '', owner: 'u-editor', ownerName: '林一' },
+        // 坏条目（没名字）连同它的 owner 一起丢掉，不能靠下标错位把别人认成自己
+        { id: 'v-3', owner: 'u-admin' },
+      ],
+      'u-admin',
+    );
+    expect(shared.map((view) => view.id)).toEqual(['v-1', 'v-2']);
+    expect(shared[0]).toMatchObject({ owner: 'u-admin', ownerName: '管理员', mine: true });
+    expect(shared[1]).toMatchObject({ owner: 'u-editor', mine: false });
+    // 没登录 / 旧数据没 owner：谁也不算「我的」
+    expect(parse${entity}SharedViews([{ id: 'v-4', name: '四号' }], '')).toEqual([
+      { id: 'v-4', name: '四号', search: '', pinned: false, owner: '', ownerName: '', mine: false },
+    ]);
+    expect(parse${entity}SharedViews(null, 'u-admin')).toEqual([]);
+  });
+
   it('视图：存一个挪到最前、同 id 覆盖，删掉只少那一条', () => {
     const base = parse${entity}Views([{ id: 'v-1', name: '一号', search: 'page=2', pinned: true }]);
     const next = upsert${entity}View(base, {
@@ -6038,6 +6092,14 @@ function messagesSource(n) {
     ['ui.share', '复制链接'],
     ['ui.shareDone', '链接已复制'],
     ['ui.shareFail', '复制失败'],
+    // 共享视图：发布给同事、撤回、两句回执与只读说明
+    ['ui.shareView', '共享给同事'],
+    ['ui.unshareView', '取消共享'],
+    ['ui.sharedOn', '已共享给同事'],
+    ['ui.sharedOff', '已取消共享'],
+    ['ui.sharedFail', '共享失败：需要这个集合的写权限'],
+    ['ui.sharedHint', '同事共享的视图，只能套用'],
+    ['ui.sharedBy', '由 {name} 共享，只能套用'],
     // 详情页上下条：两个方向的名字 + 中间那句位置说明
     ['ui.prevItem', '上一条'],
     ['ui.nextItem', '下一条'],
@@ -6182,6 +6244,13 @@ function messagesSource(n) {
     ['ui.share', 'share'],
     ['ui.shareDone', 'shareDone'],
     ['ui.shareFail', 'shareFail'],
+    ['ui.shareView', 'shareView'],
+    ['ui.unshareView', 'unshareView'],
+    ['ui.sharedOn', 'sharedOn'],
+    ['ui.sharedOff', 'sharedOff'],
+    ['ui.sharedFail', 'sharedFail'],
+    ['ui.sharedHint', 'sharedHint'],
+    ['ui.sharedBy', 'sharedBy'],
     ['ui.prevItem', 'prevItem'],
     ['ui.nextItem', 'nextItem'],
     ['ui.positionIn', 'positionIn'],
@@ -6537,6 +6606,7 @@ import {
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
 ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
   parse${entity}Csv,
+  parse${entity}SharedViews,
   parse${entity}Views,
   pin${entity}View,
   read${entity}UrlState,
@@ -6553,6 +6623,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}CsvParseResult,
   type ${entity}Input,
   type ${entity}Item,
+  type ${entity}SharedView,
   type ${entity}SortKey,
   type ${entity}Snapshot,
   type ${entity}UrlState,
@@ -6567,6 +6638,7 @@ import {
   ${hasAttachment ? 'attachmentSummary,\n  ' : ''}allows,
   clearPersisted,
   clearRemotePreference,
+  clearSharedPreference,
   columnViewPreferenceKey,
   copyText,
   csvStamp,
@@ -6579,12 +6651,14 @@ import {
   readColumnView,
   readPersisted,
   readRemotePreference,
+  readSharedPreference,
 ${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
   toColumnViewQuery,
   toCsv,
   toQueryString,
   writePersisted,
   writeRemotePreference,
+  writeSharedPreference,
   type ColumnView,
 } from '@tdesignui/shared';
 import { useAuth } from '../useAuth';
@@ -7038,6 +7112,63 @@ void readRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION
   views.value = parse${entity}Views(raw);
 });
 
+/*
+ * 共享视图：这个集合大家都能看见的那一份，存在集合级偏好里（端点与个人偏好不同）。
+ * 读只要登录，写要集合写权限——没有权限就照实说「共享失败」，不假装发布成功。
+ */
+const sharedViews = ref<${entity}SharedView[]>([]);
+// 自己那条视图命中当前筛选时先算自己的：自己发布出去的视图不该被当成「只能套用」的共享条
+const activeSharedView = computed(() =>
+  activeView.value
+    ? undefined
+    : sharedViews.value.find((view) => normalizeSearch(view.search) === currentSearch.value),
+);
+// 只说「同事共享」太含糊：知道是谁就点名，不知道才退回那句通用说明
+const sharedHintText = computed(() =>
+  activeSharedView.value?.ownerName
+    ? t('${n.fileBase}.ui.sharedBy', { name: activeSharedView.value.ownerName })
+    : t('${n.fileBase}.ui.sharedHint'),
+);
+
+function loadSharedViews() {
+  const viewerId = auth.value.user?.id ?? '';
+  void readSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
+    sharedViews.value = parse${entity}SharedViews(raw, viewerId);
+  });
+}
+loadSharedViews();
+
+/** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
+function publishView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
+  const user = auth.value.user;
+  const next = [
+    { ...view, owner: user?.id ?? '', ownerName: user?.name ?? '' },
+    ...sharedViews.value.filter((item) => item.id !== id),
+  ];
+  void writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
+    (ok) => {
+      viewHint.value = ok
+        ? t('${n.fileBase}.ui.sharedOn')
+        : t('${n.fileBase}.ui.sharedFail');
+      loadSharedViews();
+    },
+  );
+}
+
+function unpublishView(id: string) {
+  const next = sharedViews.value.filter((item) => item.id !== id);
+  const write =
+    next.length > 0
+      ? writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next)
+      : clearSharedPreference(VIEWS_KEY);
+  void write.then((ok) => {
+    viewHint.value = ok ? t('${n.fileBase}.ui.sharedOff') : t('${n.fileBase}.ui.sharedFail');
+    loadSharedViews();
+  });
+}
+
 function persistViews(next: ${entity}View[]) {
   views.value = next;
   void writeRemotePreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
@@ -7486,7 +7617,9 @@ ${scopeSlot}
     <template #toolbar>
       <SavedViews
         :views="views"
+        :shared-views="sharedViews"
         :active-id="activeView?.id ?? ''"
+        :active-shared-id="activeSharedView?.id ?? ''"
         :default-name="defaultViewName"
         :placeholder="t('${n.fileBase}.ui.viewPlaceholder')"
         :save-label="t('${n.fileBase}.ui.saveView')"
@@ -7496,6 +7629,9 @@ ${scopeSlot}
         :move-up-label="t('${n.fileBase}.ui.moveUp')"
         :move-down-label="t('${n.fileBase}.ui.moveDown')"
         :delete-label="t('${n.fileBase}.ui.deleteView')"
+        :share-label="t('${n.fileBase}.ui.shareView')"
+        :unshare-label="t('${n.fileBase}.ui.unshareView')"
+        :shared-hint="sharedHintText"
         :hint="viewHint"
         @apply="applyView"
         @save="saveView"
@@ -7503,6 +7639,8 @@ ${scopeSlot}
         @pin="pinView"
         @move="moveView"
         @remove="removeView"
+        @publish="publishView"
+        @unpublish="unpublishView"
       />
     </template>
   </ListPage>
@@ -7844,6 +7982,7 @@ import {
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
 ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length > 0 ? `  invisible${entity}Fields,\n` : ''}  describe${entity}Filter,
   parse${entity}Csv,
+  parse${entity}SharedViews,
   parse${entity}Views,
   pin${entity}View,
   read${entity}UrlState,
@@ -7860,6 +7999,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}CsvParseResult,
   type ${entity}Input,
   type ${entity}Item,
+  type ${entity}SharedView,
   type ${entity}SortKey,
   type ${entity}Snapshot,
   type ${entity}UrlState,
@@ -7874,6 +8014,7 @@ import {
   ${hasAttachment ? 'attachmentSummary,\n  ' : ''}allows,
   clearPersisted,
   clearRemotePreference,
+  clearSharedPreference,
   columnViewPreferenceKey,
   copyText,
   csvStamp,
@@ -7886,12 +8027,14 @@ import {
   readColumnView,
   readPersisted,
   readRemotePreference,
+  readSharedPreference,
 ${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
   toColumnViewQuery,
   toCsv,
   toQueryString,
   writePersisted,
   writeRemotePreference,
+  writeSharedPreference,
   type ColumnView,
 } from '@tdesignui/shared';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -8395,6 +8538,61 @@ ${
     persistViews(remove${entity}View(views, activeView.id));
   };
 
+  /*
+   * 共享视图：这个集合大家都能看见的那一份，存在集合级偏好里（端点与个人偏好不同）。
+   * 读只要登录，写要集合写权限——没有权限就照实说「共享失败」，不假装发布成功。
+   */
+  const [sharedViews, setSharedViews] = useState<${entity}SharedView[]>([]);
+  // 自己那条视图命中当前筛选时先算自己的：自己发布出去的视图不该被当成「只能套用」的共享条
+  const activeSharedView = activeView
+    ? undefined
+    : sharedViews.find((view) => normalizeSearch(view.search) === currentSearch);
+  // 只说「同事共享」太含糊：知道是谁就点名，不知道才退回那句通用说明
+  const sharedHintText = activeSharedView?.ownerName
+    ? t('${n.fileBase}.ui.sharedBy', { name: activeSharedView.ownerName })
+    : t('${n.fileBase}.ui.sharedHint');
+
+  const loadSharedViews = () => {
+    const viewerId = auth.user?.id ?? '';
+    void readSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION).then((raw) => {
+      setSharedViews(parse${entity}SharedViews(raw, viewerId));
+    });
+  };
+
+  useEffect(() => {
+    loadSharedViews();
+    // 共享区是「大家的那几条」：挂载拉一次，发布或撤回之后自己再拉
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** 发布 / 撤回都是整份读-改-写：并发时后写的赢，真后端应该做成逐条端点（见 README 边界） */
+  const publishView = (id: string) => {
+    const view = views.find((item) => item.id === id);
+    if (!view) return;
+    const next = [
+      { ...view, owner: auth.user?.id ?? '', ownerName: auth.user?.name ?? '' },
+      ...sharedViews.filter((item) => item.id !== id),
+    ];
+    void writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next).then(
+      (ok) => {
+        setViewHint(ok ? t('${n.fileBase}.ui.sharedOn') : t('${n.fileBase}.ui.sharedFail'));
+        loadSharedViews();
+      },
+    );
+  };
+
+  const unpublishView = (id: string) => {
+    const next = sharedViews.filter((item) => item.id !== id);
+    const write =
+      next.length > 0
+        ? writeSharedPreference(VIEWS_KEY, ${n.entity.toUpperCase()}_VIEW_PREF_VERSION, next)
+        : clearSharedPreference(VIEWS_KEY);
+    void write.then((ok) => {
+      setViewHint(ok ? t('${n.fileBase}.ui.sharedOff') : t('${n.fileBase}.ui.sharedFail'));
+      loadSharedViews();
+    });
+  };
+
   const toggleColumn = (key: string) => {
     const hiding = !hiddenColumns.includes(key);
     if (hiding && visibleColumns.length <= 1) return;
@@ -8787,7 +8985,9 @@ ${statSelectOn(n, '    ')}
         toolbar={
           <SavedViews
               views={views}
+              sharedViews={sharedViews}
               activeId={activeView?.id ?? ''}
+              activeSharedId={activeSharedView?.id ?? ''}
               defaultName={defaultViewName}
               placeholder={t('${n.fileBase}.ui.viewPlaceholder')}
               saveLabel={t('${n.fileBase}.ui.saveView')}
@@ -8797,6 +8997,9 @@ ${statSelectOn(n, '    ')}
               moveUpLabel={t('${n.fileBase}.ui.moveUp')}
               moveDownLabel={t('${n.fileBase}.ui.moveDown')}
               deleteLabel={t('${n.fileBase}.ui.deleteView')}
+              shareLabel={t('${n.fileBase}.ui.shareView')}
+              unshareLabel={t('${n.fileBase}.ui.unshareView')}
+              sharedHint={sharedHintText}
               hint={viewHint}
               onApply={applyView}
               onSave={saveView}
@@ -8804,6 +9007,8 @@ ${statSelectOn(n, '    ')}
               onPin={pinView}
               onMove={moveView}
               onRemove={removeView}
+              onPublish={publishView}
+              onUnpublish={unpublishView}
             />
         }${scopeProp}
       />
