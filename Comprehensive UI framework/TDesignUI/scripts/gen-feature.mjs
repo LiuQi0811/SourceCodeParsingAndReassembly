@@ -6075,6 +6075,9 @@ function messagesSource(n) {
           ['ui.activityFailed', '这一栏没取到，稍后再看'],
           ['ui.activityCount', '共 {count} 条'],
           ['ui.activityAnonymous', '有人'],
+          // 按字段筛流水：选项里的「全部」与筛空的提示
+          ['ui.activityAllFields', '全部字段'],
+          ['ui.activityFilterEmpty', '这个字段还没有改动记录'],
           // 中文没有词间空格：把{field}贴着写；值两侧留空格，数字与汉字才不挤在一起
           ['ui.activityLine', '{actor}把{field}从 {from} 改成 {to}'],
           // 撤回：按钮、进行中、成功回执、悬停说明、失败兜底
@@ -6252,6 +6255,8 @@ function messagesSource(n) {
           ['ui.reverted', 'reverted'],
           ['ui.revertHint', 'revertHint'],
           ['ui.revertFailed', 'revertFailed'],
+          ['ui.activityAllFields', 'activityAllFields'],
+          ['ui.activityFilterEmpty', 'activityFilterEmpty'],
         ]
       : []),
     ['ui.loading', 'loading'],
@@ -10136,10 +10141,31 @@ ${activityItemsExpr(n, { indent: '    ' })}
   })),
 );
 
+/*
+ * 按字段筛流水：一条单子被改过十来次之后，「工时到底被谁动过」在时间线里根本捞不出来。
+ * 选项只列真的出现过记录的字段 —— 从没被改过的字段摆在筛选项里只是噪音。
+ */
+const activityFieldFilter = ref<string>('all');
+const activityFieldOptions = computed<string[]>(() => {
+  const seen: string[] = [];
+  for (const row of activityRows.value) {
+    if (!seen.includes(row.field)) seen.push(row.field);
+  }
+  return ['all', ...seen];
+});
+const activityFieldText = (value: string) =>
+  value === 'all' ? t(${q(`${n.fileBase}.ui.activityAllFields`)}) : activityFieldLabel(value);
+// 筛出来的那几条：按钮与时间不变，只是换了一种看法
+const activityVisible = computed(() =>
+  activityFieldFilter.value === 'all'
+    ? activityItems.value
+    : activityItems.value.filter((entry) => entry.field === activityFieldFilter.value),
+);
+
 `
     : '';
 
-  // 模板里的那一块：标题 + 条数，然后一行一条；能撤的那条右侧挂一个「撤回」
+  // 模板里的那一块：标题 + 条数 + 一行按字段筛，然后一行一条；能撤的那条右侧挂一个「撤回」
   const activityTemplate = n.activity
     ? `  <!-- 处理记录：一行一条，最近的在最上；能撤回的那条右侧挂按钮，其余只有一句话 -->
   <section class="tds-activity" aria-labelledby="tds-activity-title">
@@ -10148,20 +10174,34 @@ ${activityItemsExpr(n, { indent: '    ' })}
         {{ t('${n.fileBase}.activity.title') }}
       </h2>
       <span v-if="activityStatus === 'ready'" class="tds-activity-count">
-        {{ t('${n.fileBase}.ui.activityCount', { count: activityItems.length }) }}
+        {{ t('${n.fileBase}.ui.activityCount', { count: activityVisible.length }) }}
       </span>
     </header>
+    <!-- 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 -->
+    <TagPicker
+      v-if="activityFieldOptions.length > 2"
+      :label="''"
+      :options="activityFieldOptions"
+      :selected="activityFieldFilter"
+      :text="activityFieldText"
+      inline
+      @pick="(value) => (activityFieldFilter = value)"
+    />
     <p v-if="activityStatus === 'loading'" class="tds-activity-note">
       {{ t('${n.fileBase}.ui.loading') }}
     </p>
     <p v-else-if="activityStatus === 'error'" class="tds-activity-note">
       {{ t('${n.fileBase}.ui.activityFailed') }}
     </p>
-    <p v-else-if="activityItems.length === 0" class="tds-activity-note">
-      {{ t('${n.fileBase}.ui.activityEmpty') }}
+    <p v-else-if="activityVisible.length === 0" class="tds-activity-note">
+      {{
+        activityFieldFilter === 'all'
+          ? t('${n.fileBase}.ui.activityEmpty')
+          : t('${n.fileBase}.ui.activityFilterEmpty')
+      }}
     </p>
     <ol v-else class="tds-activity-list">
-      <li v-for="entry in activityItems" :key="entry.id" class="tds-activity-item">
+      <li v-for="entry in activityVisible" :key="entry.id" class="tds-activity-item">
         <span class="tds-activity-dot" aria-hidden="true" />
         <p class="tds-activity-line">{{ entry.text }}</p>
         <button
@@ -10185,7 +10225,7 @@ ${activityItemsExpr(n, { indent: '    ' })}
     : '';
 
   return `<script lang="ts" setup>
-import { DetailPage,${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/vue';
+import { DetailPage,${n.activity ? ' TagPicker,' : ''}${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import ${entity}FormDialog from '../components/gen/${entity}FormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
@@ -11561,10 +11601,24 @@ ${activityLabelFns(n, { indent: '  ' })}${activityRevertFns(n, { itemExpr: 'item
 ${activityItemsExpr(n, { indent: '    ' })}
   }));
 
+  /*
+   * 按字段筛流水：一条单子被改过十来次之后，「工时到底被谁动过」在时间线里根本捞不出来。
+   * 选项只列真的出现过记录的字段 —— 从没被改过的字段摆在筛选项里只是噪音。
+   */
+  const [activityFieldFilter, setActivityFieldFilter] = useState<string>('all');
+  const activityFieldOptions = ['all', ...new Set(activityRows.map((row) => row.field))];
+  const activityFieldText = (value: string) =>
+    value === 'all' ? t(${q(`${n.fileBase}.ui.activityAllFields`)}) : activityFieldLabel(value);
+  // 筛出来的那几条：按钮与时间不变，只是换了一种看法
+  const activityVisible =
+    activityFieldFilter === 'all'
+      ? activityItems
+      : activityItems.filter((entry) => entry.field === activityFieldFilter);
+
 `
     : '';
 
-  // 模板里的那一块：标题 + 条数，然后一行一条；能撤的那条右侧挂一个「撤回」
+  // 模板里的那一块：标题 + 条数 + 一行按字段筛，然后一行一条；能撤的那条右侧挂一个「撤回」
   const activityTemplate = n.activity
     ? `      {/* 处理记录：一行一条，最近的在最上；能撤回的那条右侧挂按钮，其余只有一句话 */}
       <section className="tds-activity" aria-labelledby="tds-activity-title">
@@ -11574,19 +11628,34 @@ ${activityItemsExpr(n, { indent: '    ' })}
           </h2>
           {activityStatus === 'ready' ? (
             <span className="tds-activity-count">
-              {t('${n.fileBase}.ui.activityCount', { count: activityItems.length })}
+              {t('${n.fileBase}.ui.activityCount', { count: activityVisible.length })}
             </span>
           ) : null}
         </header>
+        {/* 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 */}
+        {activityFieldOptions.length > 2 ? (
+          <TagPicker
+            label=""
+            options={activityFieldOptions}
+            selected={activityFieldFilter}
+            text={activityFieldText}
+            inline
+            onPick={(value) => setActivityFieldFilter(value)}
+          />
+        ) : null}
         {activityStatus === 'loading' ? (
           <p className="tds-activity-note">{t('${n.fileBase}.ui.loading')}</p>
         ) : activityStatus === 'error' ? (
           <p className="tds-activity-note">{t('${n.fileBase}.ui.activityFailed')}</p>
-        ) : activityItems.length === 0 ? (
-          <p className="tds-activity-note">{t('${n.fileBase}.ui.activityEmpty')}</p>
+        ) : activityVisible.length === 0 ? (
+          <p className="tds-activity-note">
+            {activityFieldFilter === 'all'
+              ? t('${n.fileBase}.ui.activityEmpty')
+              : t('${n.fileBase}.ui.activityFilterEmpty')}
+          </p>
         ) : (
           <ol className="tds-activity-list">
-            {activityItems.map((entry) => (
+            {activityVisible.map((entry) => (
               <li key={entry.id} className="tds-activity-item">
                 <span className="tds-activity-dot" aria-hidden="true" />
                 <p className="tds-activity-line">{entry.text}</p>
@@ -11621,7 +11690,7 @@ ${activityItemsExpr(n, { indent: '    ' })}
 
   return `import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage,${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/react';
+import { DetailPage,${n.activity ? ' TagPicker,' : ''}${hasReverse ? ' RelatedList,' : ''} Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { ${entity}FormDialog } from '../components/gen/${entity}FormDialog';
 import { useI18n } from '../i18n';
 import type {

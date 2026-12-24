@@ -119,6 +119,8 @@ export default {
         reverted: 'Reverted {field}',
         revertHint: 'Put this field back to the value before this change',
         revertFailed: 'Could not undo — try again later',
+        activityAllFields: 'All fields',
+        activityFilterEmpty: 'No changes to this field yet',
         create: 'New ticket',
         export: 'Export CSV',
         cancelExport: 'Cancel',

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/react';
+import { DetailPage, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
 import { useI18n } from '../i18n';
 import type {
@@ -447,6 +447,20 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
     }),
   }));
 
+  /*
+   * 按字段筛流水：一条单子被改过十来次之后，「工时到底被谁动过」在时间线里根本捞不出来。
+   * 选项只列真的出现过记录的字段 —— 从没被改过的字段摆在筛选项里只是噪音。
+   */
+  const [activityFieldFilter, setActivityFieldFilter] = useState<string>('all');
+  const activityFieldOptions = ['all', ...new Set(activityRows.map((row) => row.field))];
+  const activityFieldText = (value: string) =>
+    value === 'all' ? t('tickets.ui.activityAllFields') : activityFieldLabel(value);
+  // 筛出来的那几条：按钮与时间不变，只是换了一种看法
+  const activityVisible =
+    activityFieldFilter === 'all'
+      ? activityItems
+      : activityItems.filter((entry) => entry.field === activityFieldFilter);
+
   const fields: DetailField[] = item
     ? [
         { key: 'title', label: t('tickets.field.title'), value: item.title },
@@ -603,19 +617,34 @@ export default function TicketDetailPage({ extraFields = [] }: TicketDetailPageP
           </h2>
           {activityStatus === 'ready' ? (
             <span className="tds-activity-count">
-              {t('tickets.ui.activityCount', { count: activityItems.length })}
+              {t('tickets.ui.activityCount', { count: activityVisible.length })}
             </span>
           ) : null}
         </header>
+        {/* 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 */}
+        {activityFieldOptions.length > 2 ? (
+          <TagPicker
+            label=""
+            options={activityFieldOptions}
+            selected={activityFieldFilter}
+            text={activityFieldText}
+            inline
+            onPick={(value) => setActivityFieldFilter(value)}
+          />
+        ) : null}
         {activityStatus === 'loading' ? (
           <p className="tds-activity-note">{t('tickets.ui.loading')}</p>
         ) : activityStatus === 'error' ? (
           <p className="tds-activity-note">{t('tickets.ui.activityFailed')}</p>
-        ) : activityItems.length === 0 ? (
-          <p className="tds-activity-note">{t('tickets.ui.activityEmpty')}</p>
+        ) : activityVisible.length === 0 ? (
+          <p className="tds-activity-note">
+            {activityFieldFilter === 'all'
+              ? t('tickets.ui.activityEmpty')
+              : t('tickets.ui.activityFilterEmpty')}
+          </p>
         ) : (
           <ol className="tds-activity-list">
-            {activityItems.map((entry) => (
+            {activityVisible.map((entry) => (
               <li key={entry.id} className="tds-activity-item">
                 <span className="tds-activity-dot" aria-hidden="true" />
                 <p className="tds-activity-line">{entry.text}</p>

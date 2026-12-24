@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { DetailPage, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
+import { DetailPage, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import TicketFormDialog from '../components/gen/TicketFormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
@@ -430,6 +430,27 @@ const activityItems = computed(() =>
   })),
 );
 
+/*
+ * 按字段筛流水：一条单子被改过十来次之后，「工时到底被谁动过」在时间线里根本捞不出来。
+ * 选项只列真的出现过记录的字段 —— 从没被改过的字段摆在筛选项里只是噪音。
+ */
+const activityFieldFilter = ref<string>('all');
+const activityFieldOptions = computed<string[]>(() => {
+  const seen: string[] = [];
+  for (const row of activityRows.value) {
+    if (!seen.includes(row.field)) seen.push(row.field);
+  }
+  return ['all', ...seen];
+});
+const activityFieldText = (value: string) =>
+  value === 'all' ? t('tickets.ui.activityAllFields') : activityFieldLabel(value);
+// 筛出来的那几条：按钮与时间不变，只是换了一种看法
+const activityVisible = computed(() =>
+  activityFieldFilter.value === 'all'
+    ? activityItems.value
+    : activityItems.value.filter((entry) => entry.field === activityFieldFilter.value),
+);
+
 const fields = computed<DetailField[]>(() => {
   const data = item.value;
   if (!data) return [];
@@ -636,20 +657,34 @@ function saveAnyway(input: TicketInput) {
         {{ t('tickets.activity.title') }}
       </h2>
       <span v-if="activityStatus === 'ready'" class="tds-activity-count">
-        {{ t('tickets.ui.activityCount', { count: activityItems.length }) }}
+        {{ t('tickets.ui.activityCount', { count: activityVisible.length }) }}
       </span>
     </header>
+    <!-- 只有一个字段被改过时没有可筛的东西：那一行不出现，省得摆一排只有一个选项 -->
+    <TagPicker
+      v-if="activityFieldOptions.length > 2"
+      :label="''"
+      :options="activityFieldOptions"
+      :selected="activityFieldFilter"
+      :text="activityFieldText"
+      inline
+      @pick="(value) => (activityFieldFilter = value)"
+    />
     <p v-if="activityStatus === 'loading'" class="tds-activity-note">
       {{ t('tickets.ui.loading') }}
     </p>
     <p v-else-if="activityStatus === 'error'" class="tds-activity-note">
       {{ t('tickets.ui.activityFailed') }}
     </p>
-    <p v-else-if="activityItems.length === 0" class="tds-activity-note">
-      {{ t('tickets.ui.activityEmpty') }}
+    <p v-else-if="activityVisible.length === 0" class="tds-activity-note">
+      {{
+        activityFieldFilter === 'all'
+          ? t('tickets.ui.activityEmpty')
+          : t('tickets.ui.activityFilterEmpty')
+      }}
     </p>
     <ol v-else class="tds-activity-list">
-      <li v-for="entry in activityItems" :key="entry.id" class="tds-activity-item">
+      <li v-for="entry in activityVisible" :key="entry.id" class="tds-activity-item">
         <span class="tds-activity-dot" aria-hidden="true" />
         <p class="tds-activity-line">{{ entry.text }}</p>
         <button

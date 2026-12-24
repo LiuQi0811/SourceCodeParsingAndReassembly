@@ -2189,6 +2189,37 @@ button.tds-batch-remove:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * 按字段筛流水：一排小一号的分段控件，贴在条数下面。详情页那一栏宽度有限，
+ * 字段多了自然换行（TagPicker 的 Space 带 break-line），不需要额外处理。
+ */
+.tds-activity > .tds-field--inline {
+  margin-bottom: var(--tds-space-3);
+}
+
+/* 这一排没有文字标签：空标签位会把控件推离左缘一格 */
+.tds-activity > .tds-field--inline > .tds-field-label:empty {
+  display: none;
+}
+
+.tds-activity > .tds-field--inline .tds-seg {
+  padding: 2px;
+}
+
+.tds-activity > .tds-field--inline .tds-seg .t-tag.t-tag {
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--tds-font-meta);
+  line-height: 26px;
+}
+
+/* 缩小一号不能把选中片的品牌色一起盖掉：这一条权重与上面那条相同、写在后面 */
+.tds-activity > .tds-field--inline .tds-seg .t-tag.t-tag--light,
+.tds-activity > .tds-field--inline .tds-seg .t-tag.t-tag--light:hover {
+  color: var(--tds-color-brand);
+  font-weight: 600;
+}
+
 .tds-activity-note {
   margin: 0;
   padding: var(--tds-space-4) 0;
