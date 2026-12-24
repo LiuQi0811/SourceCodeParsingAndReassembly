@@ -444,6 +444,11 @@ const describeReferences = (parts) =>
  */
 const preferences = new Map();
 /**
+ * 集合级共享偏好：按偏好键存一份，不分账号（共享视图就存在这里）。
+ * 写要这个集合的写权限，读只要登录——和真后端「一份 collection 级配置」同一个意思。
+ */
+const sharedPreferences = new Map();
+/**
  * 后台导出任务：同步出口嫌大的活转成任务，前端轮询到 done 再来取文件。
  * 表里只存算好的文本（真后端会落对象存储），重启即清空。
  */
@@ -546,6 +551,7 @@ const resetState = () => {
   activitySeq = 0;
   seedActivity();
   preferences.clear();
+  sharedPreferences.clear();
   exportJobs.clear();
   // 回到种子时连上传的文件一起清掉：否则每跑一次冒烟就在 .mock-state 里积一堆孤儿文件
   try {
@@ -978,6 +984,40 @@ const server = createServer(async (req, res) => {
     if (req.method === 'DELETE') {
       delete saved[key];
       preferences.set(user.id, saved);
+      return json(res, 204, undefined);
+    }
+    return json(res, 404, { message: `没有这个接口：${path}` });
+  }
+
+  // ---------------------------- 集合级共享偏好（共享视图） ----------------------------
+  // GET /shared-preferences/<key> → 登录即可读；PUT 要这个集合的写权限，403 说清缺哪个
+  if (resource === 'shared-preferences') {
+    const user = currentUser(req);
+    if (!user) return json(res, 401, { message: '请先登录' });
+    const key = decodeURIComponent(path.split('/')[2] ?? '');
+    if (!key) return json(res, 400, { message: '偏好键不能为空' });
+    if (req.method === 'GET') {
+      const savedShared = sharedPreferences.get(key);
+      return savedShared === undefined
+        ? json(res, 404, { message: '没有存过' })
+        : json(res, 200, savedShared);
+    }
+    // 键形如 views:tickets：共享的是某个集合的视角，要那个集合的写权限
+    const collection = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key;
+    const permission = `${collection}:write`;
+    if (!(user.permissions ?? []).includes(permission)) {
+      return json(res, 403, { message: `没有 ${permission} 权限` });
+    }
+    if (req.method === 'PUT' || req.method === 'POST') {
+      const body = await readBody(req);
+      if (!body || typeof body !== 'object' || typeof body.version !== 'number') {
+        return json(res, 400, { message: '偏好体要 { version, value }' });
+      }
+      sharedPreferences.set(key, { version: body.version, value: body.value });
+      return json(res, 200, { saved: true });
+    }
+    if (req.method === 'DELETE') {
+      sharedPreferences.delete(key);
       return json(res, 204, undefined);
     }
     return json(res, 404, { message: `没有这个接口：${path}` });

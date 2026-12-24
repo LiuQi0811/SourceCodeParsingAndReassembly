@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureApi } from './api';
-import { clearRemotePreference, readRemotePreference, writeRemotePreference } from './preferences';
+import {
+  clearRemotePreference,
+  clearSharedPreference,
+  readRemotePreference,
+  readSharedPreference,
+  writeRemotePreference,
+  writeSharedPreference,
+} from './preferences';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -80,6 +87,56 @@ describe('账号偏好', () => {
     const noBackend = vi.fn();
     configureApi({ baseUrl: '', fetchImpl: noBackend });
     expect(await clearRemotePreference('k')).toBe(false);
+    expect(noBackend).not.toHaveBeenCalled();
+  });
+});
+
+describe('集合级共享偏好', () => {
+  it('读走 /shared-preferences，键同样编码进路径；404 与版本不符都算没有', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ version: 1, value: [{ id: 'v-1' }] }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+
+    expect(await readSharedPreference('views:tickets', 1)).toEqual([{ id: 'v-1' }]);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      'https://api.test/shared-preferences/views%3Atickets',
+    );
+
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: vi.fn(async () => jsonResponse({ message: '没有存过' }, 404)),
+    });
+    expect(await readSharedPreference('views:tickets', 1)).toBeNull();
+
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: vi.fn(async () => jsonResponse({ version: 9, value: [] })),
+    });
+    expect(await readSharedPreference('views:tickets', 1)).toBeNull();
+  });
+
+  it('写走 PUT；403（没有集合写权限）只回 false，不假装发布成功', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ saved: true }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+    expect(await writeSharedPreference('views:tickets', 1, [])).toBe(true);
+    const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe('PUT');
+
+    configureApi({
+      baseUrl: 'https://api.test',
+      fetchImpl: vi.fn(async () => jsonResponse({ message: '没有 tickets:write 权限' }, 403)),
+    });
+    expect(await writeSharedPreference('views:tickets', 1, [])).toBe(false);
+  });
+
+  it('清共享走 DELETE；没后端一次请求都不发', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    configureApi({ baseUrl: 'https://api.test', fetchImpl });
+    expect(await clearSharedPreference('views:tickets')).toBe(true);
+    expect((fetchImpl.mock.calls[0]?.[1] as RequestInit).method).toBe('DELETE');
+
+    const noBackend = vi.fn();
+    configureApi({ baseUrl: '', fetchImpl: noBackend });
+    expect(await clearSharedPreference('views:tickets')).toBe(false);
     expect(noBackend).not.toHaveBeenCalled();
   });
 });
