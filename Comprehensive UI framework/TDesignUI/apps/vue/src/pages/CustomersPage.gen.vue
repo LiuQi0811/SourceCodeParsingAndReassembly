@@ -675,6 +675,7 @@ async function onBatchAction(key: string, rows: CustomerItem[], keys: string[]) 
   if (key === 'batch-edit') {
     batchTargets.value = ids;
     batchError.value = '';
+    resetBatchDrafts();
     batchVisible.value = true;
     return;
   }
@@ -687,7 +688,7 @@ async function onBatchAction(key: string, rows: CustomerItem[], keys: string[]) 
 }
 
 /*
- * 批量改：只开放枚举字段。先选字段、再选值，落库仍然是一次 PATCH；
+ * 批量改：只开放枚举字段，一次能挑好几个字段各给一个值，落库仍然是一次 PATCH；
  * 成功才清空勾选，失败把错误留在弹层里，方便改完重试。
  */
 const batchVisible = ref(false);
@@ -708,35 +709,110 @@ const batchFields = computed(() => [
     text: (value: string) => t('customers.enum.status.' + value),
   },
 ]);
-const batchFieldKey = ref<string>(batchFields.value[0]?.key ?? '');
-// 换字段就把值落到那一档的第一项：不然「改成」还挂着上一个字段的值，看着像已选好
-function pickBatchField(key: string) {
-  batchFieldKey.value = key;
-  batchValue.value = batchChoices.value[0] ?? '';
+
+// 「改动清单」：一行一个字段 + 一个值，默认一行，还能再加 —— 同一批里「优先级和状态一起改」
+// 是真需求，逼人开两次弹层只会让第二次忘掉第一次的勾选。
+interface BatchDraft {
+  key: string;
+  value: string;
 }
-const batchChoices = computed<string[]>(() => {
-  const field = batchFields.value.find((item) => item.key === batchFieldKey.value);
+
+const batchDrafts = ref<BatchDraft[]>([]);
+
+function batchFieldOf(key: string) {
+  return batchFields.value.find((item) => item.key === key);
+}
+
+// 字段名与取值文案都从这里取，切语言时整块跟着换
+function batchFieldLabel(key: string): string {
+  return batchFieldOf(key)?.label ?? key;
+}
+
+function batchChoicesOf(key: string): string[] {
+  const field = batchFieldOf(key);
   return field ? field.options.map((option) => option.value) : [];
+}
+
+function batchTextOf(key: string): (value: string) => string {
+  const field = batchFieldOf(key);
+  return field ? field.text : (value: string) => value;
+}
+
+// 打开弹层时重置成「第一个字段 + 它的第一档」：上一次改到一半的残留不该跟着进来
+function resetBatchDrafts() {
+  const first = batchFields.value[0];
+  batchDrafts.value = first ? [{ key: first.key, value: batchChoicesOf(first.key)[0] ?? '' }] : [];
+}
+
+// 这一行能选哪些字段：没被别的行占用的（同一个字段在一批里改两个值没有意义）
+function batchDraftFieldKeys(index: number): string[] {
+  const taken = new Set(
+    batchDrafts.value.filter((_, at) => at !== index).map((draft) => draft.key),
+  );
+  return batchFields.value.filter((field) => !taken.has(field.key)).map((field) => field.key);
+}
+
+function batchDraftChoices(index: number): string[] {
+  return batchChoicesOf(batchDrafts.value[index]?.key ?? '');
+}
+
+function batchDraftText(index: number): (value: string) => string {
+  return batchTextOf(batchDrafts.value[index]?.key ?? '');
+}
+
+// 换字段就把值落到那一档的第一项：不然「改成」还挂着上一个字段的值，看着像已选好
+function pickBatchDraftField(index: number, key: string) {
+  const draft = batchDrafts.value[index];
+  if (!draft) return;
+  draft.key = key;
+  draft.value = batchChoicesOf(key)[0] ?? '';
+}
+
+function pickBatchDraftValue(index: number, value: string) {
+  const draft = batchDrafts.value[index];
+  if (draft) draft.value = value;
+}
+
+function addBatchDraft() {
+  const taken = new Set(batchDrafts.value.map((draft) => draft.key));
+  const next = batchFields.value.find((field) => !taken.has(field.key));
+  if (!next) return;
+  batchDrafts.value.push({ key: next.key, value: batchChoicesOf(next.key)[0] ?? '' });
+}
+
+function removeBatchDraft(index: number) {
+  // 至少留一行：清单空了，这个弹层就没有可确认的东西了
+  if (batchDrafts.value.length > 1) batchDrafts.value.splice(index, 1);
+}
+
+// 标题跟着清单走：一个字段就说字段名，好几个就说条数
+const batchHeaderText = computed(() => {
+  if (batchDrafts.value.length === 1) {
+    return t('customers.ui.batchHeader', {
+      label: batchFieldLabel(batchDrafts.value[0]?.key ?? ''),
+    });
+  }
+  return t('customers.ui.batchHeaderMany', { count: batchDrafts.value.length });
 });
-const batchValue = ref<string>(batchChoices.value[0] ?? '');
-const batchField = computed(() =>
-  batchFields.value.find((item) => item.key === batchFieldKey.value),
-);
 
 async function applyBatchPatch() {
-  const field = batchField.value;
-  if (!field || batchValue.value === '') {
-    batchError.value = '先选一个值';
+  if (batchDrafts.value.length === 0) {
+    batchError.value = t('customers.ui.batchPickValue');
     return;
   }
+  // 有任何一行没选值就整批不动：改一半比不改更难查
+  if (batchDrafts.value.some((draft) => draft.value === '')) {
+    batchError.value = t('customers.ui.batchPickValue');
+    return;
+  }
+  const patch: Record<string, string> = {};
+  for (const draft of batchDrafts.value) patch[draft.key] = draft.value;
   batchSaving.value = true;
   batchError.value = '';
-  const ok = await store.patchCustomers(batchTargets.value, {
-    [field.key]: batchValue.value,
-  } as CustomerBatchPatch);
+  const ok = await store.patchCustomers(batchTargets.value, patch as CustomerBatchPatch);
   batchSaving.value = false;
   if (!ok) {
-    batchError.value = store.get().error ?? '批量修改失败，请稍后重试';
+    batchError.value = store.get().error ?? t('customers.ui.batchFailed');
     return;
   }
   batchVisible.value = false;
@@ -1196,30 +1272,61 @@ function saveAnyway(input: CustomerInput) {
 
   <t-dialog
     v-model:visible="batchVisible"
-    :header="t('customers.ui.batchHeader', { label: batchField?.label ?? '' })"
+    :header="batchHeaderText"
+    :width="560"
     :confirm-btn="{ content: t('customers.ui.batchConfirm'), loading: batchSaving }"
     @confirm="applyBatchPatch"
   >
     <p class="tds-hint">{{ t('customers.ui.batchHint', { count: batchTargets.length }) }}</p>
-    <!-- 字段多于一档时才让人选字段：只有一个枚举字段的页面不该多一格废话 -->
-    <TagPicker
-      v-if="batchFields.length > 1"
-      :label="t('customers.ui.batchField')"
-      :options="batchFields.map((item) => item.key)"
-      :selected="batchFieldKey"
-      :text="(value) => batchFields.find((item) => item.key === value)?.label ?? value"
-      inline
-      @pick="pickBatchField"
-    />
-    <TagPicker
-      :label="t('customers.ui.batchValue')"
-      :options="batchChoices"
-      :selected="batchValue"
-      :text="batchField?.text ?? ((value) => value)"
-      :error="batchError"
-      inline
-      @pick="(value) => (batchValue = value)"
-    />
+    <!-- 改动清单：列头说清两列是什么，每行一对「字段 + 值」；只有一个枚举字段时字段列不出现 -->
+    <div class="tds-batch-rows">
+      <div class="tds-batch-row is-head" aria-hidden="true">
+        <span v-if="batchFields.length > 1" class="tds-batch-cell is-field">{{
+          t('customers.ui.batchField')
+        }}</span>
+        <span class="tds-batch-cell is-value">{{ t('customers.ui.batchValue') }}</span>
+        <span v-if="batchDrafts.length > 1" class="tds-batch-remove"></span>
+      </div>
+      <div v-for="(draft, index) in batchDrafts" :key="index" class="tds-batch-row">
+        <div v-if="batchFields.length > 1" class="tds-batch-cell is-field">
+          <TagPicker
+            :label="''"
+            :options="batchDraftFieldKeys(index)"
+            :selected="draft.key"
+            :text="(value) => batchFieldLabel(value)"
+            inline
+            @pick="(value) => pickBatchDraftField(index, value)"
+          />
+        </div>
+        <div class="tds-batch-cell is-value">
+          <TagPicker
+            :label="''"
+            :options="batchDraftChoices(index)"
+            :selected="draft.value"
+            :text="batchDraftText(index)"
+            inline
+            @pick="(value) => pickBatchDraftValue(index, value)"
+          />
+        </div>
+        <button
+          v-if="batchDrafts.length > 1"
+          type="button"
+          class="tds-batch-remove"
+          @click="removeBatchDraft(index)"
+        >
+          {{ t('customers.ui.batchRemove') }}
+        </button>
+      </div>
+    </div>
+    <button
+      v-if="batchDrafts.length < batchFields.length"
+      type="button"
+      class="tds-batch-add"
+      @click="addBatchDraft"
+    >
+      {{ t('customers.ui.batchAdd') }}
+    </button>
+    <p v-if="batchError" class="tds-field-error" role="alert">{{ batchError }}</p>
   </t-dialog>
 
   <!-- CSV 导入：先看清哪些行能进、哪些行有问题，再一次性提交能进的那些 -->

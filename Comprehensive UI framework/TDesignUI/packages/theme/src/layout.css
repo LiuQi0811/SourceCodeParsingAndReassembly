@@ -1486,6 +1486,95 @@ body {
   background: var(--tds-color-brand-weak);
 }
 
+/*
+ * 批量改的「改动清单」：一行一对「字段 + 值」，字段列定宽、值列吃掉剩下的。
+ * 只有一个枚举字段的页面不出现字段列，值列自然占满整行 —— 所以列宽落在包裹层上，
+ * 而不是写在 TagPicker 内部（那层由筛选区共用，改它会把筛选条也带歪）。
+ */
+.tds-batch-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: var(--tds-space-3);
+}
+
+.tds-batch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  animation: tds-rise-in var(--tds-motion-fast) var(--tds-ease-out) both;
+}
+
+/* 列头只是说明，不是一行数据：不参与入场动画，字也小一档 */
+.tds-batch-row.is-head {
+  padding-left: 10px;
+  font-size: var(--tds-font-meta);
+  line-height: 1.4;
+  color: var(--tds-color-text-tertiary);
+  animation: none;
+}
+
+.tds-batch-cell {
+  min-width: 0;
+}
+
+.tds-batch-cell.is-field {
+  flex: 0 0 132px;
+}
+
+.tds-batch-cell.is-value {
+  flex: 1 1 auto;
+}
+
+/* TagPicker 自带的标签位在清单里是空的：藏掉它，选项那一排就正好贴住格子上沿 */
+.tds-batch-row .tds-field > .tds-field-label:empty {
+  display: none;
+}
+
+.tds-batch-remove {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--tds-radius-pill);
+  background: transparent;
+  font-size: var(--tds-font-meta);
+  line-height: 28px;
+  color: var(--tds-color-text-tertiary);
+  cursor: pointer;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+button.tds-batch-remove:hover {
+  background: var(--tds-color-fill);
+  color: var(--tds-color-text);
+}
+
+/* 列头那一格是空占位，宽度与真按钮对齐，右边才不歪 */
+.tds-batch-row.is-head .tds-batch-remove {
+  width: 44px;
+  height: 1px;
+  padding: 0;
+}
+
+.tds-batch-add {
+  margin-top: var(--tds-space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--tds-font-label);
+  line-height: 20px;
+  color: var(--tds-color-brand);
+  cursor: pointer;
+  transition: color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-batch-add:hover {
+  color: var(--tds-color-brand-hover);
+}
+
 /* 勾选列只占一个控件宽，不参与内容对齐（与 colgroup 的 48px 保持一致，冻结列偏移才对得上） */
 .tds-table-check {
   width: 48px;
