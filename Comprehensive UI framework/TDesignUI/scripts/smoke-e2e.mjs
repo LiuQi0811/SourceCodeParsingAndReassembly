@@ -1707,6 +1707,80 @@ async function batchEditChecks(page, label, base) {
   );
 }
 
+// 撤回一条处理记录：改回去、值真回来了、这件事本身也进流水；值已经变了的那条不给按钮
+async function revertChecks(page, label, base) {
+  // 先改一次工时，让「处理记录」最新一条是本轮改动 —— 只有这样才有可撤的那条
+  const seeded = await page.evaluate(async () => {
+    const res = await fetch('http://localhost:8099/api/tickets/T-1', {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hours: 12 }),
+    });
+    return res.ok;
+  });
+  check(`${label} 撤回：先把工时改成 12，造一条能撤的流水`, seeded === true);
+
+  // 详情页没有表格行：等「处理记录」那一块出来就算画完了
+  await openPage(page, `${base}/tickets/T-1`, '.tds-activity');
+  await page.waitForTimeout(1400);
+  await page.locator('.tds-activity').first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+
+  const first = page.locator('.tds-activity-item').first();
+  const firstText = (await first.innerText()).replace(/\s+/g, ' ');
+  check(
+    `${label} 撤回：最新一条就是刚才那次改动`,
+    /从 6 改成 12/.test(firstText),
+    firstText.slice(0, 90),
+  );
+
+  const undo = first.locator('.tds-activity-revert');
+  check(`${label} 撤回：这条右侧挂出「撤回」`, (await undo.count()) === 1);
+
+  await undo.click();
+  await page.waitForTimeout(1800);
+  const toast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 撤回：回执说清撤回的是哪个字段`,
+    /已把预计工时（小时）撤回/.test(toast),
+    toast || '没有 toast',
+  );
+
+  const afterText = (await page.locator('.tds-activity-item').first().innerText()).replace(
+    /\s+/g,
+    ' ',
+  );
+  check(
+    `${label} 撤回：改回去这件事本身也进流水`,
+    /从 12 改成 6/.test(afterText),
+    afterText.slice(0, 90),
+  );
+
+  const stored = await page.evaluate(async () => {
+    const res = await fetch('http://localhost:8099/api/tickets/T-1', {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    return res.ok ? res.json() : null;
+  });
+  check(`${label} 撤回：工时真回到 6 了`, Number(stored?.hours) === 6, `hours=${stored?.hours}`);
+
+  // 撤不回的那条不给按钮：它改的是「6 → 12」，现在值已经是 6，再撤一次等于把中间那次也抹掉
+  const staleButtons = await page
+    .locator('.tds-activity-item')
+    .nth(1)
+    .locator('.tds-activity-revert')
+    .count();
+  check(
+    `${label} 撤回：值已经不是它改成的那个值，就不给按钮`,
+    staleButtons === 0,
+    `按钮数 ${staleButtons}`,
+  );
+}
+
 async function runVue(browser) {
   // 语言钉死中文：CI 的 chromium 默认是 en-US，不钉的话「工单详情」「新建工单」这些断言
   // 在本地能过、到 CI 全红。断言要验的是字典切换，不该跟着浏览器语言漂。
@@ -1751,6 +1825,7 @@ async function runVue(browser) {
   await shareChecks(page, 'Vue', VUE);
   await sharedViewChecks(page, 'Vue', VUE);
   await batchEditChecks(page, 'Vue', VUE);
+  await revertChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await context.close();
 }
@@ -1788,6 +1863,7 @@ async function runReact(browser) {
   await shareChecks(page, 'React', REACT);
   await sharedViewChecks(page, 'React', REACT);
   await batchEditChecks(page, 'React', REACT);
+  await revertChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await context.close();
 }
