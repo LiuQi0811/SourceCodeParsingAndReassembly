@@ -423,6 +423,13 @@ function visibleActions(row: T) {
         <slot name="scope" />
       </div>
 
+      <!--
+        列表上方的一条回执（刚批量改完、可以撤回）：它不是筛选，也不该占工具栏的位置。
+      -->
+      <div v-if="$slots.notice" class="tds-notice">
+        <slot name="notice" />
+      </div>
+
       <section class="tds-panel">
         <div class="tds-panel-head">
           <h2 class="tds-panel-title">{{ props.listTitle }}</h2>

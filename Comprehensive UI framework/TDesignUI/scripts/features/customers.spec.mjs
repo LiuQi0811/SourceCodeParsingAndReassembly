@@ -141,6 +141,12 @@ export default {
         deleted: 'Deleted “{name}”',
         batchUpdated: 'Updated {count} records',
         batchDeleted: 'Deleted {count} records',
+        batchUndoText: 'Just changed {count} rows to {summary}',
+        batchUndo: 'Undo this bulk edit',
+        batchUndoing: 'Undoing…',
+        batchUndoDone: 'Reverted {count} records',
+        batchUndoPartial: 'Reverted {done}; {skipped} changed by someone else, left alone',
+        batchUndoDismiss: 'Dismiss',
         conflictHint:
           'Someone else changed this row; your version is still here. Pick “Save mine anyway” to overwrite it.',
         forceSave: 'Save mine anyway',

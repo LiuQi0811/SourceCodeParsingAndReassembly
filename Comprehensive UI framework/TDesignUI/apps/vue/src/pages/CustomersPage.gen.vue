@@ -24,6 +24,8 @@ import {
   parseCustomerCsv,
   parseCustomerSharedViews,
   parseCustomerViews,
+  getCustomer,
+  patchCustomer,
   pinCustomerView,
   readCustomerUrlState,
   removeCustomerView,
@@ -40,6 +42,7 @@ import {
   CUSTOMER_LEVEL_OPTIONS,
   CUSTOMER_STATUS_OPTIONS,
   type CustomerBatchPatch,
+  type CustomerPatch,
   type CustomerInput,
   type CustomerItem,
   type CustomerSharedView,
@@ -785,6 +788,32 @@ function removeBatchDraft(index: number) {
   if (batchDrafts.value.length > 1) batchDrafts.value.splice(index, 1);
 }
 
+/*
+ * 撤回这一批：把每条改回它原来的取值。抄旧值必须发生在发请求之前，
+ * 而且只有「本页看得见的那几条」抄得到 —— 跨页选中的行不在手上。
+ */
+interface BatchUndoRow {
+  id: string;
+  updatedAt: string;
+  patch: Record<string, string>;
+}
+
+const batchUndo = ref<{ changes: BatchDraft[]; rows: BatchUndoRow[] } | null>(null);
+const batchUndoing = ref(false);
+
+function undoRowsFor(ids: string[], changes: BatchDraft[]): BatchUndoRow[] {
+  const out: BatchUndoRow[] = [];
+  for (const row of snapshot.value.result.rows) {
+    if (!ids.includes(row.id)) continue;
+    const patch: Record<string, string> = {};
+    for (const change of changes) {
+      patch[change.key] = String((row as unknown as Record<string, unknown>)[change.key] ?? '');
+    }
+    out.push({ id: row.id, updatedAt: row.updatedAt, patch });
+  }
+  return out;
+}
+
 // 标题跟着清单走：一个字段就说字段名，好几个就说条数
 const batchHeaderText = computed(() => {
   if (batchDrafts.value.length === 1) {
@@ -807,6 +836,8 @@ async function applyBatchPatch() {
   }
   const patch: Record<string, string> = {};
   for (const draft of batchDrafts.value) patch[draft.key] = draft.value;
+  // 改之前把每条这一版的旧值抄下来：撤回要用它，而且它得在请求之前就在手上
+  const snapshotRows = undoRowsFor(batchTargets.value, batchDrafts.value);
   batchSaving.value = true;
   batchError.value = '';
   const ok = await store.patchCustomers(batchTargets.value, patch as CustomerBatchPatch);
@@ -817,8 +848,69 @@ async function applyBatchPatch() {
   }
   batchVisible.value = false;
   selectedKeys.value = [];
+  // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
+  batchUndo.value =
+    snapshotRows.length === batchTargets.value.length
+      ? { changes: batchDrafts.value.map((draft) => ({ ...draft })), rows: snapshotRows }
+      : null;
   pushToast(t('customers.ui.batchUpdated', { count: batchTargets.value.length }));
 }
+
+/*
+ * 批量改的撤回：刚改完的那一批，可以整批退回去。
+ * 撤的方式是逐条单条 PATCH 并把当时那一版 updatedAt 带上 —— 期间被人改过的那条会被 409 拦住，
+ * 不动它，最后报「撤了几条、几条被人改过」。批量接口没有反向语义，只有单条带版本才退得安全。
+ */
+async function undoBatch() {
+  const undo = batchUndo.value;
+  if (!undo || batchUndoing.value) return;
+  batchUndoing.value = true;
+  let done = 0;
+  let skipped = 0;
+  for (const row of undo.rows) {
+    // 逐条问一下现在这一版是哪个：批量改完的行可能已经不在当前筛选里（状态一改就走了），
+    // 拿不到最新版本就没法安全地退，只能跳过
+    let now: CustomerItem | null = null;
+    try {
+      now = await getCustomer(row.id);
+    } catch {
+      now = null;
+    }
+    // 只看我们改过的那几个字段：还等于我们改成的值，才说明这段时间没人动过它
+    const untouched =
+      now !== null &&
+      undo.changes.every(
+        (change) =>
+          String((now as unknown as Record<string, unknown>)[change.key] ?? '') === change.value,
+      );
+    if (!now || !untouched) {
+      // 别人改过、或这条已经不在了：不动它，别把别人的改动盖回去
+      skipped += 1;
+      continue;
+    }
+    try {
+      await patchCustomer(row.id, row.patch as CustomerPatch, now.updatedAt);
+      done += 1;
+    } catch {
+      skipped += 1;
+    }
+  }
+  batchUndoing.value = false;
+  batchUndo.value = null;
+  await store.refresh();
+  pushToast(
+    skipped === 0
+      ? t('customers.ui.batchUndoDone', { count: done })
+      : t('customers.ui.batchUndoPartial', { done, skipped }),
+  );
+}
+
+// 清单里的几行拼成一句人话：字段名与取值都走字典，切语言时这句也跟着变
+const batchUndoSummary = computed(() =>
+  (batchUndo.value?.changes ?? [])
+    .map((change) => batchFieldLabel(change.key) + ' ' + batchTextOf(change.key)(change.value))
+    .join('、'),
+);
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
 const exportHint = ref('');
@@ -1224,6 +1316,23 @@ function saveAnyway(input: CustomerInput) {
       <span v-if="exportHint" class="tds-hint">{{ exportHint }}</span>
     </template>
 
+    <!-- 刚改完的那一批：说明改成了什么，并给一条整批退回的出口 -->
+    <template v-if="batchUndo" #notice>
+      <span class="tds-notice__text">
+        {{
+          t('customers.ui.batchUndoText', {
+            count: batchUndo.rows.length,
+            summary: batchUndoSummary,
+          })
+        }}
+      </span>
+      <button type="button" class="tds-notice__action" :disabled="batchUndoing" @click="undoBatch">
+        {{ batchUndoing ? t('customers.ui.batchUndoing') : t('customers.ui.batchUndo') }}
+      </button>
+      <button type="button" class="tds-notice__dismiss" @click="batchUndo = null">
+        {{ t('customers.ui.batchUndoDismiss') }}
+      </button>
+    </template>
     <template #toolbar>
       <SavedViews
         :views="views"

@@ -733,6 +733,87 @@ body {
   background: rgb(77 139 240 / 14%);
 }
 
+/*
+ * 批量改完的回执：一条浅色横条，左边说明改成了什么，右边「撤回这次批量」与「知道了」。
+ * 它和 tds-scope 是同一个位置的两种消息（一条讲「在看什么」，一条讲「刚做了什么」），
+ * 用同一套尺寸与圆角，出现时页面不跳。
+ */
+.tds-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--tds-space-3);
+  padding: 8px 8px 8px var(--tds-space-5);
+  border-radius: var(--tds-radius-card);
+  background: var(--tds-color-fill);
+  font-size: var(--tds-font-label);
+  color: var(--tds-color-text-secondary);
+  animation: tds-notice-in 0.18s ease;
+}
+
+/* 左侧一枚小方块做「刚发生」的标记：这里不是「正在看什么」，所以不用圆点 */
+.tds-notice::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--tds-color-success);
+}
+
+.tds-notice__text {
+  min-width: 0;
+}
+
+.tds-notice__action {
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-surface);
+  font: inherit;
+  color: var(--tds-color-brand);
+  cursor: pointer;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-notice__action:hover:not(:disabled) {
+  background: var(--tds-color-brand-weak);
+}
+
+.tds-notice__action:disabled {
+  color: var(--tds-color-text-tertiary);
+  cursor: progress;
+}
+
+.tds-notice__dismiss {
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--tds-color-text-tertiary);
+  cursor: pointer;
+}
+
+.tds-notice__dismiss:hover {
+  color: var(--tds-color-text);
+}
+
+.tds-notice__action:focus-visible,
+.tds-notice__dismiss:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+@keyframes tds-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
 @keyframes tds-scope-in {
   from {
     opacity: 0;

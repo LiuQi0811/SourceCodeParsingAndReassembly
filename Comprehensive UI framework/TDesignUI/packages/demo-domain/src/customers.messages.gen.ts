@@ -83,6 +83,12 @@ export const customersMessages: MessagePack = {
     'customers.ui.deleted': '已删除「{name}」',
     'customers.ui.batchUpdated': '已更新 {count} 条',
     'customers.ui.batchDeleted': '已删除 {count} 条',
+    'customers.ui.batchUndoText': '刚把 {count} 条改成{summary}',
+    'customers.ui.batchUndo': '撤回这次批量',
+    'customers.ui.batchUndoing': '撤回中…',
+    'customers.ui.batchUndoDone': '已撤回 {count} 条',
+    'customers.ui.batchUndoPartial': '撤回 {done} 条；{skipped} 条已被人改过，没动它们',
+    'customers.ui.batchUndoDismiss': '知道了',
     'customers.ui.conflictHint':
       '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」',
     'customers.ui.forceSave': '仍然保存我的',
@@ -254,6 +260,13 @@ export const customersMessages: MessagePack = {
     'customers.ui.deleted': 'Deleted “{name}”',
     'customers.ui.batchUpdated': 'Updated {count} records',
     'customers.ui.batchDeleted': 'Deleted {count} records',
+    'customers.ui.batchUndoText': 'Just changed {count} rows to {summary}',
+    'customers.ui.batchUndo': 'Undo this bulk edit',
+    'customers.ui.batchUndoing': 'Undoing…',
+    'customers.ui.batchUndoDone': 'Reverted {count} records',
+    'customers.ui.batchUndoPartial':
+      'Reverted {done}; {skipped} changed by someone else, left alone',
+    'customers.ui.batchUndoDismiss': 'Dismiss',
     'customers.ui.conflictHint':
       'Someone else changed this row; your version is still here. Pick “Save mine anyway” to overwrite it.',
     'customers.ui.forceSave': 'Save mine anyway',
