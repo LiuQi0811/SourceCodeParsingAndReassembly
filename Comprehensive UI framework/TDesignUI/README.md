@@ -673,7 +673,17 @@ const extraColumns: ListColumn<TicketItem>[] = [
 
 实测（双端真 Edge，1440×900 @2x）：Vue `?status=open` 勾 T-2 / T-5 / T-7 → 批量改「状态 → 处理中」→ 回执「刚把 3 条改成状态 处理中」、「已更新 3 条」；`doing` 屏从 5 条变 8 条 → 点「撤回这次批量」：toast「已撤回 3 条」，`doing` 退回 5 条（T-1 / T-4 / T-6 / T-9 / T-12），`GET /api/tickets?status=doing` 也是 5。再造一条「别人抢先」的（后台把 T-5 改回待处理）再撤：toast「撤回 2 条；1 条已被人改过，没动它们」，三条最后都是待处理，谁也没被盖掉。点「知道了」只收起回执、值留着（`doing` 仍是 8 条）。切英文：`Just changed 3 rows to Status In progress` / `Undo this bulk edit` / `Dismiss`。React 端同一路径的断言完全一致。冒烟加 11 项 ×2 端，合计 **336/336**（Vue 169 / React 167），`npm test` 806 用例、`typecheck` / `lint` / `format:check` / `build:all` 全绿。顺手修掉一处用例的顺序依赖：`visualChecks` 里 T-5 那条断言先把它复位成「待处理」，不再依赖前面哪个用例恰好没改到它。
 
-**撤回窗口跟着标签页走**：回执与其抄下来的旧值落在 `sessionStorage`（键 `tds-batch-undo:<业务>`，`readPersisted` / `writePersisted` 带版本号与结构守卫）。刷新之后回执还在、照样一次退回去（实测勾两条改成已完成 → `F5` → 回执「刚把 2 条改成状态 已完成」仍在 → 点「撤回这次批量」toast「已撤回 2 条」→ 再刷新回执不再冒出来）；关掉这一页就跟着没了，也不跨标签页共享 —— 用一个窗口撤掉另一个窗口刚改的批次，比撤不了更难解释。值结构与视图偏好同一套：`changes` + `rows` 两个数组，读回来逐条验 `id / updatedAt / patch`，手改过或版本不符一律当没存过。隐私模式禁掉 `sessionStorage` 时退回「本次不提供撤回」，改动作本身不受影响。冒烟加 3 项 ×2 端（刷新后回执仍在、刷新后仍能整批退回、撤完再刷新回执不再出现）。
+**操作单落在服务端：换台机器、清了缓存也能撤**。上一版回执只活在 `sessionStorage` 里 —— 关掉标签页就没了，换台设备更没得谈，「这批改错了」只能靠人手一条条改回去。这一轮把「这一批」做成服务端的一张单子：
+
+- 集合级 `PATCH` 带 `receipt: true` 时，假后端在改之前把每行**这次要动的键**抄一份 `before`，连同 `changes`（改了哪几个字段、改成什么）、`actor`、`createdAt` 存成 `{ id: 'B1', rows: [{ id, updatedAt, before, after }] }`，随回包一起给前端（`batch` 字段）。领域层 `to<Entity>BatchReceipt` 只信结构：字段不全就整张不认，退回本地抄旧值的老路。
+- 两个新端点：`GET /<集合>/batches/latest` 取「我最近一张还没撤、没过 24 小时」的，`POST /<集合>/batches/<id>/undo` 按单子退。撤回口径不变 —— 当前值仍等于 `after` 才退，退回去的每一行照常 `recordActivity`（历史里留下「处理中 → 待处理」这一笔）；已撤过的回 409、找不到回 404。单子按 `<集合>:<用户>` 分桶，只留最近 10 张、24 小时过期；`_reset` 清空，落盘时和内存表一起写，假后端重启后还能撤。
+- 有单子就一次退干净：只发一次 `undo<Entity>Batch(id)`，不再是「逐条 GET + PATCH 打一串请求」；没有单子（纯样例模式，或后端没这两个端点回 404）就走老路，行为不变。
+- 进页面时若手上没有回执、又有后端，先问一次 `latest` 把条子捡回来 —— 于是刷新、换标签页、换设备都保持「这批还能退」。本地那份 `sessionStorage` 降级成「没有后端时的兜底」与「展示用」。
+- 退回失败的文案单独一条（`ui.batchUndoFailed`：`这批退不回去了：{reason}`），回执保留，人不至于不知道还能不能重试。
+
+实测（双端真 Edge，1440×900 @2x）：Vue `?status=open` 勾两条 → 批量改「状态 → 处理中」→ 回执出现 → **把 `sessionStorage` 里 `tds-batch-undo:tickets` 删掉再刷新**，回执照样回来（「刚把 2 条改成状态 处理中」），`GET /api/tickets/batches/latest` 回 `B1:2` → 点「撤回这次批量」toast「已撤回 2 条」、「处理中」回到 5 条 → 再刷新回执不再复活；同一张单子再撤一次回 409。冒烟两端各 7 项（改完有回执、本地回执确实被抹掉、回执从服务端捡回来、服务端留着这张单子、按单子一次退干净、「处理中」不多这两条、撤完刷新不复活），`npm test` **818 用例**（域层 `patch<Entity>s` 带 `receipt` 与 `take<Entity>Batch` 单次取用）。
+
+**撤回窗口跟着标签页走（本地兜底层）**：回执与其抄下来的旧值落在 `sessionStorage`（键 `tds-batch-undo:<业务>`，`readPersisted` / `writePersisted` 带版本号与结构守卫）。刷新之后回执还在、照样一次退回去（实测勾两条改成已完成 → `F5` → 回执「刚把 2 条改成状态 已完成」仍在 → 点「撤回这次批量」toast「已撤回 2 条」→ 再刷新回执不再冒出来）；关掉这一页就跟着没了，也不跨标签页共享 —— 用一个窗口撤掉另一个窗口刚改的批次，比撤不了更难解释。值结构与视图偏好同一套：`changes` + `rows` 两个数组，读回来逐条验 `id / updatedAt / patch`，手改过或版本不符一律当没存过。隐私模式禁掉 `sessionStorage` 时退回「本次不提供撤回」，改动作本身不受影响。
 
 ### 列设置进 URL：一条链接复现同一张表
 
@@ -731,6 +741,19 @@ const extraColumns: ListColumn<TicketItem>[] = [
 实测：`npm test` 795 用例（shared 3 条：走 Clipboard API 并原样传文本 / 被拒时退 `execCommand` 且 DOM 收干净 / 两条都不通回 `false` 不抛；ui-kit 两端各 3 条：给了 `onShare` 才渲染、成功说「链接已复制」、失败说「复制失败」），`npm run verify` 通过（37 文件 + 双端 build），`npm run smoke` **230/230** 全绿（每端新增 4 项：筛选栏有「复制链接」、点了说「链接已复制」、剪贴板读回来就是 `…/tickets?status=open&pageSize=20`、2.2 秒后回到「复制链接」）。headless 里 `writeText` 默认被拒，冒烟上下文显式给了 `clipboard-read` / `clipboard-write`，不然这一项测的是失败分支。
 
 边界：只复制、不生成短链或二维码；不对链接做「有效期」——URL 就是这台前端的状态，后端换数据后同一链接看到的是新数据；页面在 iframe 里被浏览器拒绝剪贴板时同样只会说「复制失败」，不会退化成别的手段。
+
+### 整屏预置：把这一屏捏成一行字，发出去能粘回来
+
+「分享这屏」发的是链接，换个环境就点不开（换同事的机器、换账号、发到外部）。所以补一条纯文本的路：**把 `location.search` 打成一行 JSON，粘回哪个环境都能还原同一屏**。
+
+- `packages/shared/src/preset.ts` 收口：`SCREEN_PRESET_KIND = 'tds-screen'`、`SCREEN_PRESET_VERSION = 1`、上限 4000 字符；`buildScreenPreset(search)` 先剥 `#` 与前导问号再打包（空串回 `null`，默认视图不打包）；`serializeScreenPreset` / `parseScreenPreset` 管出入。解析按**第一个 `{` 到最后一个 `}`** 截取，前后带「同事说：」「就这样」也认；`kind` / `v` 不符、`query` 空或超长一律 `null`，`at` 不合法只丢日期、不丢预置。
+- 只打包查询串，不发 URL：筛选、关键字、页码、每页条数、排序、列设置（`hide` / `cols` / `widths`）本来就全在 URL 里，打包查询串等于打包了整屏；而链接换个 base 就失效。
+- 落点是列表工具栏上两颗灰线胶囊（在「存为视图」之后）：「分享这一屏」走 shared 的 `copyText`，复制不了（iframe、http 局域网页）就把文本塞进弹层让人手抄；「套用预置」开一个 `.tds-preset-panel`（提示 + textarea + 错误 + 取消 / 套用），套用就是把整段查询串塞回路由（Vue `route.path + '?' + query`、React `navigate('?' + query)`）—— **多选筛选的重复键靠整段串原样带过去**，不用 `Object.fromEntries` 重建。
+- 字典新增 10 个键（`ui.presetCopy` / `presetPaste` / `presetCopied` / `presetEmpty` / `presetTitle` / `presetHint` / `presetPlaceholder` / `presetApply` / `presetApplied` / `presetInvalid`），两份 spec 同步 enUS。
+
+实测：`preset.test.ts` 7 条（前导 `?` 与 hash 都剥掉、空串不打包、`build → serialize → parse` 往返一致、前后带聊天文字仍认、`kind/v` 不符或 `query` 空/超长一律 `null`、坏日期只丢 `at`）；双端真 Edge：Vue `?status=open&pageSize=20&sort=dueAt:desc` → 点「分享这一屏」，剪贴板是 `{"kind":"tds-screen","v":1,"query":"status=open&pageSize=20&sort=dueAt:desc","at":"2026-12-25"}` → 粘回「套用预置」套上 `status=doing&pageSize=10` 那段，地址变 `?status=doing&pageSize=10`、表里 5 行与接口 `total=5` 一致；贴一句读不懂的话，弹层留着、URL 不动、框里说「这段预置读不懂」。冒烟两端各 10 项。React 侧顺带确认一件事：链接里塞非法排序键（`sort=updatedAt:desc`，`updatedAt` 不在 `TICKET_SORT_KEYS` 里）会被页面规范化掉，所以预置里带的是合法键。
+
+边界：预置是文本不是链接，**不含站点地址**；也因此换了 spec、删了列之后，老预置里的旧列会被页面丢掉（与列设置同一条规则）。4000 字符足够装下正常一屏（十几个参数），超长的就是坏了。
 
 ### 共享视图：把这一屏发给同事，他那边直接能套用
 
@@ -1799,7 +1822,13 @@ activity: {
 
 **上传不做进度条**：fetch 拿不到上传进度，本地假后端又是瞬间完成，进度条只会是假的。改成「上传中逐条占位行」，失败那一条在下面写明原因（`.pdf 不在允许的类型里` / `超过 5MB` / 网络失败），已经传好的不受影响。
 
-**附件不参与排序**：值是一段 JSON，按字符串排列出来的顺序对人没有意义；`<ENTITY>_SORT_KEYS` 里直接不生成它。
+**传失败要留一行，别让人重挑文件**：以前失败只在字段下面留一行红字、占位行消失 —— 五张图传丢一张，得把选过的重挑一遍。现在失败那条留在列表里（`.tds-attach-item.is-failed`，浅红底、灰色「!」块），行内写着文件名与原因（`POST …/api/upload 失败：HTTP 500`），行尾一颗「重试」胶囊按**原文件**再传一次；重试成功就落成正常行，失败就刷新原因，不用再碰文件选择器。Vue 侧有个坑：`pending` 是 `ref` 数组，push 之后改外部传进来的那个原对象不触发重绘，得从 `pending.value.find(...)` 取出代理对象再改。字典新增 `FormAttachTexts.retry`（`重试` / `Retry`），两端共用。
+
+**换条记录别把上一条的附件拼进来**：两端原先各有一个模块级游标（`cursor`），只在初始化时读一次字段值 —— 编辑完 A 客户再打开 B 客户，新传的文件会连着 A 的附件一起写进 B。现在 Vue 用 `watch(() => field.value, …)`、React 用 `useEffect(() => { cursor.current = field.value }, [field.value])` 跟着字段值走。
+
+**拖着文件经过时拖放区会亮**：`.tds-attach-drop.is-drag` 这条样式早就写好了，模板里却把变量名拼成 `draging`（`dragging` 漏了一个 n），于是它从没亮过。现在单测断言 `dragover` 之后 `.is-drag` 出现、`dragleave` 之后消失。
+
+验证（本轮）：`npm test` **818 用例**（ui-kit 两端各 1 改 3 增：失败留行并重试成功、`dragover` 高亮与离开熄灭、父层换值后游标跟随），`typecheck` / `lint`（0 error 0 warning）/ `format:check` / `build:all` 全绿，`npm run smoke` **416/416**（每端 7 项：表单里有拖放区、拦截 `POST /api/upload` 回 500 后失败行仍在、失败行写着文件名与原因、行尾有「重试」、放开拦截点重试后失败行消失、重试传上去的就是那个文件、合成 `DragEvent` 让拖放区亮又灭）；真 Edge 双端实拍了失败行与重试成功后的行。
 
 **第二个业务直接复用**：客户档案的「合同扫描件」（`contracts`，`accept: 'image/*,.pdf'`、最多 3 个、单个 10MB）只是 spec 里换了 `key / section / accept`，列表列「2 个附件」、详情里成对的文件行（`.tds-attachment`，PDF 红标 / 图片绿标 + 文件名 + `2.4 MB`）、表单里的「选文件 / 拖入」全部同一套生成结果；假后端也只在 `jsons: ['contracts']` 加一行就认这个字段。实测 C-1001 列表出「2 个附件」，详情「合同」区摆出 `云仓年度框架合同-2024.pdf` 与 `补充协议-2025扫描件.jpg`，编辑弹层里也有这一栏。
 
