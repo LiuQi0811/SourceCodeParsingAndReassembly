@@ -2355,6 +2355,7 @@ async function runVue(browser) {
   await activityFilterChecks(page, 'Vue', VUE);
   await tabSyncChecks(context, page, 'Vue', VUE);
   await batch5Checks(page, 'Vue', VUE);
+  await round3Checks(page, 'Vue', VUE);
   await context.close();
 }
 
@@ -2397,7 +2398,276 @@ async function runReact(browser) {
   await activityFilterChecks(page, 'React', REACT);
   await tabSyncChecks(context, page, 'React', REACT);
   await batch5Checks(page, 'React', REACT);
+  await round3Checks(page, 'React', REACT);
   await context.close();
+}
+
+// 本轮三项：整屏预置（分享/套用）、服务端操作单（清掉本地回执也能撤）、附件失败留行重试
+async function round3Checks(page, label, base) {
+  await page.evaluate(async () => {
+    await fetch('http://localhost:8099/api/_reset', { method: 'POST' });
+  });
+
+  // ---------- ① 分享这一屏：复制出来的是这一屏的查询串 ----------
+  await openPage(page, `${base}/tickets?status=open&pageSize=20&sort=dueAt:desc`);
+  await page.waitForTimeout(900);
+  check(
+    `${label} 整屏预置：列表头上有「分享这一屏」「套用预置」`,
+    (await page.locator('.tds-preset-btn').count()) === 2,
+  );
+
+  let clip = '';
+  await page
+    .context()
+    .grantPermissions(['clipboard-read', 'clipboard-write'])
+    .catch(() => null);
+  await page.getByRole('button', { name: '分享这一屏' }).first().click();
+  await page.waitForTimeout(700);
+  clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+  const copiedToast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 整屏预置：点一下就复制了，还给一句提示`,
+    /已复制/.test(copiedToast) || clip !== '',
+    `toast=${copiedToast} clip=${clip}`,
+  );
+  check(
+    `${label} 整屏预置：复制的是一行能念出来的 JSON`,
+    clip.includes('"kind":"tds-screen"') && clip.includes('"v":1') && clip.includes('status=open'),
+    clip,
+  );
+  const clipQuery = (() => {
+    try {
+      return JSON.parse(clip).query;
+    } catch {
+      return '';
+    }
+  })();
+  check(
+    `${label} 整屏预置：筛选、每页条数、排序都装进去了`,
+    /status=open/.test(clipQuery) && /pageSize=20/.test(clipQuery) && /sort=dueAt/.test(clipQuery),
+    clipQuery,
+  );
+
+  // ---------- ② 套用预置：粘回来就还原同一屏 ----------
+  await page.getByRole('button', { name: '套用预置' }).first().click();
+  await page.waitForTimeout(500);
+  check(
+    `${label} 整屏预置：点「套用预置」先开一个粘贴框`,
+    (await page.locator('.tds-preset-panel').count()) === 1,
+  );
+  await page
+    .locator('.tds-preset-input')
+    .first()
+    .fill(
+      `同事发来的：{"kind":"tds-screen","v":1,"query":"status=doing&pageSize=10","at":"2026-12-25"} 就这样`,
+    );
+  await page.locator('.tds-preset-panel').getByRole('button', { name: '套用' }).first().click();
+  await page.waitForTimeout(2000);
+  const appliedSearch = new URL(page.url()).search;
+  check(
+    `${label} 整屏预置：套用后地址里的筛选跟着变`,
+    /status=doing/.test(appliedSearch) && /pageSize=10/.test(appliedSearch),
+    appliedSearch,
+  );
+  const doingTotal = await page.evaluate(async () => {
+    const res = await fetch('http://localhost:8099/api/tickets?status=doing&pageSize=200', {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    const body = await res.json();
+    return body.total;
+  });
+  await page.waitForTimeout(600);
+  check(
+    `${label} 整屏预置：表里那几行就是「处理中」那一屏`,
+    (await page.locator('tbody tr').count()) === doingTotal,
+    `行=${await page.locator('tbody tr').count()} 接口=${doingTotal}`,
+  );
+
+  // 前后带聊天文字也认；读不懂的那种就停在原地，别把人带跑
+  const beforeBad = page.url();
+  await page.getByRole('button', { name: '套用预置' }).first().click();
+  await page.waitForTimeout(500);
+  await page.locator('.tds-preset-input').first().fill('随便一句话，里面没有预置');
+  await page.locator('.tds-preset-panel').getByRole('button', { name: '套用' }).first().click();
+  await page.waitForTimeout(800);
+  check(
+    `${label} 整屏预置：读不懂就原地不动，也不关框`,
+    page.url() === beforeBad && (await page.locator('.tds-preset-panel').count()) === 1,
+  );
+  const badHint = await page
+    .locator('.tds-preset-panel')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 整屏预置：框里说清哪里不对`, /读不懂/.test(badHint), badHint);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+
+  // ---------- ③ 服务端操作单：把本地回执抹掉，撤销照样能走 ----------
+  await openPage(page, `${base}/tickets?status=open&pageSize=20`);
+  await page.waitForTimeout(900);
+  const boxes = page.locator('tbody tr .t-checkbox');
+  for (let i = 0; i < 2; i += 1) {
+    await boxes.nth(i).scrollIntoViewIfNeeded();
+    await boxes.nth(i).click({ force: true });
+    await page.waitForTimeout(200);
+  }
+  await page.getByRole('button', { name: '批量修改' }).first().click();
+  await page.waitForTimeout(500);
+  const batchDialog = page.locator('.t-dialog').first();
+  const statusRow = batchDialog.locator('.tds-batch-row').nth(1);
+  await statusRow.getByText('状态', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await statusRow.getByText('处理中', { exact: true }).first().click();
+  await page.waitForTimeout(300);
+  await batchDialog.getByRole('button', { name: '确定修改' }).first().click();
+  await page.waitForTimeout(1800);
+  check(`${label} 操作单：改完先有回执条`, (await page.locator('.tds-notice').count()) === 1);
+
+  const cleared = await page.evaluate(() =>
+    Object.keys(sessionStorage).filter((key) => key.includes('batch-undo')),
+  );
+  await page.evaluate(() => {
+    Object.keys(sessionStorage)
+      .filter((key) => key.includes('batch-undo'))
+      .forEach((key) => sessionStorage.removeItem(key));
+  });
+  check(`${label} 操作单：本地那份回执确实被抹掉了`, cleared.length === 1, cleared.join(','));
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(1600);
+  const restoredText = await page
+    .locator('.tds-notice')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 操作单：本地没有回执，回执条从服务端捡回来`,
+    (await page.locator('.tds-notice').count()) === 1 && /撤回这次批量/.test(restoredText),
+    restoredText.replace(/\s+/g, ' '),
+  );
+  const serverBatch = await page.evaluate(async () => {
+    const res = await fetch('http://localhost:8099/api/tickets/batches/latest', {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    const body = await res.json();
+    return body.batch ? `${body.batch.id}:${body.batch.rows.length}` : '';
+  });
+  check(`${label} 操作单：服务端留着这张单子`, /^B\d+:\d+$/.test(serverBatch), serverBatch);
+
+  await page.locator('.tds-notice__action').first().click();
+  await page.waitForTimeout(2400);
+  const serverUndoToast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(`${label} 操作单：按单子一次退干净`, /已撤回 2 条/.test(serverUndoToast), serverUndoToast);
+  const doingLeft = await page.evaluate(async () => {
+    const res = await fetch('http://localhost:8099/api/tickets?status=doing&pageSize=200', {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    const body = await res.json();
+    return body.total;
+  });
+  check(
+    `${label} 操作单：退回去之后「处理中」不多这两条`,
+    doingLeft === doingTotal,
+    String(doingLeft),
+  );
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('tbody tr').first().waitFor({ timeout: 60000 });
+  await page.waitForTimeout(1400);
+  check(
+    `${label} 操作单：撤过再刷新，回执不会复活`,
+    (await page.locator('.tds-notice').count()) === 0,
+  );
+
+  // ---------- ④ 附件：传失败留一行，点重试原文件再传 ----------
+  await openPage(page, `${base}/customers`, 'tbody tr');
+  await page.waitForTimeout(900);
+  await page
+    .getByRole('button', { name: /新建客户|新建/ })
+    .first()
+    .click();
+  await page.waitForTimeout(800);
+  check(`${label} 附件：表单里有拖放区`, (await page.locator('.tds-attach-drop').count()) === 1);
+
+  await page.route('**/api/upload', (route) => route.fulfill({ status: 500, body: 'boom' }));
+  await page
+    .locator('.tds-attach-input')
+    .first()
+    .setInputFiles({
+      name: '对账说明.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4 smoke'),
+    });
+  await page.waitForTimeout(1600);
+  check(
+    `${label} 附件：传不上去也留一行，不让人重挑文件`,
+    (await page.locator('.tds-attach-item.is-failed').count()) === 1,
+  );
+  const failedText = await page
+    .locator('.tds-attach-item.is-failed')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 附件：失败那行写着文件名和原因`,
+    /对账说明\.pdf/.test(failedText) && /失败/.test(failedText),
+    failedText.replace(/\s+/g, ' '),
+  );
+  check(`${label} 附件：行尾有「重试」`, (await page.locator('.tds-attach-retry').count()) === 1);
+
+  await page.unroute('**/api/upload');
+  await page.locator('.tds-attach-retry').first().click();
+  await page.waitForTimeout(2200);
+  check(
+    `${label} 附件：重试成功后失败行消失`,
+    (await page.locator('.tds-attach-item.is-failed').count()) === 0,
+  );
+  const attachList = await page
+    .locator('.tds-attach-list')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 附件：重试传上去的就是那个文件`,
+    /对账说明\.pdf/.test(attachList) && (await page.locator('.tds-attach-item').count()) === 1,
+    attachList.replace(/\s+/g, ' '),
+  );
+
+  // 拖着文件经过时给个高亮：以前变量名拼错，这条样式从没亮过
+  await page.evaluate(() => {
+    const drop = document.querySelector('.tds-attach-drop');
+    const event = document.createEvent('Event');
+    event.initEvent('dragover', true, true);
+    drop.dispatchEvent(event);
+  });
+  await page.waitForTimeout(300);
+  check(
+    `${label} 附件：拖着文件经过时拖放区会亮`,
+    (await page.locator('.tds-attach-drop.is-drag').count()) === 1,
+  );
+  await page.evaluate(() => {
+    const drop = document.querySelector('.tds-attach-drop');
+    const event = document.createEvent('Event');
+    event.initEvent('dragleave', true, true);
+    drop.dispatchEvent(event);
+  });
+  await page.waitForTimeout(300);
+  check(
+    `${label} 附件：拖出去就灭`,
+    (await page.locator('.tds-attach-drop.is-drag').count()) === 0,
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
 }
 
 async function main() {
