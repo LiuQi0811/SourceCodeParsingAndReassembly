@@ -4068,11 +4068,67 @@ export async function remove${entity}s(ids: string[]): Promise<number> {
  * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
  * 带上 expected（编号 → 客户端手上的 updatedAt）时后端逐条校验，对不上的回在 conflicts 里。
  */
+/**
+ * 批量改的服务端回执：一张可撤的操作单。
+ * 撤回不再靠前端手里抄的旧值 —— 关掉标签页、换台电脑，只要单子还在（服务端按人存 24 小时）就能退。
+ */
+export type ${entity}BatchReceipt = {
+  id: string;
+  createdAt: string;
+  changes: Array<{ key: string; value: string }>;
+  rows: Array<{ id: string; updatedAt: string; before: Record<string, string> }>;
+};
+
+/** 服务端回的操作单只信结构、不信内容：字段不对就整张不认，退回本地抄旧值的老路 */
+function to${entity}BatchReceipt(value: unknown): ${entity}BatchReceipt | null {
+  if (!value || typeof value !== 'object') return null;
+  const one = value as Record<string, unknown>;
+  if (typeof one.id !== 'string' || !Array.isArray(one.changes) || !Array.isArray(one.rows)) {
+    return null;
+  }
+  const changes = one.changes.flatMap((item) => {
+    const change = item as Record<string, unknown> | null;
+    return typeof change?.key === 'string' && typeof change?.value === 'string'
+      ? [{ key: change.key, value: change.value }]
+      : [];
+  });
+  if (changes.length === 0) return null;
+  const rows = one.rows.flatMap((item) => {
+    const row = item as Record<string, unknown> | null;
+    if (typeof row?.id !== 'string' || !row.before || typeof row.before !== 'object') return [];
+    return [
+      {
+        id: row.id,
+        updatedAt: String(row.updatedAt ?? ''),
+        before: row.before as Record<string, string>,
+      },
+    ];
+  });
+  if (rows.length === 0) return null;
+  return { id: one.id, createdAt: String(one.createdAt ?? ''), changes, rows };
+}
+
 export type ${entity}BatchResult = {
   updated: number;
   missing: number;
   conflicts: Array<{ id: string; updatedAt: string }>;
+  /** 有它就优先用服务端的操作单撤回；老后端不回这个字段，退回本地抄旧值 */
+  batch?: ${entity}BatchReceipt;
 };
+
+/**
+ * 最近一次批量改拿回来的操作单。
+ * 放在模块里而不是 store 状态里：页面改完马上取一次，取完就清 ——
+ * 它不是要长期订阅的数据，混进 snapshot 只会让所有列表页多渲染一次。
+ */
+let lastBatchReceipt: ${entity}BatchReceipt | null = null;
+
+/** 取走刚那张操作单（取一次就清）：没有就返回 null，页面退回本地抄旧值的老路 */
+export function take${entity}Batch(): ${entity}BatchReceipt | null {
+  const one = lastBatchReceipt;
+  lastBatchReceipt = null;
+  return one;
+}
 
 export async function patch${entity}s(
   ids: string[],
@@ -4081,13 +4137,41 @@ export async function patch${entity}s(
 ): Promise<${entity}BatchResult> {
   const payload = await api.patch<Partial<${entity}BatchResult> | undefined>(
     \`\${${ENTITY}_API_PATH}\`,
-    expected ? { ids, patch, expected } : { ids, patch },
+    expected ? { ids, patch, expected, receipt: true } : { ids, patch, receipt: true },
   );
+  const batch = to${entity}BatchReceipt(payload?.batch);
+  lastBatchReceipt = batch;
   return {
     updated: payload?.updated ?? ids.length,
     missing: payload?.missing ?? 0,
     conflicts: payload?.conflicts ?? [],
+    ...(batch ? { batch } : {}),
   };
+}
+
+/**
+ * 最近一张还能撤的操作单：本地 sessionStorage 里没有回执时（换了设备、关过标签页）从这里找回。
+ * 没有后端、或后端没实现（404）都返回 null —— 撤回入口就不出现，不拿一个会失败的按钮吊人。
+ */
+export async function latest${entity}Batch(): Promise<${entity}BatchReceipt | null> {
+  if (!hasApiBackend()) return null;
+  try {
+    const payload = await api.get<{ batch?: unknown }>(\`\${${ENTITY}_API_PATH}/batches/latest\`);
+    return to${entity}BatchReceipt(payload?.batch);
+  } catch {
+    return null;
+  }
+}
+
+/** 撤一张操作单：服务端逐行比对「还等于当时改成的值」才退回，别人动过的跳过 */
+export async function undo${entity}Batch(
+  batchId: string,
+): Promise<{ reverted: number; skipped: number }> {
+  const payload = await api.post<{ reverted?: number; skipped?: number } | undefined>(
+    \`\${${ENTITY}_API_PATH}/batches/\${encodeURIComponent(batchId)}/undo\`,
+    {},
+  );
+  return { reverted: payload?.reverted ?? 0, skipped: payload?.skipped ?? 0 };
 }
 
 /** 逐条改一条：批量接口不存在时 store 用它退回，详情页撤回一条流水也走这里；带版本号时后端照样会拦 */
@@ -6085,6 +6169,17 @@ function messagesSource(n) {
     ['ui.moveUp', '上移'],
     ['ui.moveDown', '下移'],
     ['ui.deleteView', '删除视图'],
+    // 整屏预置：把这一屏的查询串打包成一段可粘贴的文本，别人粘回来就复原同一屏
+    ['ui.presetCopy', '分享这一屏'],
+    ['ui.presetPaste', '套用预置'],
+    ['ui.presetCopied', '这一屏的设置已复制，发给同事就行'],
+    ['ui.presetEmpty', '这一屏还是默认状态，没有可分享的设置'],
+    ['ui.presetTitle', '套用同事的预置'],
+    ['ui.presetHint', '把同事发来的那一段整段贴进来 —— 前后多几个字也认'],
+    ['ui.presetPlaceholder', '粘贴到这里'],
+    ['ui.presetApply', '套用'],
+    ['ui.presetApplied', '已套用同事的预置'],
+    ['ui.presetInvalid', '这段预置读不懂，确认一下是不是同事发的那一段'],
     // 表单弹层与详情页
     ['ui.editTitle', `编辑${n.entityLabel} · {id}`],
     ['ui.loadFailed', '加载失败'],
@@ -6102,6 +6197,7 @@ function messagesSource(n) {
     ['ui.batchUndoDone', '已撤回 {count} 条'],
     ['ui.batchUndoPartial', '撤回 {done} 条；{skipped} 条已被人改过，没动它们'],
     ['ui.batchUndoDismiss', '知道了'],
+    ['ui.batchUndoFailed', '这批退不回去了：{reason}'],
     ['ui.conflictHint', '这条已被别人改过；你改的那版还在，要覆盖对方的改动就点「仍然保存我的」'],
     ['ui.forceSave', '仍然保存我的'],
     ['ui.forceSaveNote', '会覆盖对方先提交的改动'],
@@ -6281,6 +6377,16 @@ function messagesSource(n) {
     ['ui.moveUp', 'moveUp'],
     ['ui.moveDown', 'moveDown'],
     ['ui.deleteView', 'deleteView'],
+    ['ui.presetCopy', 'presetCopy'],
+    ['ui.presetPaste', 'presetPaste'],
+    ['ui.presetCopied', 'presetCopied'],
+    ['ui.presetEmpty', 'presetEmpty'],
+    ['ui.presetTitle', 'presetTitle'],
+    ['ui.presetHint', 'presetHint'],
+    ['ui.presetPlaceholder', 'presetPlaceholder'],
+    ['ui.presetApply', 'presetApply'],
+    ['ui.presetApplied', 'presetApplied'],
+    ['ui.presetInvalid', 'presetInvalid'],
     ['ui.editTitle', 'editTitle'],
     ['ui.loadFailed', 'loadFailed'],
     ['ui.saveFailed', 'saveFailed'],
@@ -6295,6 +6401,7 @@ function messagesSource(n) {
     ['ui.batchUndoDone', 'batchUndoDone'],
     ['ui.batchUndoPartial', 'batchUndoPartial'],
     ['ui.batchUndoDismiss', 'batchUndoDismiss'],
+    ['ui.batchUndoFailed', 'batchUndoFailed'],
     ['ui.conflictHint', 'conflictHint'],
     ['ui.forceSave', 'forceSave'],
     ['ui.forceSaveNote', 'forceSaveNote'],
@@ -6746,15 +6853,18 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   parse${entity}SharedViews,
   parse${entity}Views,
   get${entity},
+  latest${entity}Batch,
   patch${entity},
   pin${entity}View,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
   move${entity}View,
+  take${entity}Batch,
   to${entity}Input,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
+  undo${entity}Batch,
   upsert${entity}View,
   ${lowerFirst(entity)}${cap(statusField)}Theme,
   ${lowerFirst(entity)}ImportTemplate,
@@ -6777,6 +6887,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
 } from '@tdesignui/demo-domain';
 import {
   ${hasAttachment ? 'attachmentSummary,\n  ' : ''}allows,
+  buildScreenPreset,
   clearPersisted,
   clearRemotePreference,
   clearSharedPreference,
@@ -6789,11 +6900,13 @@ import {
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
+  parseScreenPreset,
   readColumnView,
   readPersisted,
   readRemotePreference,
   readSharedPreference,
-${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
+${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  serializeScreenPreset,
+  toColumnView,
   toColumnViewQuery,
   toCsv,
   toQueryString,
@@ -7546,6 +7659,8 @@ interface BatchUndoRow {
 // 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
 interface BatchUndoState {
   changes: BatchDraft[];
+  /** 服务端那张操作单的编号：有它就让服务端去退，换台电脑也撤得动 */
+  batchId?: string;
   rows: BatchUndoRow[];
 }
 
@@ -7572,6 +7687,7 @@ function isBatchUndoState(value: unknown): value is BatchUndoState {
   const state = value as Record<string, unknown>;
   if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
   if (state.changes.length === 0 || state.rows.length === 0) return false;
+  if (state.batchId !== undefined && typeof state.batchId !== 'string') return false;
   return state.rows.every((row) => {
     if (typeof row !== 'object' || row === null) return false;
     const one = row as Record<string, unknown>;
@@ -7631,11 +7747,13 @@ async function applyBatchPatch() {
   }
   const patch: Record<string, string> = {};
   for (const draft of batchDrafts.value) patch[draft.key] = draft.value;
-  // 改之前把每条这一版的旧值抄下来：撤回要用它，而且它得在请求之前就在手上
+  // 改之前把每条这一版的旧值抄下来：本地没有服务端回执时还得靠它
   const snapshotRows = undoRowsFor(batchTargets.value, batchDrafts.value);
   batchSaving.value = true;
   batchError.value = '';
   const ok = await store.patch${entity}s(batchTargets.value, patch as ${entity}BatchPatch);
+  // 服务端把「谁改的、每条改前改后」记成一张操作单，改完立刻取走：有它就能跨设备撤
+  const receipt = take${entity}Batch();
   batchSaving.value = false;
   if (!ok) {
     batchError.value = store.get().error ?? t(${q(`${n.fileBase}.ui.batchFailed`)});
@@ -7643,11 +7761,21 @@ async function applyBatchPatch() {
   }
   batchVisible.value = false;
   selectedKeys.value = [];
-  // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
+  // 优先用服务端的操作单；老后端不回执、或跨页选中的行本地抄不到旧值，就退回老规矩
   rememberBatchUndo(
-    snapshotRows.length === batchTargets.value.length
-      ? { changes: batchDrafts.value.map((draft) => ({ ...draft })), rows: snapshotRows }
-      : null,
+    receipt
+      ? {
+          batchId: receipt.id,
+          changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+          rows: receipt.rows.map((row) => ({
+            id: row.id,
+            updatedAt: row.updatedAt,
+            patch: row.before,
+          })),
+        }
+      : snapshotRows.length === batchTargets.value.length
+        ? { changes: batchDrafts.value.map((draft) => ({ ...draft })), rows: snapshotRows }
+        : null,
   );
   pushToast(
     t(${q(`${n.fileBase}.ui.batchUpdated`)}, { count: batchTargets.value.length }),
@@ -7663,6 +7791,33 @@ async function undoBatch() {
   const undo = batchUndo.value;
   if (!undo || batchUndoing.value) return;
   batchUndoing.value = true;
+  // 有服务端操作单就让它退：它按每条「当前值是否还等于当时改成的值」逐行比对，
+  // 前端不用一条条 GET + PATCH，换台电脑也退得动
+  if (undo.batchId) {
+    try {
+      const result = await undo${entity}Batch(undo.batchId);
+      batchUndoing.value = false;
+      rememberBatchUndo(null);
+      await store.refresh();
+      pushToast(
+        result.skipped === 0
+          ? t(${q(`${n.fileBase}.ui.batchUndoDone`)}, { count: result.reverted })
+          : t(${q(`${n.fileBase}.ui.batchUndoPartial`)}, {
+              done: result.reverted,
+              skipped: result.skipped,
+            }),
+      );
+    } catch (error) {
+      batchUndoing.value = false;
+      // 单子过期、已经被撤过、或者网络断：回执留着，人点「知道了」就行，别悄悄清掉
+      pushToast(
+        t(${q(`${n.fileBase}.ui.batchUndoFailed`)}, {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+    return;
+  }
   let done = 0;
   let skipped = 0;
   for (const row of undo.rows) {
@@ -7704,12 +7859,74 @@ async function undoBatch() {
   );
 }
 
+/*
+ * 换台电脑、关过标签页再进来：本地 sessionStorage 里没有回执，但服务端还记着我刚改的那一批。
+ * 只补一句回执，不自动改数据 —— 撤不撤还是人点。
+ */
+async function restoreBatchUndo() {
+  if (batchUndo.value || !hasApiBackend()) return;
+  const receipt = await latest${entity}Batch();
+  if (!receipt) return;
+  rememberBatchUndo({
+    batchId: receipt.id,
+    changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+    rows: receipt.rows.map((row) => ({ id: row.id, updatedAt: row.updatedAt, patch: row.before })),
+  });
+}
+
+// 进页面就问一次：本地没记住回执时，靠服务端那张「刚改完的单子」把入口找回来
+void restoreBatchUndo();
+
 // 清单里的几行拼成一句人话：字段名与取值都走字典，切语言时这句也跟着变
 const batchUndoSummary = computed(() =>
   (batchUndo.value?.changes ?? [])
     .map((change) => batchFieldLabel(change.key) + ' ' + batchTextOf(change.key)(change.value))
     .join('、'),
 );
+
+/*
+ * 整屏预置：把这一屏（筛选、关键字、页码、排序、列显示/顺序/宽度）打成一段可粘贴的 JSON。
+ * 不生成站内链接 —— 换个环境（5173 / 5180 / 线上）就点不开；查询串与环境无关，
+ * 谁在哪台机器上粘都能落到自己那一份后端上。粘贴侧整段交给路由，页面本来就从 URL 读状态。
+ */
+const presetVisible = ref(false);
+const presetText = ref('');
+const presetError = ref('');
+
+async function copyScreenPreset() {
+  const preset = buildScreenPreset(window.location.search);
+  if (!preset) {
+    pushToast(t('${n.fileBase}.ui.presetEmpty'));
+    return;
+  }
+  const text = serializeScreenPreset(preset);
+  if (await copyText(text)) {
+    pushToast(t('${n.fileBase}.ui.presetCopied'));
+    return;
+  }
+  // 剪贴板不可用（内网 http、权限被拒、远程桌面）：把这一段摆出来让人自己选走
+  presetText.value = text;
+  presetError.value = '';
+  presetVisible.value = true;
+}
+
+function openPresetPaste() {
+  presetText.value = '';
+  presetError.value = '';
+  presetVisible.value = true;
+}
+
+function applyScreenPreset() {
+  const preset = parseScreenPreset(presetText.value);
+  if (!preset) {
+    presetError.value = t('${n.fileBase}.ui.presetInvalid');
+    return;
+  }
+  presetVisible.value = false;
+  // 直接拼串：重复键（多选筛选）原样保留，交给页面自己的 URL 解析
+  void router.replace(\`\${route.path}?\${preset.query}\`);
+  pushToast(t('${n.fileBase}.ui.presetApplied'));
+}
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
 const exportHint = ref('');
@@ -8074,6 +8291,15 @@ ${scopeSlot}
         @publish="publishView"
         @unpublish="unpublishView"
       />
+      <!-- 整屏预置：把这一屏发给同事，或套用同事发来的那一段 -->
+      <div class="tds-preset">
+        <button type="button" class="tds-preset-btn" @click="copyScreenPreset">
+          {{ t('${n.fileBase}.ui.presetCopy') }}
+        </button>
+        <button type="button" class="tds-preset-btn" @click="openPresetPaste">
+          {{ t('${n.fileBase}.ui.presetPaste') }}
+        </button>
+      </div>
     </template>
   </ListPage>
 
@@ -8151,6 +8377,34 @@ ${scopeSlot}
     <p v-if="batchError" class="tds-field-error" role="alert">{{ batchError }}</p>
   </t-dialog>
 ${importDialog}
+  <!-- 整屏预置：贴一段同事发来的文本，套用到这一屏 -->
+  <t-dialog
+    v-model:visible="presetVisible"
+    :header="t('${n.fileBase}.ui.presetTitle')"
+    :footer="false"
+    width="560px"
+  >
+    <div class="tds-preset-panel">
+      <p class="tds-preset-hint">{{ t('${n.fileBase}.ui.presetHint') }}</p>
+      <textarea
+        v-model="presetText"
+        class="tds-preset-input"
+        rows="5"
+        spellcheck="false"
+        :placeholder="t('${n.fileBase}.ui.presetPlaceholder')"
+      />
+      <p v-if="presetError" class="tds-field-error" role="alert">{{ presetError }}</p>
+      <div class="tds-preset-footer">
+        <t-button variant="outline" @click="presetVisible = false">{{
+          t('${n.fileBase}.ui.cancel')
+        }}</t-button>
+        <t-button theme="primary" @click="applyScreenPreset">{{
+          t('${n.fileBase}.ui.presetApply')
+        }}</t-button>
+      </div>
+    </div>
+  </t-dialog>
+
   <!-- 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 -->
   <Toasts />
 </template>
@@ -8469,15 +8723,18 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   parse${entity}SharedViews,
   parse${entity}Views,
   get${entity},
+  latest${entity}Batch,
   patch${entity},
   pin${entity}View,
   read${entity}UrlState,
   remove${entity}View,
   rename${entity}View,
   move${entity}View,
+  take${entity}Batch,
   to${entity}Input,
   to${entity}UrlQuery,
   to${entity}UrlSearch,
+  undo${entity}Batch,
   upsert${entity}View,
   ${lowerFirst(entity)}${cap(statusField)}Theme,
   ${lowerFirst(entity)}ImportTemplate,
@@ -8500,6 +8757,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
 } from '@tdesignui/demo-domain';
 import {
   ${hasAttachment ? 'attachmentSummary,\n  ' : ''}allows,
+  buildScreenPreset,
   clearPersisted,
   clearRemotePreference,
   clearSharedPreference,
@@ -8512,11 +8770,13 @@ import {
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
+  parseScreenPreset,
   readColumnView,
   readPersisted,
   readRemotePreference,
   readSharedPreference,
-${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  toColumnView,
+${gatedReads.length > 0 ? '  sanitizeSorts,\n' : ''}  serializeScreenPreset,
+  toColumnView,
   toColumnViewQuery,
   toCsv,
   toQueryString,
@@ -9287,6 +9547,8 @@ ${batchFieldsCode}
   // 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
   interface BatchUndoState {
     changes: BatchDraft[];
+    /** 服务端那张操作单的编号：有它就让服务端去退，换台电脑也撤得动 */
+    batchId?: string;
     rows: BatchUndoRow[];
   }
 
@@ -9313,6 +9575,7 @@ ${batchFieldsCode}
     const state = value as Record<string, unknown>;
     if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
     if (state.changes.length === 0 || state.rows.length === 0) return false;
+    if (state.batchId !== undefined && typeof state.batchId !== 'string') return false;
     return state.rows.every((row) => {
       if (typeof row !== 'object' || row === null) return false;
       const one = row as Record<string, unknown>;
@@ -9365,11 +9628,13 @@ ${batchFieldsCode}
     }
     const patch: Record<string, string> = {};
     for (const draft of batchDrafts) patch[draft.key] = draft.value;
-    // 改之前把每条这一版的旧值抄下来：撤回要用它，而且它得在请求之前就在手上
+    // 改之前把每条这一版的旧值抄下来：本地没有服务端回执时还得靠它
     const snapshotRows = undoRowsFor(batchTargets, batchDrafts);
     setBatchSaving(true);
     setBatchError('');
     const ok = await store.patch${entity}s(batchTargets, patch as ${entity}BatchPatch);
+    // 服务端把「谁改的、每条改前改后」记成一张操作单，改完立刻取走：有它就能跨设备撤
+    const receipt = take${entity}Batch();
     setBatchSaving(false);
     if (!ok) {
       setBatchError(store.get().error ?? t(${q(`${n.fileBase}.ui.batchFailed`)}));
@@ -9377,23 +9642,58 @@ ${batchFieldsCode}
     }
     setBatchVisible(false);
     setSelectedKeys([]);
-    // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
+    // 优先用服务端的操作单；老后端不回执、或跨页选中的行本地抄不到旧值，就退回老规矩
     rememberBatchUndo(
-      snapshotRows.length === batchTargets.length
-        ? { changes: batchDrafts.map((draft) => ({ ...draft })), rows: snapshotRows }
-        : null,
+      receipt
+        ? {
+            batchId: receipt.id,
+            changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+            rows: receipt.rows.map((row) => ({
+              id: row.id,
+              updatedAt: row.updatedAt,
+              patch: row.before,
+            })),
+          }
+        : snapshotRows.length === batchTargets.length
+          ? { changes: batchDrafts.map((draft) => ({ ...draft })), rows: snapshotRows }
+          : null,
     );
     pushToast(t(${q(`${n.fileBase}.ui.batchUpdated`)}, { count: batchTargets.length }));
   };
 
   /*
    * 批量改的撤回：刚改完的那一批，可以整批退回去。
-   * 撤的方式是逐条单条 PATCH 并把当时那一版 updatedAt 带上 —— 期间被人改过的那条会被 409 拦住，
-   * 不动它，最后报「撤了几条、几条被人改过」。批量接口没有反向语义，只有单条带版本才退得安全。
+   * 服务端给了操作单（batchId）就交给服务端逐行比对；
+   * 没有的话退回逐条单条 PATCH 带版本号的老路 —— 期间被人改过的那条会被 409 拦住。
    */
   const undoBatch = async () => {
     if (!batchUndo || batchUndoing) return;
     setBatchUndoing(true);
+    if (batchUndo.batchId) {
+      try {
+        const result = await undo${entity}Batch(batchUndo.batchId);
+        setBatchUndoing(false);
+        rememberBatchUndo(null);
+        await store.refresh();
+        pushToast(
+          result.skipped === 0
+            ? t(${q(`${n.fileBase}.ui.batchUndoDone`)}, { count: result.reverted })
+            : t(${q(`${n.fileBase}.ui.batchUndoPartial`)}, {
+                done: result.reverted,
+                skipped: result.skipped,
+              }),
+        );
+      } catch (error) {
+        setBatchUndoing(false);
+        // 单子过期、已经被撤过、或者网络断：回执留着，人点「知道了」就行，别悄悄清掉
+        pushToast(
+          t(${q(`${n.fileBase}.ui.batchUndoFailed`)}, {
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+      return;
+    }
     let done = 0;
     let skipped = 0;
     for (const row of batchUndo.rows) {
@@ -9435,10 +9735,83 @@ ${batchFieldsCode}
     );
   };
 
+  /*
+   * 换台电脑、关过标签页再进来：本地没有回执，但服务端还记着我刚改的那一批。
+   * 只补回执，不自动改数据 —— 撤不撤还是人点。
+   */
+  const restoreBatchUndo = async () => {
+    if (batchUndo || !hasApiBackend()) return;
+    const receipt = await latest${entity}Batch();
+    if (!receipt) return;
+    rememberBatchUndo({
+      batchId: receipt.id,
+      changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+      rows: receipt.rows.map((row) => ({
+        id: row.id,
+        updatedAt: row.updatedAt,
+        patch: row.before,
+      })),
+    });
+  };
+
+  // 只在进页面时问一次：之后是本页自己改的，服务端的答案反而更旧。
+  // 放到定时器里再问：effect 里同步触发一轮请求会让「仅初始化」的意图看起来像首屏依赖
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void restoreBatchUndo();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  /* eslint-enable react-hooks/exhaustive-deps */
+
   // 清单里的几行拼成一句人话：字段名与取值都走字典，切语言时这句也跟着变
   const batchUndoSummary = (batchUndo?.changes ?? [])
     .map((change) => batchFieldLabel(change.key) + ' ' + batchTextOf(change.key)(change.value))
     .join('、');
+
+  /*
+   * 整屏预置：与 Vue 端同一套约定 —— 打的是 location.search，不是站内链接。
+   * 粘贴侧把整段查询串交给路由，页面本来就从 URL 读状态。
+   */
+  const [presetVisible, setPresetVisible] = useState(false);
+  const [presetText, setPresetText] = useState('');
+  const [presetError, setPresetError] = useState('');
+
+  const copyScreenPreset = async () => {
+    const preset = buildScreenPreset(window.location.search);
+    if (!preset) {
+      pushToast(t(${q(`${n.fileBase}.ui.presetEmpty`)}));
+      return;
+    }
+    const text = serializeScreenPreset(preset);
+    if (await copyText(text)) {
+      pushToast(t(${q(`${n.fileBase}.ui.presetCopied`)}));
+      return;
+    }
+    // 剪贴板不可用（内网 http、权限被拒、远程桌面）：把这一段摆出来让人自己选走
+    setPresetText(text);
+    setPresetError('');
+    setPresetVisible(true);
+  };
+
+  const openPresetPaste = () => {
+    setPresetText('');
+    setPresetError('');
+    setPresetVisible(true);
+  };
+
+  const applyScreenPreset = () => {
+    const preset = parseScreenPreset(presetText);
+    if (!preset) {
+      setPresetError(t(${q(`${n.fileBase}.ui.presetInvalid`)}));
+      return;
+    }
+    setPresetVisible(false);
+    // 直接拼串：重复键（多选筛选）原样保留，交给页面自己的 URL 解析；只给查询串，路径保持不动
+    navigate(\`?\${preset.query}\`);
+    pushToast(t(${q(`${n.fileBase}.ui.presetApplied`)}));
+  };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
   const [exportHint, setExportHint] = useState('');
@@ -9723,7 +10096,8 @@ ${statSelectOn(n, '    ')}
           </>
         }
         toolbar={
-          <SavedViews
+          <>
+            <SavedViews
               views={views}
               sharedViews={sharedViews}
               activeId={activeView?.id ?? ''}
@@ -9750,6 +10124,20 @@ ${statSelectOn(n, '    ')}
               onPublish={publishView}
               onUnpublish={unpublishView}
             />
+            {/* 整屏预置：把这一屏发给同事，或套用同事发来的那一段 */}
+            <div className="tds-preset">
+              <button
+                type="button"
+                className="tds-preset-btn"
+                onClick={() => void copyScreenPreset()}
+              >
+                {t('${n.fileBase}.ui.presetCopy')}
+              </button>
+              <button type="button" className="tds-preset-btn" onClick={openPresetPaste}>
+                {t('${n.fileBase}.ui.presetPaste')}
+              </button>
+            </div>
+          </>
         }${scopeProp}
         notice={
           batchUndo ? (
@@ -9863,6 +10251,40 @@ ${statSelectOn(n, '    ')}
         ) : null}
       </Dialog>
 ${importDialog}
+      {/* 整屏预置：贴一段同事发来的文本，套用到这一屏 */}
+      <Dialog
+        visible={presetVisible}
+        header={t('${n.fileBase}.ui.presetTitle')}
+        footer={null}
+        width="560px"
+        onClose={() => setPresetVisible(false)}
+      >
+        <div className="tds-preset-panel">
+          <p className="tds-preset-hint">{t('${n.fileBase}.ui.presetHint')}</p>
+          <textarea
+            className="tds-preset-input"
+            rows={5}
+            spellCheck={false}
+            value={presetText}
+            placeholder={t('${n.fileBase}.ui.presetPlaceholder')}
+            onChange={(event) => setPresetText(event.target.value)}
+          />
+          {presetError ? (
+            <p className="tds-field-error" role="alert">
+              {presetError}
+            </p>
+          ) : null}
+          <div className="tds-preset-footer">
+            <Button variant="outline" onClick={() => setPresetVisible(false)}>
+              {t('${n.fileBase}.ui.cancel')}
+            </Button>
+            <Button theme="primary" onClick={applyScreenPreset}>
+              {t('${n.fileBase}.ui.presetApply')}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
       {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}
       <Toasts />
     </>

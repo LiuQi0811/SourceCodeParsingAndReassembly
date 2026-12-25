@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_MAX_UPLOAD,
   appendAttachment,
@@ -22,6 +22,7 @@ const DEFAULT_TEXTS: FormAttachTexts = {
   pick: '选择文件',
   drop: '也可以拖进来',
   uploading: '上传中…',
+  retry: '重试',
   remove: '移除',
   open: '在新窗口打开',
   limit: '最多 {max} 个附件',
@@ -42,6 +43,14 @@ export interface AttachmentFieldProps {
   onChange: (key: string, value: string) => void;
 }
 
+/** 上传中的占位行；失败的留在原地（error 有值）等一句「重试」，不逼人重新选文件 */
+interface PendingUpload {
+  id: number;
+  name: string;
+  file: File;
+  error: string;
+}
+
 export function AttachmentField({ field, onChange }: AttachmentFieldProps) {
   const copy: FormAttachTexts = { ...DEFAULT_TEXTS, ...field.texts };
   const items = parseAttachments(field.value);
@@ -50,10 +59,16 @@ export function AttachmentField({ field, onChange }: AttachmentFieldProps) {
 
   const [dragging, setDragging] = useState(false);
   const [localError, setLocalError] = useState('');
-  const [pending, setPending] = useState<{ id: number; name: string }[]>([]);
+  const [pending, setPending] = useState<PendingUpload[]>([]);
   const input = useRef<HTMLInputElement | null>(null);
   const seq = useRef(0);
   const cursor = useRef(field.value);
+
+  // 父层换了值（重置表单、切到另一条记录）时游标跟着走：
+  // 不然「换条记录再传附件」会把上一条的附件一起拼进来
+  useEffect(() => {
+    cursor.current = field.value;
+  }, [field.value]);
 
   const full = items.length + pending.length >= maxCount;
 
@@ -65,6 +80,20 @@ export function AttachmentField({ field, onChange }: AttachmentFieldProps) {
   const remove = (item: AttachmentItem) => {
     cursor.current = serializeAttachments(items.filter((one) => one.url !== item.url));
     onChange(field.key, cursor.current);
+  };
+
+  /** 传一个占位行：成功就把它换成条目，失败把原因留在这一行上，重试仍从这行发 */
+  const deliver = async (entry: PendingUpload) => {
+    setPending((list) => list.map((one) => (one.id === entry.id ? { ...one, error: '' } : one)));
+    try {
+      push(await field.upload(entry.file));
+      setPending((list) => list.filter((one) => one.id !== entry.id));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      setPending((list) =>
+        list.map((one) => (one.id === entry.id ? { ...one, error: reason } : one)),
+      );
+    }
   };
 
   const take = async (files: FileList | File[] | null) => {
@@ -94,17 +123,11 @@ export function AttachmentField({ field, onChange }: AttachmentFieldProps) {
     }
     if (problems.length > 0) setLocalError(problems.join('；'));
 
+    // 串行：三个文件同时发，先回来的那条可能不是先选的，列表顺序会跳
     for (const file of accepted) {
-      const id = ++seq.current;
-      setPending((list) => [...list, { id, name: file.name }]);
-      try {
-        push(await field.upload(file));
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        setLocalError(fill(copy.failed, { name: file.name, reason }));
-      } finally {
-        setPending((list) => list.filter((one) => one.id !== id));
-      }
+      const entry: PendingUpload = { id: ++seq.current, name: file.name, file, error: '' };
+      setPending((list) => [...list, entry]);
+      await deliver(entry);
     }
   };
 
@@ -178,12 +201,17 @@ export function AttachmentField({ field, onChange }: AttachmentFieldProps) {
       ) : null}
 
       {pending.map((one) => (
-        <div key={one.id} className="tds-attach-item is-pending">
+        <div key={one.id} className={`tds-attach-item ${one.error ? 'is-failed' : 'is-pending'}`}>
           <span className="tds-attach-glyph" data-kind="file">
-            …
+            {one.error ? '!' : '…'}
           </span>
           <span className="tds-attach-name">{one.name}</span>
-          <span className="tds-attach-size">{copy.uploading}</span>
+          <span className="tds-attach-size">{one.error ? one.error : copy.uploading}</span>
+          {one.error ? (
+            <button type="button" className="tds-attach-retry" onClick={() => void deliver(one)}>
+              {copy.retry}
+            </button>
+          ) : null}
         </div>
       ))}
 

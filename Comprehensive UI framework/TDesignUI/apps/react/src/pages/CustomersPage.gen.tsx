@@ -26,15 +26,18 @@ import {
   parseCustomerSharedViews,
   parseCustomerViews,
   getCustomer,
+  latestCustomerBatch,
   patchCustomer,
   pinCustomerView,
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
   moveCustomerView,
+  takeCustomerBatch,
   toCustomerInput,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
+  undoCustomerBatch,
   upsertCustomerView,
   customerStatusTheme,
   customerImportTemplate,
@@ -56,6 +59,7 @@ import {
 import {
   attachmentSummary,
   allows,
+  buildScreenPreset,
   clearPersisted,
   clearRemotePreference,
   clearSharedPreference,
@@ -68,11 +72,13 @@ import {
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
+  parseScreenPreset,
   readColumnView,
   readPersisted,
   readRemotePreference,
   readSharedPreference,
   sanitizeSorts,
+  serializeScreenPreset,
   toColumnView,
   toColumnViewQuery,
   toCsv,
@@ -862,6 +868,8 @@ export default function CustomersPage({
   // 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
   interface BatchUndoState {
     changes: BatchDraft[];
+    /** 服务端那张操作单的编号：有它就让服务端去退，换台电脑也撤得动 */
+    batchId?: string;
     rows: BatchUndoRow[];
   }
 
@@ -888,6 +896,7 @@ export default function CustomersPage({
     const state = value as Record<string, unknown>;
     if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
     if (state.changes.length === 0 || state.rows.length === 0) return false;
+    if (state.batchId !== undefined && typeof state.batchId !== 'string') return false;
     return state.rows.every((row) => {
       if (typeof row !== 'object' || row === null) return false;
       const one = row as Record<string, unknown>;
@@ -940,11 +949,13 @@ export default function CustomersPage({
     }
     const patch: Record<string, string> = {};
     for (const draft of batchDrafts) patch[draft.key] = draft.value;
-    // 改之前把每条这一版的旧值抄下来：撤回要用它，而且它得在请求之前就在手上
+    // 改之前把每条这一版的旧值抄下来：本地没有服务端回执时还得靠它
     const snapshotRows = undoRowsFor(batchTargets, batchDrafts);
     setBatchSaving(true);
     setBatchError('');
     const ok = await store.patchCustomers(batchTargets, patch as CustomerBatchPatch);
+    // 服务端把「谁改的、每条改前改后」记成一张操作单，改完立刻取走：有它就能跨设备撤
+    const receipt = takeCustomerBatch();
     setBatchSaving(false);
     if (!ok) {
       setBatchError(store.get().error ?? t('customers.ui.batchFailed'));
@@ -952,23 +963,58 @@ export default function CustomersPage({
     }
     setBatchVisible(false);
     setSelectedKeys([]);
-    // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
+    // 优先用服务端的操作单；老后端不回执、或跨页选中的行本地抄不到旧值，就退回老规矩
     rememberBatchUndo(
-      snapshotRows.length === batchTargets.length
-        ? { changes: batchDrafts.map((draft) => ({ ...draft })), rows: snapshotRows }
-        : null,
+      receipt
+        ? {
+            batchId: receipt.id,
+            changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+            rows: receipt.rows.map((row) => ({
+              id: row.id,
+              updatedAt: row.updatedAt,
+              patch: row.before,
+            })),
+          }
+        : snapshotRows.length === batchTargets.length
+          ? { changes: batchDrafts.map((draft) => ({ ...draft })), rows: snapshotRows }
+          : null,
     );
     pushToast(t('customers.ui.batchUpdated', { count: batchTargets.length }));
   };
 
   /*
    * 批量改的撤回：刚改完的那一批，可以整批退回去。
-   * 撤的方式是逐条单条 PATCH 并把当时那一版 updatedAt 带上 —— 期间被人改过的那条会被 409 拦住，
-   * 不动它，最后报「撤了几条、几条被人改过」。批量接口没有反向语义，只有单条带版本才退得安全。
+   * 服务端给了操作单（batchId）就交给服务端逐行比对；
+   * 没有的话退回逐条单条 PATCH 带版本号的老路 —— 期间被人改过的那条会被 409 拦住。
    */
   const undoBatch = async () => {
     if (!batchUndo || batchUndoing) return;
     setBatchUndoing(true);
+    if (batchUndo.batchId) {
+      try {
+        const result = await undoCustomerBatch(batchUndo.batchId);
+        setBatchUndoing(false);
+        rememberBatchUndo(null);
+        await store.refresh();
+        pushToast(
+          result.skipped === 0
+            ? t('customers.ui.batchUndoDone', { count: result.reverted })
+            : t('customers.ui.batchUndoPartial', {
+                done: result.reverted,
+                skipped: result.skipped,
+              }),
+        );
+      } catch (error) {
+        setBatchUndoing(false);
+        // 单子过期、已经被撤过、或者网络断：回执留着，人点「知道了」就行，别悄悄清掉
+        pushToast(
+          t('customers.ui.batchUndoFailed', {
+            reason: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+      return;
+    }
     let done = 0;
     let skipped = 0;
     for (const row of batchUndo.rows) {
@@ -1010,10 +1056,83 @@ export default function CustomersPage({
     );
   };
 
+  /*
+   * 换台电脑、关过标签页再进来：本地没有回执，但服务端还记着我刚改的那一批。
+   * 只补回执，不自动改数据 —— 撤不撤还是人点。
+   */
+  const restoreBatchUndo = async () => {
+    if (batchUndo || !hasApiBackend()) return;
+    const receipt = await latestCustomerBatch();
+    if (!receipt) return;
+    rememberBatchUndo({
+      batchId: receipt.id,
+      changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+      rows: receipt.rows.map((row) => ({
+        id: row.id,
+        updatedAt: row.updatedAt,
+        patch: row.before,
+      })),
+    });
+  };
+
+  // 只在进页面时问一次：之后是本页自己改的，服务端的答案反而更旧。
+  // 放到定时器里再问：effect 里同步触发一轮请求会让「仅初始化」的意图看起来像首屏依赖
+  /* eslint-disable react-hooks/exhaustive-deps */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void restoreBatchUndo();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  /* eslint-enable react-hooks/exhaustive-deps */
+
   // 清单里的几行拼成一句人话：字段名与取值都走字典，切语言时这句也跟着变
   const batchUndoSummary = (batchUndo?.changes ?? [])
     .map((change) => batchFieldLabel(change.key) + ' ' + batchTextOf(change.key)(change.value))
     .join('、');
+
+  /*
+   * 整屏预置：与 Vue 端同一套约定 —— 打的是 location.search，不是站内链接。
+   * 粘贴侧把整段查询串交给路由，页面本来就从 URL 读状态。
+   */
+  const [presetVisible, setPresetVisible] = useState(false);
+  const [presetText, setPresetText] = useState('');
+  const [presetError, setPresetError] = useState('');
+
+  const copyScreenPreset = async () => {
+    const preset = buildScreenPreset(window.location.search);
+    if (!preset) {
+      pushToast(t('customers.ui.presetEmpty'));
+      return;
+    }
+    const text = serializeScreenPreset(preset);
+    if (await copyText(text)) {
+      pushToast(t('customers.ui.presetCopied'));
+      return;
+    }
+    // 剪贴板不可用（内网 http、权限被拒、远程桌面）：把这一段摆出来让人自己选走
+    setPresetText(text);
+    setPresetError('');
+    setPresetVisible(true);
+  };
+
+  const openPresetPaste = () => {
+    setPresetText('');
+    setPresetError('');
+    setPresetVisible(true);
+  };
+
+  const applyScreenPreset = () => {
+    const preset = parseScreenPreset(presetText);
+    if (!preset) {
+      setPresetError(t('customers.ui.presetInvalid'));
+      return;
+    }
+    setPresetVisible(false);
+    // 直接拼串：重复键（多选筛选）原样保留，交给页面自己的 URL 解析；只给查询串，路径保持不动
+    navigate(`?${preset.query}`);
+    pushToast(t('customers.ui.presetApplied'));
+  };
 
   // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
   const [exportHint, setExportHint] = useState('');
@@ -1381,33 +1500,48 @@ export default function CustomersPage({
           </>
         }
         toolbar={
-          <SavedViews
-            views={views}
-            sharedViews={sharedViews}
-            activeId={activeView?.id ?? ''}
-            activeSharedId={activeSharedView?.id ?? ''}
-            defaultName={defaultViewName}
-            placeholder={t('customers.ui.viewPlaceholder')}
-            saveLabel={t('customers.ui.saveView')}
-            renameLabel={t('customers.ui.renameView')}
-            pinLabel={t('customers.ui.pinView')}
-            unpinLabel={t('customers.ui.unpinView')}
-            moveUpLabel={t('customers.ui.moveUp')}
-            moveDownLabel={t('customers.ui.moveDown')}
-            deleteLabel={t('customers.ui.deleteView')}
-            shareLabel={t('customers.ui.shareView')}
-            unshareLabel={t('customers.ui.unshareView')}
-            sharedHint={sharedHintText}
-            hint={viewHint}
-            onApply={applyView}
-            onSave={saveView}
-            onRename={renameView}
-            onPin={pinView}
-            onMove={moveView}
-            onRemove={removeView}
-            onPublish={publishView}
-            onUnpublish={unpublishView}
-          />
+          <>
+            <SavedViews
+              views={views}
+              sharedViews={sharedViews}
+              activeId={activeView?.id ?? ''}
+              activeSharedId={activeSharedView?.id ?? ''}
+              defaultName={defaultViewName}
+              placeholder={t('customers.ui.viewPlaceholder')}
+              saveLabel={t('customers.ui.saveView')}
+              renameLabel={t('customers.ui.renameView')}
+              pinLabel={t('customers.ui.pinView')}
+              unpinLabel={t('customers.ui.unpinView')}
+              moveUpLabel={t('customers.ui.moveUp')}
+              moveDownLabel={t('customers.ui.moveDown')}
+              deleteLabel={t('customers.ui.deleteView')}
+              shareLabel={t('customers.ui.shareView')}
+              unshareLabel={t('customers.ui.unshareView')}
+              sharedHint={sharedHintText}
+              hint={viewHint}
+              onApply={applyView}
+              onSave={saveView}
+              onRename={renameView}
+              onPin={pinView}
+              onMove={moveView}
+              onRemove={removeView}
+              onPublish={publishView}
+              onUnpublish={unpublishView}
+            />
+            {/* 整屏预置：把这一屏发给同事，或套用同事发来的那一段 */}
+            <div className="tds-preset">
+              <button
+                type="button"
+                className="tds-preset-btn"
+                onClick={() => void copyScreenPreset()}
+              >
+                {t('customers.ui.presetCopy')}
+              </button>
+              <button type="button" className="tds-preset-btn" onClick={openPresetPaste}>
+                {t('customers.ui.presetPaste')}
+              </button>
+            </div>
+          </>
         }
         notice={
           batchUndo ? (
@@ -1602,6 +1736,40 @@ export default function CustomersPage({
               onClick={() => void confirmImport()}
             >
               {t('customers.ui.importConfirm', { count: importResult?.rows.length ?? 0 })}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* 整屏预置：贴一段同事发来的文本，套用到这一屏 */}
+      <Dialog
+        visible={presetVisible}
+        header={t('customers.ui.presetTitle')}
+        footer={null}
+        width="560px"
+        onClose={() => setPresetVisible(false)}
+      >
+        <div className="tds-preset-panel">
+          <p className="tds-preset-hint">{t('customers.ui.presetHint')}</p>
+          <textarea
+            className="tds-preset-input"
+            rows={5}
+            spellCheck={false}
+            value={presetText}
+            placeholder={t('customers.ui.presetPlaceholder')}
+            onChange={(event) => setPresetText(event.target.value)}
+          />
+          {presetError ? (
+            <p className="tds-field-error" role="alert">
+              {presetError}
+            </p>
+          ) : null}
+          <div className="tds-preset-footer">
+            <Button variant="outline" onClick={() => setPresetVisible(false)}>
+              {t('customers.ui.cancel')}
+            </Button>
+            <Button theme="primary" onClick={applyScreenPreset}>
+              {t('customers.ui.presetApply')}
             </Button>
           </div>
         </div>

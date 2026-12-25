@@ -1671,15 +1671,50 @@ describe('AttachmentField', () => {
     expect(parseAttachments(last[1]).map((one) => one.name)).toEqual(['b.png', 'c.png']);
   });
 
-  it('上传失败的那条不落进值里，错误留在原地', async () => {
-    const upload = vi.fn(async () => {
-      throw new Error('网络断了');
+  it('上传失败的那条留在原地并标红，点「重试」按原文件再传一次', async () => {
+    const upload = vi.fn(async (picked: File) => {
+      if (upload.mock.calls.length === 1) throw new Error('网络断了');
+      return { name: picked.name, url: `http://x/${picked.name}` };
     });
     const wrapper = mount(AttachmentField, { props: { field: base({ upload }) } });
     await put(wrapper, [file('d.png')]);
+    // 失败不落进值里，但这一行留在屏幕上：原因写在这一行，原文件还在手上
     expect(wrapper.emitted('change')).toBeUndefined();
-    expect(wrapper.find('.tds-form-tips').text()).toContain('没传上去');
-    expect(wrapper.findAll('.tds-attach-item')).toHaveLength(0);
+    const failed = wrapper.find('.tds-attach-item.is-failed');
+    expect(failed.exists()).toBe(true);
+    expect(failed.text()).toContain('d.png');
+    expect(failed.text()).toContain('网络断了');
+
+    await failed.find('button.tds-attach-retry').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('.tds-attach-item.is-failed').exists()).toBe(false);
+    const last = wrapper.emitted('change')?.at(-1) as [string, string];
+    expect(parseAttachments(last[1]).map((one) => one.name)).toEqual(['d.png']);
+  });
+
+  it('拖文件进来时高亮落点，离开就熄掉', async () => {
+    const wrapper = mount(AttachmentField, { props: { field: base() } });
+    const drop = wrapper.find('.tds-attach-drop');
+    await drop.trigger('dragover');
+    expect(drop.classes()).toContain('is-drag');
+    await drop.trigger('dragleave');
+    expect(drop.classes()).not.toContain('is-drag');
+  });
+
+  it('父层换了值（换条记录）之后，游标跟着走，不把上一条的附件拼进来', async () => {
+    const upload = vi.fn(async (picked: File) => ({
+      name: picked.name,
+      url: `http://x/${picked.name}`,
+    }));
+    const wrapper = mount(AttachmentField, { props: { field: base({ upload }) } });
+    await put(wrapper, [file('old.png')]);
+    // 父层把刚传好的值回传（真实表单就是这么接的），再换成另一条记录的空值
+    const first = wrapper.emitted('change')?.at(-1) as [string, string];
+    await wrapper.setProps({ field: base({ upload, value: first[1] }) });
+    await wrapper.setProps({ field: base({ upload, value: '[]' }) });
+    await put(wrapper, [file('new.png')]);
+    const last = wrapper.emitted('change')?.at(-1) as [string, string];
+    expect(parseAttachments(last[1]).map((one) => one.name)).toEqual(['new.png']);
   });
 
   it('只读时列出已有附件，但没有选文件区、也没有叉', () => {

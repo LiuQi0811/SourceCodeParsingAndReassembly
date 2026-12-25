@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   DEFAULT_MAX_UPLOAD,
   appendAttachment,
@@ -31,6 +31,7 @@ const DEFAULT_TEXTS: FormAttachTexts = {
   pick: '选择文件',
   drop: '也可以拖进来',
   uploading: '上传中…',
+  retry: '重试',
   remove: '移除',
   open: '在新窗口打开',
   limit: '最多 {max} 个附件',
@@ -47,11 +48,27 @@ const maxSize = computed(() => props.field.maxSize ?? DEFAULT_MAX_UPLOAD);
 const full = computed(() => items.value.length + pending.value.length >= maxCount.value);
 const dragging = ref(false);
 const localError = ref('');
-const pending = ref<{ id: number; name: string }[]>([]);
+/** 上传中的占位行；失败的留在原地（error 有值）等一句「重试」，不逼人重新选文件 */
+interface PendingUpload {
+  id: number;
+  name: string;
+  file: File;
+  error: string;
+}
+const pending = ref<PendingUpload[]>([]);
 const input = ref<HTMLInputElement | null>(null);
 let seq = 0;
 /** 上传成功后立刻用的值：不等父层回传，否则连传两个会互相覆盖 */
 let cursor = props.field.value;
+
+// 父层换了值（重置表单、切到另一条记录）时游标跟着走：
+// 不然「换条记录再传附件」会把上一条的附件一起拼进来
+watch(
+  () => props.field.value,
+  (value) => {
+    cursor = value;
+  },
+);
 
 const kindOf = (item: AttachmentItem) => attachmentKind(item);
 const glyphOf = (item: AttachmentItem) => attachmentGlyph(item);
@@ -71,6 +88,19 @@ const push = (item: AttachmentItem) => {
 const remove = (item: AttachmentItem) => {
   cursor = serializeAttachments(items.value.filter((one) => one.url !== item.url));
   emit('change', props.field.key, cursor);
+};
+
+/** 传一个占位行：成功就把它换成条目，失败把原因留在这一行上，重试仍从这行发 */
+const deliver = async (entry: PendingUpload) => {
+  // 从 ref 里取回那一项再改：直接改传进来的原始对象，界面不会跟着重画
+  const live = pending.value.find((one) => one.id === entry.id) ?? entry;
+  live.error = '';
+  try {
+    push(await props.field.upload(entry.file));
+    pending.value = pending.value.filter((one) => one.id !== entry.id);
+  } catch (error) {
+    live.error = error instanceof Error ? error.message : String(error);
+  }
 };
 
 const take = async (files: FileList | File[] | null) => {
@@ -105,17 +135,11 @@ const take = async (files: FileList | File[] | null) => {
   }
   if (problems.length > 0) localError.value = problems.join('；');
 
+  // 串行：三个文件同时发，先回来的那条可能不是先选的，列表顺序会跳
   for (const file of accepted) {
-    const id = ++seq;
-    pending.value = [...pending.value, { id, name: file.name }];
-    try {
-      push(await props.field.upload(file));
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      localError.value = fill(copy.value.failed, { name: file.name, reason });
-    } finally {
-      pending.value = pending.value.filter((one) => one.id !== id);
-    }
+    const entry: PendingUpload = { id: ++seq, name: file.name, file, error: '' };
+    pending.value.push(entry);
+    await deliver(entry);
   }
 };
 
@@ -176,10 +200,18 @@ const onDrop = (event: DragEvent) => {
       </a>
     </div>
 
-    <div v-for="one in pending" :key="one.id" class="tds-attach-item is-pending">
-      <span class="tds-attach-glyph" data-kind="file">…</span>
+    <div
+      v-for="one in pending"
+      :key="one.id"
+      class="tds-attach-item"
+      :class="one.error ? 'is-failed' : 'is-pending'"
+    >
+      <span class="tds-attach-glyph" data-kind="file">{{ one.error ? '!' : '…' }}</span>
       <span class="tds-attach-name">{{ one.name }}</span>
-      <span class="tds-attach-size">{{ copy.uploading }}</span>
+      <span class="tds-attach-size">{{ one.error ? one.error : copy.uploading }}</span>
+      <button v-if="one.error" type="button" class="tds-attach-retry" @click="deliver(one)">
+        {{ copy.retry }}
+      </button>
     </div>
 
     <div
@@ -191,8 +223,8 @@ const onDrop = (event: DragEvent) => {
       @click="open"
       @keydown.enter.prevent="open"
       @keydown.space.prevent="open"
-      @dragover.prevent="draging = true"
-      @dragleave.prevent="draging = false"
+      @dragover.prevent="dragging = true"
+      @dragleave.prevent="dragging = false"
       @drop.prevent="onDrop"
     >
       <input

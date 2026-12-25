@@ -1933,6 +1933,56 @@ describe('AttachmentField', () => {
     expect(container.querySelector('.tds-form-tips')!.textContent).toContain('最多 1 个附件');
   });
 
+  it('上传失败的那条留在原地并标红，点「重试」按原文件再传一次', async () => {
+    const upload = vi.fn(async (picked: File) => {
+      if (upload.mock.calls.length === 1) throw new Error('网络断了');
+      return { name: picked.name, url: `http://x/${picked.name}` };
+    });
+    const onChange = vi.fn();
+    const { container } = render(<AttachmentField field={base({ upload })} onChange={onChange} />);
+    await pick([new File(['x'], 'd.png', { type: 'image/png' })]);
+    await act(async () => {});
+    expect(onChange).not.toHaveBeenCalled();
+    const failed = container.querySelector('.tds-attach-item.is-failed')!;
+    expect(failed.textContent).toContain('d.png');
+    expect(failed.textContent).toContain('网络断了');
+
+    await act(async () => {
+      fireEvent.click(failed.querySelector('.tds-attach-retry')!);
+    });
+    expect(container.querySelector('.tds-attach-item.is-failed')).toBeNull();
+    const last = onChange.mock.calls.at(-1) as [string, string];
+    expect(parseAttachments(last[1]).map((one) => one.name)).toEqual(['d.png']);
+  });
+
+  it('拖文件进来时高亮落点，离开就熄掉', () => {
+    const { container } = render(<AttachmentField field={base()} onChange={() => {}} />);
+    const drop = container.querySelector('.tds-attach-drop')!;
+    fireEvent.dragOver(drop);
+    expect(drop.className).toContain('is-drag');
+    fireEvent.dragLeave(drop);
+    expect(drop.className).not.toContain('is-drag');
+  });
+
+  it('父层换了值（换条记录）之后，游标跟着走，不把上一条的附件拼进来', async () => {
+    const onChange = vi.fn();
+    const upload = async (picked: File) => ({
+      name: picked.name,
+      url: `http://x/${picked.name}`,
+    });
+    const { rerender } = render(<AttachmentField field={base({ upload })} onChange={onChange} />);
+    await pick([new File(['x'], 'old.png', { type: 'image/png' })]);
+    await act(async () => {});
+    // 父层把刚传好的值回传（真实表单就是这么接的），再换成另一条记录的空值
+    const first = onChange.mock.calls.at(-1) as [string, string];
+    rerender(<AttachmentField field={base({ upload, value: first[1] })} onChange={onChange} />);
+    rerender(<AttachmentField field={base({ upload, value: '[]' })} onChange={onChange} />);
+    await pick([new File(['x'], 'new.png', { type: 'image/png' })]);
+    await act(async () => {});
+    const last = onChange.mock.calls.at(-1) as [string, string];
+    expect(parseAttachments(last[1]).map((one) => one.name)).toEqual(['new.png']);
+  });
+
   it('只读时列出附件，但没有选文件区', () => {
     const value = serializeAttachments([{ name: 'a.png', url: 'http://x/a.png' }]);
     const { container } = render(

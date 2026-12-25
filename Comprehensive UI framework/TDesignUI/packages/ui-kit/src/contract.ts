@@ -468,6 +468,8 @@ export interface FormAttachTexts {
   pick: string;
   drop: string;
   uploading: string;
+  /** 传失败那一行的按钮：按原文件再传一次 */
+  retry: string;
   remove: string;
   /** 悬停提示：在新窗口打开 */
   open: string;

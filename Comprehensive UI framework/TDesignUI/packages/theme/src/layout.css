@@ -692,7 +692,7 @@ body {
   align-items: center;
   gap: var(--tds-space-3);
   padding: 10px var(--tds-space-5);
-  border-radius: var(--tds-radius-card);
+  border-radius: var(--tds-radius-lg);
   background: var(--tds-color-brand-weak);
   font-size: var(--tds-font-label);
   color: var(--tds-color-text-secondary);
@@ -744,7 +744,7 @@ body {
   flex-wrap: wrap;
   gap: var(--tds-space-3);
   padding: 8px 8px 8px var(--tds-space-5);
-  border-radius: var(--tds-radius-card);
+  border-radius: var(--tds-radius-lg);
   background: var(--tds-color-fill);
   font-size: var(--tds-font-label);
   color: var(--tds-color-text-secondary);
@@ -1525,6 +1525,80 @@ body {
 
 .tds-views .tds-hint-error {
   color: var(--tds-color-error);
+}
+
+/* 整屏预置：紧跟视图条的两枚灰线胶囊。它不是主操作，别和「新建」「导出」抢眼色 */
+.tds-preset {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  flex: none;
+}
+
+.tds-preset-btn {
+  padding: 4px 12px;
+  border: 1px solid var(--tds-color-line);
+  border-radius: var(--tds-radius-pill);
+  background: transparent;
+  color: var(--tds-color-text-secondary);
+  font-size: var(--tds-font-meta);
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-preset-btn:hover {
+  border-color: var(--tds-color-brand);
+  background: var(--tds-color-brand-weak);
+  color: var(--tds-color-brand);
+}
+
+.tds-preset-btn:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
+/* 弹层里：说一句怎么用、一个等宽的粘贴框、右下角取消 + 套用 */
+.tds-preset-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tds-space-3);
+}
+
+.tds-preset-hint {
+  margin: 0;
+  color: var(--tds-color-text-secondary);
+  font-size: var(--tds-font-body);
+}
+
+.tds-preset-input {
+  width: 100%;
+  min-height: 120px;
+  padding: var(--tds-space-3);
+  border: 1px solid var(--tds-color-line);
+  border-radius: var(--tds-radius-md);
+  background: var(--tds-color-brand-surface);
+  color: var(--tds-color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--tds-font-meta);
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.tds-preset-input:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 1px;
+}
+
+.tds-preset-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--tds-space-2);
 }
 
 /* 错误提示与重试按钮同一行；加载中与空态各自占一块 */
@@ -3440,6 +3514,52 @@ a.tds-attach-item:hover {
 .tds-attach-item.is-pending {
   border-style: dashed;
   background: transparent;
+}
+
+/* 传失败：这行留在这里而不是消失——原文件还在手上，按「重试」就该再传一次。
+   红只用在边框和图标上，文件名仍用正文色，失败的文件名也得读得清。 */
+.tds-attach-item.is-failed {
+  border-color: var(--tds-color-error);
+  background: var(--tds-color-error-weak);
+}
+
+.tds-attach-item.is-failed .tds-attach-glyph {
+  color: var(--tds-color-error);
+}
+
+.tds-attach-item.is-failed .tds-attach-name {
+  color: var(--tds-color-text);
+}
+
+.tds-attach-item.is-failed .tds-attach-size {
+  color: var(--tds-color-error);
+}
+
+.tds-attach-retry {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid var(--tds-color-error);
+  border-radius: var(--tds-radius-pill);
+  background: transparent;
+  color: var(--tds-color-error);
+  font-size: var(--tds-font-meta);
+  font-weight: 600;
+  line-height: 18px;
+  cursor: pointer;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-attach-retry:hover {
+  background: var(--tds-color-error);
+  color: var(--tds-color-surface);
+}
+
+.tds-attach-retry:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
 }
 
 .tds-attach-item.is-pending .tds-attach-name {

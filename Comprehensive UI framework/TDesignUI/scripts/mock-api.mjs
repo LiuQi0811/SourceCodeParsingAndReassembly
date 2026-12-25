@@ -472,6 +472,25 @@ const sharedPreferences = new Map();
  */
 const exportJobs = new Map();
 let exportJobSeq = 0;
+/**
+ * 批量变更的操作单：一次 PATCH 一批，服务端把「谁、什么时候、每条改前改后」记一张单子。
+ * 撤回不再依赖前端手里抄的旧值 —— 换台电脑、关掉标签页重开，只要单子还在就能退。
+ * 按 `${集合}:${用户}` 分桶，只看得到自己那几批；24 小时或撤过就作废。
+ */
+const batchLedger = new Map();
+let batchSeq = 0;
+const BATCH_TTL = 24 * 60 * 60 * 1000;
+/** 一个人最多留几张单子：只为了「刚改完能退」，不是审计日志 */
+const BATCH_KEEP = 10;
+const batchKeyOf = (resource, user) => `${resource}:${user?.id ?? ''}`;
+const batchAlive = (batch, now = Date.now()) =>
+  !batch.undoneAt && now - (Number(batch.createdMs) || 0) < BATCH_TTL;
+/** 最近一张还能撤的单子：跨标签页、跨设备都从这张开始 */
+function latestBatch(resource, user) {
+  const list = batchLedger.get(batchKeyOf(resource, user)) ?? [];
+  const now = Date.now();
+  return [...list].reverse().find((batch) => batchAlive(batch, now)) ?? null;
+}
 /** 任务多久就绪：假后端用一段固定延迟模拟「排队 + 生成」，够前端演示轮询 */
 const exportJobDelay = () => Number(process.env.MOCK_JOB_MS ?? 1500);
 const EXPORT_JOB_TTL = 10 * 60 * 1000;
@@ -522,6 +541,9 @@ const writePersisted = () => {
       ),
       activity: [...activityLog.entries()],
       activitySeq,
+      // 操作单一起落盘：后端重启之后「刚改完还能退」仍然成立
+      batches: [...batchLedger.entries()],
+      batchSeq,
     };
     // 先写临时文件再改名：写一半被中断时，盘上还是上一份完整的，不会留下半截 JSON
     writeFileSync(`${STATE_FILE}.tmp`, JSON.stringify(payload));
@@ -553,6 +575,11 @@ const loadPersisted = () => {
     activityLog.clear();
     for (const [id, log] of payload.activity ?? []) activityLog.set(id, log);
     activitySeq = Number(payload.activitySeq) || activitySeq;
+    batchLedger.clear();
+    for (const [key, list] of payload.batches ?? []) {
+      if (Array.isArray(list)) batchLedger.set(String(key), list);
+    }
+    batchSeq = Number(payload.batchSeq) || batchSeq;
     return true;
   } catch (error) {
     console.warn(`读回落盘失败，按种子启动：${error.message}`);
@@ -568,6 +595,9 @@ const resetState = () => {
   activityLog.clear();
   activitySeq = 0;
   seedActivity();
+  // 操作单也回到空：下一次冒烟不该看到上一轮遗留的「刚改完等撤回」
+  batchLedger.clear();
+  batchSeq = 0;
   preferences.clear();
   sharedPreferences.clear();
   exportJobs.clear();
@@ -1480,6 +1510,9 @@ const server = createServer(async (req, res) => {
     const stamp = stampNow();
     let updated = 0;
     const conflicts = [];
+    // 要回执才攒单子：不是每次批量都要撤，白留 24 小时的单据只会让人误点
+    const wantReceipt = body.receipt === true;
+    const receipts = [];
     store.rows = store.rows.map((row) => {
       if (!wanted.has(row.id)) return row;
       // 客户端没给这一条的版本号（比如没打开过那一页）就按「没冲突」处理，不硬拦
@@ -1492,9 +1525,79 @@ const server = createServer(async (req, res) => {
       // 批量改也是人做的事，一样进处理记录：一次改 5 条就落 5 条流水（各自的旧值不同）
       const next = { ...row, ...clean, updatedAt: stamp };
       recordActivity(resource, row, next, user);
+      if (wantReceipt) {
+        // 改前的值按「这次改到的字段」逐个抄：撤回要的是这几列，不是整行
+        const before = {};
+        for (const key of Object.keys(clean)) before[key] = String(row[key] ?? '');
+        receipts.push({ id: row.id, updatedAt: stamp, before, after: { ...clean } });
+      }
       return next;
     });
-    return json(res, 200, { updated, missing: ids.length - updated - conflicts.length, conflicts });
+    let batch = null;
+    if (wantReceipt && receipts.length > 0) {
+      const key = batchKeyOf(resource, user);
+      const list = batchLedger.get(key) ?? [];
+      batch = {
+        id: `B${++batchSeq}`,
+        resource,
+        actor: user?.name ?? '',
+        actorId: user?.id ?? '',
+        createdAt: stamp,
+        createdMs: Date.now(),
+        changes: Object.entries(clean).map(([field, value]) => ({ key: field, value })),
+        rows: receipts,
+      };
+      list.push(batch);
+      // 只留最近的几张：这里管的是「刚改完能退」，不是留档
+      batchLedger.set(key, list.slice(-BATCH_KEEP));
+      persist();
+    }
+    return json(res, 200, {
+      updated,
+      missing: ids.length - updated - conflicts.length,
+      conflicts,
+      ...(batch ? { batch } : {}),
+    });
+  }
+
+  // 最近一张还能撤的单子：换台电脑、关掉标签页重开，也从这个入口把回执找回来
+  if (req.method === 'GET' && id === 'batches' && action === 'latest') {
+    return json(res, 200, { batch: latestBatch(resource, user) });
+  }
+
+  // 撤回一张操作单：服务端逐行比对「现在还等于当时改成的值」才退回改前的值，
+  // 别人在这期间动过的那几条原样留着。退回去本身也是写，照样进处理记录。
+  if (req.method === 'POST' && id === 'batches' && action) {
+    const key = batchKeyOf(resource, user);
+    const list = batchLedger.get(key) ?? [];
+    const batch = list.find((one) => one.id === action);
+    if (!batch) return json(res, 404, { message: '这次批量变更不在了，刷新看看现在的值' });
+    if (batch.undoneAt) return json(res, 409, { message: '这批已经退回去了' });
+    const stamp = stampNow();
+    const byId = new Map(batch.rows.map((row) => [row.id, row]));
+    let reverted = 0;
+    let skipped = 0;
+    const ids = [];
+    store.rows = store.rows.map((row) => {
+      const receipt = byId.get(row.id);
+      if (!receipt) return row;
+      // 只看我们改过的那几列：还等于当时改成的值，才说明这段时间没人动过它
+      const untouched = Object.entries(receipt.after).every(
+        ([field, value]) => String(row[field] ?? '') === String(value ?? ''),
+      );
+      if (!untouched) {
+        skipped += 1;
+        return row;
+      }
+      const next = { ...row, ...receipt.before, updatedAt: stamp };
+      recordActivity(resource, row, next, user);
+      reverted += 1;
+      ids.push(row.id);
+      return next;
+    });
+    batch.undoneAt = stamp;
+    persist();
+    return json(res, 200, { reverted, skipped, ids });
   }
 
   if (req.method === 'POST' && !id) {

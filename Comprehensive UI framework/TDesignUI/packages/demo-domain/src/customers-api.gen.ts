@@ -269,11 +269,67 @@ export async function removeCustomers(ids: string[]): Promise<number> {
  * 与批量删除同一条约定：后端 404 时由 store 退回逐条，这里不兜。
  * 带上 expected（编号 → 客户端手上的 updatedAt）时后端逐条校验，对不上的回在 conflicts 里。
  */
+/**
+ * 批量改的服务端回执：一张可撤的操作单。
+ * 撤回不再靠前端手里抄的旧值 —— 关掉标签页、换台电脑，只要单子还在（服务端按人存 24 小时）就能退。
+ */
+export type CustomerBatchReceipt = {
+  id: string;
+  createdAt: string;
+  changes: Array<{ key: string; value: string }>;
+  rows: Array<{ id: string; updatedAt: string; before: Record<string, string> }>;
+};
+
+/** 服务端回的操作单只信结构、不信内容：字段不对就整张不认，退回本地抄旧值的老路 */
+function toCustomerBatchReceipt(value: unknown): CustomerBatchReceipt | null {
+  if (!value || typeof value !== 'object') return null;
+  const one = value as Record<string, unknown>;
+  if (typeof one.id !== 'string' || !Array.isArray(one.changes) || !Array.isArray(one.rows)) {
+    return null;
+  }
+  const changes = one.changes.flatMap((item) => {
+    const change = item as Record<string, unknown> | null;
+    return typeof change?.key === 'string' && typeof change?.value === 'string'
+      ? [{ key: change.key, value: change.value }]
+      : [];
+  });
+  if (changes.length === 0) return null;
+  const rows = one.rows.flatMap((item) => {
+    const row = item as Record<string, unknown> | null;
+    if (typeof row?.id !== 'string' || !row.before || typeof row.before !== 'object') return [];
+    return [
+      {
+        id: row.id,
+        updatedAt: String(row.updatedAt ?? ''),
+        before: row.before as Record<string, string>,
+      },
+    ];
+  });
+  if (rows.length === 0) return null;
+  return { id: one.id, createdAt: String(one.createdAt ?? ''), changes, rows };
+}
+
 export type CustomerBatchResult = {
   updated: number;
   missing: number;
   conflicts: Array<{ id: string; updatedAt: string }>;
+  /** 有它就优先用服务端的操作单撤回；老后端不回这个字段，退回本地抄旧值 */
+  batch?: CustomerBatchReceipt;
 };
+
+/**
+ * 最近一次批量改拿回来的操作单。
+ * 放在模块里而不是 store 状态里：页面改完马上取一次，取完就清 ——
+ * 它不是要长期订阅的数据，混进 snapshot 只会让所有列表页多渲染一次。
+ */
+let lastBatchReceipt: CustomerBatchReceipt | null = null;
+
+/** 取走刚那张操作单（取一次就清）：没有就返回 null，页面退回本地抄旧值的老路 */
+export function takeCustomerBatch(): CustomerBatchReceipt | null {
+  const one = lastBatchReceipt;
+  lastBatchReceipt = null;
+  return one;
+}
 
 export async function patchCustomers(
   ids: string[],
@@ -282,13 +338,41 @@ export async function patchCustomers(
 ): Promise<CustomerBatchResult> {
   const payload = await api.patch<Partial<CustomerBatchResult> | undefined>(
     `${CUSTOMER_API_PATH}`,
-    expected ? { ids, patch, expected } : { ids, patch },
+    expected ? { ids, patch, expected, receipt: true } : { ids, patch, receipt: true },
   );
+  const batch = toCustomerBatchReceipt(payload?.batch);
+  lastBatchReceipt = batch;
   return {
     updated: payload?.updated ?? ids.length,
     missing: payload?.missing ?? 0,
     conflicts: payload?.conflicts ?? [],
+    ...(batch ? { batch } : {}),
   };
+}
+
+/**
+ * 最近一张还能撤的操作单：本地 sessionStorage 里没有回执时（换了设备、关过标签页）从这里找回。
+ * 没有后端、或后端没实现（404）都返回 null —— 撤回入口就不出现，不拿一个会失败的按钮吊人。
+ */
+export async function latestCustomerBatch(): Promise<CustomerBatchReceipt | null> {
+  if (!hasApiBackend()) return null;
+  try {
+    const payload = await api.get<{ batch?: unknown }>(`${CUSTOMER_API_PATH}/batches/latest`);
+    return toCustomerBatchReceipt(payload?.batch);
+  } catch {
+    return null;
+  }
+}
+
+/** 撤一张操作单：服务端逐行比对「还等于当时改成的值」才退回，别人动过的跳过 */
+export async function undoCustomerBatch(
+  batchId: string,
+): Promise<{ reverted: number; skipped: number }> {
+  const payload = await api.post<{ reverted?: number; skipped?: number } | undefined>(
+    `${CUSTOMER_API_PATH}/batches/${encodeURIComponent(batchId)}/undo`,
+    {},
+  );
+  return { reverted: payload?.reverted ?? 0, skipped: payload?.skipped ?? 0 };
 }
 
 /** 逐条改一条：批量接口不存在时 store 用它退回，详情页撤回一条流水也走这里；带版本号时后端照样会拦 */

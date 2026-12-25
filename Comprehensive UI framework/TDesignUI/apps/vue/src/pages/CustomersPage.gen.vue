@@ -25,15 +25,18 @@ import {
   parseCustomerSharedViews,
   parseCustomerViews,
   getCustomer,
+  latestCustomerBatch,
   patchCustomer,
   pinCustomerView,
   readCustomerUrlState,
   removeCustomerView,
   renameCustomerView,
   moveCustomerView,
+  takeCustomerBatch,
   toCustomerInput,
   toCustomerUrlQuery,
   toCustomerUrlSearch,
+  undoCustomerBatch,
   upsertCustomerView,
   customerStatusTheme,
   customerImportTemplate,
@@ -55,6 +58,7 @@ import {
 import {
   attachmentSummary,
   allows,
+  buildScreenPreset,
   clearPersisted,
   clearRemotePreference,
   clearSharedPreference,
@@ -67,11 +71,13 @@ import {
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
+  parseScreenPreset,
   readColumnView,
   readPersisted,
   readRemotePreference,
   readSharedPreference,
   sanitizeSorts,
+  serializeScreenPreset,
   toColumnView,
   toColumnViewQuery,
   toCsv,
@@ -849,6 +855,8 @@ interface BatchUndoRow {
 // 一批待撤回的改动：改了哪几个字段、每条原来的值是什么
 interface BatchUndoState {
   changes: BatchDraft[];
+  /** 服务端那张操作单的编号：有它就让服务端去退，换台电脑也撤得动 */
+  batchId?: string;
   rows: BatchUndoRow[];
 }
 
@@ -875,6 +883,7 @@ function isBatchUndoState(value: unknown): value is BatchUndoState {
   const state = value as Record<string, unknown>;
   if (!Array.isArray(state.changes) || !Array.isArray(state.rows)) return false;
   if (state.changes.length === 0 || state.rows.length === 0) return false;
+  if (state.batchId !== undefined && typeof state.batchId !== 'string') return false;
   return state.rows.every((row) => {
     if (typeof row !== 'object' || row === null) return false;
     const one = row as Record<string, unknown>;
@@ -934,11 +943,13 @@ async function applyBatchPatch() {
   }
   const patch: Record<string, string> = {};
   for (const draft of batchDrafts.value) patch[draft.key] = draft.value;
-  // 改之前把每条这一版的旧值抄下来：撤回要用它，而且它得在请求之前就在手上
+  // 改之前把每条这一版的旧值抄下来：本地没有服务端回执时还得靠它
   const snapshotRows = undoRowsFor(batchTargets.value, batchDrafts.value);
   batchSaving.value = true;
   batchError.value = '';
   const ok = await store.patchCustomers(batchTargets.value, patch as CustomerBatchPatch);
+  // 服务端把「谁改的、每条改前改后」记成一张操作单，改完立刻取走：有它就能跨设备撤
+  const receipt = takeCustomerBatch();
   batchSaving.value = false;
   if (!ok) {
     batchError.value = store.get().error ?? t('customers.ui.batchFailed');
@@ -946,11 +957,21 @@ async function applyBatchPatch() {
   }
   batchVisible.value = false;
   selectedKeys.value = [];
-  // 只有本页看得见的行才抄得到旧值：跨页选中的那些抄不到，就不提供撤回 —— 半撤比不撤更糟
+  // 优先用服务端的操作单；老后端不回执、或跨页选中的行本地抄不到旧值，就退回老规矩
   rememberBatchUndo(
-    snapshotRows.length === batchTargets.value.length
-      ? { changes: batchDrafts.value.map((draft) => ({ ...draft })), rows: snapshotRows }
-      : null,
+    receipt
+      ? {
+          batchId: receipt.id,
+          changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+          rows: receipt.rows.map((row) => ({
+            id: row.id,
+            updatedAt: row.updatedAt,
+            patch: row.before,
+          })),
+        }
+      : snapshotRows.length === batchTargets.value.length
+        ? { changes: batchDrafts.value.map((draft) => ({ ...draft })), rows: snapshotRows }
+        : null,
   );
   pushToast(t('customers.ui.batchUpdated', { count: batchTargets.value.length }));
 }
@@ -964,6 +985,33 @@ async function undoBatch() {
   const undo = batchUndo.value;
   if (!undo || batchUndoing.value) return;
   batchUndoing.value = true;
+  // 有服务端操作单就让它退：它按每条「当前值是否还等于当时改成的值」逐行比对，
+  // 前端不用一条条 GET + PATCH，换台电脑也退得动
+  if (undo.batchId) {
+    try {
+      const result = await undoCustomerBatch(undo.batchId);
+      batchUndoing.value = false;
+      rememberBatchUndo(null);
+      await store.refresh();
+      pushToast(
+        result.skipped === 0
+          ? t('customers.ui.batchUndoDone', { count: result.reverted })
+          : t('customers.ui.batchUndoPartial', {
+              done: result.reverted,
+              skipped: result.skipped,
+            }),
+      );
+    } catch (error) {
+      batchUndoing.value = false;
+      // 单子过期、已经被撤过、或者网络断：回执留着，人点「知道了」就行，别悄悄清掉
+      pushToast(
+        t('customers.ui.batchUndoFailed', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+    return;
+  }
   let done = 0;
   let skipped = 0;
   for (const row of undo.rows) {
@@ -1005,12 +1053,74 @@ async function undoBatch() {
   );
 }
 
+/*
+ * 换台电脑、关过标签页再进来：本地 sessionStorage 里没有回执，但服务端还记着我刚改的那一批。
+ * 只补一句回执，不自动改数据 —— 撤不撤还是人点。
+ */
+async function restoreBatchUndo() {
+  if (batchUndo.value || !hasApiBackend()) return;
+  const receipt = await latestCustomerBatch();
+  if (!receipt) return;
+  rememberBatchUndo({
+    batchId: receipt.id,
+    changes: receipt.changes.map((change) => ({ key: change.key, value: change.value })),
+    rows: receipt.rows.map((row) => ({ id: row.id, updatedAt: row.updatedAt, patch: row.before })),
+  });
+}
+
+// 进页面就问一次：本地没记住回执时，靠服务端那张「刚改完的单子」把入口找回来
+void restoreBatchUndo();
+
 // 清单里的几行拼成一句人话：字段名与取值都走字典，切语言时这句也跟着变
 const batchUndoSummary = computed(() =>
   (batchUndo.value?.changes ?? [])
     .map((change) => batchFieldLabel(change.key) + ' ' + batchTextOf(change.key)(change.value))
     .join('、'),
 );
+
+/*
+ * 整屏预置：把这一屏（筛选、关键字、页码、排序、列显示/顺序/宽度）打成一段可粘贴的 JSON。
+ * 不生成站内链接 —— 换个环境（5173 / 5180 / 线上）就点不开；查询串与环境无关，
+ * 谁在哪台机器上粘都能落到自己那一份后端上。粘贴侧整段交给路由，页面本来就从 URL 读状态。
+ */
+const presetVisible = ref(false);
+const presetText = ref('');
+const presetError = ref('');
+
+async function copyScreenPreset() {
+  const preset = buildScreenPreset(window.location.search);
+  if (!preset) {
+    pushToast(t('customers.ui.presetEmpty'));
+    return;
+  }
+  const text = serializeScreenPreset(preset);
+  if (await copyText(text)) {
+    pushToast(t('customers.ui.presetCopied'));
+    return;
+  }
+  // 剪贴板不可用（内网 http、权限被拒、远程桌面）：把这一段摆出来让人自己选走
+  presetText.value = text;
+  presetError.value = '';
+  presetVisible.value = true;
+}
+
+function openPresetPaste() {
+  presetText.value = '';
+  presetError.value = '';
+  presetVisible.value = true;
+}
+
+function applyScreenPreset() {
+  const preset = parseScreenPreset(presetText.value);
+  if (!preset) {
+    presetError.value = t('customers.ui.presetInvalid');
+    return;
+  }
+  presetVisible.value = false;
+  // 直接拼串：重复键（多选筛选）原样保留，交给页面自己的 URL 解析
+  void router.replace(`${route.path}?${preset.query}`);
+  pushToast(t('customers.ui.presetApplied'));
+}
 
 // 导出的是「当前筛选下的全部」：本地直接筛，远端由 store 按 100 条翻页拉全
 const exportHint = ref('');
@@ -1461,6 +1571,15 @@ function saveAnyway(input: CustomerInput) {
         @publish="publishView"
         @unpublish="unpublishView"
       />
+      <!-- 整屏预置：把这一屏发给同事，或套用同事发来的那一段 -->
+      <div class="tds-preset">
+        <button type="button" class="tds-preset-btn" @click="copyScreenPreset">
+          {{ t('customers.ui.presetCopy') }}
+        </button>
+        <button type="button" class="tds-preset-btn" @click="openPresetPaste">
+          {{ t('customers.ui.presetPaste') }}
+        </button>
+      </div>
     </template>
   </ListPage>
 
@@ -1599,6 +1718,34 @@ function saveAnyway(input: CustomerInput) {
         >
           {{ t('customers.ui.importConfirm', { count: importResult?.rows.length ?? 0 }) }}
         </t-button>
+      </div>
+    </div>
+  </t-dialog>
+
+  <!-- 整屏预置：贴一段同事发来的文本，套用到这一屏 -->
+  <t-dialog
+    v-model:visible="presetVisible"
+    :header="t('customers.ui.presetTitle')"
+    :footer="false"
+    width="560px"
+  >
+    <div class="tds-preset-panel">
+      <p class="tds-preset-hint">{{ t('customers.ui.presetHint') }}</p>
+      <textarea
+        v-model="presetText"
+        class="tds-preset-input"
+        rows="5"
+        spellcheck="false"
+        :placeholder="t('customers.ui.presetPlaceholder')"
+      />
+      <p v-if="presetError" class="tds-field-error" role="alert">{{ presetError }}</p>
+      <div class="tds-preset-footer">
+        <t-button variant="outline" @click="presetVisible = false">{{
+          t('customers.ui.cancel')
+        }}</t-button>
+        <t-button theme="primary" @click="applyScreenPreset">{{
+          t('customers.ui.presetApply')
+        }}</t-button>
       </div>
     </div>
   </t-dialog>
