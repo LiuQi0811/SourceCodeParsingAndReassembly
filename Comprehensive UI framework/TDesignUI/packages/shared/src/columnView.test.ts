@@ -56,9 +56,23 @@ describe('列视图状态：URL 读写', () => {
       hidden: ['amount'],
       order: ['status', 'title', 'amount'],
       widths: { title: 240 },
+      group: 'status',
     };
     const query = toColumnViewQuery(view, KEYS);
     expect(readColumnView(query, KEYS)).toEqual(view);
+  });
+
+  it('分组跟着视图走：链接里带 group 才分，指向已删除的列就当没分', () => {
+    expect(readColumnView({ group: 'status' }, KEYS)!.group).toBe('status');
+    expect(readColumnView({ group: 'gone' }, KEYS)!.group).toBe('');
+    // 只有 group 也算「存过一屏」，不能回落到本机存储把分组弄丢
+    expect(readColumnView({ group: 'amount' }, KEYS)).not.toBeNull();
+
+    const withGroup = { hidden: [], order: [...KEYS], widths: {}, group: 'status' };
+    expect(toColumnViewQuery(withGroup, KEYS)).toEqual({ group: 'status' });
+    // 不分组（空串 / 未给）就不在链接里留空参数
+    expect(toColumnViewQuery({ ...withGroup, group: '' }, KEYS)).toEqual({});
+    expect(toColumnViewQuery({ hidden: [], order: [...KEYS], widths: {} }, KEYS)).toEqual({});
   });
 
   it('顺序表对齐当前列：新列补末尾，删掉的列自动消失', () => {
@@ -102,5 +116,13 @@ describe('列视图状态：从账号偏好还原', () => {
   it('偏好键按业务分开，两张表互不覆盖', () => {
     expect(columnViewPreferenceKey('tickets')).toBe('column-view:tickets');
     expect(columnViewPreferenceKey('customers')).not.toBe(columnViewPreferenceKey('tickets'));
+  });
+
+  it('账号里存的分组也认：列不在了就当没分，别把人锁在一张分不出组的表里', () => {
+    expect(toColumnView({ group: 'status' }, KEYS)!.group).toBe('status');
+    expect(toColumnView({ group: 'gone' }, KEYS)!.group).toBe('');
+    expect(
+      toColumnView({ hidden: [], order: [...KEYS], widths: {}, group: 'amount' }, KEYS)!.group,
+    ).toBe('amount');
   });
 });

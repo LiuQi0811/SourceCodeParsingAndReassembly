@@ -2505,6 +2505,7 @@ async function runVue(browser) {
   await totalChecks(page, 'Vue', VUE);
   await historyChecks(page, 'Vue', VUE);
   await cellEditChecks(page, 'Vue', VUE);
+  await groupChecks(page, 'Vue', VUE);
   await context.close();
 }
 
@@ -2551,6 +2552,7 @@ async function runReact(browser) {
   await totalChecks(page, 'React', REACT);
   await historyChecks(page, 'React', REACT);
   await cellEditChecks(page, 'React', REACT);
+  await groupChecks(page, 'React', REACT);
   await context.close();
 }
 
@@ -3265,6 +3267,108 @@ async function cellEditChecks(page, label, base) {
       });
     },
     { api: API, ticketId: rowId, before, customerId: cId, beforeLevel: customerBeforeLevel },
+  );
+}
+
+/*
+ * 列表分组：按某一枚举列把这一屏切成几块，组头带条数、能收起来，
+ * 分组轴跟着列设置一起进链接与账号偏好——分享出去是同一屏，刷新回来还是同一屏。
+ */
+async function groupChecks(page, label, base) {
+  await fetch(`${API}/_reset`, { method: 'POST' });
+  // 干净起点：分组也记在账号的列视图偏好里，上一轮留下的 group 会让后面每张表都先分好块
+  await fetch(`${API}/me/preferences/column-view:tickets`, {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer mock-u-admin' },
+  }).catch(() => null);
+  await openPage(page, `${base}/tickets?pageSize=20`);
+
+  // 分组下拉：不分组 + spec 里标了 group 的两列。列名由 spec 决定，页面不写死
+  const picker = page.locator('.tds-group-picker-select').first();
+  const options = await picker.locator('option').allInnerTexts();
+  check(
+    `${label} 分组：下拉里是「不分组 + 优先级 + 状态」三项`,
+    options.length === 3 &&
+      /不分组/.test(options[0]) &&
+      options.some((text) => /优先级/.test(text)) &&
+      options.some((text) => /状态/.test(text)),
+    options.join('/'),
+  );
+
+  // 按状态切块：组头条数加起来必须等于本页行数，合计行照旧在
+  await picker.selectOption({ label: '状态' });
+  await page.waitForTimeout(700);
+  const groupRows = page.locator('tbody tr.tds-group-row');
+  const groupCount = await groupRows.count();
+  const counts = await page.locator('tbody tr.tds-group-row .tds-group-count').allInnerTexts();
+  const numbers = counts.map((text) => Number(text.replace(/[^0-9]/g, ''))).filter((n) => n > 0);
+  const dataRows = await page.locator('tbody tr:not(.tds-group-row)').count();
+  const sum = numbers.reduce((total, value) => total + value, 0);
+  check(
+    `${label} 分组：按状态切块，组头条数加起来等于本页行数`,
+    groupCount > 1 && sum === dataRows && (await page.locator('.tds-table-total').count()) === 1,
+    `${groupCount} 块 ${counts.join('|')} 行 ${dataRows}`,
+  );
+
+  // 收起第一块：行就少掉这一块的条数，别的块照旧铺着
+  const firstToggle = groupRows.first().locator('button.tds-group-toggle');
+  const rowsBeforeCollapse = await page.locator('tbody tr:not(.tds-group-row)').count();
+  await firstToggle.click();
+  await page.waitForTimeout(400);
+  const rowsAfterCollapse = await page.locator('tbody tr:not(.tds-group-row)').count();
+  const expanded = await firstToggle.getAttribute('aria-expanded');
+  check(
+    `${label} 分组：点组头收起这一块，少掉的行正好是它的条数`,
+    expanded === 'false' && rowsBeforeCollapse - rowsAfterCollapse === numbers[0],
+    `${rowsBeforeCollapse} → ${rowsAfterCollapse}，第一块 ${numbers[0]} 条`,
+  );
+
+  // 换轴：块按 P0/P1/P2 重排，收起来的那些键换了轴就不作数，一律展开
+  await picker.selectOption({ label: '优先级' });
+  await page.waitForTimeout(800);
+  const priorityHeads = await page
+    .locator('tbody tr.tds-group-row .tds-group-label')
+    .allInnerTexts();
+  const stillCollapsed = await page
+    .locator('tbody tr.tds-group-row button.tds-group-toggle[aria-expanded="false"]')
+    .count();
+  check(
+    `${label} 分组：换到优先级轴，块按 P0/P1/P2 重排且折叠清空`,
+    priorityHeads.some((text) => /P0|P1|P2/.test(text)) && stillCollapsed === 0,
+    `${priorityHeads.join('|')} 仍在折叠 ${stillCollapsed}`,
+  );
+
+  // 链接记住：分组轴跟着列设置进 URL，刷新回来还是分好块的同一屏
+  const carried = new URL(page.url()).searchParams.get('group');
+  await page.reload();
+  await page.locator('tbody tr').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  const headsAfterReload = await page.locator('tbody tr.tds-group-row').count();
+  check(
+    `${label} 分组：分组写进链接，刷新回来还是同一屏`,
+    carried === 'priority' && headsAfterReload > 1,
+    `group=${carried} 组头 ${headsAfterReload}`,
+  );
+
+  // 链接里指着一个不存在的列：不分组，表照常铺开（坏链接不该把列表弄空）
+  await openPage(page, `${base}/tickets?pageSize=20&group=nope`);
+  const unknownHeads = await page.locator('tbody tr.tds-group-row').count();
+  const plainRows = await page.locator('tbody tr:not(.tds-group-row)').count();
+  check(
+    `${label} 分组：链接里的分组列不存在时不分组，表照常铺开`,
+    unknownHeads === 0 && plainRows >= 10,
+    `组头 ${unknownHeads} 行 ${plainRows}`,
+  );
+
+  // 收尾：把这一趟写进账号的列视图偏好清掉，后面几张表别接着按优先级分块
+  await page.evaluate(
+    async (arg) => {
+      await fetch(`${arg.api}/me/preferences/column-view:tickets`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer mock-u-admin' },
+      });
+    },
+    { api: API },
   );
 }
 
