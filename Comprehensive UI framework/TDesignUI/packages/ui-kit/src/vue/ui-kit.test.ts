@@ -18,6 +18,7 @@ import SearchSelect from './SearchSelect.vue';
 import DetailPage from './DetailPage.vue';
 import RelatedList from './RelatedList.vue';
 import BatchHistoryDrawer from './BatchHistoryDrawer.vue';
+import ConflictNotice from './ConflictNotice.vue';
 import AttachmentField from './AttachmentField.vue';
 import type { FormField, ListAction, ListColumn, QueryField } from '../contract';
 
@@ -1553,6 +1554,51 @@ describe('BatchHistoryDrawer', () => {
     await nextTick();
     expect(wrapper.emitted('close')).toHaveLength(2);
     wrapper.unmount();
+  });
+});
+
+describe('ConflictNotice', () => {
+  const texts = {
+    title: '这条共享视图刚被别人改过',
+    hint: '现在按你的覆盖，会把他的改动盖掉；也可以先放弃，看看他改成了什么',
+    keepMine: '用我这版覆盖',
+    keeping: '正在覆盖…',
+    discard: '放弃，看他的',
+  };
+
+  it('没有冲突就一个节点都不占：平时它不该在屏幕上留一条空壳', () => {
+    const wrapper = mount(ConflictNotice, { props: { conflict: null, texts } });
+    expect(wrapper.find('.tds-conflict').exists()).toBe(false);
+  });
+
+  it('撞车时说清哪一条、谁改的、什么时候改的', () => {
+    const wrapper = mount(ConflictNotice, {
+      props: {
+        conflict: { label: '本周待处理', meta: '林一 · 2026-12-26 14:02:09' },
+        texts,
+      },
+    });
+    expect(wrapper.find('.tds-conflict-title').text()).toContain('刚被别人改过');
+    expect(wrapper.find('.tds-conflict-label').text()).toBe('本周待处理');
+    expect(wrapper.find('.tds-conflict-meta').text()).toBe('林一 · 2026-12-26 14:02:09');
+    expect(wrapper.find('.tds-conflict-hint').text()).toBe(texts.hint);
+  });
+
+  it('两个按钮各交一件事；覆盖中两个都禁掉，主按钮说「正在覆盖…」', async () => {
+    const wrapper = mount(ConflictNotice, {
+      props: { conflict: { label: '本周待处理', meta: '' }, texts },
+    });
+    const buttons = wrapper.findAll('.tds-conflict-btn');
+    await buttons[0].trigger('click');
+    await buttons[1].trigger('click');
+    expect(wrapper.emitted('keepMine')).toHaveLength(1);
+    expect(wrapper.emitted('discard')).toHaveLength(1);
+
+    await wrapper.setProps({ busy: true });
+    const busyButtons = wrapper.findAll('.tds-conflict-btn');
+    expect(busyButtons[0].text()).toBe('正在覆盖…');
+    expect(busyButtons[0].attributes('disabled')).toBeDefined();
+    expect(busyButtons[1].attributes('disabled')).toBeDefined();
   });
 });
 

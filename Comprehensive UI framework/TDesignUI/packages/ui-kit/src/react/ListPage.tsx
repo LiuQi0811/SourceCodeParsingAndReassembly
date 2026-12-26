@@ -19,6 +19,11 @@ export type ListPageReactProps<T> = ListPageProps<T> &
     toolbar?: ReactNode;
     /** 列表上方的一条回执（刚批量改完、可以撤回），对应 Vue 的 #notice 插槽 */
     notice?: ReactNode;
+    /**
+     * 列表卡片之上的一条独立提示（共享视图撞车）：它要人做选择，不该塞进工具栏，
+     * 也不该套上回执那条灰底。对应 Vue 的 #above 插槽。
+     */
+    above?: ReactNode;
     /** 查询条与列表之间那一行上下文（「只看这一家的工单」），对应 Vue 的 #scope 插槽 */
     scope?: ReactNode;
   };
@@ -73,6 +78,7 @@ export function ListPage<T>({
   toolbar,
   scope,
   notice,
+  above,
   onFilterChange,
   onFilterReset,
   onPageChange,
@@ -352,6 +358,9 @@ export function ListPage<T>({
 
         {/* 列表上方的一条回执（刚批量改完、可以撤回）：它不是筛选，也不占工具栏位置 */}
         {notice ? <div className="tds-notice">{notice}</div> : null}
+
+        {/* 卡片之上的一条独立提示（共享视图撞车）：不复用回执那条灰底，也不挤进标题行 */}
+        {above ? <div className="tds-above">{above}</div> : null}
 
         <section className="tds-panel">
           <div className="tds-panel-head">

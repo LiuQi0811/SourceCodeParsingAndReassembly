@@ -14,6 +14,7 @@ export { default as FormSection } from './FormSection.vue';
 export { default as DetailPage } from './DetailPage.vue';
 export { default as RelatedList } from './RelatedList.vue';
 export { default as BatchHistoryDrawer } from './BatchHistoryDrawer.vue';
+export { default as ConflictNotice } from './ConflictNotice.vue';
 export { default as Toasts } from './Toasts.vue';
 // 回执队列是纯 TS：两端共用一份，谁写谁就 pushToast 一句
 export { pushToast, dismissToast, type ToastItem, type ToastTone } from '../toast';

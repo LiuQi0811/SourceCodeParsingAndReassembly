@@ -626,7 +626,7 @@ const json = (res, status, body) => {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'access-control-allow-headers': 'content-type,authorization,x-file-name',
+    'access-control-allow-headers': 'content-type,authorization,x-file-name,if-match',
   });
   res.end(body === undefined ? '' : JSON.stringify(body));
 };
@@ -637,7 +637,7 @@ const sendCsv = (res, body) => {
     'content-type': 'text/csv; charset=utf-8',
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'access-control-allow-headers': 'content-type,authorization,x-file-name',
+    'access-control-allow-headers': 'content-type,authorization,x-file-name,if-match',
   });
   res.end(body);
 };
@@ -1080,6 +1080,83 @@ const server = createServer(async (req, res) => {
       return json(res, 204, undefined);
     }
     return json(res, 404, { message: `没有这个接口：${path}` });
+  }
+
+  // ---------------------- 共享视图：逐条按版本写（If-Match CAS） ----------------------
+  // 整份 PUT 是「读-改-写」：两个人同时发布两条不同视图时，后写的那个把前一个抹掉，
+  // 而且双方都以为成功。这里把「比版本」和「写」放进同一个请求里，谁输了谁收到 409。
+  // PUT    /shared-views/<键>/<条目>，头 If-Match: <rev>
+  // DELETE 同一路径同样要 If-Match：撤掉的是不是我看到的那一版，得先看清楚
+  if (resource === 'shared-views') {
+    const user = currentUser(req);
+    if (!user) return json(res, 401, { message: '请先登录' });
+    const key = decodeURIComponent(path.split('/')[2] ?? '');
+    const itemId = decodeURIComponent(path.split('/')[3] ?? '');
+    if (!key || !itemId) {
+      return json(res, 400, { message: '路径要写成 /shared-views/<键>/<条目>' });
+    }
+    const collection = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key;
+    const permission = `${collection}:write`;
+    if (!(user.permissions ?? []).includes(permission)) {
+      return json(res, 403, { message: `没有 ${permission} 权限` });
+    }
+    // 不带 If-Match 直接 428：这个接口不提供「谁最后写谁赢」，别让人以为它和整份 PUT 一样
+    const rawMatch = req.headers['if-match'];
+    if (typeof rawMatch !== 'string' || rawMatch.trim() === '') {
+      return json(res, 428, { message: '这个接口要带 If-Match: <rev>；新建一条用 0' });
+    }
+    const expected = Number(rawMatch.trim());
+    if (!Number.isInteger(expected) || expected < 0) {
+      return json(res, 400, { message: 'If-Match 要写一个非负整数' });
+    }
+    const store = sharedPreferences.get(key);
+    const rows = store && Array.isArray(store.value) ? store.value : [];
+    const current = rows.find((item) => item && item.id === itemId) ?? null;
+    const currentRev = typeof current?.rev === 'number' ? current.rev : 0;
+    // 冲突回包里带上服务端这一条：前端要说清「被谁、什么时候改的」，不能只说一句「失败了」
+    if (currentRev !== expected) {
+      return json(res, 409, {
+        message: current
+          ? `这条已经被${current.ownerName || '别人'}改到第 ${currentRev} 版`
+          : '这条已经被撤掉了',
+        rev: currentRev,
+        row: current,
+      });
+    }
+    if (req.method === 'PUT') {
+      const body = await readBody(req);
+      if (!body || typeof body !== 'object' || typeof body.view !== 'object' || !body.view) {
+        return json(res, 400, { message: '要 { version, view }' });
+      }
+      const view = body.view;
+      // id 认路径：body 里塞个别的 id 只能骗自己，存下来的键必须和 If-Match 说的是同一条
+      const next = {
+        id: itemId,
+        name: typeof view.name === 'string' ? view.name : '',
+        search: typeof view.search === 'string' ? view.search : '',
+        pinned: view.pinned === true,
+        owner: user.id,
+        ownerName: user.name ?? '',
+        rev: currentRev + 1,
+        updatedAt: stampNow(),
+      };
+      const value = [next, ...rows.filter((item) => item && item.id !== itemId)];
+      const version = typeof body.version === 'number' ? body.version : 1;
+      sharedPreferences.set(key, { version, value });
+      return json(res, 200, { rev: next.rev, row: next });
+    }
+    if (req.method === 'DELETE') {
+      const value = rows.filter((item) => item && item.id !== itemId);
+      // 最后一条被撤走就把整份键删掉：读的人拿到 404，与「从来没共享过」一致
+      if (value.length > 0) {
+        const version = store && typeof store.version === 'number' ? store.version : 1;
+        sharedPreferences.set(key, { version, value });
+      } else {
+        sharedPreferences.delete(key);
+      }
+      return json(res, 200, { rev: 0, row: null });
+    }
+    return json(res, 405, { message: '共享视图这一条只认 PUT 与 DELETE' });
   }
 
   // 后台导出任务不属于任何集合的 CRUD：状态与文件按任务 id 统一回，认登录也认人

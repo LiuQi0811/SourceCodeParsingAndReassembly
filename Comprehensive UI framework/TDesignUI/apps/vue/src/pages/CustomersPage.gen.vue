@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import {
   BatchHistoryDrawer,
+  ConflictNotice,
   ListPage,
   SavedViews,
   TagPicker,
@@ -72,7 +73,6 @@ import {
   buildScreenPreset,
   clearPersisted,
   clearRemotePreference,
-  clearSharedPreference,
   columnViewPreferenceKey,
   copyText,
   csvStamp,
@@ -96,7 +96,9 @@ import {
   toQueryString,
   writePersisted,
   writeRemotePreference,
-  writeSharedPreference,
+  writeSharedView,
+  deleteSharedView,
+  readConflictRow,
   type ColumnView,
   type KeyValueStorage,
 } from '@tdesignui/shared';
@@ -619,65 +621,159 @@ function loadSharedViews() {
 loadSharedViews();
 
 /*
- * 发布 / 取消共享都不整份覆盖：共享区是所有人共用的一张表，
- * 拿本页读到的那份写回去，会把别人刚发布的条一起抹掉。
- * 所以一律「先读远端最新 → 只动我这一条 → 写回去」，并对要动的那条做版本校验：
- * 远端这条的 rev 与我读到的不一样，说明这期间有人改过它，宁可报冲突也不盖上去。
+ * 发布 / 取消共享都按条写，带 If-Match（CAS）：共享区是所有人共用的一张表。
+ * 从前是「读远端 → 只动我这条 → 整份写回」，版本比较在前端：
+ * 两个人同时发布**不同的**两条时，各自手里那份都不含对方那条，后写的把对方抹掉，双方都以为成功。
+ * 现在比较与写入由服务端在同一个请求里完成 —— 我输了就拿到 409，连同他那一条。
  */
-async function publishView(id: string) {
-  const view = views.value.find((item) => item.id === id);
-  if (!view) return;
-  const user = auth.value.user;
-  const viewerId = user?.id ?? '';
-  const remote = parseCustomerSharedViews(
-    await readSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION),
-    viewerId,
-  );
-  const known = sharedViews.value.find((item) => item.id === id);
-  const latest = remote.find((item) => item.id === id);
-  if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
-    // 别人在这期间重发或改过这条：旧的我盖上去等于吞掉他的改动
-    viewHint.value = t('customers.ui.sharedConflict');
-    loadSharedViews();
-    return;
-  }
-  const next = [
-    {
-      ...view,
-      owner: user?.id ?? '',
-      ownerName: user?.name ?? '',
-      // 每发布一次版本加一：下一次谁手里还拿着旧版，就会被这条挡住
-      rev: (latest?.rev ?? 0) + 1,
-    },
-    ...remote.filter((item) => item.id !== id),
-  ];
-  const ok = await writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next);
-  viewHint.value = ok ? t('customers.ui.sharedOn') : t('customers.ui.sharedFail');
+interface SharedConflictState {
+  /** 哪一条视图（服务端没给名字就用本地那个） */
+  label: string;
+  /** 谁、什么时候改的；这条已经被撤掉时是空串 */
+  meta: string;
+  /** 服务端现在的版本号：点「覆盖 / 照样撤」时拿它重发 */
+  rev: number;
+  /** 别人把这条撤掉了，而不是改成了新版 */
+  gone: boolean;
+  /** 我刚才想干的是发布还是撤回：两件事撞车后的说法不一样 */
+  intent: 'publish' | 'unpublish';
+}
+
+const sharedConflict = ref<SharedConflictState | null>(null);
+const sharedConflictId = ref('');
+const sharedConflictBusy = ref(false);
+
+const sharedConflictTexts = computed(() => {
+  const state = sharedConflict.value;
+  const gone = state?.gone === true;
+  // 撤回撞车不该说「覆盖会把他的改动盖掉」：我要的是撤掉，按钮也就不能叫「用我这版覆盖」
+  const unshare = state?.intent === 'unpublish';
+  return {
+    title: t(`customers.ui.${gone ? 'viewCasGoneTitle' : 'viewCasTitle'}`),
+    hint: t(
+      `customers.ui.${gone ? 'viewCasGoneHint' : unshare ? 'viewCasUnshareHint' : 'viewCasHint'}`,
+    ),
+    keepMine: t(`customers.ui.${unshare ? 'viewCasUnshareAnyway' : 'viewCasKeepMine'}`),
+    keeping: t('customers.ui.viewCasKeeping'),
+    discard: t('customers.ui.viewCasDiscard'),
+  };
+});
+
+/** 就地记下这次撞车，并把共享区刷成他那版：放弃时屏幕上得是他改后的样子 */
+function raiseSharedConflict(
+  id: string,
+  label: string,
+  rev: number,
+  row: unknown,
+  intent: 'publish' | 'unpublish',
+) {
+  const info = readConflictRow(row);
+  sharedConflictId.value = id;
+  sharedConflict.value = {
+    label: info.name || label,
+    meta: info.gone ? '' : [info.ownerName, info.at].filter(Boolean).join(' · '),
+    rev,
+    gone: info.gone,
+    intent,
+  };
+  viewHint.value = '';
   loadSharedViews();
 }
 
-async function unpublishView(id: string) {
-  const viewerId = auth.value.user?.id ?? '';
-  const remote = parseCustomerSharedViews(
-    await readSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION),
-    viewerId,
-  );
+const sharedViewPayload = (view: CustomerView) => ({
+  name: view.name,
+  search: view.search,
+  pinned: view.pinned,
+});
+
+async function publishView(id: string) {
+  const view = views.value.find((item) => item.id === id);
+  if (!view) return;
   const known = sharedViews.value.find((item) => item.id === id);
-  const latest = remote.find((item) => item.id === id);
-  if ((latest?.rev ?? 0) !== (known?.rev ?? 0)) {
-    // 这条被谁重发过：现在撤掉的是他那一版，先别动
-    viewHint.value = t('customers.ui.sharedConflict');
+  const outcome = await writeSharedView(
+    VIEWS_KEY,
+    CUSTOMER_VIEW_PREF_VERSION,
+    id,
+    sharedViewPayload(view),
+    known?.rev ?? 0,
+  );
+  if (outcome.ok) {
+    sharedConflict.value = null;
+    viewHint.value = t('customers.ui.sharedOn');
     loadSharedViews();
     return;
   }
-  // 只从远端最新那份里摘掉我这条，别人新加的照旧留着
-  const next = remote.filter((item) => item.id !== id);
-  const ok =
-    next.length > 0
-      ? await writeSharedPreference(VIEWS_KEY, CUSTOMER_VIEW_PREF_VERSION, next)
-      : await clearSharedPreference(VIEWS_KEY);
-  viewHint.value = ok ? t('customers.ui.sharedOff') : t('customers.ui.sharedFail');
-  loadSharedViews();
+  if (outcome.conflict) {
+    raiseSharedConflict(id, view.name, outcome.conflict.rev, outcome.conflict.row, 'publish');
+    return;
+  }
+  viewHint.value = t('customers.ui.sharedFail');
+}
+
+async function unpublishView(id: string) {
+  const known = sharedViews.value.find((item) => item.id === id);
+  const outcome = await deleteSharedView(VIEWS_KEY, id, known?.rev ?? 0);
+  if (outcome.ok) {
+    sharedConflict.value = null;
+    viewHint.value = t('customers.ui.sharedOff');
+    loadSharedViews();
+    return;
+  }
+  if (outcome.conflict) {
+    raiseSharedConflict(
+      id,
+      known?.name ?? '',
+      outcome.conflict.rev,
+      outcome.conflict.row,
+      'unpublish',
+    );
+    return;
+  }
+  viewHint.value = t('customers.ui.sharedFail');
+}
+
+/**
+ * 撞车之后仍然照我的意思办：拿 409 给的 rev 再发一次。
+ * 这是明确的二次决定 —— 发布撞车就是「用我这版覆盖」，撤回撞车就是「照样撤掉」。
+ */
+async function keepMySharedVersion() {
+  const id = sharedConflictId.value;
+  const view = views.value.find((item) => item.id === id);
+  if (!id || !view) {
+    sharedConflict.value = null;
+    return;
+  }
+  const intent = sharedConflict.value?.intent ?? 'publish';
+  const rev = sharedConflict.value?.rev ?? 0;
+  sharedConflictBusy.value = true;
+  const outcome =
+    intent === 'unpublish'
+      ? await deleteSharedView(VIEWS_KEY, id, rev)
+      : await writeSharedView(
+          VIEWS_KEY,
+          CUSTOMER_VIEW_PREF_VERSION,
+          id,
+          sharedViewPayload(view),
+          rev,
+        );
+  sharedConflictBusy.value = false;
+  if (outcome.ok) {
+    sharedConflict.value = null;
+    viewHint.value = t(`customers.ui.${intent === 'unpublish' ? 'sharedOff' : 'sharedOn'}`);
+    loadSharedViews();
+    return;
+  }
+  if (outcome.conflict) {
+    raiseSharedConflict(id, view.name, outcome.conflict.rev, outcome.conflict.row, intent);
+    return;
+  }
+  viewHint.value = t('customers.ui.sharedFail');
+}
+
+/** 放弃：不写，收起提示条，屏幕上是刚刷下来的他那版 */
+function dropSharedConflict() {
+  sharedConflict.value = null;
+  viewHint.value = t('customers.ui.viewCasDropped');
 }
 
 function persistViews(next: CustomerView[]) {
@@ -1695,6 +1791,16 @@ function saveAnyway(input: CustomerInput) {
           {{ t('customers.ui.batchHistory') }}
         </button>
       </div>
+    </template>
+    <!-- 共享视图撞车：一条要人做选择的提示，不是飘一下就没的 toast -->
+    <template #above>
+      <ConflictNotice
+        :conflict="sharedConflict"
+        :texts="sharedConflictTexts"
+        :busy="sharedConflictBusy"
+        @keep-mine="keepMySharedVersion"
+        @discard="dropSharedConflict"
+      />
     </template>
   </ListPage>
 

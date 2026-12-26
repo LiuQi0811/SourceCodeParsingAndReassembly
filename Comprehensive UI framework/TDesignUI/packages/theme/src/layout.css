@@ -1730,6 +1730,138 @@ button.tds-batch-remove:hover {
   color: var(--tds-color-brand-hover);
 }
 
+/* ------------------------------------------------------- 共享视图撞车（逐条 CAS） */
+/* 卡片之上的一条独立提示：只做定位，装饰都归 .tds-conflict 自己 */
+.tds-above {
+  margin-bottom: 12px;
+}
+
+/* 不是错误条：琥珀而不是红——没有人写坏东西，只是两个人同时动了同一条 */
+.tds-conflict {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--tds-space-3);
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--tds-color-warning) 26%, transparent);
+  border-left: 3px solid var(--tds-color-warning);
+  border-radius: var(--tds-radius-lg);
+  background: var(--tds-color-warning-weak);
+  animation: tds-conflict-in 0.18s var(--tds-ease-out);
+}
+
+@keyframes tds-conflict-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.tds-conflict-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.tds-conflict-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--tds-color-text);
+  font-size: var(--tds-font-label);
+  font-weight: 600;
+}
+
+/* 哪一条：名字是引用的，用胶囊包起来，和「一句话说明」区分开 */
+.tds-conflict-label {
+  max-width: 40%;
+  overflow: hidden;
+  padding: 1px 8px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-surface);
+  color: var(--tds-color-secondary);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-conflict-hint {
+  margin: 4px 0 0;
+  color: var(--tds-color-secondary);
+  font-size: var(--tds-font-meta);
+  line-height: 1.6;
+}
+
+/* 谁、什么时候：弱的第三层，读得到但不跟正文抢 */
+.tds-conflict-meta {
+  margin: 2px 0 0;
+  color: var(--tds-color-text-tertiary);
+  font-size: var(--tds-font-meta);
+}
+
+.tds-conflict-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.tds-conflict-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--tds-color-line);
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-surface);
+  color: var(--tds-color-text);
+  font-size: var(--tds-font-label);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out),
+    background var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-conflict-btn:hover:not(:disabled) {
+  border-color: var(--tds-color-brand);
+  color: var(--tds-color-brand);
+}
+
+/* 主按钮：覆盖是更少见的那个选择，所以给实心，让「放弃」保持安静 */
+.tds-conflict-btn.is-primary {
+  border-color: transparent;
+  background: var(--tds-color-brand);
+  color: #fff;
+}
+
+.tds-conflict-btn.is-primary:hover:not(:disabled) {
+  background: var(--tds-color-brand-hover);
+  color: #fff;
+}
+
+.tds-conflict-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 窄屏：两个按钮换到下一行，别把「一句话说明」挤成一列竖排 */
+@media (max-width: 720px) {
+  .tds-conflict {
+    flex-wrap: wrap;
+  }
+
+  .tds-conflict-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-conflict {
+    animation: none;
+  }
+}
+
 /* ---------------------------------------------------------------- 操作单历史 */
 /* 右侧滑出：左边留一条遮罩，眼睛还看得见列表在哪，但不再跟它抢点击 */
 .tds-batch-drawer {

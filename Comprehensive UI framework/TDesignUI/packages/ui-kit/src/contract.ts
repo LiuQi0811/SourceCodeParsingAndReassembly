@@ -845,3 +845,35 @@ export interface BatchHistoryProps {
   /** 点「撤回这批」：只回传单号，怎么退由页面决定 */
   onUndo?: (id: string) => void;
 }
+
+/**
+ * 共享视图撞车时的提示条。
+ * 为什么值得一个组件：这不是「出错了」的 toast，而是一个要人做选择的分叉——
+ * 用我这版覆盖，还是看一眼他改成了什么。一闪而过的提示条扛不住这个决定。
+ */
+export interface ConflictNoticeProps {
+  /** null 就整条不占位：平时它都在屏幕外 */
+  conflict: ConflictNoticeItem | null;
+  texts: ConflictNoticeTexts;
+  /** 正在用我这版重发：两个按钮都先禁掉，主按钮说「正在覆盖…」 */
+  busy?: boolean;
+  onKeepMine?: () => void;
+  onDiscard?: () => void;
+}
+
+export interface ConflictNoticeItem {
+  /** 哪一条视图（可能为空串：页面自己回落成「这条视图」） */
+  label: string;
+  /** 谁、什么时候：「林一 · 2026-12-26 14:02:09」；服务端什么都没给就是空串 */
+  meta: string;
+}
+
+export interface ConflictNoticeTexts {
+  /** 一句话说清发生了什么 */
+  title: string;
+  /** 下一步该干什么 */
+  hint: string;
+  keepMine: string;
+  keeping: string;
+  discard: string;
+}

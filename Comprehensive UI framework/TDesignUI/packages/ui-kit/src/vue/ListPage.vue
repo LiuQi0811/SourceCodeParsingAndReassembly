@@ -430,6 +430,14 @@ function visibleActions(row: T) {
         <slot name="notice" />
       </div>
 
+      <!--
+        卡片之上的一条独立提示（共享视图撞车）：要人做选择，既不塞进工具栏，
+        也不套回执那条灰底 —— 它得自己长成一条能停住眼睛的东西。
+      -->
+      <div v-if="$slots.above" class="tds-above">
+        <slot name="above" />
+      </div>
+
       <section class="tds-panel">
         <div class="tds-panel-head">
           <h2 class="tds-panel-title">{{ props.listTitle }}</h2>

@@ -12,6 +12,7 @@ import { QueryBar } from './QueryBar';
 import { SavedViews } from './SavedViews';
 import { RelatedList } from './RelatedList';
 import { BatchHistoryDrawer } from './BatchHistoryDrawer';
+import { ConflictNotice } from './ConflictNotice';
 import { ListPage } from './ListPage';
 import { FormSection } from './FormSection';
 import { DetailPage } from './DetailPage';
@@ -1715,6 +1716,63 @@ describe('BatchHistoryDrawer', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ConflictNotice', () => {
+  const texts = {
+    title: '这条共享视图刚被别人改过',
+    hint: '现在按你的覆盖，会把他的改动盖掉；也可以先放弃，看看他改成了什么',
+    keepMine: '用我这版覆盖',
+    keeping: '正在覆盖…',
+    discard: '放弃，看他的',
+  };
+
+  it('没有冲突就一个节点都不占：平时它不该在屏幕上留一条空壳', () => {
+    render(<ConflictNotice conflict={null} texts={texts} />);
+    expect(document.body.querySelector('.tds-conflict')).toBeNull();
+  });
+
+  it('撞车时说清哪一条、谁改的、什么时候改的', () => {
+    render(
+      <ConflictNotice
+        conflict={{ label: '本周待处理', meta: '林一 · 2026-12-26 14:02:09' }}
+        texts={texts}
+      />,
+    );
+    expect(document.body.querySelector('.tds-conflict-title')?.textContent).toContain(
+      '刚被别人改过',
+    );
+    expect(document.body.querySelector('.tds-conflict-label')?.textContent).toBe('本周待处理');
+    expect(document.body.querySelector('.tds-conflict-meta')?.textContent).toBe(
+      '林一 · 2026-12-26 14:02:09',
+    );
+    expect(document.body.querySelector('.tds-conflict-hint')?.textContent).toBe(texts.hint);
+  });
+
+  it('两个按钮各交一件事；覆盖中两个都禁掉，主按钮说「正在覆盖…」', () => {
+    const onKeepMine = vi.fn();
+    const onDiscard = vi.fn();
+    render(
+      <ConflictNotice
+        conflict={{ label: '本周待处理', meta: '' }}
+        texts={texts}
+        onKeepMine={onKeepMine}
+        onDiscard={onDiscard}
+      />,
+    );
+    const buttons = document.body.querySelectorAll('.tds-conflict-btn');
+    (buttons[0] as HTMLButtonElement).click();
+    (buttons[1] as HTMLButtonElement).click();
+    expect(onKeepMine).toHaveBeenCalledTimes(1);
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    render(<ConflictNotice conflict={{ label: '本周待处理', meta: '' }} texts={texts} busy />);
+    const busyButtons = document.body.querySelectorAll('.tds-conflict-btn');
+    expect(busyButtons[0].textContent).toBe('正在覆盖…');
+    expect((busyButtons[0] as HTMLButtonElement).disabled).toBe(true);
+    expect((busyButtons[1] as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
