@@ -8,6 +8,8 @@ import {
   parseCsv,
   readFieldErrors,
   toCsv,
+  computeTotals,
+  type TotalField,
   type PageResult,
   type Translate,
   type Unsubscribe,
@@ -246,6 +248,9 @@ export const TICKET_SORT_KEYS: readonly TicketSortKey[] = [
   'ccCustomerIds',
   'note',
 ];
+
+/** 底部合计要算的字段：spec 里的 total 声明；空数组表示这个业务不出合计行 */
+export const TICKET_TOTAL_FIELDS: readonly TotalField[] = [{ key: 'hours', kind: 'sum' }];
 
 export type TicketSortOrder = 'asc' | 'desc';
 
@@ -626,6 +631,8 @@ export type TicketPage = {
   rows: readonly TicketItem[];
   total: number;
   summary?: Record<TicketStatus, number>;
+  /** 列合计：按合计字段算的值，键是字段名；没给就是后端还没支持，前端显示不出来 */
+  totals?: Record<string, number | null>;
 };
 /** 数据源：整页由它给。数据量小的时候自己 slice 一下传进来，语义与后端一致 */
 export type TicketSource = (query: TicketQuery) => Promise<TicketPage>;
@@ -691,6 +698,10 @@ export interface TicketSnapshot {
   summary: Record<TicketStatus, number>;
   /** summary 是不是完整统计：远端只回当前页时为 false，页面据此显示「—」而不是 0 */
   summaryKnown: boolean;
+  /** 列合计：跟着筛选走的全部命中行，不是当前页；键是字段名 */
+  totals: Record<string, number | null>;
+  /** totals 是否有真数：样例模式自己算，远端没回就是 false（页面据此不出合计行） */
+  totalsKnown: boolean;
   totalItems: number;
   status: TicketListStatus;
   /** 仅 status === 'error' 时有值，直接可展示 */
@@ -861,6 +872,8 @@ export function createTicketListStore(
   let remoteRows: TicketItem[] = [];
   let remoteTotal = 0;
   let remoteSummary: Record<TicketStatus, number> | null = null;
+  // 服务端带来的列合计：与 remoteTotal 同一时刻的口径，不要在前端拿当前页重算
+  let remoteTotals: Record<string, number | null> | null = null;
   let filter: TicketFilter = { ...DEFAULT_TICKET_FILTER };
   let page = 1;
   let size = normalizeTicketPageSize(pageSize);
@@ -904,6 +917,8 @@ export function createTicketListStore(
         result: { rows: [...remoteRows], page, pageSize: size, total, totalPages },
         summary: remoteSummary ?? summarizeTickets([]),
         summaryKnown: remoteSummary !== null,
+        totals: remoteTotals ?? {},
+        totalsKnown: remoteTotals !== null,
         totalItems: total,
         status,
         error,
@@ -925,6 +940,8 @@ export function createTicketListStore(
       result,
       summary: summarizeTickets(filtered),
       summaryKnown: true,
+      totals: computeTotals(filtered, TICKET_TOTAL_FIELDS),
+      totalsKnown: true,
       totalItems: list.length,
       status,
       error,
@@ -966,6 +983,7 @@ export function createTicketListStore(
       remoteRows = [...next.rows];
       remoteTotal = next.total;
       remoteSummary = next.summary ?? null;
+      remoteTotals = next.totals ?? null;
       // 顺手记住这一版：批量改的时候拿它当「我手上是哪一版」，跨页选中也不至于盲写
       for (const row of next.rows) seenVersions.set(row.id, row.updatedAt);
       // 服务端可能给了更大的编号，计数器跟着抬上去，避免新增时撞号

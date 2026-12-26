@@ -16,6 +16,7 @@ import {
   customerListStore,
   CUSTOMER_EXPORT_LIMIT,
   CUSTOMER_PAGE_SIZE_OPTIONS,
+  CUSTOMER_TOTAL_FIELDS,
   CUSTOMER_PERMISSION_WRITE,
   CUSTOMER_VIEW_PREF_KEY,
   CUSTOMER_VIEW_PREF_VERSION,
@@ -68,6 +69,7 @@ import {
   defaultStorage,
   downloadCsv,
   formatNumberCell,
+  formatTotal,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -364,6 +366,24 @@ const allColumns = computed(() =>
   })),
 );
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
+
+// 合计行：只给这一屏真看得见的列 —— 额度那列没权限时，不能靠一行「总额」把人绕过去
+const summaryRow = computed(() => {
+  if (CUSTOMER_TOTAL_FIELDS.length === 0 || !snapshot.value.totalsKnown) {
+    return undefined;
+  }
+  const visible = new Set(allColumns.value.map((column) => column.key));
+  const cells: Record<string, string> = {};
+  for (const field of CUSTOMER_TOTAL_FIELDS) {
+    if (visible.has(field.key)) cells[field.key] = formatTotal(snapshot.value.totals[field.key]);
+  }
+  if (Object.keys(cells).length === 0) return undefined;
+  return {
+    label: t('customers.ui.total'),
+    hint: t('customers.ui.totalHint', { count: snapshot.value.result.total }),
+    cells,
+  };
+});
 
 /*
  * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
@@ -1467,6 +1487,7 @@ function saveAnyway(input: CustomerInput) {
     :filter-reset-label="t('customers.ui.resetFilters')"
     :list-title="t('customers.listTitle')"
     :columns="allColumns"
+    :summary-row="summaryRow"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
     :actions="allActions"

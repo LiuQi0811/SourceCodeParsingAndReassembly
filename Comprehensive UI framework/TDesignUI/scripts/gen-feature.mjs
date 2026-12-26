@@ -1322,10 +1322,12 @@ function domainSource(n) {
       .join('\n');
 
   const lines = [];
+  // 合计字段：spec 里声明了 total 的数字字段（'sum' / 'avg'）
+  const totalFields = fields.filter((field) => field.total);
   lines.push(`// ${n.title}领域：由 npm run gen:feature 生成，重新生成会覆盖同名文件`);
   lines.push(`// 数据、筛选、分页、统计、校验都在这里；两端页面只负责声明，不重复业务规则`);
   lines.push(
-    `import { HttpError, formatDate, ${overdueFields.length > 0 ? 'dayDelta, ' : ''}paginate, parseCsv, readFieldErrors, toCsv, type PageResult, type Translate, type Unsubscribe } from '@tdesignui/shared';`,
+    `import { HttpError, formatDate, ${overdueFields.length > 0 ? 'dayDelta, ' : ''}paginate, parseCsv, readFieldErrors, toCsv${totalFields.length > 0 ? ', computeTotals, type TotalField' : ''}, type PageResult, type Translate, type Unsubscribe } from '@tdesignui/shared';`,
   );
   // 级联的候选查询要目标领域的默认筛选与类型：spec 里写了一句 dependsOn，领域层就多一行 import
   for (const line of cascadeDomainImports(fields)) lines.push(line);
@@ -1489,6 +1491,26 @@ function domainSource(n) {
   );
   lines.push(
     `export const ${n.entity.toUpperCase()}_SORT_KEYS: readonly ${entity}SortKey[] = [${['id', ...sortableFields.map((field) => field.key)].map((key) => q(key)).join(', ')}];`,
+  );
+
+  // 列合计：spec 里一个字段声明 total: 'sum' | 'avg'，落成一张表。
+  // 远端按同一张表算好带回来，样例模式在前端用 shared 的 computeTotals 算，两边口径一致
+  for (const field of totalFields) {
+    if (field.type !== 'number') {
+      throw new Error(
+        `字段 ${field.key} 声明了 total，但合计只能给数字字段（现在是 ${field.type}）`,
+      );
+    }
+    if (!['sum', 'avg'].includes(field.total)) {
+      throw new Error(`字段 ${field.key} 的 total 只支持 'sum' / 'avg'，收到 ${field.total}`);
+    }
+  }
+  lines.push('');
+  lines.push(`/** 底部合计要算的字段：spec 里的 total 声明；空数组表示这个业务不出合计行 */`);
+  lines.push(
+    `export const ${n.entity.toUpperCase()}_TOTAL_FIELDS: readonly TotalField[] = [${totalFields
+      .map((field) => `{ key: ${q(field.key)}, kind: ${q(field.total)} }`)
+      .join(', ')}];`,
   );
   lines.push('');
   lines.push(`export type ${entity}SortOrder = 'asc' | 'desc';`);
@@ -2086,6 +2108,10 @@ function domainSource(n) {
   lines.push(`  rows: readonly ${entity}Item[];`);
   lines.push('  total: number;');
   lines.push(`  summary?: Record<${enumTypeName(n, statusFieldMeta)}, number>;`);
+  // 合计由服务端按同一套筛选算好带回来：列合计与「共几条」必须是同一时刻的口径，
+  // 前端自己拿当前页加总会在分页时给出一个错的数
+  lines.push('  /** 列合计：按合计字段算的值，键是字段名；没给就是后端还没支持，前端显示不出来 */');
+  lines.push('  totals?: Record<string, number | null>;');
   lines.push('};');
   lines.push(`/** 数据源：整页由它给。数据量小的时候自己 slice 一下传进来，语义与后端一致 */`);
   lines.push(`export type ${entity}Source = (query: ${entity}Query) => Promise<${entity}Page>;`);
@@ -2166,6 +2192,12 @@ function domainSource(n) {
     '  /** summary 是不是完整统计：远端只回当前页时为 false，页面据此显示「—」而不是 0 */',
   );
   lines.push('  summaryKnown: boolean;');
+  lines.push('  /** 列合计：跟着筛选走的全部命中行，不是当前页；键是字段名 */');
+  lines.push('  totals: Record<string, number | null>;');
+  lines.push(
+    '  /** totals 是否有真数：样例模式自己算，远端没回就是 false（页面据此不出合计行） */',
+  );
+  lines.push('  totalsKnown: boolean;');
   lines.push('  totalItems: number;');
   lines.push(`  status: ${entity}ListStatus;`);
   lines.push("  /** 仅 status === 'error' 时有值，直接可展示 */");
@@ -2419,6 +2451,8 @@ function domainSource(n) {
   lines.push('  let remoteTotal = 0;');
   lines.push(
     `  let remoteSummary: Record<${enumTypeName(n, statusFieldMeta)}, number> | null = null;`,
+    `  // 服务端带来的列合计：与 remoteTotal 同一时刻的口径，不要在前端拿当前页重算`,
+    `  let remoteTotals: Record<string, number | null> | null = null;`,
   );
   lines.push(`  let filter: ${entity}Filter = { ...DEFAULT_${n.entity.toUpperCase()}_FILTER };`);
   lines.push('  let page = 1;');
@@ -2467,6 +2501,8 @@ function domainSource(n) {
   lines.push(`        result: { rows: [...remoteRows], page, pageSize: size, total, totalPages },`);
   lines.push(`        summary: remoteSummary ?? summarize${entity}s([]),`);
   lines.push('        summaryKnown: remoteSummary !== null,');
+  lines.push('        totals: remoteTotals ?? {},');
+  lines.push('        totalsKnown: remoteTotals !== null,');
   lines.push('        totalItems: total,');
   lines.push('        status,');
   lines.push('        error,');
@@ -2488,6 +2524,8 @@ function domainSource(n) {
   lines.push('      result,');
   lines.push(`      summary: summarize${entity}s(filtered),`);
   lines.push('      summaryKnown: true,');
+  lines.push(`      totals: computeTotals(filtered, ${n.entity.toUpperCase()}_TOTAL_FIELDS),`);
+  lines.push('      totalsKnown: true,');
   lines.push('      totalItems: list.length,');
   lines.push('      status,');
   lines.push('      error,');
@@ -2529,6 +2567,7 @@ function domainSource(n) {
   lines.push('      remoteRows = [...next.rows];');
   lines.push('      remoteTotal = next.total;');
   lines.push('      remoteSummary = next.summary ?? null;');
+  lines.push('      remoteTotals = next.totals ?? null;');
   lines.push('      // 顺手记住这一版：批量改的时候拿它当「我手上是哪一版」，跨页选中也不至于盲写');
   lines.push('      for (const row of next.rows) seenVersions.set(row.id, row.updatedAt);');
   lines.push('      // 服务端可能给了更大的编号，计数器跟着抬上去，避免新增时撞号');
@@ -3903,7 +3942,13 @@ export async function fetch${entity}s(query?: ${entity}Query): Promise<${entity}
     query ? { query: to${entity}Query(query) } : undefined,
   );
   const rows = readRows(payload).map(to${entity}Item);
-  return { rows, total: readTotal(payload, rows.length), summary: read${entity}Summary(payload) };
+  return {
+    rows,
+    total: readTotal(payload, rows.length),
+    summary: read${entity}Summary(payload),
+    // 后端没回 totals 时给 undefined：页面据此不出合计行，而不是显示一列 0
+    totals: read${entity}Totals(payload),
+  };
 }
 
 /**
@@ -4027,6 +4072,27 @@ function read${entity}Summary(payload: unknown): ${entity}Page['summary'] {  con
     return Number.isFinite(value) ? value : 0;
   };
   return { ${statusValues.map((value) => `${q(value)}: pick(${q(value)})`).join(', ')} };
+}
+
+/** 列合计：后端回的是「键 → 数字」的表；一个能用的都没读到就当它没给（页面不出合计行） */
+function read${entity}Totals(payload: unknown): ${entity}Page['totals'] {
+  const raw = (payload as { totals?: unknown } | null)?.totals;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const record = raw as Record<string, unknown>;
+  const totals: Record<string, number | null> = {};
+  let seen = 0;
+  for (const [key, value] of Object.entries(record)) {
+    if (value === null) {
+      totals[key] = null;
+      seen += 1;
+      continue;
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num)) continue;
+    totals[key] = num;
+    seen += 1;
+  }
+  return seen === 0 ? undefined : totals;
 }
 
 /** 新增：body 用领域包的 Input（页面已经 trim 过）；后端回 body 就用它，不回就返回 null */
@@ -4616,6 +4682,7 @@ import {
   ${n.entity.toUpperCase()}_FIELD_WRITE_PERMISSIONS,
   ${n.entity.toUpperCase()}_PAGE_SIZE,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
+  ${n.entity.toUpperCase()}_TOTAL_FIELDS,
   create${entity}ListStore,
   createEmpty${entity}Draft,
 ${cascadeTestImports}  describe${entity}Filter,
@@ -4659,6 +4726,16 @@ describe('${n.title}领域：字段级权限表', () => {
 
   it('读表只含 access.read 的字段', () => {
     expect(${n.entity.toUpperCase()}_FIELD_READ_PERMISSIONS).toEqual(${fieldReadPermissionLiteral});
+  });
+});
+
+describe('${n.title}领域：列合计口径', () => {
+  it('口径只认 sum / avg，字段都出自记录本身', () => {
+    for (const field of ${n.entity.toUpperCase()}_TOTAL_FIELDS) {
+      expect(['sum', 'avg']).toContain(field.kind);
+      // 拼错的键在页面上只会安静地少一行数字，这里让它当场红
+      expect(field.key in first, field.key).toBe(true);
+    }
   });
 });
 
@@ -6180,6 +6257,8 @@ function messagesSource(n) {
     ['ui.presetApply', '套用'],
     ['ui.presetApplied', '已套用同事的预置'],
     ['ui.presetInvalid', '这段预置读不懂，确认一下是不是同事发的那一段'],
+    ['ui.total', '合计'],
+    ['ui.totalHint', '全部 {count} 条合计'],
     // 表单弹层与详情页
     ['ui.editTitle', `编辑${n.entityLabel} · {id}`],
     ['ui.loadFailed', '加载失败'],
@@ -6387,6 +6466,8 @@ function messagesSource(n) {
     ['ui.presetApply', 'presetApply'],
     ['ui.presetApplied', 'presetApplied'],
     ['ui.presetInvalid', 'presetInvalid'],
+    ['ui.total', 'total'],
+    ['ui.totalHint', 'totalHint'],
     ['ui.editTitle', 'editTitle'],
     ['ui.loadFailed', 'loadFailed'],
     ['ui.saveFailed', 'saveFailed'],
@@ -6845,6 +6926,7 @@ import {
   ${n.storeName},
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
+  ${n.entity.toUpperCase()}_TOTAL_FIELDS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
   ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
@@ -6897,6 +6979,7 @@ import {
   defaultStorage,
   downloadCsv,
   formatNumberCell,
+  formatTotal,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -7157,6 +7240,24 @@ ${vueReadableColumns}const allColumns = computed(() =>
   [...${gatedReads.length ? 'readableColumns.value' : 'columns.value'}, ...(props.extraColumns ?? [])].map((column) => ({ ...column, sortable: true })),
 );
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
+
+// 合计行：只给这一屏真看得见的列 —— 额度那列没权限时，不能靠一行「总额」把人绕过去
+const summaryRow = computed(() => {
+  if (${n.entity.toUpperCase()}_TOTAL_FIELDS.length === 0 || !snapshot.value.totalsKnown) {
+    return undefined;
+  }
+  const visible = new Set(allColumns.value.map((column) => column.key));
+  const cells: Record<string, string> = {};
+  for (const field of ${n.entity.toUpperCase()}_TOTAL_FIELDS) {
+    if (visible.has(field.key)) cells[field.key] = formatTotal(snapshot.value.totals[field.key]);
+  }
+  if (Object.keys(cells).length === 0) return undefined;
+  return {
+    label: t('${n.fileBase}.ui.total'),
+    hint: t('${n.fileBase}.ui.totalHint', { count: snapshot.value.result.total }),
+    cells,
+  };
+});
 
 /*
  * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
@@ -8197,6 +8298,7 @@ function saveAnyway(input: ${entity}Input) {
     :filter-reset-label="t('${n.fileBase}.ui.resetFilters')"
     :list-title="t('${n.fileBase}.listTitle')"
     :columns="allColumns"
+    :summary-row="summaryRow"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
     :actions="allActions"
@@ -8697,7 +8799,7 @@ ${relationLoad}
       </Dialog>
 `;
 
-  return `import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+  return `import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
@@ -8715,6 +8817,7 @@ import {
   ${n.storeName},
   ${n.entity.toUpperCase()}_EXPORT_LIMIT,
   ${n.entity.toUpperCase()}_PAGE_SIZE_OPTIONS,
+  ${n.entity.toUpperCase()}_TOTAL_FIELDS,
   ${n.entity.toUpperCase()}_PERMISSION_WRITE,
   ${n.entity.toUpperCase()}_VIEW_PREF_KEY,
   ${n.entity.toUpperCase()}_VIEW_PREF_VERSION,
@@ -8767,6 +8870,7 @@ import {
   defaultStorage,
   downloadCsv,
   formatNumberCell,
+  formatTotal,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -9057,6 +9161,22 @@ ${reactReadableColumns}  const allColumns = [...${gatedReads.length > 0 ? 'reada
     sortable: true,
   }));
   const allActions = [...actions, ...extraActions];
+
+  // 合计行：只给这一屏真看得见的列 —— 额度那列没权限时，不能靠一行「总额」把人绕过去
+  const summaryRow = useMemo(() => {
+    if (${n.entity.toUpperCase()}_TOTAL_FIELDS.length === 0 || !snapshot.totalsKnown) return undefined;
+    const visible = new Set(allColumns.map((column) => column.key));
+    const cells: Record<string, string> = {};
+    for (const field of ${n.entity.toUpperCase()}_TOTAL_FIELDS) {
+      if (visible.has(field.key)) cells[field.key] = formatTotal(snapshot.totals[field.key]);
+    }
+    if (Object.keys(cells).length === 0) return undefined;
+    return {
+      label: t('${n.fileBase}.ui.total'),
+      hint: t('${n.fileBase}.ui.totalHint', { count: snapshot.result.total }),
+      cells,
+    };
+  }, [snapshot, allColumns, t]);
 
   /*
    * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
@@ -10033,6 +10153,7 @@ ${statSelectOn(n, '    ')}
         filterResetLabel={t('${n.fileBase}.ui.resetFilters')}
         listTitle={t('${n.fileBase}.listTitle')}
         columns={allColumns}
+        summaryRow={summaryRow}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
         actions={allActions}

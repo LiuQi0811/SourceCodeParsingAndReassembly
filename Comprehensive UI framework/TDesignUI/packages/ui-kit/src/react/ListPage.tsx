@@ -67,6 +67,7 @@ export function ListPage<T>({
   columnWidths = {},
   columnHint,
   onShare,
+  summaryRow,
   texts,
   headerActions,
   toolbar,
@@ -688,6 +689,29 @@ export function ListPage<T>({
                       </tr>
                     ))}
                   </tbody>
+                  {/* 合计行：跟着筛选走的全部命中行，不是当前页（文案由页面在 hint 里写清） */}
+                  {summaryRow ? (
+                    <tfoot>
+                      <tr className="tds-table-total" title={summaryRow.hint}>
+                        {selectable ? (
+                          <td className="tds-table-check tds-table-pin" style={{ left: 0 }} />
+                        ) : null}
+                        {visibleColumns.map((column, index) => (
+                          <td
+                            key={column.key}
+                            data-align={column.align ?? 'left'}
+                            className={
+                              index === 0 ? 'tds-table-pin tds-table-total-label' : undefined
+                            }
+                            style={index === 0 ? { left: pinLeft } : undefined}
+                          >
+                            {index === 0 ? summaryRow.label : (summaryRow.cells[column.key] ?? '')}
+                          </td>
+                        ))}
+                        {actions.length > 0 ? <td className="tds-table-pin-end" /> : null}
+                      </tr>
+                    </tfoot>
+                  ) : null}
                 </table>
               </div>
             ) : null}

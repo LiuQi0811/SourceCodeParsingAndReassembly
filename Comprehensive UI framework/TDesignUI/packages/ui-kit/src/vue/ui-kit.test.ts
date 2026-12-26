@@ -799,6 +799,30 @@ describe('ListPage', () => {
     expect(wrapper.find('.tds-column-footer').exists()).toBe(true);
     expect(wrapper.find('.tds-column-hint').exists()).toBe(false);
   });
+
+  it('合计行：不传 summaryRow 就不多一行', () => {
+    const wrapper = mount(ListPage, { props: baseProps });
+    expect(wrapper.find('tfoot').exists()).toBe(false);
+  });
+
+  it('合计行：label 落在第一列，其余按列 key 摆，缺的列留空', () => {
+    const wrapper = mount(ListPage, {
+      props: {
+        ...baseProps,
+        summaryRow: { label: '合计', hint: '全部 2 条合计', cells: { amount: '¥1,088,000' } },
+      },
+    });
+    const foot = wrapper.find('tfoot');
+    expect(foot.exists()).toBe(true);
+    expect(foot.find('tr').attributes('title')).toBe('全部 2 条合计');
+    const cells = foot.findAll('td');
+    expect(cells).toHaveLength(3);
+    expect(cells[0]!.text()).toBe('合计');
+    expect(cells[0]!.classes()).toContain('tds-table-total-label');
+    expect(cells[1]!.text()).toBe('¥1,088,000');
+    // 没给文案的列空着，而不是把上一列的值顶过来
+    expect(cells[2]!.text()).toBe('');
+  });
 });
 
 describe('FormSection', () => {

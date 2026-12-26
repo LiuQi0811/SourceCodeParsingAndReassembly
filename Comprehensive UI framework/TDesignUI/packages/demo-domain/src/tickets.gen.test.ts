@@ -9,6 +9,7 @@ import {
   TICKET_FIELD_WRITE_PERMISSIONS,
   TICKET_PAGE_SIZE,
   TICKET_PAGE_SIZE_OPTIONS,
+  TICKET_TOTAL_FIELDS,
   createTicketListStore,
   createEmptyTicketDraft,
   ccCustomerIdsCascadeQuery,
@@ -54,6 +55,16 @@ describe('工单中心领域：字段级权限表', () => {
 
   it('读表只含 access.read 的字段', () => {
     expect(TICKET_FIELD_READ_PERMISSIONS).toEqual({});
+  });
+});
+
+describe('工单中心领域：列合计口径', () => {
+  it('口径只认 sum / avg，字段都出自记录本身', () => {
+    for (const field of TICKET_TOTAL_FIELDS) {
+      expect(['sum', 'avg']).toContain(field.kind);
+      // 拼错的键在页面上只会安静地少一行数字，这里让它当场红
+      expect(field.key in first, field.key).toBe(true);
+    }
   });
 });
 

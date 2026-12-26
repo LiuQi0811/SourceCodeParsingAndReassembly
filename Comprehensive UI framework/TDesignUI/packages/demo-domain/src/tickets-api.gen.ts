@@ -102,7 +102,13 @@ export async function fetchTickets(query?: TicketQuery): Promise<TicketPage> {
     query ? { query: toTicketQuery(query) } : undefined,
   );
   const rows = readRows(payload).map(toTicketItem);
-  return { rows, total: readTotal(payload, rows.length), summary: readTicketSummary(payload) };
+  return {
+    rows,
+    total: readTotal(payload, rows.length),
+    summary: readTicketSummary(payload),
+    // 后端没回 totals 时给 undefined：页面据此不出合计行，而不是显示一列 0
+    totals: readTicketTotals(payload),
+  };
 }
 
 /**
@@ -227,6 +233,27 @@ function readTicketSummary(payload: unknown): TicketPage['summary'] {
     return Number.isFinite(value) ? value : 0;
   };
   return { open: pick('open'), doing: pick('doing'), done: pick('done') };
+}
+
+/** 列合计：后端回的是「键 → 数字」的表；一个能用的都没读到就当它没给（页面不出合计行） */
+function readTicketTotals(payload: unknown): TicketPage['totals'] {
+  const raw = (payload as { totals?: unknown } | null)?.totals;
+  if (!raw || typeof raw !== 'object') return undefined;
+  const record = raw as Record<string, unknown>;
+  const totals: Record<string, number | null> = {};
+  let seen = 0;
+  for (const [key, value] of Object.entries(record)) {
+    if (value === null) {
+      totals[key] = null;
+      seen += 1;
+      continue;
+    }
+    const num = Number(value);
+    if (!Number.isFinite(num)) continue;
+    totals[key] = num;
+    seen += 1;
+  }
+  return seen === 0 ? undefined : totals;
 }
 
 /** 新增：body 用领域包的 Input（页面已经 trim 过）；后端回 body 就用它，不回就返回 null */

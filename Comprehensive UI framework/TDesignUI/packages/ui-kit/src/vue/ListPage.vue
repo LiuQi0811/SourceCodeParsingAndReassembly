@@ -714,6 +714,27 @@ function visibleActions(row: T) {
                   </td>
                 </tr>
               </tbody>
+              <!-- 合计行：跟着筛选走的全部命中行，不是当前页（文案由页面在 hint 里写清） -->
+              <tfoot v-if="props.summaryRow">
+                <tr class="tds-table-total" :title="props.summaryRow.hint ?? undefined">
+                  <td
+                    v-if="props.selectable"
+                    class="tds-table-check tds-table-pin"
+                    style="left: 0"
+                  />
+                  <td
+                    v-for="(column, index) in visibleColumns"
+                    :key="column.key"
+                    :data-align="column.align ?? 'left'"
+                    :class="{ 'tds-table-pin': index === 0, 'tds-table-total-label': index === 0 }"
+                    :style="index === 0 ? { left: pinLeft } : undefined"
+                  >
+                    <template v-if="index === 0">{{ props.summaryRow.label }}</template>
+                    <template v-else>{{ props.summaryRow.cells[column.key] ?? '' }}</template>
+                  </td>
+                  <td v-if="props.actions.length > 0" class="tds-table-pin-end" />
+                </tr>
+              </tfoot>
             </table>
           </div>
 

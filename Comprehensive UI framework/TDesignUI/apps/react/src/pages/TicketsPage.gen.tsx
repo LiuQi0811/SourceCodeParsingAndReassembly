@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Dialog } from 'tdesign-react';
 import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
@@ -20,6 +20,7 @@ import {
   ticketListStore,
   TICKET_EXPORT_LIMIT,
   TICKET_PAGE_SIZE_OPTIONS,
+  TICKET_TOTAL_FIELDS,
   TICKET_PERMISSION_WRITE,
   TICKET_VIEW_PREF_KEY,
   TICKET_VIEW_PREF_VERSION,
@@ -77,6 +78,7 @@ import {
   defaultStorage,
   downloadCsv,
   formatNumberCell,
+  formatTotal,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -440,6 +442,22 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     sortable: true,
   }));
   const allActions = [...actions, ...extraActions];
+
+  // 合计行：只给这一屏真看得见的列 —— 额度那列没权限时，不能靠一行「总额」把人绕过去
+  const summaryRow = useMemo(() => {
+    if (TICKET_TOTAL_FIELDS.length === 0 || !snapshot.totalsKnown) return undefined;
+    const visible = new Set(allColumns.map((column) => column.key));
+    const cells: Record<string, string> = {};
+    for (const field of TICKET_TOTAL_FIELDS) {
+      if (visible.has(field.key)) cells[field.key] = formatTotal(snapshot.totals[field.key]);
+    }
+    if (Object.keys(cells).length === 0) return undefined;
+    return {
+      label: t('tickets.ui.total'),
+      hint: t('tickets.ui.totalHint', { count: snapshot.result.total }),
+      cells,
+    };
+  }, [snapshot, allColumns, t]);
 
   /*
    * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
@@ -1471,6 +1489,7 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         filterResetLabel={t('tickets.ui.resetFilters')}
         listTitle={t('tickets.listTitle')}
         columns={allColumns}
+        summaryRow={summaryRow}
         rows={snapshot.result.rows}
         rowKey={(row) => row.id}
         actions={allActions}

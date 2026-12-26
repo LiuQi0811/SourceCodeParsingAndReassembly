@@ -902,6 +902,29 @@ describe('ListPage', () => {
     expect(container.querySelector('.tds-column-footer')).not.toBeNull();
     expect(container.querySelector('.tds-column-hint')).toBeNull();
   });
+
+  it('合计行：不传 summaryRow 就不多一行', () => {
+    const { container } = render(<ListPage {...baseProps} />);
+    expect(container.querySelector('tfoot')).toBeNull();
+  });
+
+  it('合计行：label 落在第一列，其余按列 key 摆，缺的列留空', () => {
+    const { container } = render(
+      <ListPage
+        {...baseProps}
+        summaryRow={{ label: '合计', hint: '全部 2 条合计', cells: { amount: '¥1,088,000' } }}
+      />,
+    );
+    const foot = container.querySelector('tfoot') as HTMLElement;
+    expect(foot).not.toBeNull();
+    expect(foot.querySelector('tr')?.getAttribute('title')).toBe('全部 2 条合计');
+    const cells = [...foot.querySelectorAll('td')] as HTMLElement[];
+    expect(cells).toHaveLength(3);
+    expect(cells[0]!.textContent).toBe('合计');
+    expect(cells[0]!.className).toContain('tds-table-total-label');
+    expect(cells[1]!.textContent).toBe('¥1,088,000');
+    expect(cells[2]!.textContent).toBe('');
+  });
 });
 
 describe('FormSection', () => {

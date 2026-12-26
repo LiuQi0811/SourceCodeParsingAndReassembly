@@ -75,6 +75,20 @@ export interface ListColumn<T> {
   sortable?: boolean;
 }
 
+/**
+ * 表格底部那一行合计：`label` 写在第一列，其余按列 key 给文案，没给的列留空。
+ * 文案由页面算好（金额千分位、平均值一位小数都在展示层），组件只负责摆放
+ * —— 与列定义同一个原则：领域包不认识 DOM，两端实现不认识业务数字。
+ */
+export interface ListSummaryRow {
+  /** 行首那格的文字，要短（如「合计」「本页合计」），太长会被第一列挤成两行 */
+  label: string;
+  /** 悬停说明：分页时这一行算的是全部命中行，还是当前页 */
+  hint?: string;
+  /** 按列 key 给文案；没给的列留空 */
+  cells: Readonly<Record<string, string>>;
+}
+
 /** 行操作：when 不满足的行不渲染按钮；confirm 有值就先弹二次确认 */
 export interface ListAction<T> {
   key: string;
@@ -313,6 +327,11 @@ export interface ListPageProps<T> {
    * 也不用页面在两端各写一份计时器。
    */
   onShare?: () => boolean | Promise<boolean>;
+  /**
+   * 底部合计行：不传就不渲染。金额、工时这类列底部给一句「合计」，
+   * 算的是「跟着筛选走的全部命中行」，不是当前页 —— 文案由页面写清（`hint`）。
+   */
+  summaryRow?: ListSummaryRow;
   /** 组件自带的零碎文案；不传就是中文默认，页面按当前语言整包覆盖 */
   texts?: Partial<ListPageTexts>;
 }

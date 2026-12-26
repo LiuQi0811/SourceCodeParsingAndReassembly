@@ -19,6 +19,7 @@ import {
   ticketListStore,
   TICKET_EXPORT_LIMIT,
   TICKET_PAGE_SIZE_OPTIONS,
+  TICKET_TOTAL_FIELDS,
   TICKET_PERMISSION_WRITE,
   TICKET_VIEW_PREF_KEY,
   TICKET_VIEW_PREF_VERSION,
@@ -76,6 +77,7 @@ import {
   defaultStorage,
   downloadCsv,
   formatNumberCell,
+  formatTotal,
   hasApiBackend,
   isColumnWidth,
   normalizeColumnOrder,
@@ -419,6 +421,24 @@ const allColumns = computed(() =>
   })),
 );
 const allActions = computed(() => [...actions.value, ...(props.extraActions ?? [])]);
+
+// 合计行：只给这一屏真看得见的列 —— 额度那列没权限时，不能靠一行「总额」把人绕过去
+const summaryRow = computed(() => {
+  if (TICKET_TOTAL_FIELDS.length === 0 || !snapshot.value.totalsKnown) {
+    return undefined;
+  }
+  const visible = new Set(allColumns.value.map((column) => column.key));
+  const cells: Record<string, string> = {};
+  for (const field of TICKET_TOTAL_FIELDS) {
+    if (visible.has(field.key)) cells[field.key] = formatTotal(snapshot.value.totals[field.key]);
+  }
+  if (Object.keys(cells).length === 0) return undefined;
+  return {
+    label: t('tickets.ui.total'),
+    hint: t('tickets.ui.totalHint', { count: snapshot.value.result.total }),
+    cells,
+  };
+});
 
 /*
  * 列设置：勾掉的列不渲染、顺序可调、宽度可拖。状态有两个落点——
@@ -1494,6 +1514,7 @@ function saveAnyway(input: TicketInput) {
     :filter-reset-label="t('tickets.ui.resetFilters')"
     :list-title="t('tickets.listTitle')"
     :columns="allColumns"
+    :summary-row="summaryRow"
     :rows="snapshot.result.rows"
     :row-key="rowKey"
     :actions="allActions"

@@ -242,6 +242,17 @@ const customerSeed = [
 ];
 
 /* ------------------------------- 集合配置 ------------------------------- */
+// 列合计要算哪些字段、按什么口径：与 spec 里的 `total` 声明一一对应。
+// 放在这里而不是各集合配置里，是因为它只影响 GET 列表的回包（totals 字段），
+// 与写接口怎么收字段无关；改了 spec 的 total 记得同步这张表。
+const MOCK_TOTAL_FIELDS = {
+  tickets: [{ key: 'hours', kind: 'sum' }],
+  customers: [
+    { key: 'creditLimit', kind: 'sum' },
+    { key: 'usedCredit', kind: 'avg' },
+  ],
+};
+
 // texts / numbers / dates 决定写接口怎么收字段；enums 里 status: true 的那一项用于顶部统计；
 // searchKeys 是关键字搜索聊覆盖的列，filters 是允许出现在查询串里的枚举参数。
 // 日期字段要单独列在 dates 里：当成 texts 存会让空串原样落库，当成 numbers 会被 Number() 变成 0。
@@ -1172,6 +1183,30 @@ const server = createServer(async (req, res) => {
     return copy;
   };
 
+  /**
+   * 列合计：算的是筛选后全部命中行（与 total 同一时刻的口径），不是这一页。
+   * 字段表与 spec 的 `total` 声明一一对应；读权限挡住的字段一律不算 ——
+   * 否则「列看不见、总额却漏出来」，比不显示更糟。
+   */
+  const totalsOf = (collection, rows, hidden) => {
+    const fields = MOCK_TOTAL_FIELDS[collection] ?? [];
+    const totals = {};
+    for (const field of fields) {
+      if (hidden.includes(field.key)) continue;
+      let sum = 0;
+      let count = 0;
+      for (const row of rows) {
+        const value = Number(row[field.key]);
+        if (row[field.key] === null || row[field.key] === undefined || !Number.isFinite(value))
+          continue;
+        sum += value;
+        count += 1;
+      }
+      totals[field.key] = field.kind === 'avg' ? (count === 0 ? null : sum / count) : sum;
+    }
+    return totals;
+  };
+
   // 唯一键：前端手上那份名单可能是旧的，两个人在两个页面同时建同名记录时，
   // 只能由服务端拦，并且把「哪个字段、怎么说」一起回出去（422 + errors），界面直接标到输入框
   const duplicateField = (body, exceptId) => {
@@ -1449,6 +1484,8 @@ const server = createServer(async (req, res) => {
       page,
       pageSize,
       summary: summarize(config, filtered),
+      // 列合计：与 total 同一时刻的口径（筛选后全部命中行，不是这一页）
+      totals: totalsOf(resource, filtered, hiddenReadFields),
     });
   }
 

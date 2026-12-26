@@ -2032,6 +2032,30 @@ button.tds-batch-remove:hover {
   border-bottom: none;
 }
 
+/* 合计行：贴着表底，比表体略沉一档。不进 tbody —— 它不该跟着行悬停变色，
+   也不该被「最后一行去下边框」那条规则影响 */
+.tds-table tfoot td {
+  background: var(--tds-color-fill);
+  border-top: 1px solid var(--tds-color-line);
+  border-bottom: none;
+  font-weight: 600;
+  color: var(--tds-color-text);
+  white-space: nowrap;
+}
+
+/* 行首那格只放一个短词（合计 / 本页合计），压低一档不抢数字 */
+.tds-table tfoot .tds-table-total-label {
+  color: var(--tds-color-text-secondary);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* 合计行里的固定列（勾选框、首列、操作列）要自带底色，否则横向滚动时数字会从下面透出来 */
+.tds-table tfoot td.tds-table-pin,
+.tds-table tfoot td.tds-table-pin-end {
+  background: var(--tds-color-fill);
+}
+
 /* 有详情页时整行可点：光标与悬停底色给出可点的暗示 */
 .tds-table tbody tr.is-clickable {
   cursor: pointer;

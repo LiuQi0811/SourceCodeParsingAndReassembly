@@ -9,6 +9,7 @@ import {
   CUSTOMER_FIELD_WRITE_PERMISSIONS,
   CUSTOMER_PAGE_SIZE,
   CUSTOMER_PAGE_SIZE_OPTIONS,
+  CUSTOMER_TOTAL_FIELDS,
   createCustomerListStore,
   createEmptyCustomerDraft,
   describeCustomerFilter,
@@ -55,6 +56,16 @@ describe('客户中心领域：字段级权限表', () => {
       creditLimit: 'customers:credit',
       usedCredit: 'customers:credit',
     });
+  });
+});
+
+describe('客户中心领域：列合计口径', () => {
+  it('口径只认 sum / avg，字段都出自记录本身', () => {
+    for (const field of CUSTOMER_TOTAL_FIELDS) {
+      expect(['sum', 'avg']).toContain(field.kind);
+      // 拼错的键在页面上只会安静地少一行数字，这里让它当场红
+      expect(field.key in first, field.key).toBe(true);
+    }
   });
 });
 

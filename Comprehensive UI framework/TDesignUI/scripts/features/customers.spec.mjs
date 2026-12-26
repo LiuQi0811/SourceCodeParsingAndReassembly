@@ -144,6 +144,7 @@ export default {
         presetApply: 'Apply',
         presetApplied: 'Preset applied',
         presetInvalid: "That preset doesn't read; check it's the one your teammate sent",
+        totalHint: 'Total of all {count} rows',
         editTitle: 'Edit customer · {id}',
         loadFailed: 'Could not load this record',
         saveFailed: 'Save failed — try again in a moment',
@@ -314,6 +315,8 @@ export default {
       section: '商业条款',
       label: '授信额度（元）',
       type: 'number',
+      // 底部合计：这一屏客户的授信总额（跟着筛选走，不是当前页）
+      total: 'sum',
       required: true,
       min: 0,
       max: 5000000,
@@ -330,6 +333,8 @@ export default {
       section: '商业条款',
       label: '已用额度（元）',
       type: 'number',
+      // 底部给「平均每户占用」：比总额更能看出风险是不是集中在少数客户身上
+      total: 'avg',
       required: true,
       min: 0,
       max: 5000000,
