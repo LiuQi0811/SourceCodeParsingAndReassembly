@@ -11,6 +11,7 @@ import { AppShell } from './AppShell';
 import { QueryBar } from './QueryBar';
 import { SavedViews } from './SavedViews';
 import { RelatedList } from './RelatedList';
+import { BatchHistoryDrawer } from './BatchHistoryDrawer';
 import { ListPage } from './ListPage';
 import { FormSection } from './FormSection';
 import { DetailPage } from './DetailPage';
@@ -1629,6 +1630,91 @@ describe('RelatedList', () => {
       '取不到这一栏',
     );
     expect(failed.container.textContent).not.toContain('这个客户还没有工单');
+  });
+});
+
+describe('BatchHistoryDrawer', () => {
+  const texts = {
+    title: '操作单历史',
+    hint: '最近 24 小时你自己改过的批次',
+    empty: '还没有批量改过',
+    close: '关掉',
+    undo: '撤回这批',
+    undoing: '撤回中',
+    reverted: '已撤回',
+    expired: '已过期',
+    count: '{count} 条',
+  };
+  const rows = [
+    {
+      id: 'B3',
+      createdAt: '2026-12-26 10:20:11',
+      count: 5,
+      changes: [{ label: '状态', value: '处理中' }],
+      rowIds: ['T-1', 'T-2', 'T-3', 'T-4', 'T-5'],
+      reverted: false,
+      expired: false,
+    },
+    {
+      id: 'B2',
+      createdAt: '2026-12-26 09:02:44',
+      count: 2,
+      changes: [{ label: '优先级', value: 'P0 紧急' }],
+      rowIds: ['T-8', 'T-9'],
+      reverted: true,
+      expired: false,
+    },
+    {
+      id: 'B1',
+      createdAt: '2026-12-24 18:40:02',
+      count: 1,
+      changes: [{ label: '负责人', value: '陈默' }],
+      rowIds: ['T-11'],
+      reverted: false,
+      expired: true,
+    },
+  ];
+
+  it('关着就不占屏幕：一个节点都不往 body 里塞', () => {
+    render(<BatchHistoryDrawer open={false} rows={rows} texts={texts} />);
+    expect(document.body.querySelector('.tds-batch-drawer')).toBeNull();
+  });
+
+  it('一张单子一行：时间、条数、改了什么、动了哪几条都在', () => {
+    render(<BatchHistoryDrawer open rows={rows} texts={texts} />);
+    const items = document.body.querySelectorAll('.tds-batch-item');
+    expect(items).toHaveLength(3);
+    const first = items[0] as HTMLElement;
+    expect(first.querySelector('.tds-batch-item-time')?.textContent).toBe('2026-12-26 10:20:11');
+    expect(first.querySelector('.tds-batch-item-count')?.textContent).toBe('5 条');
+    expect(first.querySelector('.tds-batch-item-field')?.textContent).toBe('状态');
+    expect(first.querySelector('.tds-batch-item-value')?.textContent).toBe('处理中');
+    expect(first.querySelector('.tds-batch-item-ids')?.textContent).toContain('T-5');
+  });
+
+  it('撤过的与过期的都留着，但只有还能撤的那张给按钮', () => {
+    render(<BatchHistoryDrawer open rows={rows} texts={texts} />);
+    const items = document.body.querySelectorAll('.tds-batch-item');
+    expect(items[0].querySelector('.tds-batch-item-undo')).not.toBeNull();
+    expect(items[1].querySelector('.tds-batch-item-undo')).toBeNull();
+    expect(items[1].textContent).toContain('已撤回');
+    expect(items[2].querySelector('.tds-batch-item-undo')).toBeNull();
+    expect(items[2].textContent).toContain('已过期');
+  });
+
+  it('点撤回把单号交出去，点遮罩、按 Esc 都关掉：组件自己不认路由与接口', () => {
+    const onUndo = vi.fn();
+    const onClose = vi.fn();
+    render(<BatchHistoryDrawer open rows={rows} texts={texts} onUndo={onUndo} onClose={onClose} />);
+    fireEvent.click(document.body.querySelector('.tds-batch-item-undo') as HTMLElement);
+    fireEvent.click(document.body.querySelector('.tds-batch-drawer-mask') as HTMLElement);
+    expect(onUndo).toHaveBeenCalledWith('B3');
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
 

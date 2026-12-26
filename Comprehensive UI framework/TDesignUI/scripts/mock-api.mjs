@@ -1602,6 +1602,31 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { batch: latestBatch(resource, user) });
   }
 
+  // 操作单历史：自己名下最近几批（含已撤回、已过期），最近的在前。
+  // 这是「我刚改过什么」的凭据，不是审计日志 —— 所以按人分桶、只留 10 张、24 小时作废，
+  // 别人看不到你改过什么，这里也不会因为时间久了就造假数据出来。
+  if (req.method === 'GET' && id === 'batches' && !action) {
+    const list = batchLedger.get(batchKeyOf(resource, user)) ?? [];
+    const now = Date.now();
+    const rows = [...list].reverse().map((batch) => ({
+      id: batch.id,
+      resource: batch.resource,
+      actor: batch.actor,
+      actorId: batch.actorId,
+      createdAt: batch.createdAt,
+      createdMs: batch.createdMs,
+      changes: batch.changes,
+      count: batch.rows.length,
+      rowIds: batch.rows.map((row) => row.id),
+      reverted: Boolean(batch.undoneAt),
+      undoneAt: batch.undoneAt ?? '',
+      alive: batchAlive(batch, now),
+      // 撤不了、也没撤过：过了 24 小时窗口。页面上「已过期」与「已撤回」要分开说
+      expired: !batch.undoneAt && now - (Number(batch.createdMs) || 0) >= BATCH_TTL,
+    }));
+    return json(res, 200, { rows, total: rows.length });
+  }
+
   // 撤回一张操作单：服务端逐行比对「现在还等于当时改成的值」才退回改前的值，
   // 别人在这期间动过的那几条原样留着。退回去本身也是写，照样进处理记录。
   if (req.method === 'POST' && id === 'batches' && action) {

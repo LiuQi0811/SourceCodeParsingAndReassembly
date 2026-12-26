@@ -1,8 +1,16 @@
 <script lang="ts" setup>
-import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
+import {
+  BatchHistoryDrawer,
+  ListPage,
+  SavedViews,
+  TagPicker,
+  Toasts,
+  pushToast,
+} from '@tdesignui/ui-kit/vue';
 import CustomerFormDialog from '../components/gen/CustomerFormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
+  BatchHistoryEntry,
   ListAction,
   ListBatchAction,
   ListColumn,
@@ -25,6 +33,7 @@ import {
   parseCustomerCsv,
   parseCustomerSharedViews,
   parseCustomerViews,
+  fetchCustomerBatches,
   getCustomer,
   latestCustomerBatch,
   patchCustomer,
@@ -46,6 +55,7 @@ import {
   CUSTOMER_LEVEL_OPTIONS,
   CUSTOMER_STATUS_OPTIONS,
   type CustomerBatchPatch,
+  type CustomerBatchSummary,
   type CustomerPatch,
   type CustomerInput,
   type CustomerItem,
@@ -1099,6 +1109,86 @@ const batchUndoSummary = computed(() =>
 );
 
 /*
+ * 操作单历史：右抽屉里列出「我刚改过什么」——哪一批、改了几条、把哪几列改成了什么、
+ * 还能不能退。这是回执之外的第二个入口：回执只讲「刚改的那一批」，回执关掉之后就靠这里翻。
+ * 数据每次都现拉：单子会过期、会被别处撤掉，缓存一份只会让人对着旧状态点。
+ */
+const batchHistoryOpen = ref(false);
+const batchHistoryLoading = ref(false);
+const batchHistoryRows = ref<CustomerBatchSummary[]>([]);
+const batchHistoryUndoing = ref('');
+
+// 抽屉里的文案全走字典：组件本身不认语言，切语言时这边重新求值
+const batchHistoryTexts = computed(() => ({
+  title: t('customers.ui.batchHistoryTitle'),
+  hint: t('customers.ui.batchHistoryHint'),
+  empty: t('customers.ui.batchHistoryEmpty'),
+  close: t('customers.ui.batchHistoryClose'),
+  undo: t('customers.ui.batchUndo'),
+  undoing: t('customers.ui.batchUndoing'),
+  reverted: t('customers.ui.batchHistoryReverted'),
+  expired: t('customers.ui.batchHistoryExpired'),
+  count: t('customers.ui.batchHistoryCount'),
+}));
+
+async function loadBatchHistory() {
+  batchHistoryLoading.value = true;
+  batchHistoryRows.value = await fetchCustomerBatches();
+  batchHistoryLoading.value = false;
+}
+
+async function openBatchHistory() {
+  batchHistoryOpen.value = true;
+  await loadBatchHistory();
+}
+
+// 一行一张单子：字段名与取值都翻成人话，与回执条同一套写法
+const batchHistoryEntries = computed<BatchHistoryEntry[]>(() =>
+  batchHistoryRows.value.map((one) => ({
+    id: one.id,
+    createdAt: one.createdAt,
+    count: one.count,
+    changes: one.changes.map((change) => ({
+      label: batchFieldLabel(change.key),
+      value: batchTextOf(change.key)(change.value),
+    })),
+    rowIds: one.rowIds,
+    reverted: one.reverted,
+    expired: one.expired,
+  })),
+);
+
+/** 从历史里撤一张：与回执条那条走同一个接口，撤完把列表和抽屉一起刷新 */
+async function undoBatchFromHistory(id: string) {
+  if (batchHistoryUndoing.value !== '') return;
+  batchHistoryUndoing.value = id;
+  try {
+    const result = await undoCustomerBatch(id);
+    // 撤的就是回执条上那一批：回执也该收起来了，别让人再点一次
+    if (batchUndo.value?.batchId === id) rememberBatchUndo(null);
+    await store.refresh();
+    await loadBatchHistory();
+    pushToast(
+      result.skipped === 0
+        ? t('customers.ui.batchUndoDone', { count: result.reverted })
+        : t('customers.ui.batchUndoPartial', {
+            done: result.reverted,
+            skipped: result.skipped,
+          }),
+    );
+  } catch (error) {
+    // 单子过期、已经被撤过、或网络断：抽屉留着，人看得到原因
+    pushToast(
+      t('customers.ui.batchUndoFailed', {
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  } finally {
+    batchHistoryUndoing.value = '';
+  }
+}
+
+/*
  * 整屏预置：把这一屏（筛选、关键字、页码、排序、列显示/顺序/宽度）打成一段可粘贴的 JSON。
  * 不生成站内链接 —— 换个环境（5173 / 5180 / 线上）就点不开；查询串与环境无关，
  * 谁在哪台机器上粘都能落到自己那一份后端上。粘贴侧整段交给路由，页面本来就从 URL 读状态。
@@ -1600,9 +1690,23 @@ function saveAnyway(input: CustomerInput) {
         <button type="button" class="tds-preset-btn" @click="openPresetPaste">
           {{ t('customers.ui.presetPaste') }}
         </button>
+        <!-- 操作单历史：回执关掉之后，改过什么还从这里翻得到 -->
+        <button type="button" class="tds-preset-btn" @click="openBatchHistory">
+          {{ t('customers.ui.batchHistory') }}
+        </button>
       </div>
     </template>
   </ListPage>
+
+  <BatchHistoryDrawer
+    :open="batchHistoryOpen"
+    :rows="batchHistoryEntries"
+    :loading="batchHistoryLoading"
+    :undoing-id="batchHistoryUndoing"
+    :texts="batchHistoryTexts"
+    @close="batchHistoryOpen = false"
+    @undo="undoBatchFromHistory"
+  />
 
   <CustomerFormDialog
     :visible="dialogVisible"

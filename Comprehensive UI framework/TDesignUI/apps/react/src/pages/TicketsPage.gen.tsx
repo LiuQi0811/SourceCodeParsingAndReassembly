@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
+import {
+  BatchHistoryDrawer,
+  ListPage,
+  SavedViews,
+  TagPicker,
+  Toasts,
+  pushToast,
+} from '@tdesignui/ui-kit/react';
 import { TicketFormDialog } from '../components/gen/TicketFormDialog';
 import { useI18n } from '../i18n';
 import type {
   FormSelectOption,
   FormSelectSearch,
   FormSelectCascade,
+  BatchHistoryEntry,
   ListAction,
   ListBatchAction,
   ListColumn,
@@ -33,6 +41,7 @@ import {
   parseTicketCsv,
   parseTicketSharedViews,
   parseTicketViews,
+  fetchTicketBatches,
   getTicket,
   latestTicketBatch,
   patchTicket,
@@ -54,6 +63,7 @@ import {
   TICKET_PRIORITY_OPTIONS,
   TICKET_STATUS_OPTIONS,
   type TicketBatchPatch,
+  type TicketBatchSummary,
   type TicketPatch,
   type TicketInput,
   type TicketItem,
@@ -1146,6 +1156,86 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     .join('、');
 
   /*
+   * 操作单历史：右抽屉里列出「我刚改过什么」——哪一批、改了几条、把哪几列改成了什么、
+   * 还能不能退。回执只讲「刚改的那一批」，回执关掉之后就靠这里翻。
+   * 数据每次都现拉：单子会过期、会被别处撤掉，缓存一份只会让人对着旧状态点。
+   */
+  const [batchHistoryOpen, setBatchHistoryOpen] = useState(false);
+  const [batchHistoryLoading, setBatchHistoryLoading] = useState(false);
+  const [batchHistoryRows, setBatchHistoryRows] = useState<TicketBatchSummary[]>([]);
+  const [batchHistoryUndoing, setBatchHistoryUndoing] = useState('');
+
+  // 抽屉里的文案全走字典：组件本身不认语言，切语言时这边重新求值。
+  // 不做 memo：几十个字的对象，每次渲染重建的成本远小于「依赖里全是每次重建的函数」带来的麻烦
+  const batchHistoryTexts = {
+    title: t('tickets.ui.batchHistoryTitle'),
+    hint: t('tickets.ui.batchHistoryHint'),
+    empty: t('tickets.ui.batchHistoryEmpty'),
+    close: t('tickets.ui.batchHistoryClose'),
+    undo: t('tickets.ui.batchUndo'),
+    undoing: t('tickets.ui.batchUndoing'),
+    reverted: t('tickets.ui.batchHistoryReverted'),
+    expired: t('tickets.ui.batchHistoryExpired'),
+    count: t('tickets.ui.batchHistoryCount'),
+  };
+
+  const loadBatchHistory = async () => {
+    setBatchHistoryLoading(true);
+    setBatchHistoryRows(await fetchTicketBatches());
+    setBatchHistoryLoading(false);
+  };
+
+  const openBatchHistory = async () => {
+    setBatchHistoryOpen(true);
+    await loadBatchHistory();
+  };
+
+  // 一行一张单子：字段名与取值都翻成人话，与回执条同一套写法。
+  // 也不做 memo：一行最多十张单子，重建这点开销不值得让依赖里塞两个每次渲染都变的函数
+  const batchHistoryEntries: BatchHistoryEntry[] = batchHistoryRows.map((one) => ({
+    id: one.id,
+    createdAt: one.createdAt,
+    count: one.count,
+    changes: one.changes.map((change) => ({
+      label: batchFieldLabel(change.key),
+      value: batchTextOf(change.key)(change.value),
+    })),
+    rowIds: one.rowIds,
+    reverted: one.reverted,
+    expired: one.expired,
+  }));
+
+  /** 从历史里撤一张：与回执条那条走同一个接口，撤完把列表和抽屉一起刷新 */
+  const undoBatchFromHistory = async (id: string) => {
+    if (batchHistoryUndoing !== '') return;
+    setBatchHistoryUndoing(id);
+    try {
+      const result = await undoTicketBatch(id);
+      // 撤的就是回执条上那一批：回执也该收起来了，别让人再点一次
+      if (batchUndo?.batchId === id) rememberBatchUndo(null);
+      await store.refresh();
+      await loadBatchHistory();
+      pushToast(
+        result.skipped === 0
+          ? t('tickets.ui.batchUndoDone', { count: result.reverted })
+          : t('tickets.ui.batchUndoPartial', {
+              done: result.reverted,
+              skipped: result.skipped,
+            }),
+      );
+    } catch (error) {
+      // 单子过期、已经被撤过、或网络断：抽屉留着，人看得到原因
+      pushToast(
+        t('tickets.ui.batchUndoFailed', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setBatchHistoryUndoing('');
+    }
+  };
+
+  /*
    * 整屏预置：与 Vue 端同一套约定 —— 打的是 location.search，不是站内链接。
    * 粘贴侧把整段查询串交给路由，页面本来就从 URL 读状态。
    */
@@ -1593,6 +1683,14 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
               <button type="button" className="tds-preset-btn" onClick={openPresetPaste}>
                 {t('tickets.ui.presetPaste')}
               </button>
+              {/* 操作单历史：回执关掉之后，改过什么还从这里翻得到 */}
+              <button
+                type="button"
+                className="tds-preset-btn"
+                onClick={() => void openBatchHistory()}
+              >
+                {t('tickets.ui.batchHistory')}
+              </button>
             </div>
           </>
         }
@@ -1845,6 +1943,17 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
           </div>
         </div>
       </Dialog>
+
+      {/* 操作单历史：回执关掉之后，改过什么还从这里翻得到 */}
+      <BatchHistoryDrawer
+        open={batchHistoryOpen}
+        rows={batchHistoryEntries}
+        loading={batchHistoryLoading}
+        undoingId={batchHistoryUndoing}
+        texts={batchHistoryTexts}
+        onClose={() => setBatchHistoryOpen(false)}
+        onUndo={(id) => void undoBatchFromHistory(id)}
+      />
 
       {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}
       <Toasts />

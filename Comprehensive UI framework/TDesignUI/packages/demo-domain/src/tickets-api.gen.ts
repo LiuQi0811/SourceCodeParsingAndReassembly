@@ -401,6 +401,66 @@ export async function undoTicketBatch(
   return { reverted: payload?.reverted ?? 0, skipped: payload?.skipped ?? 0 };
 }
 
+/**
+ * 一张操作单的概览：历史抽屉里的一行。
+ * 与回执的区别是它不带 before / after 的全量值 —— 抽屉只回答
+ * 「哪一批、改了几条、把哪几列改成了什么、还能不能退」。
+ */
+export type TicketBatchSummary = {
+  id: string;
+  createdAt: string;
+  count: number;
+  changes: Array<{ key: string; value: string }>;
+  rowIds: string[];
+  reverted: boolean;
+  expired: boolean;
+};
+
+/** 服务端回的单子概览只信结构：id 不对就整张不认，缺的字段给安全默认值 */
+function toTicketBatchSummary(value: unknown): TicketBatchSummary | null {
+  if (!value || typeof value !== 'object') return null;
+  const one = value as Record<string, unknown>;
+  if (typeof one.id !== 'string' || one.id === '') return null;
+  const changes = Array.isArray(one.changes)
+    ? one.changes.flatMap((item) => {
+        const change = item as Record<string, unknown> | null;
+        return typeof change?.key === 'string' && typeof change?.value === 'string'
+          ? [{ key: change.key, value: change.value }]
+          : [];
+      })
+    : [];
+  const rowIds = Array.isArray(one.rowIds)
+    ? one.rowIds.flatMap((id) => (typeof id === 'string' ? [id] : []))
+    : [];
+  const count = Number(one.count);
+  return {
+    id: one.id,
+    createdAt: String(one.createdAt ?? ''),
+    count: Number.isFinite(count) ? count : rowIds.length,
+    changes,
+    rowIds,
+    reverted: one.reverted === true,
+    expired: one.expired === true,
+  };
+}
+
+/**
+ * 操作单历史：自己名下最近几批（含已撤回、已过期），最近的在前。
+ * 没有后端、或后端没实现（404）都给空表 —— 抽屉照样打得开，写一句「还没有批量改过」就够，
+ * 不拿一个注定空的列表唬人。
+ */
+export async function fetchTicketBatches(): Promise<TicketBatchSummary[]> {
+  if (!hasApiBackend()) return [];
+  try {
+    const payload = await api.get<unknown>(`${TICKET_API_PATH}/batches`);
+    return readRows(payload)
+      .map(toTicketBatchSummary)
+      .filter((one): one is TicketBatchSummary => one !== null);
+  } catch {
+    return [];
+  }
+}
+
 /** 逐条改一条：批量接口不存在时 store 用它退回，详情页撤回一条流水也走这里；带版本号时后端照样会拦 */
 export async function patchTicket(
   id: string,

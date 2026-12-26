@@ -1730,6 +1730,235 @@ button.tds-batch-remove:hover {
   color: var(--tds-color-brand-hover);
 }
 
+/* ---------------------------------------------------------------- 操作单历史 */
+/* 右侧滑出：左边留一条遮罩，眼睛还看得见列表在哪，但不再跟它抢点击 */
+.tds-batch-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tds-batch-drawer-mask {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 28%);
+  animation: tds-batch-fade 0.16s ease;
+}
+
+.tds-batch-drawer-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tds-space-3);
+  width: min(420px, 92vw);
+  height: 100%;
+  padding: 24px 20px 20px;
+  overflow-y: auto;
+  background: var(--tds-color-surface);
+  box-shadow: -18px 0 48px rgb(0 0 0 / 12%);
+  animation: tds-batch-slide 0.2s var(--tds-ease-out);
+  scrollbar-width: thin;
+}
+
+/* 单子多起来时标题栏不肯走：滚动只在卡片区里发生 */
+.tds-batch-drawer-head {
+  position: sticky;
+  top: -24px;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--tds-space-3);
+  margin: -24px -20px 0;
+  padding: 24px 20px 10px;
+  background: var(--tds-color-surface);
+}
+
+.tds-batch-drawer-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--tds-color-text);
+}
+
+.tds-batch-drawer-hint {
+  margin: 6px 0 0;
+  font-size: var(--tds-font-meta);
+  line-height: 18px;
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-batch-drawer-close {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-fill);
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-batch-drawer-close:hover {
+  background: var(--tds-color-fill-hover);
+  color: var(--tds-color-text);
+}
+
+.tds-batch-drawer-note {
+  margin: 0;
+  padding: 18px 0;
+  font-size: var(--tds-font-body);
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tds-batch-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--tds-color-line);
+  border-radius: var(--tds-radius-lg);
+  background: var(--tds-color-surface);
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-batch-item:hover {
+  border-color: var(--tds-color-brand-weak);
+}
+
+/* 撤过的单子退成一层灰：还看得见「改过什么」，但一眼知道它不用再管 */
+.tds-batch-item.is-reverted,
+.tds-batch-item.is-expired {
+  background: var(--tds-color-fill);
+}
+
+.tds-batch-item.is-reverted .tds-batch-item-time,
+.tds-batch-item.is-expired .tds-batch-item-time {
+  color: var(--tds-color-text-tertiary);
+}
+
+.tds-batch-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tds-batch-item-time {
+  font-size: var(--tds-font-body);
+  font-weight: 600;
+  color: var(--tds-color-text);
+}
+
+.tds-batch-item-count {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-batch-item-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tds-batch-item-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-brand-surface);
+}
+
+.tds-batch-item-field {
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-secondary);
+}
+
+.tds-batch-item-value {
+  font-size: var(--tds-font-meta);
+  font-weight: 600;
+  color: var(--tds-color-brand);
+}
+
+.tds-batch-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tds-space-3);
+}
+
+.tds-batch-item-ids {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tds-batch-item-undo {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-fill);
+  font-size: var(--tds-font-meta);
+  color: var(--tds-color-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-batch-item-undo:hover:not(:disabled) {
+  background: var(--tds-color-brand-surface);
+  color: var(--tds-color-brand);
+}
+
+.tds-batch-item-undo:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+@keyframes tds-batch-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes tds-batch-slide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-batch-drawer-mask,
+  .tds-batch-drawer-panel {
+    animation: none;
+  }
+}
+
 /* 勾选列只占一个控件宽，不参与内容对齐（与 colgroup 的 48px 保持一致，冻结列偏移才对得上） */
 .tds-table-check {
   width: 48px;

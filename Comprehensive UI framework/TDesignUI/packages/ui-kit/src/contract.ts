@@ -797,3 +797,51 @@ export interface AppShellHandlers {
   /** 点了语言按钮：只表示「要换一种语言」，换成哪种由调用方按自己的顺序决定 */
   onToggleLocale?: () => void;
 }
+
+/**
+ * 一张批量操作单（列表抽屉里的一行）。
+ * 服务端记的是「谁、什么时候、改了哪几条、把哪几列改成了什么」；
+ * 这里的 label / value 已经翻成人话 —— 组件不认识字典，只负责画。
+ */
+export interface BatchHistoryEntry {
+  id: string;
+  /** 服务端记下的时间，形如 2026-12-22 15:04:33 */
+  createdAt: string;
+  /** 这一批改了几条 */
+  count: number;
+  /** 改了哪几列、改成了什么（已翻译） */
+  changes: { label: string; value: string }[];
+  /** 涉及哪几条记录：给「要退的就是这些」一个凭据 */
+  rowIds: string[];
+  /** 已经撤回 */
+  reverted: boolean;
+  /** 过了可撤窗口（默认 24 小时）：撤不了，但还看得见改过什么 */
+  expired: boolean;
+}
+
+/** 操作单历史的文案：都从页面字典来，组件里不写死中文 */
+export interface BatchHistoryTexts {
+  title: string;
+  hint: string;
+  empty: string;
+  close: string;
+  undo: string;
+  undoing: string;
+  reverted: string;
+  expired: string;
+  /** 条数模板，含 {count} 占位，如「{count} 条」 */
+  count: string;
+}
+
+/** 操作单历史抽屉：右侧滑出一列「我刚改过什么」 */
+export interface BatchHistoryProps {
+  open: boolean;
+  rows: readonly BatchHistoryEntry[];
+  loading?: boolean;
+  /** 正在撤回的那张单子（按钮上显示「撤回中」） */
+  undoingId?: string;
+  texts: BatchHistoryTexts;
+  onClose?: () => void;
+  /** 点「撤回这批」：只回传单号，怎么退由页面决定 */
+  onUndo?: (id: string) => void;
+}

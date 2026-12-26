@@ -4240,6 +4240,66 @@ export async function undo${entity}Batch(
   return { reverted: payload?.reverted ?? 0, skipped: payload?.skipped ?? 0 };
 }
 
+/**
+ * 一张操作单的概览：历史抽屉里的一行。
+ * 与回执的区别是它不带 before / after 的全量值 —— 抽屉只回答
+ * 「哪一批、改了几条、把哪几列改成了什么、还能不能退」。
+ */
+export type ${entity}BatchSummary = {
+  id: string;
+  createdAt: string;
+  count: number;
+  changes: Array<{ key: string; value: string }>;
+  rowIds: string[];
+  reverted: boolean;
+  expired: boolean;
+};
+
+/** 服务端回的单子概览只信结构：id 不对就整张不认，缺的字段给安全默认值 */
+function to${entity}BatchSummary(value: unknown): ${entity}BatchSummary | null {
+  if (!value || typeof value !== 'object') return null;
+  const one = value as Record<string, unknown>;
+  if (typeof one.id !== 'string' || one.id === '') return null;
+  const changes = Array.isArray(one.changes)
+    ? one.changes.flatMap((item) => {
+        const change = item as Record<string, unknown> | null;
+        return typeof change?.key === 'string' && typeof change?.value === 'string'
+          ? [{ key: change.key, value: change.value }]
+          : [];
+      })
+    : [];
+  const rowIds = Array.isArray(one.rowIds)
+    ? one.rowIds.flatMap((id) => (typeof id === 'string' ? [id] : []))
+    : [];
+  const count = Number(one.count);
+  return {
+    id: one.id,
+    createdAt: String(one.createdAt ?? ''),
+    count: Number.isFinite(count) ? count : rowIds.length,
+    changes,
+    rowIds,
+    reverted: one.reverted === true,
+    expired: one.expired === true,
+  };
+}
+
+/**
+ * 操作单历史：自己名下最近几批（含已撤回、已过期），最近的在前。
+ * 没有后端、或后端没实现（404）都给空表 —— 抽屉照样打得开，写一句「还没有批量改过」就够，
+ * 不拿一个注定空的列表唬人。
+ */
+export async function fetch${entity}Batches(): Promise<${entity}BatchSummary[]> {
+  if (!hasApiBackend()) return [];
+  try {
+    const payload = await api.get<unknown>(\`\${${ENTITY}_API_PATH}/batches\`);
+    return readRows(payload)
+      .map(to${entity}BatchSummary)
+      .filter((one): one is ${entity}BatchSummary => one !== null);
+  } catch {
+    return [];
+  }
+}
+
 /** 逐条改一条：批量接口不存在时 store 用它退回，详情页撤回一条流水也走这里；带版本号时后端照样会拦 */
 export async function patch${entity}(
   id: string,
@@ -6257,6 +6317,15 @@ function messagesSource(n) {
     ['ui.presetApply', '套用'],
     ['ui.presetApplied', '已套用同事的预置'],
     ['ui.presetInvalid', '这段预置读不懂，确认一下是不是同事发的那一段'],
+    // 操作单历史：回执关掉之后，「我刚改过什么」还从这里翻得到
+    ['ui.batchHistory', '操作单历史'],
+    ['ui.batchHistoryTitle', '操作单历史'],
+    ['ui.batchHistoryHint', '最近 24 小时你自己改过的批次；撤过、过期的也留着，只是不能再撤'],
+    ['ui.batchHistoryEmpty', '还没有批量改过'],
+    ['ui.batchHistoryClose', '关掉'],
+    ['ui.batchHistoryReverted', '已撤回'],
+    ['ui.batchHistoryExpired', '已过期'],
+    ['ui.batchHistoryCount', '{count} 条'],
     ['ui.total', '合计'],
     ['ui.totalHint', '全部 {count} 条合计'],
     // 表单弹层与详情页
@@ -6466,6 +6535,14 @@ function messagesSource(n) {
     ['ui.presetApply', 'presetApply'],
     ['ui.presetApplied', 'presetApplied'],
     ['ui.presetInvalid', 'presetInvalid'],
+    ['ui.batchHistory', 'batchHistory'],
+    ['ui.batchHistoryTitle', 'batchHistoryTitle'],
+    ['ui.batchHistoryHint', 'batchHistoryHint'],
+    ['ui.batchHistoryEmpty', 'batchHistoryEmpty'],
+    ['ui.batchHistoryClose', 'batchHistoryClose'],
+    ['ui.batchHistoryReverted', 'batchHistoryReverted'],
+    ['ui.batchHistoryExpired', 'batchHistoryExpired'],
+    ['ui.batchHistoryCount', 'batchHistoryCount'],
     ['ui.total', 'total'],
     ['ui.totalHint', 'totalHint'],
     ['ui.editTitle', 'editTitle'],
@@ -6910,11 +6987,12 @@ async function confirmImport() {
 `;
 
   return `<script lang="ts" setup>
-import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
+import { BatchHistoryDrawer, ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/vue';
 import ${n.entity}FormDialog from '../components/gen/${n.entity}FormDialog.vue';
 import { useI18n } from '../i18n';
 import type {
-${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  BatchHistoryEntry,
+  ListAction,
   ListBatchAction,
   ListColumn,
   QueryField,
@@ -6934,6 +7012,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   parse${entity}Csv,
   parse${entity}SharedViews,
   parse${entity}Views,
+  fetch${entity}Batches,
   get${entity},
   latest${entity}Batch,
   patch${entity},
@@ -6954,6 +7033,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}CsvParseResult,
   ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   type ${entity}BatchPatch,
+  type ${entity}BatchSummary,
   type ${entity}Patch,
   type ${entity}Input,
   type ${entity}Item,
@@ -7986,6 +8066,86 @@ const batchUndoSummary = computed(() =>
 );
 
 /*
+ * 操作单历史：右抽屉里列出「我刚改过什么」——哪一批、改了几条、把哪几列改成了什么、
+ * 还能不能退。这是回执之外的第二个入口：回执只讲「刚改的那一批」，回执关掉之后就靠这里翻。
+ * 数据每次都现拉：单子会过期、会被别处撤掉，缓存一份只会让人对着旧状态点。
+ */
+const batchHistoryOpen = ref(false);
+const batchHistoryLoading = ref(false);
+const batchHistoryRows = ref<${entity}BatchSummary[]>([]);
+const batchHistoryUndoing = ref('');
+
+// 抽屉里的文案全走字典：组件本身不认语言，切语言时这边重新求值
+const batchHistoryTexts = computed(() => ({
+  title: t('${n.fileBase}.ui.batchHistoryTitle'),
+  hint: t('${n.fileBase}.ui.batchHistoryHint'),
+  empty: t('${n.fileBase}.ui.batchHistoryEmpty'),
+  close: t('${n.fileBase}.ui.batchHistoryClose'),
+  undo: t('${n.fileBase}.ui.batchUndo'),
+  undoing: t('${n.fileBase}.ui.batchUndoing'),
+  reverted: t('${n.fileBase}.ui.batchHistoryReverted'),
+  expired: t('${n.fileBase}.ui.batchHistoryExpired'),
+  count: t('${n.fileBase}.ui.batchHistoryCount'),
+}));
+
+async function loadBatchHistory() {
+  batchHistoryLoading.value = true;
+  batchHistoryRows.value = await fetch${entity}Batches();
+  batchHistoryLoading.value = false;
+}
+
+async function openBatchHistory() {
+  batchHistoryOpen.value = true;
+  await loadBatchHistory();
+}
+
+// 一行一张单子：字段名与取值都翻成人话，与回执条同一套写法
+const batchHistoryEntries = computed<BatchHistoryEntry[]>(() =>
+  batchHistoryRows.value.map((one) => ({
+    id: one.id,
+    createdAt: one.createdAt,
+    count: one.count,
+    changes: one.changes.map((change) => ({
+      label: batchFieldLabel(change.key),
+      value: batchTextOf(change.key)(change.value),
+    })),
+    rowIds: one.rowIds,
+    reverted: one.reverted,
+    expired: one.expired,
+  })),
+);
+
+/** 从历史里撤一张：与回执条那条走同一个接口，撤完把列表和抽屉一起刷新 */
+async function undoBatchFromHistory(id: string) {
+  if (batchHistoryUndoing.value !== '') return;
+  batchHistoryUndoing.value = id;
+  try {
+    const result = await undo${entity}Batch(id);
+    // 撤的就是回执条上那一批：回执也该收起来了，别让人再点一次
+    if (batchUndo.value?.batchId === id) rememberBatchUndo(null);
+    await store.refresh();
+    await loadBatchHistory();
+    pushToast(
+      result.skipped === 0
+        ? t('${n.fileBase}.ui.batchUndoDone', { count: result.reverted })
+        : t('${n.fileBase}.ui.batchUndoPartial', {
+            done: result.reverted,
+            skipped: result.skipped,
+          }),
+    );
+  } catch (error) {
+    // 单子过期、已经被撤过、或网络断：抽屉留着，人看得到原因
+    pushToast(
+      t('${n.fileBase}.ui.batchUndoFailed', {
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  } finally {
+    batchHistoryUndoing.value = '';
+  }
+}
+
+/*
  * 整屏预置：把这一屏（筛选、关键字、页码、排序、列显示/顺序/宽度）打成一段可粘贴的 JSON。
  * 不生成站内链接 —— 换个环境（5173 / 5180 / 线上）就点不开；查询串与环境无关，
  * 谁在哪台机器上粘都能落到自己那一份后端上。粘贴侧整段交给路由，页面本来就从 URL 读状态。
@@ -8401,9 +8561,23 @@ ${scopeSlot}
         <button type="button" class="tds-preset-btn" @click="openPresetPaste">
           {{ t('${n.fileBase}.ui.presetPaste') }}
         </button>
+        <!-- 操作单历史：回执关掉之后，改过什么还从这里翻得到 -->
+        <button type="button" class="tds-preset-btn" @click="openBatchHistory">
+          {{ t('${n.fileBase}.ui.batchHistory') }}
+        </button>
       </div>
     </template>
   </ListPage>
+
+  <BatchHistoryDrawer
+    :open="batchHistoryOpen"
+    :rows="batchHistoryEntries"
+    :loading="batchHistoryLoading"
+    :undoing-id="batchHistoryUndoing"
+    :texts="batchHistoryTexts"
+    @close="batchHistoryOpen = false"
+    @undo="undoBatchFromHistory"
+  />
 
   <${entity}FormDialog
     :visible="dialogVisible"
@@ -8801,11 +8975,12 @@ ${relationLoad}
 
   return `import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Button, Dialog } from 'tdesign-react';
-import { ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
+import { BatchHistoryDrawer, ListPage, SavedViews, TagPicker, Toasts, pushToast } from '@tdesignui/ui-kit/react';
 import { ${n.entity}FormDialog } from '../components/gen/${n.entity}FormDialog';
 import { useI18n } from '../i18n';
 import type {
-${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  ListAction,
+${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  BatchHistoryEntry,
+  ListAction,
   ListBatchAction,
   ListColumn,
   QueryField,
@@ -8825,6 +9000,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   parse${entity}Csv,
   parse${entity}SharedViews,
   parse${entity}Views,
+  fetch${entity}Batches,
   get${entity},
   latest${entity}Batch,
   patch${entity},
@@ -8845,6 +9021,7 @@ ${relationImports}${relations.length > 0 ? '\n' : ''}${gatedRangeFields.length >
   type ${entity}CsvParseResult,
   ${enumFields.map((field) => enumConstName(n, field)).join(',\n  ')},
   type ${entity}BatchPatch,
+  type ${entity}BatchSummary,
   type ${entity}Patch,
   type ${entity}Input,
   type ${entity}Item,
@@ -9891,6 +10068,86 @@ ${batchFieldsCode}
     .join('、');
 
   /*
+   * 操作单历史：右抽屉里列出「我刚改过什么」——哪一批、改了几条、把哪几列改成了什么、
+   * 还能不能退。回执只讲「刚改的那一批」，回执关掉之后就靠这里翻。
+   * 数据每次都现拉：单子会过期、会被别处撤掉，缓存一份只会让人对着旧状态点。
+   */
+  const [batchHistoryOpen, setBatchHistoryOpen] = useState(false);
+  const [batchHistoryLoading, setBatchHistoryLoading] = useState(false);
+  const [batchHistoryRows, setBatchHistoryRows] = useState<${entity}BatchSummary[]>([]);
+  const [batchHistoryUndoing, setBatchHistoryUndoing] = useState('');
+
+  // 抽屉里的文案全走字典：组件本身不认语言，切语言时这边重新求值。
+  // 不做 memo：几十个字的对象，每次渲染重建的成本远小于「依赖里全是每次重建的函数」带来的麻烦
+  const batchHistoryTexts = {
+    title: t('${n.fileBase}.ui.batchHistoryTitle'),
+    hint: t('${n.fileBase}.ui.batchHistoryHint'),
+    empty: t('${n.fileBase}.ui.batchHistoryEmpty'),
+    close: t('${n.fileBase}.ui.batchHistoryClose'),
+    undo: t('${n.fileBase}.ui.batchUndo'),
+    undoing: t('${n.fileBase}.ui.batchUndoing'),
+    reverted: t('${n.fileBase}.ui.batchHistoryReverted'),
+    expired: t('${n.fileBase}.ui.batchHistoryExpired'),
+    count: t('${n.fileBase}.ui.batchHistoryCount'),
+  };
+
+  const loadBatchHistory = async () => {
+    setBatchHistoryLoading(true);
+    setBatchHistoryRows(await fetch${entity}Batches());
+    setBatchHistoryLoading(false);
+  };
+
+  const openBatchHistory = async () => {
+    setBatchHistoryOpen(true);
+    await loadBatchHistory();
+  };
+
+  // 一行一张单子：字段名与取值都翻成人话，与回执条同一套写法。
+  // 也不做 memo：一行最多十张单子，重建这点开销不值得让依赖里塞两个每次渲染都变的函数
+  const batchHistoryEntries: BatchHistoryEntry[] = batchHistoryRows.map((one) => ({
+    id: one.id,
+    createdAt: one.createdAt,
+    count: one.count,
+    changes: one.changes.map((change) => ({
+      label: batchFieldLabel(change.key),
+      value: batchTextOf(change.key)(change.value),
+    })),
+    rowIds: one.rowIds,
+    reverted: one.reverted,
+    expired: one.expired,
+  }));
+
+  /** 从历史里撤一张：与回执条那条走同一个接口，撤完把列表和抽屉一起刷新 */
+  const undoBatchFromHistory = async (id: string) => {
+    if (batchHistoryUndoing !== '') return;
+    setBatchHistoryUndoing(id);
+    try {
+      const result = await undo${entity}Batch(id);
+      // 撤的就是回执条上那一批：回执也该收起来了，别让人再点一次
+      if (batchUndo?.batchId === id) rememberBatchUndo(null);
+      await store.refresh();
+      await loadBatchHistory();
+      pushToast(
+        result.skipped === 0
+          ? t('${n.fileBase}.ui.batchUndoDone', { count: result.reverted })
+          : t('${n.fileBase}.ui.batchUndoPartial', {
+              done: result.reverted,
+              skipped: result.skipped,
+            }),
+      );
+    } catch (error) {
+      // 单子过期、已经被撤过、或网络断：抽屉留着，人看得到原因
+      pushToast(
+        t('${n.fileBase}.ui.batchUndoFailed', {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setBatchHistoryUndoing('');
+    }
+  };
+
+  /*
    * 整屏预置：与 Vue 端同一套约定 —— 打的是 location.search，不是站内链接。
    * 粘贴侧把整段查询串交给路由，页面本来就从 URL 读状态。
    */
@@ -10257,6 +10514,10 @@ ${statSelectOn(n, '    ')}
               <button type="button" className="tds-preset-btn" onClick={openPresetPaste}>
                 {t('${n.fileBase}.ui.presetPaste')}
               </button>
+              {/* 操作单历史：回执关掉之后，改过什么还从这里翻得到 */}
+              <button type="button" className="tds-preset-btn" onClick={() => void openBatchHistory()}>
+                {t('${n.fileBase}.ui.batchHistory')}
+              </button>
             </div>
           </>
         }${scopeProp}
@@ -10405,6 +10666,17 @@ ${importDialog}
           </div>
         </div>
       </Dialog>
+
+      {/* 操作单历史：回执关掉之后，改过什么还从这里翻得到 */}
+      <BatchHistoryDrawer
+        open={batchHistoryOpen}
+        rows={batchHistoryEntries}
+        loading={batchHistoryLoading}
+        undoingId={batchHistoryUndoing}
+        texts={batchHistoryTexts}
+        onClose={() => setBatchHistoryOpen(false)}
+        onUndo={(id) => void undoBatchFromHistory(id)}
+      />
 
       {/* 写操作的回执容器：保存 / 删除 / 批量改完都在这里出声音 */}
       <Toasts />
