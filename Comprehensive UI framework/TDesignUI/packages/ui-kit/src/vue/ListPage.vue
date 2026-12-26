@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="T">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Alert, Button, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-vue-next';
-import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, groupRows, interpolate } from '@tdesignui/shared';
 import { OPS_COLUMN_WIDTH } from '../contract';
 import type { ListColumn, ListPageProps, ListSort } from '../contract';
 import { mergeListPageTexts } from '../texts';
@@ -46,6 +46,8 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   cellEditing: null,
   cellSaving: false,
   cellError: null,
+  groupBy: null,
+  collapsedGroups: () => [],
 });
 
 const emit = defineEmits<{
@@ -69,6 +71,7 @@ const emit = defineEmits<{
   cellEdit: [row: T, key: string];
   cellCommit: [row: T, key: string, value: string];
   cellCancel: [];
+  groupToggle: [key: string, collapsed: boolean];
 }>();
 
 /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
@@ -95,15 +98,63 @@ const ariaSortOf = (key: string): 'ascending' | 'descending' | undefined => {
 /** 表头点击：Shift 表示「加一列」，事件本身转成布尔值，调用方不看 DOM */
 const onSortHeader = (event: MouseEvent, key: string) => emit('sortChange', key, event.shiftKey);
 
-/** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */ const panelColumns = computed(
-  () => {
-    const visibleKeys = new Set(visibleColumns.value.map((column) => column.key));
-    return [
-      ...visibleColumns.value,
-      ...props.columns.filter((column) => !visibleKeys.has(column.key)),
-    ];
-  },
+/*
+ * 分组：只把当前页的行切成几块，**不重排**——排序仍然说了算。
+ * 分页在服务端，组件拿不到全量，所以组头写「本页」，不假装自己在算全表。
+ */
+const groupColumn = computed<ListColumn<T> | null>(() => {
+  if (!props.groupBy) return null;
+  return (
+    visibleColumns.value.find((column) => column.key === props.groupBy && column.groupable) ?? null
+  );
+});
+
+/**
+ * 分组键取行上那个原值（`doing`），组名取列定义给的文案（「处理中」）：
+ * 键必须与语言无关，否则切一次语言，收起过的那块就找不回来了。
+ */
+function groupKeyOf(column: ListColumn<T>, row: T): { key: string; label: string } {
+  const raw = (row as unknown as Record<string, unknown>)[column.key];
+  const piece = column.tag?.(row);
+  return {
+    key: raw === undefined || raw === null ? '' : String(raw),
+    label: piece?.text ?? cellText(column, row),
+  };
+}
+
+/** 一张表就是一组「没有组头的组」：模板里只有一份行渲染，分组与否不写两遍 */
+const renderGroups = computed(() => {
+  const column = groupColumn.value;
+  if (!column) {
+    return [{ key: '', label: '', header: false, count: props.rows.length, rows: props.rows }];
+  }
+  return groupRows(props.rows, (row) => groupKeyOf(column, row)).map((group) => ({
+    key: group.key,
+    label: group.label,
+    header: true,
+    count: group.rows.length,
+    // 收起来的那块只留组头：行不进 DOM，键盘也走不到它们
+    rows: props.collapsedGroups.includes(group.key) ? [] : group.rows,
+  }));
+});
+
+const isCollapsed = (key: string) => props.collapsedGroups.includes(key);
+/** 分页时这一屏只是全表的一段：组头右侧标一句「本页」，别让人以为整表就这么几条 */
+const groupPartial = computed(() => props.total > props.rows.length);
+/** 组头要横跨整行：勾选框 + 可见列 + 操作列 */
+const totalColumns = computed(
+  () =>
+    (props.selectable ? 1 : 0) + visibleColumns.value.length + (props.actions.length > 0 ? 1 : 0),
 );
+
+/** 面板里先列看得见的（可调序），再列藏起来的（只留勾选框） */
+const panelColumns = computed(() => {
+  const visibleKeys = new Set(visibleColumns.value.map((column) => column.key));
+  return [
+    ...visibleColumns.value,
+    ...props.columns.filter((column) => !visibleKeys.has(column.key)),
+  ];
+});
 
 /** 最后一列不给取消：全藏起来只剩空表，用户会以为页面坏了 */
 function canHide(column: { key: string }): boolean {
@@ -727,86 +778,130 @@ function visibleActions(row: T) {
                 </tr>
               </thead>
               <tbody>
-                <tr
-                  v-for="row in props.rows"
-                  :key="props.rowKey(row)"
-                  :class="{
-                    'is-clickable': props.rowClickable,
-                    'is-conflict': props.conflictKeys.includes(props.rowKey(row)),
-                    'is-saving': props.savingKeys.includes(props.rowKey(row)),
-                  }"
-                  @click="props.rowClickable && emit('rowClick', row)"
-                >
-                  <td
-                    v-if="props.selectable"
-                    class="tds-table-check tds-table-pin"
-                    style="left: 0"
-                    @click.stop
-                  >
-                    <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
-                  </td>
-                  <td
-                    v-for="(column, index) in visibleColumns"
-                    :key="column.key"
-                    :data-align="column.align ?? 'left'"
-                    :class="{ 'tds-table-pin': index === 0 }"
-                    :style="index === 0 ? { left: pinLeft } : undefined"
-                  >
-                    <!-- 可改的那一格：悬停露出铅笔点，点一下换成控件就地改 -->
-                    <template v-if="column.inlineEdit">
-                      <div
-                        v-if="isCellEditing(row, column.key)"
-                        class="tds-cell-editing"
-                        :class="{
-                          'is-saving': props.cellSaving,
-                          'is-error': isCellError(row, column.key),
-                        }"
-                        :title="isCellError(row, column.key) ? props.cellError?.message : undefined"
-                        @click.stop
-                      >
-                        <select
-                          v-if="column.inlineEdit.type === 'select'"
-                          :ref="focusCell"
-                          class="tds-cell-control"
-                          :value="cellDraft"
-                          :disabled="props.cellSaving"
-                          @change="
-                            commitCell(row, column.key, ($event.target as HTMLSelectElement).value)
-                          "
-                          @keydown.esc.stop.prevent="cancelCell()"
-                        >
-                          <option
-                            v-for="option in column.inlineEdit.options ?? []"
-                            :key="option.value"
-                            :value="option.value"
-                          >
-                            {{ option.label }}
-                          </option>
-                        </select>
-                        <input
-                          v-else
-                          :ref="focusCell"
-                          class="tds-cell-control"
-                          type="number"
-                          :value="cellDraft"
-                          :min="column.inlineEdit.min"
-                          :max="column.inlineEdit.max"
-                          :step="column.inlineEdit.step"
-                          :disabled="props.cellSaving"
-                          @input="cellDraft = ($event.target as HTMLInputElement).value"
-                          @keydown.enter.stop.prevent="commitCell(row, column.key, cellDraft)"
-                          @keydown.esc.stop.prevent="cancelCell()"
-                          @blur="blurCell(row, column.key, cellDraft)"
-                        />
-                        <span v-if="props.cellSaving" class="tds-cell-dot" aria-hidden="true" />
-                      </div>
+                <template v-for="group in renderGroups" :key="group.key">
+                  <tr v-if="group.header" class="tds-group-row">
+                    <td :colspan="totalColumns" class="tds-group-cell">
                       <button
-                        v-else
                         type="button"
-                        class="tds-cell-editable"
-                        :title="copy.cellEditHint"
-                        @click.stop="emit('cellEdit', row, column.key)"
+                        class="tds-group-toggle"
+                        :aria-expanded="!isCollapsed(group.key)"
+                        :title="isCollapsed(group.key) ? copy.groupExpand : copy.groupCollapse"
+                        @click="emit('groupToggle', group.key, !isCollapsed(group.key))"
                       >
+                        <span
+                          class="tds-group-caret"
+                          :class="{ 'is-collapsed': isCollapsed(group.key) }"
+                          aria-hidden="true"
+                        />
+                        <span class="tds-group-label">{{ group.label || copy.groupEmpty }}</span>
+                        <span class="tds-group-count">
+                          {{ interpolate(copy.groupCount, { n: String(group.count) }) }}
+                        </span>
+                        <span v-if="groupPartial" class="tds-group-partial">
+                          {{ copy.groupPartial }}
+                        </span>
+                      </button>
+                    </td>
+                  </tr>
+                  <tr
+                    v-for="row in group.rows"
+                    :key="props.rowKey(row)"
+                    :class="{
+                      'is-clickable': props.rowClickable,
+                      'is-conflict': props.conflictKeys.includes(props.rowKey(row)),
+                      'is-saving': props.savingKeys.includes(props.rowKey(row)),
+                    }"
+                    @click="props.rowClickable && emit('rowClick', row)"
+                  >
+                    <td
+                      v-if="props.selectable"
+                      class="tds-table-check tds-table-pin"
+                      style="left: 0"
+                      @click.stop
+                    >
+                      <Checkbox :checked="isSelected(row)" @change="toggleRow(row)" />
+                    </td>
+                    <td
+                      v-for="(column, index) in visibleColumns"
+                      :key="column.key"
+                      :data-align="column.align ?? 'left'"
+                      :class="{ 'tds-table-pin': index === 0 }"
+                      :style="index === 0 ? { left: pinLeft } : undefined"
+                    >
+                      <!-- 可改的那一格：悬停露出铅笔点，点一下换成控件就地改 -->
+                      <template v-if="column.inlineEdit">
+                        <div
+                          v-if="isCellEditing(row, column.key)"
+                          class="tds-cell-editing"
+                          :class="{
+                            'is-saving': props.cellSaving,
+                            'is-error': isCellError(row, column.key),
+                          }"
+                          :title="
+                            isCellError(row, column.key) ? props.cellError?.message : undefined
+                          "
+                          @click.stop
+                        >
+                          <select
+                            v-if="column.inlineEdit.type === 'select'"
+                            :ref="focusCell"
+                            class="tds-cell-control"
+                            :value="cellDraft"
+                            :disabled="props.cellSaving"
+                            @change="
+                              commitCell(
+                                row,
+                                column.key,
+                                ($event.target as HTMLSelectElement).value,
+                              )
+                            "
+                            @keydown.esc.stop.prevent="cancelCell()"
+                          >
+                            <option
+                              v-for="option in column.inlineEdit.options ?? []"
+                              :key="option.value"
+                              :value="option.value"
+                            >
+                              {{ option.label }}
+                            </option>
+                          </select>
+                          <input
+                            v-else
+                            :ref="focusCell"
+                            class="tds-cell-control"
+                            type="number"
+                            :value="cellDraft"
+                            :min="column.inlineEdit.min"
+                            :max="column.inlineEdit.max"
+                            :step="column.inlineEdit.step"
+                            :disabled="props.cellSaving"
+                            @input="cellDraft = ($event.target as HTMLInputElement).value"
+                            @keydown.enter.stop.prevent="commitCell(row, column.key, cellDraft)"
+                            @keydown.esc.stop.prevent="cancelCell()"
+                            @blur="blurCell(row, column.key, cellDraft)"
+                          />
+                          <span v-if="props.cellSaving" class="tds-cell-dot" aria-hidden="true" />
+                        </div>
+                        <button
+                          v-else
+                          type="button"
+                          class="tds-cell-editable"
+                          :title="copy.cellEditHint"
+                          @click.stop="emit('cellEdit', row, column.key)"
+                        >
+                          <Tag
+                            v-if="column.tag"
+                            :theme="column.tag(row).theme ?? 'default'"
+                            :variant="column.tag(row).variant ?? 'light'"
+                            class="tds-pill"
+                          >
+                            {{ column.tag(row).text }}
+                          </Tag>
+                          <span v-else>{{ cellText(column, row) }}</span>
+                          <i class="tds-cell-pen" aria-hidden="true" />
+                        </button>
+                      </template>
+                      <template v-else>
                         <Tag
                           v-if="column.tag"
                           :theme="column.tag(row).theme ?? 'default'"
@@ -816,66 +911,56 @@ function visibleActions(row: T) {
                           {{ column.tag(row).text }}
                         </Tag>
                         <span v-else>{{ cellText(column, row) }}</span>
-                        <i class="tds-cell-pen" aria-hidden="true" />
-                      </button>
-                    </template>
-                    <template v-else>
-                      <Tag
-                        v-if="column.tag"
-                        :theme="column.tag(row).theme ?? 'default'"
-                        :variant="column.tag(row).variant ?? 'light'"
-                        class="tds-pill"
-                      >
-                        {{ column.tag(row).text }}
-                      </Tag>
-                      <span v-else>{{ cellText(column, row) }}</span>
-                    </template>
-                  </td>
-                  <td
-                    v-if="props.actions.length > 0"
-                    class="tds-table-actions tds-table-pin-end"
-                    @click.stop
-                  >
-                    <div class="tds-row-actions">
-                      <span
-                        v-if="props.savingKeys.includes(props.rowKey(row))"
-                        class="tds-row-saving"
-                        >{{ copy.saving }}</span
-                      >
-                      <span
-                        v-if="props.conflictKeys.includes(props.rowKey(row)) && !hasCellError(row)"
-                        class="tds-row-flag"
-                        :title="copy.conflictTitle"
-                        >{{ copy.conflict }}</span
-                      >
-                      <template v-for="action in visibleActions(row)" :key="action.key">
-                        <Popconfirm
-                          v-if="action.confirm"
-                          :content="action.confirm(row)"
-                          theme="danger"
-                          @confirm="emit('action', action.key, row)"
+                      </template>
+                    </td>
+                    <td
+                      v-if="props.actions.length > 0"
+                      class="tds-table-actions tds-table-pin-end"
+                      @click.stop
+                    >
+                      <div class="tds-row-actions">
+                        <span
+                          v-if="props.savingKeys.includes(props.rowKey(row))"
+                          class="tds-row-saving"
+                          >{{ copy.saving }}</span
                         >
+                        <span
+                          v-if="
+                            props.conflictKeys.includes(props.rowKey(row)) && !hasCellError(row)
+                          "
+                          class="tds-row-flag"
+                          :title="copy.conflictTitle"
+                          >{{ copy.conflict }}</span
+                        >
+                        <template v-for="action in visibleActions(row)" :key="action.key">
+                          <Popconfirm
+                            v-if="action.confirm"
+                            :content="action.confirm(row)"
+                            theme="danger"
+                            @confirm="emit('action', action.key, row)"
+                          >
+                            <Button
+                              :theme="action.theme ?? 'default'"
+                              :variant="action.variant ?? 'text'"
+                              size="small"
+                            >
+                              {{ action.label }}
+                            </Button>
+                          </Popconfirm>
                           <Button
+                            v-else
                             :theme="action.theme ?? 'default'"
                             :variant="action.variant ?? 'text'"
                             size="small"
+                            @click="emit('action', action.key, row)"
                           >
                             {{ action.label }}
                           </Button>
-                        </Popconfirm>
-                        <Button
-                          v-else
-                          :theme="action.theme ?? 'default'"
-                          :variant="action.variant ?? 'text'"
-                          size="small"
-                          @click="emit('action', action.key, row)"
-                        >
-                          {{ action.label }}
-                        </Button>
-                      </template>
-                    </div>
-                  </td>
-                </tr>
+                        </template>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
               </tbody>
               <!-- 合计行：跟着筛选走的全部命中行，不是当前页（文案由页面在 hint 里写清） -->
               <tfoot v-if="props.summaryRow">

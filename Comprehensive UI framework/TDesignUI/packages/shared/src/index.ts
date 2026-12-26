@@ -16,6 +16,7 @@ export * from './attachment';
 export * from './upload';
 export * from './nav';
 export * from './columnView';
+export * from './group';
 export * from './preset';
 export * from './total';
 export * from './sort';

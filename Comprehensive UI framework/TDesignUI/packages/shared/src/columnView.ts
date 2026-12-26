@@ -13,6 +13,12 @@ export interface ColumnView {
   order: string[];
   /** 拖过的列宽（px），没拖过的列不在表里 */
   widths: Record<string, number>;
+  /**
+   * 按哪一列分组（列 key）；空串 = 不分组。
+   * 它跟显隐 / 顺序 / 列宽是同一类东西：一屏长什么样，不是查询条件——
+   * 所以跟着视图一起存、一起进链接，刷新和分享都能复现同一块块。
+   */
+  group?: string;
 }
 
 /** 列宽只认 64–640 的整数；手改的怪值当没存 */
@@ -58,7 +64,8 @@ export function readColumnView(
   const rawHidden = textOf(query.hide);
   const rawOrder = textOf(query.cols);
   const rawWidths = textOf(query.widths);
-  if (!rawHidden && !rawOrder && !rawWidths) return null;
+  const rawGroup = textOf(query.group);
+  if (!rawHidden && !rawOrder && !rawWidths && !rawGroup) return null;
 
   const known = new Set(keys);
   const hidden = [
@@ -82,6 +89,8 @@ export function readColumnView(
     hidden,
     order: normalizeColumnOrder(rawOrder ? rawOrder.split(',') : [], keys),
     widths,
+    // 链接里写的是已删除的列就当没分组，别让一张表永久停在「分不出组」的状态
+    group: known.has(rawGroup) ? rawGroup : '',
   };
 }
 
@@ -96,7 +105,13 @@ export function toColumnView(value: unknown, keys: readonly string[]): ColumnVie
   const rawHidden = record.hidden;
   const rawOrder = record.order;
   const rawWidths = record.widths;
-  if (!Array.isArray(rawHidden) && !Array.isArray(rawOrder) && typeof rawWidths !== 'object') {
+  const rawGroup = record.group;
+  if (
+    !Array.isArray(rawHidden) &&
+    !Array.isArray(rawOrder) &&
+    typeof rawWidths !== 'object' &&
+    typeof rawGroup !== 'string'
+  ) {
     return null;
   }
 
@@ -126,6 +141,7 @@ export function toColumnView(value: unknown, keys: readonly string[]): ColumnVie
       keys,
     ),
     widths,
+    group: typeof rawGroup === 'string' && known.has(rawGroup) ? rawGroup : '',
   };
 }
 
@@ -134,7 +150,11 @@ export function columnViewPreferenceKey(fileBase: string): string {
   return `column-view:${fileBase}`;
 }
 
-/** 写回 URL：只写非默认值，默认视图的链接保持干净 */ export function toColumnViewQuery(
+/**
+ * 写回 URL：只写非默认值，默认视图的链接保持干净。
+ * `group` 与列设置同一档：不分组就别在链接里留个空参数。
+ */
+export function toColumnViewQuery(
   view: ColumnView,
   keys: readonly string[],
 ): Record<string, string> {
@@ -150,6 +170,8 @@ export function columnViewPreferenceKey(fileBase: string): string {
     return Number.isFinite(width) ? [`${key}:${clampColumnWidth(width)}`] : [];
   });
   if (widths.length > 0) query.widths = widths.join(',');
+
+  if (view.group && keys.includes(view.group)) query.group = view.group;
 
   return query;
 }

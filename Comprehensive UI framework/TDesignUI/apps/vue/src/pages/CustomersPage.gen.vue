@@ -282,6 +282,7 @@ const columns = computed<ListColumn<CustomerItem>[]>(() => [
     key: 'level',
     label: t('customers.field.level'),
     width: '102px',
+    groupable: true,
     text: (row) => levelText(row.level),
     inlineEdit: {
       type: 'select',
@@ -463,10 +464,17 @@ const initialView: ColumnView = readColumnView(route.query, columnKeys.value) ??
   hidden: storedView.hidden,
   order: normalizeColumnOrder(storedView.order, columnKeys.value),
   widths: storedView.widths,
+  group: '',
 };
 const hiddenColumns = ref<string[]>(initialView.hidden);
 const columnOrder = ref<string[]>(initialView.order);
 const columnWidths = ref<Record<string, number>>(initialView.widths);
+// 按哪一列分组：空串是不分组。它跟列设置一起进出链接与账号偏好（同一屏长什么样）
+const groupBy = ref(initialView.group ?? '');
+// 收起来的那几块：只活在这一屏里，不进链接——「我先收起来看看」不是要分享的状态
+const collapsedGroups = ref<string[]>([]);
+// 能当分组轴的列：由 spec 里标了 group 的字段决定，页面不写死列名
+const groupableColumns = computed(() => allColumns.value.filter((column) => column.groupable));
 const visibleColumns = computed(() =>
   allColumns.value.filter((column) => !hiddenColumns.value.includes(column.key)),
 );
@@ -474,7 +482,12 @@ const visibleColumns = computed(() =>
 // 当前的列设置 → URL 参数；全默认时是空对象，链接保持干净
 function viewQuery(): Record<string, string> {
   return toColumnViewQuery(
-    { hidden: hiddenColumns.value, order: columnOrder.value, widths: columnWidths.value },
+    {
+      hidden: hiddenColumns.value,
+      order: columnOrder.value,
+      widths: columnWidths.value,
+      group: groupBy.value,
+    },
     columnKeys.value,
   );
 }
@@ -485,6 +498,21 @@ function applyColumnView(view: ColumnView) {
   hiddenColumns.value = view.hidden;
   columnOrder.value = view.order;
   columnWidths.value = view.widths;
+  groupBy.value = view.group ?? '';
+}
+
+// 换分组轴：收起过的块一律展开——换了轴，那些键已经不是同一块了
+function setGroup(key: string) {
+  if (groupBy.value === key) return;
+  groupBy.value = key;
+  collapsedGroups.value = [];
+  rememberView();
+}
+
+function toggleGroup(key: string, collapsed: boolean) {
+  collapsedGroups.value = collapsed
+    ? [...collapsedGroups.value, key]
+    : collapsedGroups.value.filter((item) => item !== key);
 }
 
 /*
@@ -512,6 +540,8 @@ function rememberView() {
     hidden: hiddenColumns.value,
     order: columnOrder.value,
     widths: columnWidths.value,
+    // 分组也记在账号上：换台机器打开，同一屏还是按同一列切着
+    group: groupBy.value,
   }).then((synced) => {
     // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
     columnHint.value = synced ? '已同步到账号' : '仅保存在本机';
@@ -526,7 +556,12 @@ async function resetColumnView() {
   clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
   const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
   columnHint.value = remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机';
-  applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys.value), widths: {} });
+  applyColumnView({
+    hidden: [],
+    order: normalizeColumnOrder([], columnKeys.value),
+    widths: {},
+    group: '',
+  });
 }
 
 // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
@@ -562,9 +597,9 @@ function resizeColumn(key: string, width: number) {
   rememberView();
 }
 
-// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列与列宽
+// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列、列宽与分组
 watch(
-  [hiddenColumns, columnOrder, columnWidths],
+  [hiddenColumns, columnOrder, columnWidths, groupBy],
   () => {
     const query = { ...toCustomerUrlQuery(urlStateOf(snapshot.value)), ...viewQuery() };
     if (router.resolve({ query }).fullPath === route.fullPath) return;
@@ -1774,9 +1809,12 @@ function saveAnyway(input: CustomerInput) {
     :cell-editing="cellEditing"
     :cell-saving="cellSaving"
     :cell-error="cellError"
+    :group-by="groupBy"
+    :collapsed-groups="collapsedGroups"
     @cell-edit="openCellEdit"
     @cell-commit="commitCellEdit"
     @cell-cancel="cancelCellEdit"
+    @group-toggle="toggleGroup"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
@@ -1857,6 +1895,20 @@ function saveAnyway(input: CustomerInput) {
         @publish="publishView"
         @unpublish="unpublishView"
       />
+      <!-- 分组：按哪一列把这一屏切成几块。它跟列设置一起进链接，分享出去也是同一屏 -->
+      <label class="tds-group-picker">
+        <span class="tds-group-picker-label">{{ t('customers.ui.groupBy') }}</span>
+        <select
+          class="tds-group-picker-select"
+          :value="groupBy"
+          @change="setGroup(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">{{ t('customers.ui.groupNone') }}</option>
+          <option v-for="column in groupableColumns" :key="column.key" :value="column.key">
+            {{ column.label }}
+          </option>
+        </select>
+      </label>
       <!-- 整屏预置：把这一屏发给同事，或套用同事发来的那一段 -->
       <div class="tds-preset">
         <button type="button" class="tds-preset-btn" @click="copyScreenPreset">

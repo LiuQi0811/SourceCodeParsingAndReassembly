@@ -79,6 +79,12 @@ export interface ListColumn<T> {
    * 一格塞不下那么多选择。发什么请求、409 怎么办，全由页面接。
    */
   inlineEdit?: ListCellInlineEdit<T>;
+  /**
+   * 这一列能不能当分组轴：给了就能按它的取值把当前页切成几块。
+   * 只放「取值有限、互相独立」的枚举列——日期、金额分出来一堆一块只有一两行，
+   * 正好把一屏切成三十块，谁都不想看。
+   */
+  groupable?: boolean;
 }
 
 /** 就地改一格要用的控件信息：候选与当前值都在这儿，组件不认识业务枚举 */
@@ -298,6 +304,15 @@ export interface ListPageTexts {
   shareFail: string;
   /** 可改那一格的悬停说明：说清点一下会发生什么 */
   cellEditHint?: string;
+  /** 组头：这一块几条，占位 n */
+  groupCount: string;
+  /** 组头右侧的小字：分页时提醒「只切了本页」 */
+  groupPartial: string;
+  /** 块是空的（比如这一列没取到值）时的组名 */
+  groupEmpty: string;
+  /** 折叠 / 展开那一块的按钮说明 */
+  groupCollapse: string;
+  groupExpand: string;
 }
 
 /**
@@ -364,6 +379,14 @@ export interface ListPageProps<T> {
   /** 那一格失败了：红边 + 悬停说明 */
   cellError?: ListCellError | null;
   /**
+   * 按哪一列分组（列 key）；不给或给空串就是不分组。
+   * 只对当前页的行切块——分页在服务端，组件拿不到全量，宁可明说「本页」，
+   * 也不假装自己在算全表。
+   */
+  groupBy?: string | null;
+  /** 收起来的那几块（分组键）；受控，组件只按它决定画不画那几行 */
+  collapsedGroups?: readonly string[];
+  /**
    * 「复制链接」：把眼前这一屏的地址交给剪贴板，返回复制成功与否，
    * 组件拿它显示「链接已复制」/「复制失败」。不传就不渲染那个按钮。
    * 为什么返回布尔而不是让页面自己弹 toast：按钮旁边一句回执更近，
@@ -411,6 +434,11 @@ export interface ListPageHandlers<T> {
   onCellCommit?: (row: T, key: string, value: string) => void;
   /** 按 Esc，或者离开时值没变：退出编辑，不发请求 */
   onCellCancel?: () => void;
+  /**
+   * 组头被点了：key 是分组键（列原值），collapsed 是「现在应该收起吗」。
+   * 折叠状态归页面——同一屏里换一列分组再换回来，人上次收起来的那块还该是收着的。
+   */
+  onGroupToggle?: (key: string, collapsed: boolean) => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

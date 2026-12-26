@@ -381,6 +381,7 @@ export default function CustomersPage({
       key: 'level',
       label: t('customers.field.level'),
       width: '102px',
+      groupable: true,
       text: (row) => levelText(row.level),
       inlineEdit: {
         type: 'select',
@@ -537,15 +538,22 @@ export default function CustomersPage({
     hidden: storedView.hidden,
     order: normalizeColumnOrder(storedView.order, columnKeys),
     widths: storedView.widths,
+    group: '',
   };
   const [hiddenColumns, setHiddenColumns] = useState<string[]>(initialView.hidden);
   const [columnOrder, setColumnOrder] = useState<string[]>(initialView.order);
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>(initialView.widths);
+  // 按哪一列分组：空串是不分组。它跟列设置一起进出链接与账号偏好（同一屏长什么样）
+  const [groupBy, setGroupBy] = useState<string>(initialView.group ?? '');
+  // 收起来的那几块：只活在这一屏里，不进链接——「我先收起来看看」不是要分享的状态
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  // 能当分组轴的列：由 spec 里标了 group 的字段决定，页面不写死列名
+  const groupableColumns = allColumns.filter((column) => column.groupable);
   const visibleColumns = allColumns.filter((column) => !hiddenColumns.includes(column.key));
 
   const viewQuery = () =>
     toColumnViewQuery(
-      { hidden: hiddenColumns, order: columnOrder, widths: columnWidths },
+      { hidden: hiddenColumns, order: columnOrder, widths: columnWidths, group: groupBy },
       columnKeys,
     );
 
@@ -554,6 +562,21 @@ export default function CustomersPage({
     setHiddenColumns(view.hidden);
     setColumnOrder(view.order);
     setColumnWidths(view.widths);
+    setGroupBy(view.group ?? '');
+  };
+
+  // 换分组轴：收起过的块一律展开——换了轴，那些键已经不是同一块了
+  const setGroup = (key: string) => {
+    if (groupBy === key) return;
+    setGroupBy(key);
+    setCollapsedGroups([]);
+    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: columnWidths, group: key });
+  };
+
+  const toggleGroup = (key: string, collapsed: boolean) => {
+    setCollapsedGroups((current) =>
+      collapsed ? [...current, key] : current.filter((item) => item !== key),
+    );
   };
 
   /*
@@ -599,7 +622,12 @@ export default function CustomersPage({
     clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
     const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
     setColumnHint(remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机');
-    applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys), widths: {} });
+    applyColumnView({
+      hidden: [],
+      order: normalizeColumnOrder([], columnKeys),
+      widths: {},
+      group: '',
+    });
   };
 
   // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
@@ -620,7 +648,16 @@ export default function CustomersPage({
     setSearchParams(query, { replace: true });
     // 列设置之外的依赖都是稳定的 store/路由句柄
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
+  }, [
+    hiddenColumns,
+    columnOrder,
+    columnWidths,
+    groupBy,
+    snapshot,
+    searchParams,
+    setSearchParams,
+    store,
+  ]);
 
   /*
    * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
@@ -892,7 +929,7 @@ export default function CustomersPage({
     const next = hiding ? [...hiddenColumns, key] : hiddenColumns.filter((item) => item !== key);
     setHiddenColumns(next);
     writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, next);
-    rememberView({ hidden: next, order: columnOrder, widths: columnWidths });
+    rememberView({ hidden: next, order: columnOrder, widths: columnWidths, group: groupBy });
   };
 
   const moveColumn = (key: string, offset: -1 | 1) => {
@@ -906,14 +943,14 @@ export default function CustomersPage({
     next[next.indexOf(target)] = key;
     setColumnOrder(next);
     writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
-    rememberView({ hidden: hiddenColumns, order: next, widths: columnWidths });
+    rememberView({ hidden: hiddenColumns, order: next, widths: columnWidths, group: groupBy });
   };
 
   const resizeColumn = (key: string, width: number) => {
     const next = { ...columnWidths, [key]: width };
     setColumnWidths(next);
     writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, next);
-    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: next });
+    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: next, group: groupBy });
   };
 
   /*
@@ -1743,9 +1780,12 @@ export default function CustomersPage({
         cellEditing={cellEditing}
         cellSaving={cellSaving}
         cellError={cellError}
+        groupBy={groupBy}
+        collapsedGroups={collapsedGroups}
         onCellEdit={openCellEdit}
         onCellCommit={commitCellEdit}
         onCellCancel={cancelCellEdit}
+        onGroupToggle={toggleGroup}
         onSortChange={(key, additive) => store.setSort(key as CustomerSortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
@@ -1812,6 +1852,23 @@ export default function CustomersPage({
               onPublish={publishView}
               onUnpublish={unpublishView}
             />
+
+            {/* 分组：按哪一列把这一屏切成几块。它跟列设置一起进链接，分享出去也是同一屏 */}
+            <label className="tds-group-picker">
+              <span className="tds-group-picker-label">{t('customers.ui.groupBy')}</span>
+              <select
+                className="tds-group-picker-select"
+                value={groupBy}
+                onChange={(event) => setGroup(event.target.value)}
+              >
+                <option value="">{t('customers.ui.groupNone')}</option>
+                {groupableColumns.map((column) => (
+                  <option key={column.key} value={column.key}>
+                    {column.label}
+                  </option>
+                ))}
+              </select>
+            </label>
 
             {/* 整屏预置：把这一屏发给同事，或套用同事发来的那一段 */}
             <div className="tds-preset">

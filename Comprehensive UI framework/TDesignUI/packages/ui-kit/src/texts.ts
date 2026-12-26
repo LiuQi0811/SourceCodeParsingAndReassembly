@@ -30,6 +30,11 @@ export const DEFAULT_LIST_PAGE_TEXTS: ListPageTexts = {
   shareDone: '链接已复制',
   shareFail: '复制失败',
   cellEditHint: '点一下就地改这一格',
+  groupCount: '{n} 条',
+  groupPartial: '本页',
+  groupEmpty: '（空）',
+  groupCollapse: '收起这一块',
+  groupExpand: '展开这一块',
 };
 
 export const DEFAULT_FORM_SECTION_TEXTS: FormSectionTexts = {

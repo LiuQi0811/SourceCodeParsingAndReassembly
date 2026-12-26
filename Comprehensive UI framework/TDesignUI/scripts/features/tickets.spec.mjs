@@ -238,6 +238,8 @@ export default {
         shareFail: 'Copy failed',
         // 就地改一格
         cellEditHint: 'Click to change this cell in place',
+        groupBy: 'Group by',
+        groupNone: 'No grouping',
         cellSaved: 'Updated',
         cellFailed: 'That cell did not save — try again in a moment',
         shareView: 'Share with team',
@@ -364,6 +366,8 @@ export default {
       type: 'enum',
       // 列表里点一下就能改：调优先级是每天要做十几次的动作，不该为它开一个弹层
       inlineEdit: true,
+      // 也能当分组轴：一屏里按优先级切成三块看
+      group: true,
       options: [
         { value: 'p0', label: 'P0 紧急', theme: 'danger' },
         { value: 'p1', label: 'P1 高', theme: 'warning' },
@@ -378,6 +382,8 @@ export default {
       status: true,
       // 推一步状态（待处理 → 处理中 → 已完成）也走就地改，不用点进详情
       inlineEdit: true,
+      // 也能当分组轴：待处理的都堆在上面，一眼看得见压了多少
+      group: true,
       options: [
         { value: 'open', label: '待处理', theme: 'warning' },
         { value: 'doing', label: '处理中', theme: 'primary' },

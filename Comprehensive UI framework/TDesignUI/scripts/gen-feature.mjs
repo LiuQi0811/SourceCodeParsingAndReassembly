@@ -6496,6 +6496,8 @@ function messagesSource(n) {
     ['ui.cellEditHint', '点一下就地改这一格'],
     ['ui.cellSaved', '改好了'],
     ['ui.cellFailed', '这一格没改成，稍后再试'],
+    ['ui.groupBy', '分组'],
+    ['ui.groupNone', '不分组'],
     // 共享视图：发布给同事、撤回、两句回执与只读说明
     ['ui.shareView', '共享给同事'],
     ['ui.unshareView', '取消共享'],
@@ -6707,6 +6709,8 @@ function messagesSource(n) {
     ['ui.cellEditHint', 'cellEditHint'],
     ['ui.cellSaved', 'cellSaved'],
     ['ui.cellFailed', 'cellFailed'],
+    ['ui.groupBy', 'groupBy'],
+    ['ui.groupNone', 'groupNone'],
     ['ui.shareView', 'shareView'],
     ['ui.unshareView', 'unshareView'],
     ['ui.sharedOn', 'sharedOn'],
@@ -7341,7 +7345,8 @@ const columns = computed<ListColumn<${entity}Item>[]>(() => [
 ${fields
   .map((field) => {
     const width = columnWidthOf(field, n.nameField);
-    const widthPart = width ? `width: '${width}', ` : '';
+    // 标了 group 的列即可当分组轴：分组选择器里会列出它（只有枚举列才给这个标）
+    const widthPart = `${width ? `width: '${width}', ` : ''}${field.group ? 'groupable: true, ' : ''}`;
     const inline = inlineEditOf(n, field);
     if (field.type === 'number') {
       return `  {
@@ -7510,10 +7515,17 @@ const initialView: ColumnView = readColumnView(route.query, columnKeys.value) ??
   hidden: storedView.hidden,
   order: normalizeColumnOrder(storedView.order, columnKeys.value),
   widths: storedView.widths,
+  group: '',
 };
 const hiddenColumns = ref<string[]>(initialView.hidden);
 const columnOrder = ref<string[]>(initialView.order);
 const columnWidths = ref<Record<string, number>>(initialView.widths);
+// 按哪一列分组：空串是不分组。它跟列设置一起进出链接与账号偏好（同一屏长什么样）
+const groupBy = ref(initialView.group ?? '');
+// 收起来的那几块：只活在这一屏里，不进链接——「我先收起来看看」不是要分享的状态
+const collapsedGroups = ref<string[]>([]);
+// 能当分组轴的列：由 spec 里标了 group 的字段决定，页面不写死列名
+const groupableColumns = computed(() => allColumns.value.filter((column) => column.groupable));
 const visibleColumns = computed(() =>
   allColumns.value.filter((column) => !hiddenColumns.value.includes(column.key)),
 );
@@ -7521,7 +7533,12 @@ const visibleColumns = computed(() =>
 // 当前的列设置 → URL 参数；全默认时是空对象，链接保持干净
 function viewQuery(): Record<string, string> {
   return toColumnViewQuery(
-    { hidden: hiddenColumns.value, order: columnOrder.value, widths: columnWidths.value },
+    {
+      hidden: hiddenColumns.value,
+      order: columnOrder.value,
+      widths: columnWidths.value,
+      group: groupBy.value,
+    },
     columnKeys.value,
   );
 }
@@ -7531,6 +7548,21 @@ function applyColumnView(view: ColumnView) {
   hiddenColumns.value = view.hidden;
   columnOrder.value = view.order;
   columnWidths.value = view.widths;
+  groupBy.value = view.group ?? '';
+}
+
+// 换分组轴：收起过的块一律展开——换了轴，那些键已经不是同一块了
+function setGroup(key: string) {
+  if (groupBy.value === key) return;
+  groupBy.value = key;
+  collapsedGroups.value = [];
+  rememberView();
+}
+
+function toggleGroup(key: string, collapsed: boolean) {
+  collapsedGroups.value = collapsed
+    ? [...collapsedGroups.value, key]
+    : collapsedGroups.value.filter((item) => item !== key);
 }
 
 /*
@@ -7558,6 +7590,8 @@ function rememberView() {
     hidden: hiddenColumns.value,
     order: columnOrder.value,
     widths: columnWidths.value,
+    // 分组也记在账号上：换台机器打开，同一屏还是按同一列切着
+    group: groupBy.value,
   }).then((synced) => {
     // 没配后端、没登录、接口挂了：对用户都是同一件事——这份设置只活在这台机器上
     columnHint.value = synced ? '已同步到账号' : '仅保存在本机';
@@ -7572,7 +7606,12 @@ async function resetColumnView() {
   clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
   const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
   columnHint.value = remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机';
-  applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys.value), widths: {} });
+  applyColumnView({
+    hidden: [],
+    order: normalizeColumnOrder([], columnKeys.value),
+    widths: {},
+    group: '',
+  });
 }
 
 // 挂载即拉一次：远端存过就换成那组列，没存过就保持本机
@@ -7608,9 +7647,9 @@ function resizeColumn(key: string, width: number) {
   rememberView();
 }
 
-// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列与列宽
+// 列设置一改就写回链接：同一张表分享出去，别人打开看到的是同一组列、列宽与分组
 watch(
-  [hiddenColumns, columnOrder, columnWidths],
+  [hiddenColumns, columnOrder, columnWidths, groupBy],
   () => {
     const query = { ...to${entity}UrlQuery(urlStateOf(snapshot.value)), ...viewQuery() };
     if (router.resolve({ query }).fullPath === route.fullPath) return;
@@ -8735,9 +8774,12 @@ function saveAnyway(input: ${entity}Input) {
     :cell-editing="cellEditing"
     :cell-saving="cellSaving"
     :cell-error="cellError"
+    :group-by="groupBy"
+    :collapsed-groups="collapsedGroups"
     @cell-edit="openCellEdit"
     @cell-commit="commitCellEdit"
     @cell-cancel="cancelCellEdit"
+    @group-toggle="toggleGroup"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
@@ -8808,6 +8850,20 @@ ${scopeSlot}
         @publish="publishView"
         @unpublish="unpublishView"
       />
+      <!-- 分组：按哪一列把这一屏切成几块。它跟列设置一起进链接，分享出去也是同一屏 -->
+      <label class="tds-group-picker">
+        <span class="tds-group-picker-label">{{ t('${n.fileBase}.ui.groupBy') }}</span>
+        <select
+          class="tds-group-picker-select"
+          :value="groupBy"
+          @change="setGroup(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">{{ t('${n.fileBase}.ui.groupNone') }}</option>
+          <option v-for="column in groupableColumns" :key="column.key" :value="column.key">
+            {{ column.label }}
+          </option>
+        </select>
+      </label>
       <!-- 整屏预置：把这一屏发给同事，或套用同事发来的那一段 -->
       <div class="tds-preset">
         <button type="button" class="tds-preset-btn" @click="copyScreenPreset">
@@ -9598,7 +9654,8 @@ ${
 ${fields
   .map((field) => {
     const width = columnWidthOf(field, n.nameField);
-    const widthPart = width ? `width: '${width}', ` : '';
+    // 标了 group 的列即可当分组轴：分组选择器里会列出它（只有枚举列才给这个标）
+    const widthPart = `${width ? `width: '${width}', ` : ''}${field.group ? 'groupable: true, ' : ''}`;
     const inline = inlineEditOf(n, field, 6);
     if (field.type === 'number') {
       return `    {
@@ -9751,15 +9808,22 @@ ${
     hidden: storedView.hidden,
     order: normalizeColumnOrder(storedView.order, columnKeys),
     widths: storedView.widths,
+    group: '',
   };
   const [hiddenColumns, setHiddenColumns] = useState<string[]>(initialView.hidden);
   const [columnOrder, setColumnOrder] = useState<string[]>(initialView.order);
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>(initialView.widths);
+  // 按哪一列分组：空串是不分组。它跟列设置一起进出链接与账号偏好（同一屏长什么样）
+  const [groupBy, setGroupBy] = useState<string>(initialView.group ?? '');
+  // 收起来的那几块：只活在这一屏里，不进链接——「我先收起来看看」不是要分享的状态
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  // 能当分组轴的列：由 spec 里标了 group 的字段决定，页面不写死列名
+  const groupableColumns = allColumns.filter((column) => column.groupable);
   const visibleColumns = allColumns.filter((column) => !hiddenColumns.includes(column.key));
 
   const viewQuery = () =>
     toColumnViewQuery(
-      { hidden: hiddenColumns, order: columnOrder, widths: columnWidths },
+      { hidden: hiddenColumns, order: columnOrder, widths: columnWidths, group: groupBy },
       columnKeys,
     );
 
@@ -9768,6 +9832,21 @@ ${
     setHiddenColumns(view.hidden);
     setColumnOrder(view.order);
     setColumnWidths(view.widths);
+    setGroupBy(view.group ?? '');
+  };
+
+  // 换分组轴：收起过的块一律展开——换了轴，那些键已经不是同一块了
+  const setGroup = (key: string) => {
+    if (groupBy === key) return;
+    setGroupBy(key);
+    setCollapsedGroups([]);
+    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: columnWidths, group: key });
+  };
+
+  const toggleGroup = (key: string, collapsed: boolean) => {
+    setCollapsedGroups((current) =>
+      collapsed ? [...current, key] : current.filter((item) => item !== key),
+    );
   };
 
   /*
@@ -9813,7 +9892,7 @@ ${
     clearPersisted(columnStorage, COLUMN_WIDTH_KEY);
     const remoteCleared = await clearRemotePreference(COLUMN_VIEW_KEY);
     setColumnHint(remoteCleared ? '恢复默认 · 账号已同步' : '恢复默认 · 仅本机');
-    applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys), widths: {} });
+    applyColumnView({ hidden: [], order: normalizeColumnOrder([], columnKeys), widths: {}, group: '' });
   };
 
   // URL → 列设置：前进/后退或换一条带列参数的链接时，列跟着换
@@ -9834,7 +9913,7 @@ ${
     setSearchParams(query, { replace: true });
     // 列设置之外的依赖都是稳定的 store/路由句柄
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hiddenColumns, columnOrder, columnWidths, snapshot, searchParams, setSearchParams, store]);
+  }, [hiddenColumns, columnOrder, columnWidths, groupBy, snapshot, searchParams, setSearchParams, store]);
 
   /*
    * 视图：把「眼前这一屏」存成一段查询串，按账号同步。
@@ -10110,7 +10189,7 @@ ${
       : hiddenColumns.filter((item) => item !== key);
     setHiddenColumns(next);
     writePersisted(columnStorage, COLUMN_STORAGE_KEY, 1, next);
-    rememberView({ hidden: next, order: columnOrder, widths: columnWidths });
+    rememberView({ hidden: next, order: columnOrder, widths: columnWidths, group: groupBy });
   };
 
   const moveColumn = (key: string, offset: -1 | 1) => {
@@ -10124,14 +10203,14 @@ ${
     next[next.indexOf(target)] = key;
     setColumnOrder(next);
     writePersisted(columnStorage, COLUMN_ORDER_KEY, 1, next);
-    rememberView({ hidden: hiddenColumns, order: next, widths: columnWidths });
+    rememberView({ hidden: hiddenColumns, order: next, widths: columnWidths, group: groupBy });
   };
 
   const resizeColumn = (key: string, width: number) => {
     const next = { ...columnWidths, [key]: width };
     setColumnWidths(next);
     writePersisted(columnStorage, COLUMN_WIDTH_KEY, 1, next);
-    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: next });
+    rememberView({ hidden: hiddenColumns, order: columnOrder, widths: next, group: groupBy });
   };
 
   /*
@@ -10865,9 +10944,12 @@ ${statSelectOn(n, '    ')}
         cellEditing={cellEditing}
         cellSaving={cellSaving}
         cellError={cellError}
+        groupBy={groupBy}
+        collapsedGroups={collapsedGroups}
         onCellEdit={openCellEdit}
         onCellCommit={commitCellEdit}
         onCellCancel={cancelCellEdit}
+        onGroupToggle={toggleGroup}
         onSortChange={(key, additive) => store.setSort(key as ${entity}SortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}
@@ -10934,6 +11016,23 @@ ${statSelectOn(n, '    ')}
               onPublish={publishView}
               onUnpublish={unpublishView}
             />
+
+            {/* 分组：按哪一列把这一屏切成几块。它跟列设置一起进链接，分享出去也是同一屏 */}
+            <label className="tds-group-picker">
+              <span className="tds-group-picker-label">{t('${n.fileBase}.ui.groupBy')}</span>
+              <select
+                className="tds-group-picker-select"
+                value={groupBy}
+                onChange={(event) => setGroup(event.target.value)}
+              >
+                <option value="">{t('${n.fileBase}.ui.groupNone')}</option>
+                {groupableColumns.map((column) => (
+                  <option key={column.key} value={column.key}>
+                    {column.label}
+                  </option>
+                ))}
+              </select>
+            </label>
 
             {/* 整屏预置：把这一屏发给同事，或套用同事发来的那一段 */}
             <div className="tds-preset">

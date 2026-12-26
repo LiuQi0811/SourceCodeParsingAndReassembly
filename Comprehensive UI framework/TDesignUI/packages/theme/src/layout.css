@@ -1527,6 +1527,60 @@ body {
   color: var(--tds-color-error);
 }
 
+/* 分组选择器：一枚跟预置按钮同高的圆头下拉，跟在视图条后面。它是「换个看法」，不是主操作 */
+.tds-group-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  flex: none;
+  white-space: nowrap;
+}
+
+.tds-group-picker-label {
+  color: var(--tds-color-text-tertiary);
+  font-size: var(--tds-font-meta);
+  font-weight: 500;
+}
+
+.tds-group-picker-select {
+  height: 28px;
+  padding: 0 24px 0 12px;
+  border: 1px solid var(--tds-color-line);
+  border-radius: var(--tds-radius-pill);
+  background-color: transparent;
+  color: var(--tds-color-text-secondary);
+  font: inherit;
+  font-size: var(--tds-font-meta);
+  font-weight: 500;
+  cursor: pointer;
+  appearance: none;
+  /* 自带的小箭头：跟圆头胶囊的边距对齐，不依赖各浏览器的原生样式 */
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentcolor 50%),
+    linear-gradient(135deg, currentcolor 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9.5px) 50%;
+  background-size:
+    4.5px 4.5px,
+    4.5px 4.5px;
+  background-repeat: no-repeat;
+  transition:
+    border-color var(--tds-motion-fast) var(--tds-ease-out),
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-group-picker-select:hover {
+  border-color: var(--tds-color-brand);
+  color: var(--tds-color-brand);
+}
+
+.tds-group-picker-select:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: 2px;
+}
+
 /* 整屏预置：紧跟视图条的两枚灰线胶囊。它不是主操作，别和「新建」「导出」抢眼色 */
 .tds-preset {
   display: flex;
@@ -1875,6 +1929,84 @@ button.tds-batch-remove:hover {
 /* 卡片之上的一条独立提示：只做定位，装饰都归 .tds-conflict 自己 */
 .tds-above {
   margin-bottom: 12px;
+}
+
+/*
+ * 分组：组头不是数据行，是一道分隔——浅灰底 + 一行小字，
+ * 让眼睛一眼看出「这里换了一块」，又不会比数据本身更抢。
+ */
+.tds-group-cell {
+  padding: 0;
+  background: var(--tds-color-fill);
+  border-top: 1px solid var(--tds-color-line);
+}
+
+/* 组头贴着表头时不再压一道线：两层线挨着会看着像双边框 */
+.tds-group-row:first-child .tds-group-cell {
+  border-top: none;
+}
+
+.tds-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--tds-space-2);
+  width: 100%;
+  padding: 10px var(--tds-space-4);
+  border: none;
+  background: none;
+  color: var(--tds-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tds-group-toggle:hover {
+  background: var(--tds-color-fill-hover);
+}
+
+.tds-group-toggle:focus-visible {
+  outline: 2px solid var(--tds-color-brand);
+  outline-offset: -2px;
+}
+
+/* 三角只用一个字符旋转：不引图标库，也不为它多一次请求 */
+.tds-group-caret {
+  width: 0;
+  height: 0;
+  border-top: 5px solid currentColor;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+  color: var(--tds-color-text-tertiary);
+  transform: rotate(0deg);
+  transition: transform var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-group-caret.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.tds-group-label {
+  font: var(--tds-font-label);
+  font-weight: 600;
+}
+
+.tds-group-count,
+.tds-group-partial {
+  color: var(--tds-color-text-tertiary);
+  font: var(--tds-font-meta);
+}
+
+/* 「本页」是一句限定，用一颗小胶囊圈住，别跟条数混成一句话 */
+.tds-group-partial {
+  padding: 1px 6px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-group-caret {
+    transition: none;
+  }
 }
 
 /* 不是错误条：琥珀而不是红——没有人写坏东西，只是两个人同时动了同一条 */

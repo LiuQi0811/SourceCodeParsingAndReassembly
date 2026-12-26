@@ -1,7 +1,7 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Pagination, Popconfirm, Tag } from 'tdesign-react';
-import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, interpolate } from '@tdesignui/shared';
+import { COLUMN_WIDTH_MAX, COLUMN_WIDTH_MIN, groupRows, interpolate } from '@tdesignui/shared';
 import { OPS_COLUMN_WIDTH } from '../contract';
 import type { ListColumn, ListPageHandlers, ListPageProps } from '../contract';
 import { mergeListPageTexts } from '../texts';
@@ -82,6 +82,9 @@ export function ListPage<T>({
   cellEditing,
   cellSaving = false,
   cellError,
+  groupBy,
+  collapsedGroups = [],
+  onGroupToggle,
   onFilterChange,
   onFilterReset,
   onPageChange,
@@ -178,6 +181,39 @@ export function ListPage<T>({
     ...visibleColumns,
     ...columns.filter((column) => !visibleColumns.some((item) => item.key === column.key)),
   ];
+
+  /*
+   * 分组：只把当前页的行切成几块，**不重排**——排序仍然说了算。
+   * 分页在服务端，组件拿不到全量，所以组头写「本页」，不假装自己在算全表。
+   */
+  const groupColumn = groupBy
+    ? (visibleColumns.find((column) => column.key === groupBy && column.groupable) ?? null)
+    : null;
+  /** 格子文案的兜底：分组键也用它，免得同一个值在两处显示不一样 */
+  const textOf = (column: ListColumn<T>, row: T) =>
+    column.text ? column.text(row) : String((row as Record<string, unknown>)[column.key] ?? '');
+  /** 一张表就是一组「没有组头的组」：模板里只有一份行渲染，分组与否不写两遍 */
+  const renderGroups = groupColumn
+    ? groupRows(rows, (row) => {
+        // 键取行上那个原值（doing），组名取列定义的文案（处理中）：切语言不换一组块
+        const raw = (row as Record<string, unknown>)[groupColumn.key];
+        return {
+          key: raw === undefined || raw === null ? '' : String(raw),
+          label: groupColumn.tag?.(row)?.text ?? textOf(groupColumn, row),
+        };
+      }).map((group) => ({
+        key: group.key,
+        label: group.label,
+        header: true,
+        count: group.rows.length,
+        // 收起来的那块只留组头：行不进 DOM，键盘也走不到它们
+        rows: collapsedGroups.includes(group.key) ? [] : group.rows,
+      }))
+    : [{ key: '', label: '', header: false, count: rows.length, rows }];
+  /** 组头要横跨整行：勾选框 + 可见列 + 操作列 */
+  const totalColumns = (selectable ? 1 : 0) + visibleColumns.length + (actions.length > 0 ? 1 : 0);
+  /** 分页时这一屏只是全表的一段：组头右侧标一句「本页」，别让人以为整表就这么几条 */
+  const groupPartial = total > rows.length;
 
   /*
    * 列宽：拖动时先在本组件里预览（否则要等页面回传才动，手感是断的），
@@ -615,220 +651,269 @@ export function ListPage<T>({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row) => (
-                      <tr
-                        key={rowKey(row)}
-                        className={
-                          [
-                            rowClickable ? 'is-clickable' : '',
-                            conflictKeys.includes(rowKey(row)) ? 'is-conflict' : '',
-                            savingKeys.includes(rowKey(row)) ? 'is-saving' : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' ') || undefined
-                        }
-                        onClick={rowClickable ? () => onRowClick?.(row) : undefined}
-                      >
-                        {selectable ? (
-                          <td
-                            className="tds-table-check tds-table-pin"
-                            style={{ left: 0 }}
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            <Checkbox
-                              checked={selectedSet.has(rowKey(row))}
-                              onChange={() => toggleRow(row)}
-                            />
-                          </td>
-                        ) : null}
-                        {visibleColumns.map((column, index) => (
-                          <td
-                            key={column.key}
-                            data-align={column.align ?? 'left'}
-                            className={index === 0 ? 'tds-table-pin' : undefined}
-                            style={index === 0 ? { left: pinLeft } : undefined}
-                          >
-                            {column.inlineEdit ? (
-                              cellEditing &&
-                              cellEditing.rowKey === rowKey(row) &&
-                              cellEditing.key === column.key ? (
-                                <div
-                                  className={[
-                                    'tds-cell-editing',
-                                    cellSaving ? 'is-saving' : '',
-                                    cellError &&
-                                    cellError.rowKey === rowKey(row) &&
-                                    cellError.key === column.key
-                                      ? 'is-error'
-                                      : '',
-                                  ]
-                                    .filter(Boolean)
-                                    .join(' ')}
-                                  title={
-                                    cellError &&
-                                    cellError.rowKey === rowKey(row) &&
-                                    cellError.key === column.key
-                                      ? cellError.message
-                                      : undefined
-                                  }
-                                  onClick={(event) => event.stopPropagation()}
-                                >
-                                  {column.inlineEdit.type === 'select' ? (
-                                    <select
-                                      className="tds-cell-control"
-                                      defaultValue={column.inlineEdit.valueOf(row)}
-                                      autoFocus
-                                      disabled={cellSaving}
-                                      onChange={(event) =>
-                                        onCellCommit?.(row, column.key, event.currentTarget.value)
-                                      }
-                                      onKeyDown={(event) => {
-                                        if (event.key !== 'Escape') return;
-                                        event.preventDefault();
-                                        cellEscaped.current = true;
-                                        onCellCancel?.();
-                                      }}
-                                    >
-                                      {(column.inlineEdit.options ?? []).map((option) => (
-                                        <option key={option.value} value={option.value}>
-                                          {option.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  ) : (
-                                    <input
-                                      className="tds-cell-control"
-                                      type="number"
-                                      defaultValue={column.inlineEdit.valueOf(row)}
-                                      min={column.inlineEdit.min}
-                                      max={column.inlineEdit.max}
-                                      step={column.inlineEdit.step}
-                                      autoFocus
-                                      disabled={cellSaving}
-                                      onKeyDown={(event) => {
-                                        if (event.key === 'Enter') {
-                                          event.preventDefault();
-                                          onCellCommit?.(
-                                            row,
-                                            column.key,
-                                            event.currentTarget.value,
-                                          );
-                                          return;
-                                        }
-                                        if (event.key !== 'Escape') return;
-                                        event.preventDefault();
-                                        cellEscaped.current = true;
-                                        onCellCancel?.();
-                                      }}
-                                      onBlur={(event) => {
-                                        if (cellEscaped.current) {
-                                          cellEscaped.current = false;
-                                          return;
-                                        }
-                                        if (cellSaving) return;
-                                        // 值没变就走开，不发一次无意义的写
-                                        if (
-                                          event.currentTarget.value ===
-                                          column.inlineEdit?.valueOf(row)
-                                        ) {
-                                          onCellCancel?.();
-                                          return;
-                                        }
-                                        onCellCommit?.(row, column.key, event.currentTarget.value);
-                                      }}
-                                    />
-                                  )}
-                                  {cellSaving ? (
-                                    <span className="tds-cell-dot" aria-hidden="true" />
-                                  ) : null}
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="tds-cell-editable"
-                                  title={copy.cellEditHint}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    onCellEdit?.(row, column.key);
-                                  }}
-                                >
-                                  {column.tag ? (
-                                    <Tag
-                                      theme={column.tag(row).theme ?? 'default'}
-                                      variant={column.tag(row).variant ?? 'light'}
-                                      className="tds-pill"
-                                    >
-                                      {column.tag(row).text}
-                                    </Tag>
-                                  ) : (
-                                    <span>{cellText(column, row)}</span>
-                                  )}
-                                  <i className="tds-cell-pen" aria-hidden="true" />
-                                </button>
-                              )
-                            ) : column.tag ? (
-                              <Tag
-                                theme={column.tag(row).theme ?? 'default'}
-                                variant={column.tag(row).variant ?? 'light'}
-                                className="tds-pill"
+                    {renderGroups.map((group) => (
+                      <Fragment key={group.key}>
+                        {group.header ? (
+                          <tr className="tds-group-row">
+                            <td className="tds-group-cell" colSpan={totalColumns}>
+                              <button
+                                type="button"
+                                className="tds-group-toggle"
+                                aria-expanded={!collapsedGroups.includes(group.key)}
+                                title={
+                                  collapsedGroups.includes(group.key)
+                                    ? copy.groupExpand
+                                    : copy.groupCollapse
+                                }
+                                onClick={() =>
+                                  onGroupToggle?.(group.key, !collapsedGroups.includes(group.key))
+                                }
                               >
-                                {column.tag(row).text}
-                              </Tag>
-                            ) : (
-                              <span>{cellText(column, row)}</span>
-                            )}
-                          </td>
-                        ))}
-                        {actions.length > 0 ? (
-                          <td
-                            className="tds-table-actions tds-table-pin-end"
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            <div className="tds-row-actions">
-                              {savingKeys.includes(rowKey(row)) ? (
-                                <span className="tds-row-saving">{copy.saving}</span>
-                              ) : null}
-                              {/* 格子已经红边说清了，操作列别再挤一遍「已被别人改过」 */}
-                              {conflictKeys.includes(rowKey(row)) &&
-                              cellError?.rowKey !== rowKey(row) ? (
-                                <span className="tds-row-flag" title={copy.conflictTitle}>
-                                  {copy.conflict}
+                                <span
+                                  className={
+                                    collapsedGroups.includes(group.key)
+                                      ? 'tds-group-caret is-collapsed'
+                                      : 'tds-group-caret'
+                                  }
+                                  aria-hidden="true"
+                                />
+                                <span className="tds-group-label">
+                                  {group.label || copy.groupEmpty}
                                 </span>
-                              ) : null}
-                              {actions
-                                .filter((action) => !action.when || action.when(row))
-                                .map((action) =>
-                                  action.confirm ? (
-                                    <Popconfirm
-                                      key={action.key}
-                                      content={action.confirm(row)}
-                                      theme="danger"
-                                      onConfirm={() => onAction?.(action.key, row)}
-                                    >
-                                      <Button
-                                        theme={action.theme ?? 'default'}
-                                        variant={action.variant ?? 'text'}
-                                        size="small"
-                                      >
-                                        {action.label}
-                                      </Button>
-                                    </Popconfirm>
-                                  ) : (
-                                    <Button
-                                      key={action.key}
-                                      theme={action.theme ?? 'default'}
-                                      variant={action.variant ?? 'text'}
-                                      size="small"
-                                      onClick={() => onAction?.(action.key, row)}
-                                    >
-                                      {action.label}
-                                    </Button>
-                                  ),
-                                )}
-                            </div>
-                          </td>
+                                <span className="tds-group-count">
+                                  {interpolate(copy.groupCount, { n: String(group.count) })}
+                                </span>
+                                {groupPartial ? (
+                                  <span className="tds-group-partial">{copy.groupPartial}</span>
+                                ) : null}
+                              </button>
+                            </td>
+                          </tr>
                         ) : null}
-                      </tr>
+                        {group.rows.map((row) => (
+                          <tr
+                            key={rowKey(row)}
+                            className={
+                              [
+                                rowClickable ? 'is-clickable' : '',
+                                conflictKeys.includes(rowKey(row)) ? 'is-conflict' : '',
+                                savingKeys.includes(rowKey(row)) ? 'is-saving' : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' ') || undefined
+                            }
+                            onClick={rowClickable ? () => onRowClick?.(row) : undefined}
+                          >
+                            {selectable ? (
+                              <td
+                                className="tds-table-check tds-table-pin"
+                                style={{ left: 0 }}
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <Checkbox
+                                  checked={selectedSet.has(rowKey(row))}
+                                  onChange={() => toggleRow(row)}
+                                />
+                              </td>
+                            ) : null}
+                            {visibleColumns.map((column, index) => (
+                              <td
+                                key={column.key}
+                                data-align={column.align ?? 'left'}
+                                className={index === 0 ? 'tds-table-pin' : undefined}
+                                style={index === 0 ? { left: pinLeft } : undefined}
+                              >
+                                {column.inlineEdit ? (
+                                  cellEditing &&
+                                  cellEditing.rowKey === rowKey(row) &&
+                                  cellEditing.key === column.key ? (
+                                    <div
+                                      className={[
+                                        'tds-cell-editing',
+                                        cellSaving ? 'is-saving' : '',
+                                        cellError &&
+                                        cellError.rowKey === rowKey(row) &&
+                                        cellError.key === column.key
+                                          ? 'is-error'
+                                          : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' ')}
+                                      title={
+                                        cellError &&
+                                        cellError.rowKey === rowKey(row) &&
+                                        cellError.key === column.key
+                                          ? cellError.message
+                                          : undefined
+                                      }
+                                      onClick={(event) => event.stopPropagation()}
+                                    >
+                                      {column.inlineEdit.type === 'select' ? (
+                                        <select
+                                          className="tds-cell-control"
+                                          defaultValue={column.inlineEdit.valueOf(row)}
+                                          autoFocus
+                                          disabled={cellSaving}
+                                          onChange={(event) =>
+                                            onCellCommit?.(
+                                              row,
+                                              column.key,
+                                              event.currentTarget.value,
+                                            )
+                                          }
+                                          onKeyDown={(event) => {
+                                            if (event.key !== 'Escape') return;
+                                            event.preventDefault();
+                                            cellEscaped.current = true;
+                                            onCellCancel?.();
+                                          }}
+                                        >
+                                          {(column.inlineEdit.options ?? []).map((option) => (
+                                            <option key={option.value} value={option.value}>
+                                              {option.label}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      ) : (
+                                        <input
+                                          className="tds-cell-control"
+                                          type="number"
+                                          defaultValue={column.inlineEdit.valueOf(row)}
+                                          min={column.inlineEdit.min}
+                                          max={column.inlineEdit.max}
+                                          step={column.inlineEdit.step}
+                                          autoFocus
+                                          disabled={cellSaving}
+                                          onKeyDown={(event) => {
+                                            if (event.key === 'Enter') {
+                                              event.preventDefault();
+                                              onCellCommit?.(
+                                                row,
+                                                column.key,
+                                                event.currentTarget.value,
+                                              );
+                                              return;
+                                            }
+                                            if (event.key !== 'Escape') return;
+                                            event.preventDefault();
+                                            cellEscaped.current = true;
+                                            onCellCancel?.();
+                                          }}
+                                          onBlur={(event) => {
+                                            if (cellEscaped.current) {
+                                              cellEscaped.current = false;
+                                              return;
+                                            }
+                                            if (cellSaving) return;
+                                            // 值没变就走开，不发一次无意义的写
+                                            if (
+                                              event.currentTarget.value ===
+                                              column.inlineEdit?.valueOf(row)
+                                            ) {
+                                              onCellCancel?.();
+                                              return;
+                                            }
+                                            onCellCommit?.(
+                                              row,
+                                              column.key,
+                                              event.currentTarget.value,
+                                            );
+                                          }}
+                                        />
+                                      )}
+                                      {cellSaving ? (
+                                        <span className="tds-cell-dot" aria-hidden="true" />
+                                      ) : null}
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="tds-cell-editable"
+                                      title={copy.cellEditHint}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        onCellEdit?.(row, column.key);
+                                      }}
+                                    >
+                                      {column.tag ? (
+                                        <Tag
+                                          theme={column.tag(row).theme ?? 'default'}
+                                          variant={column.tag(row).variant ?? 'light'}
+                                          className="tds-pill"
+                                        >
+                                          {column.tag(row).text}
+                                        </Tag>
+                                      ) : (
+                                        <span>{cellText(column, row)}</span>
+                                      )}
+                                      <i className="tds-cell-pen" aria-hidden="true" />
+                                    </button>
+                                  )
+                                ) : column.tag ? (
+                                  <Tag
+                                    theme={column.tag(row).theme ?? 'default'}
+                                    variant={column.tag(row).variant ?? 'light'}
+                                    className="tds-pill"
+                                  >
+                                    {column.tag(row).text}
+                                  </Tag>
+                                ) : (
+                                  <span>{cellText(column, row)}</span>
+                                )}
+                              </td>
+                            ))}
+                            {actions.length > 0 ? (
+                              <td
+                                className="tds-table-actions tds-table-pin-end"
+                                onClick={(event) => event.stopPropagation()}
+                              >
+                                <div className="tds-row-actions">
+                                  {savingKeys.includes(rowKey(row)) ? (
+                                    <span className="tds-row-saving">{copy.saving}</span>
+                                  ) : null}
+                                  {/* 格子已经红边说清了，操作列别再挤一遍「已被别人改过」 */}
+                                  {conflictKeys.includes(rowKey(row)) &&
+                                  cellError?.rowKey !== rowKey(row) ? (
+                                    <span className="tds-row-flag" title={copy.conflictTitle}>
+                                      {copy.conflict}
+                                    </span>
+                                  ) : null}
+                                  {actions
+                                    .filter((action) => !action.when || action.when(row))
+                                    .map((action) =>
+                                      action.confirm ? (
+                                        <Popconfirm
+                                          key={action.key}
+                                          content={action.confirm(row)}
+                                          theme="danger"
+                                          onConfirm={() => onAction?.(action.key, row)}
+                                        >
+                                          <Button
+                                            theme={action.theme ?? 'default'}
+                                            variant={action.variant ?? 'text'}
+                                            size="small"
+                                          >
+                                            {action.label}
+                                          </Button>
+                                        </Popconfirm>
+                                      ) : (
+                                        <Button
+                                          key={action.key}
+                                          theme={action.theme ?? 'default'}
+                                          variant={action.variant ?? 'text'}
+                                          size="small"
+                                          onClick={() => onAction?.(action.key, row)}
+                                        >
+                                          {action.label}
+                                        </Button>
+                                      ),
+                                    )}
+                                </div>
+                              </td>
+                            ) : null}
+                          </tr>
+                        ))}
+                      </Fragment>
                     ))}
                   </tbody>
                   {/* 合计行：跟着筛选走的全部命中行，不是当前页（文案由页面在 hint 里写清） */}

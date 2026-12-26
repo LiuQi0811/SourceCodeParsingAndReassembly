@@ -204,6 +204,8 @@ export default {
         shareFail: 'Copy failed',
         // 就地改一格
         cellEditHint: 'Click to change this cell in place',
+        groupBy: 'Group by',
+        groupNone: 'No grouping',
         cellSaved: 'Updated',
         cellFailed: 'That cell did not save — try again in a moment',
         shareView: 'Share with team',
@@ -315,6 +317,8 @@ export default {
       type: 'enum',
       // 升降级是销售每周都在做的事，就地改一档比开弹层快得多
       inlineEdit: true,
+      // 也能当分组轴：战略客户单独成一块，先看该先伺候谁
+      group: true,
       options: [
         { value: 'strategic', label: '战略客户', theme: 'danger' },
         { value: 'major', label: '重点客户', theme: 'warning' },
