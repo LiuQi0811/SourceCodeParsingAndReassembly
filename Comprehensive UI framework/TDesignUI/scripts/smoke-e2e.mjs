@@ -2357,6 +2357,7 @@ async function runVue(browser) {
   await batch5Checks(page, 'Vue', VUE);
   await round3Checks(page, 'Vue', VUE);
   await totalChecks(page, 'Vue', VUE);
+  await historyChecks(page, 'Vue', VUE);
   await context.close();
 }
 
@@ -2401,6 +2402,7 @@ async function runReact(browser) {
   await batch5Checks(page, 'React', REACT);
   await round3Checks(page, 'React', REACT);
   await totalChecks(page, 'React', REACT);
+  await historyChecks(page, 'React', REACT);
   await context.close();
 }
 
@@ -2415,7 +2417,9 @@ async function round3Checks(page, label, base) {
   await page.waitForTimeout(900);
   check(
     `${label} 整屏预置：列表头上有「分享这一屏」「套用预置」`,
-    (await page.locator('.tds-preset-btn').count()) === 2,
+    // 三颗：预置两颗 + 操作单历史一颗；用名字认，别用数量认死
+    (await page.getByRole('button', { name: '分享这一屏' }).count()) === 1 &&
+      (await page.getByRole('button', { name: '套用预置' }).count()) === 1,
   );
 
   let clip = '';
@@ -2773,6 +2777,120 @@ async function totalChecks(page, label, base) {
     await footText(),
   );
   await page.getByRole('button', { name: 'English' }).click();
+  await page.waitForTimeout(400);
+}
+
+/**
+ * 操作单历史：改过的一批要能在右抽屉里翻出来，撤过的留痕、按钮收掉。
+ * 这条链是「回执关掉之后怎么办」——所以每一步都从抽屉出发，不靠屏幕上方那条回执。
+ */
+async function historyChecks(page, label, base) {
+  await page.evaluate(async () => {
+    await fetch('http://localhost:8099/api/_reset', { method: 'POST' });
+  });
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.waitForTimeout(900);
+
+  // 勾两条改成「处理中」，造一批出来
+  for (const index of [0, 1]) {
+    const box = page.locator('tbody tr').nth(index).locator('.t-checkbox').first();
+    await box.scrollIntoViewIfNeeded();
+    await box.click({ force: true });
+    await page.waitForTimeout(250);
+  }
+  await page.getByRole('button', { name: '批量修改' }).first().click();
+  // 等批量弹层真的画出来：这一屏上还有别的 Dialog（预置、导入），按「有改动清单」认人
+  await page.locator('.tds-batch-rows').first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(400);
+  const dialog = page
+    .locator('.t-dialog')
+    .filter({ has: page.locator('.tds-batch-rows') })
+    .first();
+  await dialog.getByText('状态', { exact: true }).first().click();
+  await page.waitForTimeout(350);
+  await dialog.getByText('处理中', { exact: true }).first().click();
+  await page.waitForTimeout(250);
+  await dialog
+    .getByRole('button', { name: /确定修改/ })
+    .first()
+    .click();
+  await page.waitForTimeout(1800);
+
+  check(
+    `${label} 操作单历史：列表头上有「操作单历史」`,
+    (await page.getByRole('button', { name: '操作单历史' }).count()) === 1,
+  );
+  await page.getByRole('button', { name: '操作单历史' }).first().click();
+  await page.waitForTimeout(1400);
+  check(
+    `${label} 操作单历史：点开右抽屉，刚改的那批在里面`,
+    (await page.locator('.tds-batch-item').count()) >= 1,
+  );
+  const opened = await page
+    .locator('.tds-batch-item')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 操作单历史：一行说清时间、几条、改成什么、动了哪几条`,
+    /条/.test(opened) && /处理中/.test(opened) && /T-/.test(opened),
+    opened.replace(/\s+/g, ' '),
+  );
+  check(
+    `${label} 操作单历史：还能撤的那张带按钮`,
+    (await page.locator('.tds-batch-item-undo').count()) === 1,
+  );
+
+  // 从抽屉里撤回：单子变「已撤回」，按钮收掉，列表也跟着回来
+  await page.locator('.tds-batch-item-undo').first().click();
+  await page.waitForTimeout(2200);
+  const undone = await page
+    .locator('.tds-batch-item')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 操作单历史：撤过之后留痕说「已撤回」，按钮不再出现`,
+    /已撤回/.test(undone) && (await page.locator('.tds-batch-item-undo').count()) === 0,
+    undone.replace(/\s+/g, ' '),
+  );
+  const afterUndo = await page.evaluate(async () => {
+    const res = await fetch('http://localhost:8099/api/tickets/batches', {
+      headers: { Authorization: 'Bearer mock-u-admin' },
+    });
+    const body = await res.json();
+    return (body.rows ?? []).map((one) => ({ id: one.id, reverted: one.reverted }));
+  });
+  check(
+    `${label} 操作单历史：服务端那张单子也标成已撤回`,
+    afterUndo.length >= 1 && afterUndo[0].reverted === true,
+    JSON.stringify(afterUndo),
+  );
+
+  // Esc 关掉抽屉：盖住半屏的东西要能被键盘收走
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  check(
+    `${label} 操作单历史：按 Esc 关上`,
+    (await page.locator('.tds-batch-drawer').count()) === 0,
+  );
+
+  // 没改过的业务：抽屉照样打得开，写一句「还没有批量改过」
+  await openPage(page, `${base}/customers?pageSize=20`);
+  await page.waitForTimeout(900);
+  await page.getByRole('button', { name: '操作单历史' }).first().click();
+  await page.waitForTimeout(1200);
+  const empty = await page
+    .locator('.tds-batch-drawer-note')
+    .first()
+    .innerText()
+    .catch(() => '');
+  check(
+    `${label} 操作单历史：没有单子时说「还没有批量改过」，不摆一张空表`,
+    /还没有批量改过/.test(empty) && (await page.locator('.tds-batch-item').count()) === 0,
+    empty.replace(/\s+/g, ' '),
+  );
+  await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
 }
 
