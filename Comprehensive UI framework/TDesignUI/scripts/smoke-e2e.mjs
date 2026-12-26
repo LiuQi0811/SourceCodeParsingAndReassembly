@@ -2356,6 +2356,7 @@ async function runVue(browser) {
   await tabSyncChecks(context, page, 'Vue', VUE);
   await batch5Checks(page, 'Vue', VUE);
   await round3Checks(page, 'Vue', VUE);
+  await totalChecks(page, 'Vue', VUE);
   await context.close();
 }
 
@@ -2399,6 +2400,7 @@ async function runReact(browser) {
   await tabSyncChecks(context, page, 'React', REACT);
   await batch5Checks(page, 'React', REACT);
   await round3Checks(page, 'React', REACT);
+  await totalChecks(page, 'React', REACT);
   await context.close();
 }
 
@@ -2667,6 +2669,110 @@ async function round3Checks(page, label, base) {
     (await page.locator('.tds-attach-drop.is-drag').count()) === 0,
   );
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+}
+
+/**
+ * 列表合计行：底部那行数字要跟着「筛选后的全部命中行」走，
+ * 不是这一页的小计 —— 换个 pageSize 数字不该变，换个筛选数字必须变。
+ */
+async function totalChecks(page, label, base) {
+  // 页面口径的格式化：千分位 + 最多两位小数（与 formatTotal 一致）
+  const fmt = (value) =>
+    value === null || value === undefined
+      ? '—'
+      : Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+  const apiTotals = async (query, token = 'mock-u-admin') => {
+    const payload = await page.evaluate(
+      async ({ q, tk }) => {
+        const res = await fetch(`http://localhost:8099/api/${q}`, {
+          headers: { Authorization: `Bearer ${tk}` },
+        });
+        return res.ok ? res.json() : null;
+      },
+      { q: query, tk: token },
+    );
+    return payload?.totals ?? null;
+  };
+
+  const footText = async () =>
+    (
+      (await page
+        .locator('.tds-table tfoot')
+        .first()
+        .innerText()
+        .catch(() => '')) ?? ''
+    )
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  // ---------- ① 工单列表底部有合计，数字与接口一致 ----------
+  await openPage(page, `${base}/tickets?pageSize=20`);
+  await page.waitForTimeout(1000);
+  const allTotals = await apiTotals('tickets?pageSize=20');
+  check(
+    `${label} 合计行：工单列表底部有一行合计，首格写着「合计」`,
+    (await page.locator('.tds-table tfoot').count()) === 1 && (await footText()).startsWith('合计'),
+    await footText(),
+  );
+  check(
+    `${label} 合计行：工时合计与接口给的数一致`,
+    allTotals !== null && (await footText()).includes(fmt(allTotals.hours)),
+    `foot=${await footText()} api=${JSON.stringify(allTotals)}`,
+  );
+
+  // ---------- ② 不是当前页小计：每页 5 条时合计还是全量 ----------
+  await openPage(page, `${base}/tickets?pageSize=5`);
+  await page.waitForTimeout(1000);
+  const rowsOnPage = await page.locator('tbody tr').count();
+  check(
+    `${label} 合计行：一页只有 5 行时合计仍是全量口径（不是这一页小计）`,
+    rowsOnPage === 5 && (await footText()).includes(fmt(allTotals.hours)),
+    `行数=${rowsOnPage} foot=${await footText()}`,
+  );
+
+  // ---------- ③ 换筛选，合计跟着变 ----------
+  await openPage(page, `${base}/tickets?status=done&pageSize=20`);
+  await page.waitForTimeout(1000);
+  const doneTotals = await apiTotals('tickets?status=done&pageSize=20');
+  check(
+    `${label} 合计行：筛成「已完成」后合计跟着变，仍与接口一致`,
+    doneTotals !== null &&
+      (await footText()).includes(fmt(doneTotals.hours)) &&
+      !(await footText()).includes(fmt(allTotals.hours)),
+    `foot=${await footText()} api=${JSON.stringify(doneTotals)}`,
+  );
+
+  // ---------- ④ 求和与平均两种口径各就各位 ----------
+  await openPage(page, `${base}/customers?pageSize=20`);
+  await page.waitForTimeout(1000);
+  const custTotals = await apiTotals('customers?pageSize=20');
+  check(
+    `${label} 合计行：授信额度求和、已用额度求平均，两列各算各的`,
+    custTotals !== null &&
+      (await footText()).includes(fmt(custTotals.creditLimit)) &&
+      (await footText()).includes(fmt(custTotals.usedCredit)),
+    `foot=${await footText()} api=${JSON.stringify(custTotals)}`,
+  );
+
+  // ---------- ⑤ 读权限挡住的字段不进合计 ----------
+  const viewerTotals = await apiTotals('customers?pageSize=20', 'mock-u-viewer');
+  check(
+    `${label} 合计行：没额度查看权限的账号，回包里没有额度合计`,
+    viewerTotals !== null && !('creditLimit' in viewerTotals) && !('usedCredit' in viewerTotals),
+    JSON.stringify(viewerTotals),
+  );
+
+  // ---------- ⑥ 切英文：标签跟着换 ----------
+  await page.getByRole('button', { name: '中文' }).click();
+  await page.waitForTimeout(600);
+  check(
+    `${label} 合计行：切英文后首格写 Total`,
+    (await footText()).startsWith('Total'),
+    await footText(),
+  );
+  await page.getByRole('button', { name: 'English' }).click();
   await page.waitForTimeout(400);
 }
 
