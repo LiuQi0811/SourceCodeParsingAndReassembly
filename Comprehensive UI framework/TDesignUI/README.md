@@ -41,7 +41,7 @@ npm run dev:billing-vue           # 账单中心 Vue 端 → http://localhost:52
 npm run dev:billing-react         # 账单中心 React 端 → http://localhost:5210
 npm run build:all                 # 四个 app 全部构建
 npm run typecheck                 # 四个 app 各跑一次 tsc --noEmit
-npm test                          # 跑全部单测（三个 project，33 个文件 / 687 个用例）
+npm test                          # 跑全部单测（三个 project，40 个文件 / 859 个用例）
 npm run test:watch                # 单测监听模式
 npm run lint                      # ESLint（Vue / React / TS 全量）
 npm run lint:fix                  # ESLint 自动修可修的
@@ -1891,6 +1891,19 @@ fields: [
 
 验证：`npm test` **838 用例**（`ui-kit` 两端各 4 例：关着不占屏幕、一张单子一行且时间/条数/字段值/编号都在、撤过的与过期的留痕但只给还能撤的那张按钮、点撤回交单号且遮罩与 Esc 都关掉），`typecheck` / `lint`（0 error 0 warning）/ `format:check` / `npm run verify`（含双端 build）全绿，`npm run smoke` **446/446**（Vue 224 / React 222，本轮每端 +9 项：列表头上有「操作单历史」、点开抽屉刚改的那批在里面、一行说清时间/条数/改成什么/动了哪几条、还能撤的带按钮、撤过之后留痕说「已撤回」且按钮不再出现、服务端那张单子也标成已撤回、Esc 关上、没单子时说「还没有批量改过」）；1440×900 真 Edge 双端实拍了造批 → 抽屉 → 撤回 → 留痕 → 空态整条链。
 
+## 列表分组：按一列把这一屏切成几块，组头带条数、能折起来
+
+十四张工单混在一张表里，第一眼看不出「今天压了多少待处理」。分组不再是另一套视图，就是当前这一屏换个切法：选一列枚举，行按取值分成几块，每块前面一条浅灰组头写着「处理中 5 条」，点组头折起来。
+
+- **哪些列能当轴由 spec 说**：字段上标一句 `group: true`，生成器把它展开成 `ListColumn.groupable`——只有取值有限的枚举列才该有标（自由文本分成几十块没人看）。工单表的优先级、状态，客户表的等级各标了一次；分组下拉的选项从列定义里读，页面不写死列名，换业务表不用改这段。
+- **切法是 `groupRows`**：`packages/shared/src/group.ts` 一个纯函数，按键分块、块内保持原有顺序（排序仍是排序的活，分组不抢）、块名取块里第一行按该列的 `tag` / `text` 渲染——所以组头写的是「P0 紧急」而不是 `p0`，跟格子里那枚 Tag 同一套文案。空表返回空数组，不造一个空块。
+- **折叠是这一屏的事，不进链接**：`collapsedGroups` 只活在页面里——「我先把自己这块收起来看看」不是要分享的状态，塞进 URL 会让同事打开时莫名其妙少几行。换轴时清空：换了列，那些键已经不是同一块了。
+- **轴跟列设置一起走**：`ColumnView` 多了一个 `group` 字段，于是它自动获得列设置那一整套待遇——写进链接（`?group=status`）、存进账号偏好（换台机器打开还是按状态切着）、存进视图、跟着「恢复默认」一起清掉、链接里指着一个不存在的列时不分组（坏链接不该把列表弄空）。组头左侧的三角是纯 CSS 画的，`prefers-reduced-motion` 下直接切。
+- **「本页」这件事说清楚**：一屏只拿到一页数据，所以组头条数是**本页**的条数。分页之后总数多于本页时，组头后面多一枚小胶囊写「本页」——不写，人会把「处理中 5 条」当成全库 5 条。
+- **合计行照旧在**：分组只重排 `tbody`，`tfoot` 那一行仍是整页合计，两者不打架。
+
+验证：`npm test` **859 用例**（本轮 +5：`shared` 的 `group` 3 例——键顺序保持、同键不同组名只留第一个、空表给空数组；`columnView` 2 例——分组跟着视图往返、账号里存的分组也认），`typecheck` / `lint`（0 error 0 warning）/ `format:check` / `npm run verify`（含双端 build）全绿，`npm run smoke` **494/494**（Vue 248 / React 246，本轮每端 +6：下拉里是「不分组 + 优先级 + 状态」、按状态切块且组头条数加起来等于本页行数、点组头收起后少掉的行正好是它的条数、换到优先级轴后块重排且折叠清空、分组写进链接刷新回来还是同一屏、链接里的分组列不存在时不分组）；1440×900 真 Edge 双端实拍了分组态、收起态与工具栏那枚下拉。
+
 ## 列表就地改一格：点一下变成控件，改完直接落库
 
 改一个状态不必为了一格开弹层。列表里标了 `inlineEdit` 的列，平时是只读文字，鼠标移上去右下一颗铅笔点浮出来；点一下就变成控件，改完直接提交，成功后原地换回文字、右下弹一句「改好了」。
@@ -2082,22 +2095,22 @@ onUnmounted(stop);
 
 | 部分                                                                                                                                                                     | 行数  | 重复情况                         |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | -------------------------------- |
-| shared（index / subscribe / theme / storage / http / error / paging / date / ratio / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 2408  | 单一来源，任何应用都能用         |
-| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 6425  | 单一来源，换示例时整包丢弃       |
+| shared（index / subscribe / theme / storage / http / error / paging / date / ratio / api / auth / csv / nav / columnView / preferences / i18n / messages / locale-sync） | 2466  | 单一来源，任何应用都能用         |
+| demo-domain（index / counter / routes / apps / app-form / app-api / app-store / tickets / customers 各三件套 + 手写层 + gen 层 + 文案表 + URL / 排序适配器）             | 6433  | 单一来源，换示例时整包丢弃       |
 | billing-domain（index / bills）                                                                                                                                          | 235   | 单一来源，账单业务规则只写一次   |
-| ui-kit（14 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值 + 回执队列）                                                                               | 6459  | props 契约单一来源，渲染各写一份 |
-| 单测（39 个 test 文件，854 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数 + 回执队列）                                                                         | 11423 | 只测 packages，两端共用          |
-| theme（tokens / layout / index）                                                                                                                                         | 3971  | 单一来源                         |
-| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 6575  | 导航与主题都已进 AppShell        |
-| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 6607  | 同上                             |
+| ui-kit（14 组件的 Vue + React 两份实现 + contract + 补间纯函数 + texts 默认值 + 回执队列）                                                                               | 6657  | props 契约单一来源，渲染各写一份 |
+| 单测（40 个 test 文件，859 个用例：领域 + 两端组件 + 生成物 + 语言同步 + 契约纯函数 + 回执队列）                                                                         | 11475 | 只测 packages，两端共用          |
+| theme（tokens / layout / index）                                                                                                                                         | 4087  | 单一来源                         |
+| Vue 壳（App / api / useAuth / router / main / i18n / 九个页面 + 生成的表单弹层）                                                                                         | 6676  | 导航与主题都已进 AppShell        |
+| React 壳（App / api / useAuth / main / i18n / 九个页面 tsx + 生成的表单弹层）                                                                                            | 6716  | 同上                             |
 | 账单 Vue 端（App / router / main / 三个页面）                                                                                                                            | 200   | 只多了一个 BillsPage + 一行路由  |
 | 账单 React 端（App / routes / main / 三个页面）                                                                                                                          | 205   | 同上                             |
 
-结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 13587 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）19498 行 + 11423 行测试，是同一份真相只写一次的直接成本。
+结论：业务逻辑、校验规则、主题状态机、**状态落盘**、请求层、数据源接线、样式、路由表、页面骨架、出错兜底、应用外壳、**组件库自带的文案与语言**、**语言偏好跟着账号走**——十三项重复为 **0**（壳的导航 / 主题 / 页脚 / 边界只在 ui-kit 各写一次，应用侧只声明品牌与导航；TDesign 的 locale 也是两端各包一次 `ConfigProvider`、传同一份语言包；语言与账号偏好的对接只在 `shared/locale-sync` 写一次，两端各一行调用）。四个应用的两端壳合计 13392 行；共享部分（shared + demo-domain + billing-domain + ui-kit + theme）19878 行 + 11475 行测试，是同一份真相只写一次的直接成本。
 
 其中 ui-kit 的 250 个组件用例是「两端各写一份实现」时唯一的安全网：契约一旦在某一端跑偏（少渲染一块、按钮文案不一致、`data-*` 忘了带），`npm test` 当场红，而不是等截图对比才发现。生成物的 167 条领域用例同理：以后换了页面实现，规则有没有走偏一测就知道。
 
-（数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。共享层之后每一刀都在加行，表中数字随之重算；本轮快照：`ui-kit` 6459、`theme` 3971、双端壳 6575 / 6607、单测 39 文件 854 例。）
+（数字是本次实测快照：源码与单测都按非空行统计，空行不计；单测改为与源码同口径后数值比上一版小，不可直接相减。共享层之后每一刀都在加行，表中数字随之重算；本轮快照：`ui-kit` 6657、`theme` 4087、双端壳 6676 / 6716、单测 40 文件 859 例。）
 
 ## 代码规范与 CI
 
