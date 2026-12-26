@@ -43,6 +43,9 @@ const props = withDefaults(defineProps<ListPageProps<T>>(), {
   columnOrder: () => [],
   columnWidths: () => ({}),
   columnHint: '',
+  cellEditing: null,
+  cellSaving: false,
+  cellError: null,
 });
 
 const emit = defineEmits<{
@@ -63,6 +66,9 @@ const emit = defineEmits<{
   columnMove: [key: string, offset: -1 | 1];
   columnResize: [key: string, width: number];
   columnReset: [];
+  cellEdit: [row: T, key: string];
+  cellCommit: [row: T, key: string, value: string];
+  cellCancel: [];
 }>();
 
 /** 只渲染没被隐藏的列：列设置勾掉的列从表头、单元格一起消失 */
@@ -268,6 +274,86 @@ const columnSettingsText = computed(() =>
 const pagerText = computed(() =>
   interpolate(copy.value.pager, { page: props.page, pages: totalPages.value, total: props.total }),
 );
+
+/*
+ * 就地改一格：谁在编辑、要不要发请求、409 怎么办都由页面管，组件只管三件事 ——
+ * 把「点一下」和「改完了」交出去、编辑中拦住行点击（不然点一下就跳详情）、
+ * 让控件一挂上来就聚焦。失焦提交只在值真的变了时发生：鼠标划走不该等于保存。
+ */
+const cellDraft = ref('');
+// Esc 已经取消了，紧接着的 blur 别再提交一次
+let cellEscaped = false;
+let focusedCell = '';
+
+const editingKey = computed(() =>
+  props.cellEditing ? `${props.cellEditing.rowKey}\u0000${props.cellEditing.key}` : '',
+);
+
+watch(
+  () => props.cellEditing,
+  (next) => {
+    if (!next) {
+      cellDraft.value = '';
+      focusedCell = '';
+      return;
+    }
+    cellEscaped = false;
+    const row = props.rows.find((item) => props.rowKey(item) === next.rowKey);
+    const column = props.columns.find((item) => item.key === next.key);
+    cellDraft.value = row && column?.inlineEdit ? column.inlineEdit.valueOf(row) : '';
+  },
+  { immediate: true },
+);
+
+/** 控件挂上来时聚焦一次；之后的重渲染不再抢焦点，否则打字打到一半会被打断 */
+function focusCell(el: unknown) {
+  if (!(el instanceof HTMLElement)) return;
+  const key = editingKey.value;
+  if (!key || focusedCell === key) return;
+  focusedCell = key;
+  el.focus();
+  if (el instanceof HTMLInputElement) el.select();
+}
+
+function isCellEditing(row: T, key: string) {
+  const cell = props.cellEditing;
+  return !!cell && cell.rowKey === props.rowKey(row) && cell.key === key;
+}
+
+/** 这一格的错：红边 + 悬停说明，不去翻顶上的 toast 也知道是哪一格 */
+function isCellError(row: T, key: string) {
+  const error = props.cellError;
+  return !!error && error.rowKey === props.rowKey(row) && error.key === key;
+}
+
+/** 这一行已经有格子红边说清了：操作列就别再挤一个「已被别人改过」，本来就窄 */
+function hasCellError(row: T) {
+  const error = props.cellError;
+  return !!error && error.rowKey === props.rowKey(row);
+}
+
+function commitCell(row: T, key: string, value: string) {
+  if (props.cellSaving) return;
+  emit('cellCommit', row, key, value);
+}
+
+function cancelCell() {
+  cellEscaped = true;
+  emit('cellCancel');
+}
+
+/** 数字框离开：值变了才算改，没变就走开 */
+function blurCell(row: T, key: string, value: string) {
+  if (cellEscaped) {
+    cellEscaped = false;
+    return;
+  }
+  if (props.cellSaving || value === cellDraft.value) {
+    emit('cellCancel');
+    return;
+  }
+  emit('cellCommit', row, key, value);
+}
 // 有一行就留分页栏：每页条数的下拉在里面，只有一页时藏起来就再也调不回小档位了
 const showPager = computed(() => props.total > 0 && props.pageSize > 0);
 const showLoading = computed(() => props.status === 'loading' && props.rows.length === 0);
@@ -666,15 +752,84 @@ function visibleActions(row: T) {
                     :class="{ 'tds-table-pin': index === 0 }"
                     :style="index === 0 ? { left: pinLeft } : undefined"
                   >
-                    <Tag
-                      v-if="column.tag"
-                      :theme="column.tag(row).theme ?? 'default'"
-                      :variant="column.tag(row).variant ?? 'light'"
-                      class="tds-pill"
-                    >
-                      {{ column.tag(row).text }}
-                    </Tag>
-                    <span v-else>{{ cellText(column, row) }}</span>
+                    <!-- 可改的那一格：悬停露出铅笔点，点一下换成控件就地改 -->
+                    <template v-if="column.inlineEdit">
+                      <div
+                        v-if="isCellEditing(row, column.key)"
+                        class="tds-cell-editing"
+                        :class="{
+                          'is-saving': props.cellSaving,
+                          'is-error': isCellError(row, column.key),
+                        }"
+                        :title="isCellError(row, column.key) ? props.cellError?.message : undefined"
+                        @click.stop
+                      >
+                        <select
+                          v-if="column.inlineEdit.type === 'select'"
+                          :ref="focusCell"
+                          class="tds-cell-control"
+                          :value="cellDraft"
+                          :disabled="props.cellSaving"
+                          @change="
+                            commitCell(row, column.key, ($event.target as HTMLSelectElement).value)
+                          "
+                          @keydown.esc.stop.prevent="cancelCell()"
+                        >
+                          <option
+                            v-for="option in column.inlineEdit.options ?? []"
+                            :key="option.value"
+                            :value="option.value"
+                          >
+                            {{ option.label }}
+                          </option>
+                        </select>
+                        <input
+                          v-else
+                          :ref="focusCell"
+                          class="tds-cell-control"
+                          type="number"
+                          :value="cellDraft"
+                          :min="column.inlineEdit.min"
+                          :max="column.inlineEdit.max"
+                          :step="column.inlineEdit.step"
+                          :disabled="props.cellSaving"
+                          @input="cellDraft = ($event.target as HTMLInputElement).value"
+                          @keydown.enter.stop.prevent="commitCell(row, column.key, cellDraft)"
+                          @keydown.esc.stop.prevent="cancelCell()"
+                          @blur="blurCell(row, column.key, cellDraft)"
+                        />
+                        <span v-if="props.cellSaving" class="tds-cell-dot" aria-hidden="true" />
+                      </div>
+                      <button
+                        v-else
+                        type="button"
+                        class="tds-cell-editable"
+                        :title="copy.cellEditHint"
+                        @click.stop="emit('cellEdit', row, column.key)"
+                      >
+                        <Tag
+                          v-if="column.tag"
+                          :theme="column.tag(row).theme ?? 'default'"
+                          :variant="column.tag(row).variant ?? 'light'"
+                          class="tds-pill"
+                        >
+                          {{ column.tag(row).text }}
+                        </Tag>
+                        <span v-else>{{ cellText(column, row) }}</span>
+                        <i class="tds-cell-pen" aria-hidden="true" />
+                      </button>
+                    </template>
+                    <template v-else>
+                      <Tag
+                        v-if="column.tag"
+                        :theme="column.tag(row).theme ?? 'default'"
+                        :variant="column.tag(row).variant ?? 'light'"
+                        class="tds-pill"
+                      >
+                        {{ column.tag(row).text }}
+                      </Tag>
+                      <span v-else>{{ cellText(column, row) }}</span>
+                    </template>
                   </td>
                   <td
                     v-if="props.actions.length > 0"
@@ -688,7 +843,7 @@ function visibleActions(row: T) {
                         >{{ copy.saving }}</span
                       >
                       <span
-                        v-if="props.conflictKeys.includes(props.rowKey(row))"
+                        v-if="props.conflictKeys.includes(props.rowKey(row)) && !hasCellError(row)"
                         class="tds-row-flag"
                         :title="copy.conflictTitle"
                         >{{ copy.conflict }}</span

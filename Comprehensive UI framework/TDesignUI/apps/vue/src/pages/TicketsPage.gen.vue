@@ -17,6 +17,8 @@ import type {
   BatchHistoryEntry,
   ListAction,
   ListBatchAction,
+  ListCellEditing,
+  ListCellError,
   ListColumn,
   QueryField,
   StatItem,
@@ -341,12 +343,30 @@ const columns = computed<ListColumn<TicketItem>[]>(() => [
     label: t('tickets.field.priority'),
     width: '96px',
     text: (row) => priorityText(row.priority),
+    inlineEdit: {
+      type: 'select',
+      // 候选标签与列里那套同一个 priorityText()，切语言时一起变
+      options: TICKET_PRIORITY_OPTIONS.map((option) => ({
+        value: option.value,
+        label: priorityText(option.value),
+      })),
+      valueOf: (row) => row.priority,
+    },
   },
   {
     key: 'status',
     label: t('tickets.field.status'),
     width: '96px',
     tag: (row) => ({ text: statusText(row.status), theme: ticketStatusTheme(row.status) }),
+    inlineEdit: {
+      type: 'select',
+      // 候选标签与列里那套同一个 statusText()，切语言时一起变
+      options: TICKET_STATUS_OPTIONS.map((option) => ({
+        value: option.value,
+        label: statusText(option.value),
+      })),
+      valueOf: (row) => row.status,
+    },
   },
   {
     key: 'hours',
@@ -354,6 +374,14 @@ const columns = computed<ListColumn<TicketItem>[]>(() => [
     width: '154px',
     align: 'right',
     text: (row) => formatNumberCell(row.hours),
+    inlineEdit: {
+      type: 'number',
+      min: 0.5,
+      max: 999,
+      step: 0.5,
+      // 给的是没格式化的数：千分位塞进 number 框会被浏览器判成空
+      valueOf: (row) => String(row.hours),
+    },
   },
   { key: 'dueAt', label: t('tickets.field.dueAt'), width: '118px' },
   {
@@ -1615,7 +1643,70 @@ const listTexts = computed(() => ({
   share: t('tickets.ui.share'),
   shareDone: t('tickets.ui.shareDone'),
   shareFail: t('tickets.ui.shareFail'),
+  cellEditHint: t('tickets.ui.cellEditHint'),
 }));
+
+/*
+ * 就地改一格：只改这一行的一个字段，发的是「把这一行原样带回 + 这一格新值」的更新，
+ * 与弹层保存同一个接口、同一套乐观锁（带上这行的 updatedAt）。
+ * 只读字段原样带回不会被服务端拦（字段级权限只拦「值真的变了」的字段）。
+ */
+const cellEditing = ref<ListCellEditing | null>(null);
+const cellSaving = ref(false);
+const cellError = ref<ListCellError | null>(null);
+
+/** 行 → 提交体：把这一行搬成一份输入，再把要改的那一格换掉 */
+function cellInputOf(row: TicketItem, key: string, value: string): TicketInput {
+  return {
+    title: key === 'title' ? value : row.title,
+    owner: key === 'owner' ? value : row.owner,
+    priority: key === 'priority' ? value : row.priority,
+    status: key === 'status' ? value : row.status,
+    hours: key === 'hours' ? Number(value) : row.hours,
+    dueAt: key === 'dueAt' ? value : row.dueAt,
+    customerId: key === 'customerId' ? value : row.customerId,
+    ccCustomerIds: key === 'ccCustomerIds' ? value : row.ccCustomerIds,
+    note: key === 'note' ? value : row.note,
+    attachments: key === 'attachments' ? value : row.attachments,
+  } as unknown as TicketInput;
+}
+
+function openCellEdit(row: TicketItem, key: string) {
+  // 没写权限就不给进：让控件弹出来再报 403，比没有这个动作更糟
+  if (!canWrite.value) return;
+  cellError.value = null;
+  cellEditing.value = { rowKey: rowKey(row), key };
+}
+
+function cancelCellEdit() {
+  cellEditing.value = null;
+  cellError.value = null;
+}
+
+async function commitCellEdit(row: TicketItem, key: string, value: string) {
+  const cell = cellEditing.value;
+  if (!cell || cellSaving.value) return;
+  if (value === String((row as unknown as Record<string, unknown>)[key] ?? '')) {
+    cancelCellEdit();
+    return;
+  }
+  cellSaving.value = true;
+  cellError.value = null;
+  const result = await store.updateTicket(row.id, cellInputOf(row, key, value));
+  cellSaving.value = false;
+  if (!result) {
+    const state = store.get();
+    // 422：这一格自己的毛病（比如工时超范围），把话挂回格子上
+    const mine = state.fieldErrors[key];
+    // 409：别人先改了这条，列表已经刷新成最新，这一格也跟着回到他那一版
+    const message = mine || state.conflict?.message || state.error || t('tickets.ui.cellFailed');
+    cellError.value = { rowKey: cell.rowKey, key, message };
+    pushToast(message);
+    return;
+  }
+  cellEditing.value = null;
+  pushToast(t('tickets.ui.cellSaved'));
+}
 
 /*
  * 「复制链接」：把这一屏的地址（筛选、排序、列设置、页码都在 URL 上）交给剪贴板。
@@ -1725,6 +1816,12 @@ function saveAnyway(input: TicketInput) {
     :column-hint="columnHint"
     :on-share="shareView"
     :texts="listTexts"
+    :cell-editing="cellEditing"
+    :cell-saving="cellSaving"
+    :cell-error="cellError"
+    @cell-edit="openCellEdit"
+    @cell-commit="commitCellEdit"
+    @cell-cancel="cancelCellEdit"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"

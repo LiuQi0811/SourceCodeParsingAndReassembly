@@ -15,6 +15,8 @@ import type {
   BatchHistoryEntry,
   ListAction,
   ListBatchAction,
+  ListCellEditing,
+  ListCellError,
   ListColumn,
   QueryField,
   StatItem,
@@ -191,6 +193,67 @@ export default function CustomersPage({
     share: t('customers.ui.share'),
     shareDone: t('customers.ui.shareDone'),
     shareFail: t('customers.ui.shareFail'),
+    cellEditHint: t('customers.ui.cellEditHint'),
+  };
+
+  /*
+   * 就地改一格：与弹层保存同一个接口、同一套乐观锁（带上这行的 updatedAt）。
+   * 只读字段原样带回不会被服务端拦（字段级权限只拦「值真的变了」的字段）。
+   */
+  const [cellEditing, setCellEditing] = useState<ListCellEditing | null>(null);
+  const [cellSaving, setCellSaving] = useState(false);
+  const [cellError, setCellError] = useState<ListCellError | null>(null);
+
+  /** 行 → 提交体：把这一行搬成一份输入，再把要改的那一格换掉 */
+  const cellInputOf = (row: CustomerItem, key: string, value: string): CustomerInput =>
+    ({
+      name: key === 'name' ? value : row.name,
+      owner: key === 'owner' ? value : row.owner,
+      level: key === 'level' ? value : row.level,
+      status: key === 'status' ? value : row.status,
+      creditLimit: key === 'creditLimit' ? Number(value) : row.creditLimit,
+      usedCredit: key === 'usedCredit' ? Number(value) : row.usedCredit,
+      signedAt: key === 'signedAt' ? value : row.signedAt,
+      note: key === 'note' ? value : row.note,
+      contracts: key === 'contracts' ? value : row.contracts,
+    }) as unknown as CustomerInput;
+
+  const openCellEdit = (row: CustomerItem, key: string) => {
+    // 没写权限就不给进：控件弹出来再报 403，比没有这个动作更糟
+    if (!canWrite) return;
+    setCellError(null);
+    setCellEditing({ rowKey: row.id, key });
+  };
+
+  const cancelCellEdit = () => {
+    setCellEditing(null);
+    setCellError(null);
+  };
+
+  const commitCellEdit = async (row: CustomerItem, key: string, value: string) => {
+    if (!cellEditing || cellSaving) return;
+    if (value === String((row as unknown as Record<string, unknown>)[key] ?? '')) {
+      cancelCellEdit();
+      return;
+    }
+    setCellSaving(true);
+    setCellError(null);
+    const result = await store.updateCustomer(row.id, cellInputOf(row, key, value));
+    setCellSaving(false);
+    if (!result) {
+      const state = store.get();
+      // 422 是这一格自己的毛病（比如工时超范围）；409 是别人先改了这条
+      const message =
+        state.fieldErrors[key] ||
+        state.conflict?.message ||
+        state.error ||
+        t('customers.ui.cellFailed');
+      setCellError({ rowKey: row.id, key, message });
+      pushToast(message);
+      return;
+    }
+    setCellEditing(null);
+    pushToast(t('customers.ui.cellSaved'));
   };
 
   /*
@@ -319,6 +382,15 @@ export default function CustomersPage({
       label: t('customers.field.level'),
       width: '102px',
       text: (row) => levelText(row.level),
+      inlineEdit: {
+        type: 'select',
+        // 候选标签与列里那套同一个 levelText()，切语言时一起变
+        options: CUSTOMER_LEVEL_OPTIONS.map((option) => ({
+          value: option.value,
+          label: levelText(option.value),
+        })),
+        valueOf: (row) => row.level,
+      },
     },
     {
       key: 'status',
@@ -1668,6 +1740,12 @@ export default function CustomersPage({
         columnHint={columnHint}
         onShare={shareView}
         texts={listTexts}
+        cellEditing={cellEditing}
+        cellSaving={cellSaving}
+        cellError={cellError}
+        onCellEdit={openCellEdit}
+        onCellCommit={commitCellEdit}
+        onCellCancel={cancelCellEdit}
         onSortChange={(key, additive) => store.setSort(key as CustomerSortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}

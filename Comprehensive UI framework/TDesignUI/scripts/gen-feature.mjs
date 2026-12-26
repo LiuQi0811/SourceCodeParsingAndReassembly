@@ -1286,8 +1286,51 @@ function ruleSafeValue(when, fields) {
   return '';
 }
 
+/** 行 → 提交体的字段行：数字列把新值转成 Number，其余原样（枚举与文本都是字符串） */
+function cellInputEntries(fields, indent = 4) {
+  const pad = ' '.repeat(indent);
+  return fields
+    .map((field) => {
+      if (field.type === 'number')
+        return `${pad}${field.key}: key === ${q(field.key)} ? Number(value) : row.${field.key},`;
+      return `${pad}${field.key}: key === ${q(field.key)} ? value : row.${field.key},`;
+    })
+    .join('\n');
+}
+
 function enumConstName(n, field) {
   return `${n.entity.toUpperCase()}_${field.key.toUpperCase()}_OPTIONS`;
+}
+/**
+ * 就地改一格：控件类型、候选与边界都从字段定义推出来，页面不必为每一列手写。
+ * 只给单值字段（enum / number）—— 关联、附件、日期要一层选择与校验，得进详情页。
+ */
+function inlineEditOf(n, field, indent = 4) {
+  if (!field.inlineEdit) return '';
+  const pad = ' '.repeat(indent);
+  if (field.type === 'enum') {
+    return `${pad}inlineEdit: {
+${pad}  type: 'select',
+${pad}  // 候选标签与列里那套同一个 ${field.key}Text()，切语言时一起变
+${pad}  options: ${enumConstName(n, field)}.map((option) => ({ value: option.value, label: ${field.key}Text(option.value) })),
+${pad}  valueOf: (row) => row.${field.key},
+${pad}},`;
+  }
+  if (field.type === 'number') {
+    const min = Number.isFinite(field.min) ? field.min : 0;
+    const max = Number.isFinite(field.max) ? field.max : 999999;
+    // 允许小数（工时 0.5）就照最小粒度走，否则整步 1
+    const step = Number.isFinite(field.min) && !Number.isInteger(field.min) ? field.min : 1;
+    return `${pad}inlineEdit: {
+${pad}  type: 'number',
+${pad}  min: ${min},
+${pad}  max: ${max},
+${pad}  step: ${step},
+${pad}  // 给的是没格式化的数：千分位塞进 number 框会被浏览器判成空
+${pad}  valueOf: (row) => String(row.${field.key}),
+${pad}},`;
+  }
+  return '';
 }
 function enumTypeName(n, field) {
   return `${n.entity}${cap(field.key)}`;
@@ -2235,6 +2278,16 @@ function domainSource(n) {
   lines.push('}');
   lines.push('');
   lines.push('/**');
+  lines.push(' * 版本撞车时后端把原因写在 body.message 里（「这条已被别人改过（服务端 …）」），');
+  lines.push(' * 这句比 HTTP 层那句「PUT … 失败：HTTP 409」值得给人看，没说就退回后者的短说法。');
+  lines.push(' */');
+  lines.push('function readConflictMessage(cause: unknown): string {');
+  lines.push("  if (!(cause instanceof HttpError)) return '';");
+  lines.push('  const body = cause.body as { message?: unknown } | null;');
+  lines.push("  return body && typeof body.message === 'string' ? body.message : '';");
+  lines.push('}');
+  lines.push('');
+  lines.push('/**');
   lines.push(' * 同一个 409 里的 `references`：谁在用、各自哪几条。这里把它翻成「可点的去处」——');
   lines.push(
     ' * 文案只告诉你「3 个工单在用」，点进去才知道是哪 3 个；链接按编号走对面列表的搜索参数。',
@@ -2950,7 +3003,9 @@ function domainSource(n) {
   lines.push('        } catch (cause) {');
   lines.push('          // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错');
   lines.push('          if (cause instanceof HttpError && cause.status === 409) {');
-  lines.push('            conflict = { id, message: cause.message };');
+  lines.push(
+    '            conflict = { id, message: readConflictMessage(cause) || cause.message };',
+  );
   lines.push('            conflictIds = [id];');
   lines.push('          }');
   lines.push('          // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）');
@@ -6437,6 +6492,10 @@ function messagesSource(n) {
     ['ui.share', '复制链接'],
     ['ui.shareDone', '链接已复制'],
     ['ui.shareFail', '复制失败'],
+    // 就地改一格：悬停提示、改完的回执、拒绝时的兜底（具体原因优先用服务端那句）
+    ['ui.cellEditHint', '点一下就地改这一格'],
+    ['ui.cellSaved', '改好了'],
+    ['ui.cellFailed', '这一格没改成，稍后再试'],
     // 共享视图：发布给同事、撤回、两句回执与只读说明
     ['ui.shareView', '共享给同事'],
     ['ui.unshareView', '取消共享'],
@@ -6645,6 +6704,9 @@ function messagesSource(n) {
     ['ui.share', 'share'],
     ['ui.shareDone', 'shareDone'],
     ['ui.shareFail', 'shareFail'],
+    ['ui.cellEditHint', 'cellEditHint'],
+    ['ui.cellSaved', 'cellSaved'],
+    ['ui.cellFailed', 'cellFailed'],
     ['ui.shareView', 'shareView'],
     ['ui.unshareView', 'unshareView'],
     ['ui.sharedOn', 'sharedOn'],
@@ -7023,6 +7085,8 @@ import type {
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  BatchHistoryEntry,
   ListAction,
   ListBatchAction,
+  ListCellEditing,
+  ListCellError,
   ListColumn,
   QueryField,
   StatItem,
@@ -7278,8 +7342,15 @@ ${fields
   .map((field) => {
     const width = columnWidthOf(field, n.nameField);
     const widthPart = width ? `width: '${width}', ` : '';
+    const inline = inlineEditOf(n, field);
     if (field.type === 'number') {
-      return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => formatNumberCell(row.${field.key}) },`;
+      return `  {
+    key: ${q(field.key)},
+    label: t('${n.fileBase}.field.${field.key}'),
+    ${widthPart}align: 'right',
+    text: (row) => formatNumberCell(row.${field.key}),
+${inline}
+  },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `  { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
@@ -7301,12 +7372,14 @@ ${fields
     key: ${q(field.key)},
     label: t('${n.fileBase}.field.${field.key}'),
     ${widthPart}tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+${inline}
   },`;
     }
     return `  {
     key: ${q(field.key)},
     label: t('${n.fileBase}.field.${field.key}'),
     ${widthPart}text: (row) => ${field.key}Text(row.${field.key}),
+${inline}
   },`;
   })
   .join('\n')}
@@ -8495,7 +8568,61 @@ const listTexts = computed(() => ({
   share: t('${n.fileBase}.ui.share'),
   shareDone: t('${n.fileBase}.ui.shareDone'),
   shareFail: t('${n.fileBase}.ui.shareFail'),
+  cellEditHint: t('${n.fileBase}.ui.cellEditHint'),
 }));
+
+/*
+ * 就地改一格：只改这一行的一个字段，发的是「把这一行原样带回 + 这一格新值」的更新，
+ * 与弹层保存同一个接口、同一套乐观锁（带上这行的 updatedAt）。
+ * 只读字段原样带回不会被服务端拦（字段级权限只拦「值真的变了」的字段）。
+ */
+const cellEditing = ref<ListCellEditing | null>(null);
+const cellSaving = ref(false);
+const cellError = ref<ListCellError | null>(null);
+
+/** 行 → 提交体：把这一行搬成一份输入，再把要改的那一格换掉 */
+function cellInputOf(row: ${entity}Item, key: string, value: string): ${entity}Input {
+  return {
+${cellInputEntries(fields, 4)}
+  } as unknown as ${entity}Input;
+}
+
+function openCellEdit(row: ${entity}Item, key: string) {
+  // 没写权限就不给进：让控件弹出来再报 403，比没有这个动作更糟
+  if (!canWrite.value) return;
+  cellError.value = null;
+  cellEditing.value = { rowKey: rowKey(row), key };
+}
+
+function cancelCellEdit() {
+  cellEditing.value = null;
+  cellError.value = null;
+}
+
+async function commitCellEdit(row: ${entity}Item, key: string, value: string) {
+  const cell = cellEditing.value;
+  if (!cell || cellSaving.value) return;
+  if (value === String((row as unknown as Record<string, unknown>)[key] ?? '')) {
+    cancelCellEdit();
+    return;
+  }
+  cellSaving.value = true;
+  cellError.value = null;
+  const result = await store.update${entity}(row.id, cellInputOf(row, key, value));
+  cellSaving.value = false;
+  if (!result) {
+    const state = store.get();
+    // 422：这一格自己的毛病（比如工时超范围），把话挂回格子上
+    const mine = state.fieldErrors[key];
+    // 409：别人先改了这条，列表已经刷新成最新，这一格也跟着回到他那一版
+    const message = mine || state.conflict?.message || state.error || t('${n.fileBase}.ui.cellFailed');
+    cellError.value = { rowKey: cell.rowKey, key, message };
+    pushToast(message);
+    return;
+  }
+  cellEditing.value = null;
+  pushToast(t('${n.fileBase}.ui.cellSaved'));
+}
 
 /*
  * 「复制链接」：把这一屏的地址（筛选、排序、列设置、页码都在 URL 上）交给剪贴板。
@@ -8605,6 +8732,12 @@ function saveAnyway(input: ${entity}Input) {
     :column-hint="columnHint"
     :on-share="shareView"
     :texts="listTexts"
+    :cell-editing="cellEditing"
+    :cell-saving="cellSaving"
+    :cell-error="cellError"
+    @cell-edit="openCellEdit"
+    @cell-commit="commitCellEdit"
+    @cell-cancel="cancelCellEdit"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"
@@ -9122,6 +9255,8 @@ import type {
 ${relations.length > 0 ? '  FormSelectOption,\n' : ''}${searchableRelations(fields).length > 0 ? '  FormSelectSearch,\n' : ''}${cascadeRelations(fields).length > 0 ? '  FormSelectCascade,\n' : ''}  BatchHistoryEntry,
   ListAction,
   ListBatchAction,
+  ListCellEditing,
+  ListCellError,
   ListColumn,
   QueryField,
   StatItem,
@@ -9296,6 +9431,56 @@ export default function ${n.pageComponent}({
     share: t('${n.fileBase}.ui.share'),
     shareDone: t('${n.fileBase}.ui.shareDone'),
     shareFail: t('${n.fileBase}.ui.shareFail'),
+    cellEditHint: t('${n.fileBase}.ui.cellEditHint'),
+  };
+
+  /*
+   * 就地改一格：与弹层保存同一个接口、同一套乐观锁（带上这行的 updatedAt）。
+   * 只读字段原样带回不会被服务端拦（字段级权限只拦「值真的变了」的字段）。
+   */
+  const [cellEditing, setCellEditing] = useState<ListCellEditing | null>(null);
+  const [cellSaving, setCellSaving] = useState(false);
+  const [cellError, setCellError] = useState<ListCellError | null>(null);
+
+  /** 行 → 提交体：把这一行搬成一份输入，再把要改的那一格换掉 */
+  const cellInputOf = (row: ${entity}Item, key: string, value: string): ${entity}Input =>
+    ({
+${cellInputEntries(fields, 6)}
+    }) as unknown as ${entity}Input;
+
+  const openCellEdit = (row: ${entity}Item, key: string) => {
+    // 没写权限就不给进：控件弹出来再报 403，比没有这个动作更糟
+    if (!canWrite) return;
+    setCellError(null);
+    setCellEditing({ rowKey: row.id, key });
+  };
+
+  const cancelCellEdit = () => {
+    setCellEditing(null);
+    setCellError(null);
+  };
+
+  const commitCellEdit = async (row: ${entity}Item, key: string, value: string) => {
+    if (!cellEditing || cellSaving) return;
+    if (value === String((row as unknown as Record<string, unknown>)[key] ?? '')) {
+      cancelCellEdit();
+      return;
+    }
+    setCellSaving(true);
+    setCellError(null);
+    const result = await store.update${entity}(row.id, cellInputOf(row, key, value));
+    setCellSaving(false);
+    if (!result) {
+      const state = store.get();
+      // 422 是这一格自己的毛病（比如工时超范围）；409 是别人先改了这条
+      const message =
+        state.fieldErrors[key] || state.conflict?.message || state.error || t('${n.fileBase}.ui.cellFailed');
+      setCellError({ rowKey: row.id, key, message });
+      pushToast(message);
+      return;
+    }
+    setCellEditing(null);
+    pushToast(t('${n.fileBase}.ui.cellSaved'));
   };
 
   /*
@@ -9414,8 +9599,15 @@ ${fields
   .map((field) => {
     const width = columnWidthOf(field, n.nameField);
     const widthPart = width ? `width: '${width}', ` : '';
+    const inline = inlineEditOf(n, field, 6);
     if (field.type === 'number') {
-      return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}align: 'right', text: (row) => formatNumberCell(row.${field.key}) },`;
+      return `    {
+      key: ${q(field.key)},
+      label: t('${n.fileBase}.field.${field.key}'),
+      ${widthPart}align: 'right',
+      text: (row) => formatNumberCell(row.${field.key}),
+${inline}
+    },`;
     }
     if (field.type === 'text' || field.type === 'date' || field.type === 'textarea')
       return `    { key: ${q(field.key)}, label: t('${n.fileBase}.field.${field.key}'), ${widthPart}},`;
@@ -9437,12 +9629,14 @@ ${fields
       key: ${q(field.key)},
       label: t('${n.fileBase}.field.${field.key}'),
       ${widthPart}tag: (row) => ({ text: ${field.key}Text(row.${field.key}), theme: ${lowerFirst(entity)}${cap(field.key)}Theme(row.${field.key}) }),
+${inline}
     },`;
     }
     return `    {
       key: ${q(field.key)},
       label: t('${n.fileBase}.field.${field.key}'),
       ${widthPart}text: (row) => ${field.key}Text(row.${field.key}),
+${inline}
     },`;
   })
   .join('\n')}
@@ -10668,6 +10862,12 @@ ${statSelectOn(n, '    ')}
         columnHint={columnHint}
         onShare={shareView}
         texts={listTexts}
+        cellEditing={cellEditing}
+        cellSaving={cellSaving}
+        cellError={cellError}
+        onCellEdit={openCellEdit}
+        onCellCommit={commitCellEdit}
+        onCellCancel={cancelCellEdit}
         onSortChange={(key, additive) => store.setSort(key as ${entity}SortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}

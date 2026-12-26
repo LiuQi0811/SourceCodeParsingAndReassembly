@@ -1731,6 +1731,147 @@ button.tds-batch-remove:hover {
 }
 
 /* ------------------------------------------------------- 共享视图撞车（逐条 CAS） */
+/*
+ * 就地改一格：可改的格子平时就是「文字 + 一颗藏起来的铅笔点」，
+ * 悬停才露出淡底（整张表都挂小图标，看着像处处可点，反而没人敢动）。
+ */
+.tds-cell-editable {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  border: 1px solid transparent;
+  border-radius: var(--tds-radius-sm);
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: text;
+  transition:
+    background-color var(--tds-motion-fast) var(--tds-ease-out),
+    border-color var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+/* 铅笔点：平时全透明，只做「这格能改」的暗示，本身不单独可点 */
+.tds-cell-pen {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-brand);
+  opacity: 0;
+  transition: opacity var(--tds-motion-fast) var(--tds-ease-out);
+}
+
+.tds-cell-editable:hover,
+.tds-cell-editable:focus-visible {
+  background: var(--tds-color-brand-weak);
+  outline: none;
+}
+
+.tds-cell-editable:hover .tds-cell-pen,
+.tds-cell-editable:focus-visible .tds-cell-pen {
+  opacity: 1;
+}
+
+/* 编辑中：控件占满这一格，外圈一道实心环说明「改的是这一格」 */
+.tds-cell-editing {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: var(--tds-radius-sm);
+  background: var(--tds-color-surface);
+  box-shadow: 0 0 0 2px var(--tds-color-brand);
+}
+
+/* 失败的那一格：环换成红，悬停还能读到具体原因（格子里塞不下整句话） */
+.tds-cell-editing.is-error {
+  box-shadow: 0 0 0 2px var(--tds-color-error);
+}
+
+.tds-cell-editing.is-saving {
+  opacity: 0.72;
+}
+
+.tds-cell-control {
+  width: 100%;
+  min-width: 64px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--tds-radius-sm);
+  background: transparent;
+  font: inherit;
+  color: var(--tds-color-text);
+  outline: none;
+  appearance: none;
+}
+
+/* 枚举下拉：抹平原生外观后自己画一个小箭头，不然看不出能点开 */
+.tds-cell-editing select.tds-cell-control {
+  padding-right: 18px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--tds-color-text-tertiary) 50%),
+    linear-gradient(135deg, var(--tds-color-text-tertiary) 50%, transparent 50%);
+  background-position:
+    calc(100% - 11px) 12px,
+    calc(100% - 7px) 12px;
+  background-size:
+    4px 4px,
+    4px 4px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+/* 数字框：右对齐、等宽数字，和列里的数字对齐；上下箭头去掉（行内高度塞不下，也容易滚错） */
+.tds-cell-editing input.tds-cell-control {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tds-cell-editing input.tds-cell-control::-webkit-outer-spin-button,
+.tds-cell-editing input.tds-cell-control::-webkit-inner-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+/* 等后端回包时的一颗小点：人知道这一格正在存，不是没反应 */
+.tds-cell-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: var(--tds-radius-pill);
+  background: var(--tds-color-brand);
+  animation: tds-cell-pulse 1s var(--tds-ease-out) infinite;
+}
+
+@keyframes tds-cell-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tds-cell-dot {
+    animation: none;
+  }
+
+  .tds-cell-editable,
+  .tds-cell-pen {
+    transition: none;
+  }
+}
+
 /* 卡片之上的一条独立提示：只做定位，装饰都归 .tds-conflict 自己 */
 .tds-above {
   margin-bottom: 12px;

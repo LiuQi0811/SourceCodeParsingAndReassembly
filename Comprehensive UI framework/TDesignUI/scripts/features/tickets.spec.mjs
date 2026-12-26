@@ -236,6 +236,10 @@ export default {
         share: 'Copy link',
         shareDone: 'Link copied',
         shareFail: 'Copy failed',
+        // 就地改一格
+        cellEditHint: 'Click to change this cell in place',
+        cellSaved: 'Updated',
+        cellFailed: 'That cell did not save — try again in a moment',
         shareView: 'Share with team',
         unshareView: 'Stop sharing',
         sharedOn: 'Shared with team',
@@ -358,6 +362,8 @@ export default {
       section: '处理安排',
       label: '优先级',
       type: 'enum',
+      // 列表里点一下就能改：调优先级是每天要做十几次的动作，不该为它开一个弹层
+      inlineEdit: true,
       options: [
         { value: 'p0', label: 'P0 紧急', theme: 'danger' },
         { value: 'p1', label: 'P1 高', theme: 'warning' },
@@ -370,6 +376,8 @@ export default {
       label: '状态',
       type: 'enum',
       status: true,
+      // 推一步状态（待处理 → 处理中 → 已完成）也走就地改，不用点进详情
+      inlineEdit: true,
       options: [
         { value: 'open', label: '待处理', theme: 'warning' },
         { value: 'doing', label: '处理中', theme: 'primary' },
@@ -386,6 +394,8 @@ export default {
       required: true,
       min: 0.5,
       max: 999,
+      // 估时经常边看边调，就在表里改：改完合计那一行会跟着变
+      inlineEdit: true,
       placeholder: '0.5-999 之间',
       hint: '按小时估，支持小数',
     },

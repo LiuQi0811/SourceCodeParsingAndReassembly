@@ -726,6 +726,16 @@ function readReferencedMessage(cause: unknown): string {
 }
 
 /**
+ * 版本撞车时后端把原因写在 body.message 里（「这条已被别人改过（服务端 …）」），
+ * 这句比 HTTP 层那句「PUT … 失败：HTTP 409」值得给人看，没说就退回后者的短说法。
+ */
+function readConflictMessage(cause: unknown): string {
+  if (!(cause instanceof HttpError)) return '';
+  const body = cause.body as { message?: unknown } | null;
+  return body && typeof body.message === 'string' ? body.message : '';
+}
+
+/**
  * 同一个 409 里的 `references`：谁在用、各自哪几条。这里把它翻成「可点的去处」——
  * 文案只告诉你「3 个工单在用」，点进去才知道是哪 3 个；链接按编号走对面列表的搜索参数。
  * 只认结构完整的段（有 resource 与 ids），最多列 8 条，再多就靠那句总述。
@@ -1318,7 +1328,7 @@ export function createCustomerListStore(
         } catch (cause) {
           // 409 单独记一笔：页面拿到它就知道该刷新这一条，而不是只弹一句错
           if (cause instanceof HttpError && cause.status === 409) {
-            conflict = { id, message: cause.message };
+            conflict = { id, message: readConflictMessage(cause) || cause.message };
             conflictIds = [id];
           }
           // 回滚到请求前那行，再把原因交给页面（列表 Alert + 弹层内提示）

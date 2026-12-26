@@ -79,6 +79,9 @@ export function ListPage<T>({
   scope,
   notice,
   above,
+  cellEditing,
+  cellSaving = false,
+  cellError,
   onFilterChange,
   onFilterReset,
   onPageChange,
@@ -95,7 +98,17 @@ export function ListPage<T>({
   onColumnMove,
   onColumnResize,
   onColumnReset,
+  onCellEdit,
+  onCellCommit,
+  onCellCancel,
 }: ListPageReactProps<T>): ReactNode {
+  /*
+   * 就地改一格：谁在编辑、要不要发请求、409 怎么办都由页面管，组件只管把
+   * 「点一下」和「改完了」交出去、编辑中拦住行点击。控件用 defaultValue + autoFocus，
+   * 不往 state 里塞草稿 —— 免得在 effect 里同步 setState（React 侧那条 lint 规则不让）。
+   * Esc 已经取消了，紧接着的 blur 别再提交一次。
+   */
+  const cellEscaped = useRef(false);
   const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(total / pageSize)) : 1;
   // 自带文案：页面给了就用页面那套（切语言时整包换掉），没给就是中文默认
   const copy = mergeListPageTexts(texts);
@@ -635,7 +648,125 @@ export function ListPage<T>({
                             className={index === 0 ? 'tds-table-pin' : undefined}
                             style={index === 0 ? { left: pinLeft } : undefined}
                           >
-                            {column.tag ? (
+                            {column.inlineEdit ? (
+                              cellEditing &&
+                              cellEditing.rowKey === rowKey(row) &&
+                              cellEditing.key === column.key ? (
+                                <div
+                                  className={[
+                                    'tds-cell-editing',
+                                    cellSaving ? 'is-saving' : '',
+                                    cellError &&
+                                    cellError.rowKey === rowKey(row) &&
+                                    cellError.key === column.key
+                                      ? 'is-error'
+                                      : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                  title={
+                                    cellError &&
+                                    cellError.rowKey === rowKey(row) &&
+                                    cellError.key === column.key
+                                      ? cellError.message
+                                      : undefined
+                                  }
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  {column.inlineEdit.type === 'select' ? (
+                                    <select
+                                      className="tds-cell-control"
+                                      defaultValue={column.inlineEdit.valueOf(row)}
+                                      autoFocus
+                                      disabled={cellSaving}
+                                      onChange={(event) =>
+                                        onCellCommit?.(row, column.key, event.currentTarget.value)
+                                      }
+                                      onKeyDown={(event) => {
+                                        if (event.key !== 'Escape') return;
+                                        event.preventDefault();
+                                        cellEscaped.current = true;
+                                        onCellCancel?.();
+                                      }}
+                                    >
+                                      {(column.inlineEdit.options ?? []).map((option) => (
+                                        <option key={option.value} value={option.value}>
+                                          {option.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <input
+                                      className="tds-cell-control"
+                                      type="number"
+                                      defaultValue={column.inlineEdit.valueOf(row)}
+                                      min={column.inlineEdit.min}
+                                      max={column.inlineEdit.max}
+                                      step={column.inlineEdit.step}
+                                      autoFocus
+                                      disabled={cellSaving}
+                                      onKeyDown={(event) => {
+                                        if (event.key === 'Enter') {
+                                          event.preventDefault();
+                                          onCellCommit?.(
+                                            row,
+                                            column.key,
+                                            event.currentTarget.value,
+                                          );
+                                          return;
+                                        }
+                                        if (event.key !== 'Escape') return;
+                                        event.preventDefault();
+                                        cellEscaped.current = true;
+                                        onCellCancel?.();
+                                      }}
+                                      onBlur={(event) => {
+                                        if (cellEscaped.current) {
+                                          cellEscaped.current = false;
+                                          return;
+                                        }
+                                        if (cellSaving) return;
+                                        // 值没变就走开，不发一次无意义的写
+                                        if (
+                                          event.currentTarget.value ===
+                                          column.inlineEdit?.valueOf(row)
+                                        ) {
+                                          onCellCancel?.();
+                                          return;
+                                        }
+                                        onCellCommit?.(row, column.key, event.currentTarget.value);
+                                      }}
+                                    />
+                                  )}
+                                  {cellSaving ? (
+                                    <span className="tds-cell-dot" aria-hidden="true" />
+                                  ) : null}
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="tds-cell-editable"
+                                  title={copy.cellEditHint}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    onCellEdit?.(row, column.key);
+                                  }}
+                                >
+                                  {column.tag ? (
+                                    <Tag
+                                      theme={column.tag(row).theme ?? 'default'}
+                                      variant={column.tag(row).variant ?? 'light'}
+                                      className="tds-pill"
+                                    >
+                                      {column.tag(row).text}
+                                    </Tag>
+                                  ) : (
+                                    <span>{cellText(column, row)}</span>
+                                  )}
+                                  <i className="tds-cell-pen" aria-hidden="true" />
+                                </button>
+                              )
+                            ) : column.tag ? (
                               <Tag
                                 theme={column.tag(row).theme ?? 'default'}
                                 variant={column.tag(row).variant ?? 'light'}
@@ -657,7 +788,9 @@ export function ListPage<T>({
                               {savingKeys.includes(rowKey(row)) ? (
                                 <span className="tds-row-saving">{copy.saving}</span>
                               ) : null}
-                              {conflictKeys.includes(rowKey(row)) ? (
+                              {/* 格子已经红边说清了，操作列别再挤一遍「已被别人改过」 */}
+                              {conflictKeys.includes(rowKey(row)) &&
+                              cellError?.rowKey !== rowKey(row) ? (
                                 <span className="tds-row-flag" title={copy.conflictTitle}>
                                   {copy.conflict}
                                 </span>

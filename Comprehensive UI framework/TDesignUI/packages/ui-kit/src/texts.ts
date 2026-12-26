@@ -29,6 +29,7 @@ export const DEFAULT_LIST_PAGE_TEXTS: ListPageTexts = {
   share: '复制链接',
   shareDone: '链接已复制',
   shareFail: '复制失败',
+  cellEditHint: '点一下就地改这一格',
 };
 
 export const DEFAULT_FORM_SECTION_TEXTS: FormSectionTexts = {

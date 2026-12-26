@@ -73,6 +73,41 @@ export interface ListColumn<T> {
   tag?: (row: T) => { text: string; theme?: TagTheme; variant?: TagVariant };
   /** 表头可点：只回传列 key，怎么排序由调用方决定 */
   sortable?: boolean;
+  /**
+   * 这一格能不能就地改：给了就在悬停时露出铅笔点，点一下换成控件，改完直接回传。
+   * 只放「一个值就能说清」的列（枚举、数字）—— 关联、附件、日期得进详情页，
+   * 一格塞不下那么多选择。发什么请求、409 怎么办，全由页面接。
+   */
+  inlineEdit?: ListCellInlineEdit<T>;
+}
+
+/** 就地改一格要用的控件信息：候选与当前值都在这儿，组件不认识业务枚举 */
+export interface ListCellInlineEdit<T> {
+  type: 'select' | 'number';
+  /** type === 'select' 的候选（文案已翻译）；value 是要交给服务端的原值 */
+  options?: readonly ListCellEditOption[];
+  /** type === 'number' 的边界与步长 */
+  min?: number;
+  max?: number;
+  step?: number;
+  /** 当前值：给控件做初始值（数字列给未格式化的数，别给千分位） */
+  valueOf: (row: T) => string;
+}
+
+export interface ListCellEditOption {
+  value: string;
+  label: string;
+}
+
+/** 正在就地改的那一格：由页面托管，组件只按它决定画控件还是画文本 */
+export interface ListCellEditing {
+  rowKey: string;
+  key: string;
+}
+
+/** 就地改失败时把话挂回那一格：红边 + 悬停说明，人不用去翻顶上的 toast */
+export interface ListCellError extends ListCellEditing {
+  message: string;
 }
 
 /**
@@ -261,6 +296,8 @@ export interface ListPageTexts {
   shareDone: string;
   /** 复制失败：让人从地址栏手动拿 */
   shareFail: string;
+  /** 可改那一格的悬停说明：说清点一下会发生什么 */
+  cellEditHint?: string;
 }
 
 /**
@@ -320,6 +357,12 @@ export interface ListPageProps<T> {
   columnWidths?: Readonly<Record<string, number>>;
   /** 列设置面板底部的状态说明（「已同步到账号」/「仅保存在本机」）；不传就不显示 */
   columnHint?: string;
+  /** 正在就地改的那一格（受控）；不传就是没有 */
+  cellEditing?: ListCellEditing | null;
+  /** 那一格正在等后端回包：控件禁用，格子里一颗小点在转 */
+  cellSaving?: boolean;
+  /** 那一格失败了：红边 + 悬停说明 */
+  cellError?: ListCellError | null;
   /**
    * 「复制链接」：把眼前这一屏的地址交给剪贴板，返回复制成功与否，
    * 组件拿它显示「链接已复制」/「复制失败」。不传就不渲染那个按钮。
@@ -362,6 +405,12 @@ export interface ListPageHandlers<T> {
   onColumnResize?: (key: string, width: number) => void;
   /** 点了「恢复默认」：清显隐、顺序、列宽（本机与远端），组件只回传意图 */
   onColumnReset?: () => void;
+  /** 点了可改的那一格：进不进编辑（有没有写权限）由页面判断 */
+  onCellEdit?: (row: T, key: string) => void;
+  /** 控件里按了 Enter、选了新值、或者离开时值变了：新值已转成字符串 */
+  onCellCommit?: (row: T, key: string, value: string) => void;
+  /** 按 Esc，或者离开时值没变：退出编辑，不发请求 */
+  onCellCancel?: () => void;
 }
 
 /** 查询区组件的 props；列表页内部用同一份字段定义 */

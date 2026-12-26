@@ -14,6 +14,8 @@ import type {
   BatchHistoryEntry,
   ListAction,
   ListBatchAction,
+  ListCellEditing,
+  ListCellError,
   ListColumn,
   QueryField,
   StatItem,
@@ -281,6 +283,15 @@ const columns = computed<ListColumn<CustomerItem>[]>(() => [
     label: t('customers.field.level'),
     width: '102px',
     text: (row) => levelText(row.level),
+    inlineEdit: {
+      type: 'select',
+      // 候选标签与列里那套同一个 levelText()，切语言时一起变
+      options: CUSTOMER_LEVEL_OPTIONS.map((option) => ({
+        value: option.value,
+        label: levelText(option.value),
+      })),
+      valueOf: (row) => row.level,
+    },
   },
   {
     key: 'status',
@@ -1587,7 +1598,69 @@ const listTexts = computed(() => ({
   share: t('customers.ui.share'),
   shareDone: t('customers.ui.shareDone'),
   shareFail: t('customers.ui.shareFail'),
+  cellEditHint: t('customers.ui.cellEditHint'),
 }));
+
+/*
+ * 就地改一格：只改这一行的一个字段，发的是「把这一行原样带回 + 这一格新值」的更新，
+ * 与弹层保存同一个接口、同一套乐观锁（带上这行的 updatedAt）。
+ * 只读字段原样带回不会被服务端拦（字段级权限只拦「值真的变了」的字段）。
+ */
+const cellEditing = ref<ListCellEditing | null>(null);
+const cellSaving = ref(false);
+const cellError = ref<ListCellError | null>(null);
+
+/** 行 → 提交体：把这一行搬成一份输入，再把要改的那一格换掉 */
+function cellInputOf(row: CustomerItem, key: string, value: string): CustomerInput {
+  return {
+    name: key === 'name' ? value : row.name,
+    owner: key === 'owner' ? value : row.owner,
+    level: key === 'level' ? value : row.level,
+    status: key === 'status' ? value : row.status,
+    creditLimit: key === 'creditLimit' ? Number(value) : row.creditLimit,
+    usedCredit: key === 'usedCredit' ? Number(value) : row.usedCredit,
+    signedAt: key === 'signedAt' ? value : row.signedAt,
+    note: key === 'note' ? value : row.note,
+    contracts: key === 'contracts' ? value : row.contracts,
+  } as unknown as CustomerInput;
+}
+
+function openCellEdit(row: CustomerItem, key: string) {
+  // 没写权限就不给进：让控件弹出来再报 403，比没有这个动作更糟
+  if (!canWrite.value) return;
+  cellError.value = null;
+  cellEditing.value = { rowKey: rowKey(row), key };
+}
+
+function cancelCellEdit() {
+  cellEditing.value = null;
+  cellError.value = null;
+}
+
+async function commitCellEdit(row: CustomerItem, key: string, value: string) {
+  const cell = cellEditing.value;
+  if (!cell || cellSaving.value) return;
+  if (value === String((row as unknown as Record<string, unknown>)[key] ?? '')) {
+    cancelCellEdit();
+    return;
+  }
+  cellSaving.value = true;
+  cellError.value = null;
+  const result = await store.updateCustomer(row.id, cellInputOf(row, key, value));
+  cellSaving.value = false;
+  if (!result) {
+    const state = store.get();
+    // 422：这一格自己的毛病（比如工时超范围），把话挂回格子上
+    const mine = state.fieldErrors[key];
+    // 409：别人先改了这条，列表已经刷新成最新，这一格也跟着回到他那一版
+    const message = mine || state.conflict?.message || state.error || t('customers.ui.cellFailed');
+    cellError.value = { rowKey: cell.rowKey, key, message };
+    pushToast(message);
+    return;
+  }
+  cellEditing.value = null;
+  pushToast(t('customers.ui.cellSaved'));
+}
 
 /*
  * 「复制链接」：把这一屏的地址（筛选、排序、列设置、页码都在 URL 上）交给剪贴板。
@@ -1698,6 +1771,12 @@ function saveAnyway(input: CustomerInput) {
     :column-hint="columnHint"
     :on-share="shareView"
     :texts="listTexts"
+    :cell-editing="cellEditing"
+    :cell-saving="cellSaving"
+    :cell-error="cellError"
+    @cell-edit="openCellEdit"
+    @cell-commit="commitCellEdit"
+    @cell-cancel="cancelCellEdit"
     @error-link="(link) => router.push(link.href)"
     @sort-change="onSortChange"
     @column-toggle="toggleColumn"

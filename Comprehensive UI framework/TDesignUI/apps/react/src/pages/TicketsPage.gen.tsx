@@ -18,6 +18,8 @@ import type {
   BatchHistoryEntry,
   ListAction,
   ListBatchAction,
+  ListCellEditing,
+  ListCellError,
   ListColumn,
   QueryField,
   StatItem,
@@ -195,6 +197,68 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
     share: t('tickets.ui.share'),
     shareDone: t('tickets.ui.shareDone'),
     shareFail: t('tickets.ui.shareFail'),
+    cellEditHint: t('tickets.ui.cellEditHint'),
+  };
+
+  /*
+   * 就地改一格：与弹层保存同一个接口、同一套乐观锁（带上这行的 updatedAt）。
+   * 只读字段原样带回不会被服务端拦（字段级权限只拦「值真的变了」的字段）。
+   */
+  const [cellEditing, setCellEditing] = useState<ListCellEditing | null>(null);
+  const [cellSaving, setCellSaving] = useState(false);
+  const [cellError, setCellError] = useState<ListCellError | null>(null);
+
+  /** 行 → 提交体：把这一行搬成一份输入，再把要改的那一格换掉 */
+  const cellInputOf = (row: TicketItem, key: string, value: string): TicketInput =>
+    ({
+      title: key === 'title' ? value : row.title,
+      owner: key === 'owner' ? value : row.owner,
+      priority: key === 'priority' ? value : row.priority,
+      status: key === 'status' ? value : row.status,
+      hours: key === 'hours' ? Number(value) : row.hours,
+      dueAt: key === 'dueAt' ? value : row.dueAt,
+      customerId: key === 'customerId' ? value : row.customerId,
+      ccCustomerIds: key === 'ccCustomerIds' ? value : row.ccCustomerIds,
+      note: key === 'note' ? value : row.note,
+      attachments: key === 'attachments' ? value : row.attachments,
+    }) as unknown as TicketInput;
+
+  const openCellEdit = (row: TicketItem, key: string) => {
+    // 没写权限就不给进：控件弹出来再报 403，比没有这个动作更糟
+    if (!canWrite) return;
+    setCellError(null);
+    setCellEditing({ rowKey: row.id, key });
+  };
+
+  const cancelCellEdit = () => {
+    setCellEditing(null);
+    setCellError(null);
+  };
+
+  const commitCellEdit = async (row: TicketItem, key: string, value: string) => {
+    if (!cellEditing || cellSaving) return;
+    if (value === String((row as unknown as Record<string, unknown>)[key] ?? '')) {
+      cancelCellEdit();
+      return;
+    }
+    setCellSaving(true);
+    setCellError(null);
+    const result = await store.updateTicket(row.id, cellInputOf(row, key, value));
+    setCellSaving(false);
+    if (!result) {
+      const state = store.get();
+      // 422 是这一格自己的毛病（比如工时超范围）；409 是别人先改了这条
+      const message =
+        state.fieldErrors[key] ||
+        state.conflict?.message ||
+        state.error ||
+        t('tickets.ui.cellFailed');
+      setCellError({ rowKey: row.id, key, message });
+      pushToast(message);
+      return;
+    }
+    setCellEditing(null);
+    pushToast(t('tickets.ui.cellSaved'));
   };
 
   /*
@@ -376,12 +440,30 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       label: t('tickets.field.priority'),
       width: '96px',
       text: (row) => priorityText(row.priority),
+      inlineEdit: {
+        type: 'select',
+        // 候选标签与列里那套同一个 priorityText()，切语言时一起变
+        options: TICKET_PRIORITY_OPTIONS.map((option) => ({
+          value: option.value,
+          label: priorityText(option.value),
+        })),
+        valueOf: (row) => row.priority,
+      },
     },
     {
       key: 'status',
       label: t('tickets.field.status'),
       width: '96px',
       tag: (row) => ({ text: statusText(row.status), theme: ticketStatusTheme(row.status) }),
+      inlineEdit: {
+        type: 'select',
+        // 候选标签与列里那套同一个 statusText()，切语言时一起变
+        options: TICKET_STATUS_OPTIONS.map((option) => ({
+          value: option.value,
+          label: statusText(option.value),
+        })),
+        valueOf: (row) => row.status,
+      },
     },
     {
       key: 'hours',
@@ -389,6 +471,14 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
       width: '154px',
       align: 'right',
       text: (row) => formatNumberCell(row.hours),
+      inlineEdit: {
+        type: 'number',
+        min: 0.5,
+        max: 999,
+        step: 0.5,
+        // 给的是没格式化的数：千分位塞进 number 框会被浏览器判成空
+        valueOf: (row) => String(row.hours),
+      },
     },
     { key: 'dueAt', label: t('tickets.field.dueAt'), width: '118px' },
     {
@@ -1700,6 +1790,12 @@ export default function TicketsPage({ extraColumns = [], extraActions = [] }: Ti
         columnHint={columnHint}
         onShare={shareView}
         texts={listTexts}
+        cellEditing={cellEditing}
+        cellSaving={cellSaving}
+        cellError={cellError}
+        onCellEdit={openCellEdit}
+        onCellCommit={commitCellEdit}
+        onCellCancel={cancelCellEdit}
         onSortChange={(key, additive) => store.setSort(key as TicketSortKey, additive)}
         onColumnToggle={toggleColumn}
         onColumnMove={moveColumn}

@@ -202,6 +202,10 @@ export default {
         share: 'Copy link',
         shareDone: 'Link copied',
         shareFail: 'Copy failed',
+        // 就地改一格
+        cellEditHint: 'Click to change this cell in place',
+        cellSaved: 'Updated',
+        cellFailed: 'That cell did not save — try again in a moment',
         shareView: 'Share with team',
         unshareView: 'Stop sharing',
         sharedOn: 'Shared with team',
@@ -309,6 +313,8 @@ export default {
       section: '合作状态',
       label: '客户等级',
       type: 'enum',
+      // 升降级是销售每周都在做的事，就地改一档比开弹层快得多
+      inlineEdit: true,
       options: [
         { value: 'strategic', label: '战略客户', theme: 'danger' },
         { value: 'major', label: '重点客户', theme: 'warning' },
