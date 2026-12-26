@@ -681,7 +681,7 @@ const extraColumns: ListColumn<TicketItem>[] = [
 - 进页面时若手上没有回执、又有后端，先问一次 `latest` 把条子捡回来 —— 于是刷新、换标签页、换设备都保持「这批还能退」。本地那份 `sessionStorage` 降级成「没有后端时的兜底」与「展示用」。
 - 退回失败的文案单独一条（`ui.batchUndoFailed`：`这批退不回去了：{reason}`），回执保留，人不至于不知道还能不能重试。
 
-实测（双端真 Edge，1440×900 @2x）：Vue `?status=open` 勾两条 → 批量改「状态 → 处理中」→ 回执出现 → **把 `sessionStorage` 里 `tds-batch-undo:tickets` 删掉再刷新**，回执照样回来（「刚把 2 条改成状态 处理中」），`GET /api/tickets/batches/latest` 回 `B1:2` → 点「撤回这次批量」toast「已撤回 2 条」、「处理中」回到 5 条 → 再刷新回执不再复活；同一张单子再撤一次回 409。冒烟两端各 7 项（改完有回执、本地回执确实被抹掉、回执从服务端捡回来、服务端留着这张单子、按单子一次退干净、「处理中」不多这两条、撤完刷新不复活），`npm test` **818 用例**（域层 `patch<Entity>s` 带 `receipt` 与 `take<Entity>Batch` 单次取用）。
+实测（双端真 Edge，1440×900 @2x）：Vue `?status=open` 勾两条 → 批量改「状态 → 处理中」→ 回执出现 → **把 `sessionStorage` 里 `tds-batch-undo:tickets` 删掉再刷新**，回执照样回来（「刚把 2 条改成状态 处理中」），`GET /api/tickets/batches/latest` 回 `B1:2` → 点「撤回这次批量」toast「已撤回 2 条」、「处理中」回到 5 条 → 再刷新回执不再复活；同一张单子再撤一次回 409。冒烟两端各 7 项（改完有回执、本地回执确实被抹掉、回执从服务端捡回来、服务端留着这张单子、按单子一次退干净、「处理中」不多这两条、撤完刷新不复活），`npm test` **830 用例**（域层 `patch<Entity>s` 带 `receipt` 与 `take<Entity>Batch` 单次取用）。
 
 **撤回窗口跟着标签页走（本地兜底层）**：回执与其抄下来的旧值落在 `sessionStorage`（键 `tds-batch-undo:<业务>`，`readPersisted` / `writePersisted` 带版本号与结构守卫）。刷新之后回执还在、照样一次退回去（实测勾两条改成已完成 → `F5` → 回执「刚把 2 条改成状态 已完成」仍在 → 点「撤回这次批量」toast「已撤回 2 条」→ 再刷新回执不再冒出来）；关掉这一页就跟着没了，也不跨标签页共享 —— 用一个窗口撤掉另一个窗口刚改的批次，比撤不了更难解释。值结构与视图偏好同一套：`changes` + `rows` 两个数组，读回来逐条验 `id / updatedAt / patch`，手改过或版本不符一律当没存过。隐私模式禁掉 `sessionStorage` 时退回「本次不提供撤回」，改动作本身不受影响。
 
@@ -1833,6 +1833,29 @@ activity: {
 **第二个业务直接复用**：客户档案的「合同扫描件」（`contracts`，`accept: 'image/*,.pdf'`、最多 3 个、单个 10MB）只是 spec 里换了 `key / section / accept`，列表列「2 个附件」、详情里成对的文件行（`.tds-attachment`，PDF 红标 / 图片绿标 + 文件名 + `2.4 MB`）、表单里的「选文件 / 拖入」全部同一套生成结果；假后端也只在 `jsons: ['contracts']` 加一行就认这个字段。实测 C-1001 列表出「2 个附件」，详情「合同」区摆出 `云仓年度框架合同-2024.pdf` 与 `补充协议-2025扫描件.jpg`，编辑弹层里也有这一栏。
 
 验证：`npm run typecheck` / `npm run lint` / `npm run format:check` 通过，`npm run verify`（36 文件 / 762 用例 + 双端 build）通过，`npm run smoke` **210/210** 全绿（每端 5 项：详情空态说「无附件」、表单里有控件、上传后出现这一行、点 × 只去掉这一条、保存后详情能点开、列表列是「1 个附件」）；1440×900 真 Edge 双端实拍了空态、已选两个文件、保存后的详情与列表，浅色与深色各一遍。
+
+## 合计行：跟着筛选走的一行数字
+
+列表底部那一行不再只有「共 N 条」。金额、工时这类列会在表尾给出合计，口径是**当前筛选命中的全部行**，不是这一页的小计——每页 5 条、总共 14 条时，翻到第 2 页看到的还是全部 14 条的合计数，因为它回答的是「这批活总共多少工时」，而不是「这一屏加起来多少」。
+
+**spec 里一个词就够**：字段上加 `total: 'sum' | 'avg'`。
+
+```js
+fields: [
+  { key: 'hours', label: '预计工时', type: 'number', total: 'sum' },
+  { key: 'usedCredit', label: '已用额度', type: 'number', total: 'avg' },
+];
+```
+
+生成器据此在领域包出 `<ENTITY>_TOTAL_FIELDS`，页面把它交给 `ListPage` 的 `summaryRow`（`{ label, hint, cells }`），`ui-kit` 两端在 `</tbody>` 之后插一行 `<tfoot>`：首格写「合计」（`hover` 提示「全部 N 条合计」），其余各格按列 `key` 摆放。生成时会当场校验 `total` 只能给 `type: 'number'` 的字段、口径只认 `sum` / `avg`，写错了生成直接失败——比在页面上安静地少一行数字好。
+
+**两种口径的边界说清楚**：`sum` 空集回 0（「这批活一条都没有，合计 0 小时」是实话）；`avg` 没有样本时显示 `—`，不拿 0 冒充「平均 0」，那样会让人以为这列真的都是 0。格式化统一走 `packages/shared/src/total.ts` 的 `formatTotal`：千分位 + 最多两位小数 + 尾零收掉，与单元格里的数字同一套写法。跳过非有限值与空值——空工时不该参与平均，否则「平均值」被空格子拉低。
+
+**读权限的字段不进合计**。客户档案的「授信额度 / 已用额度」带 `access.read: 'customers:credit'`，没有这个权限的账号既看不到这两列，也不该在表尾看到「总额 867 万」。三道口子一起堵：假后端 `totalsOf()` 跳过 `hiddenReadFields` 里的键（回包里根本没这两个数）、页面构造 `summaryRow` 时按当前可见列做白名单、`ui-kit` 只按 `cells` 里有的键摆格子。实测 `viewer` 账号进客户列表，整行合计都不出现。
+
+**假后端**在列表回包里紧跟着 `summary` 多给一个 `totals`：同一时刻、同一批筛选结果算出来的，字段表 `MOCK_TOTAL_FIELDS` 与 spec 的 `total` 声明一一对应。前端 `read<Entity>Totals()` 做结构守卫：一个能用的数都没读到就当后端没给（`totals` 为 `undefined`，页面不出合计行），而不是显示一排 0。
+
+验证（本轮）：`npm test` **830 用例**（`total.ts` 6 例：求和/平均、空集口径、跳过空值与非法值、格式化千分位与尾零、标签；`ui-kit` 两端各 2 例：不传 `summaryRow` 不渲染 `tfoot`、给了就按 key 摆格子且缺列留空；生成物各 1 例：口径只认 `sum`/`avg` 且字段真在记录里），`typecheck` / `lint`（0 error 0 warning）/ `format:check` / `npm run build:all` 全绿，`npm run smoke` **430/430**（Vue 216 / React 214，本轮每端 +7 项：底部有合计行且首格「合计」、工时合计与接口一致、一页 5 行时仍是全量口径、筛成「已完成」后跟着变、授信求和与已用求平均各就各位、`viewer` 回包里没有额度合计、切英文变 `Total`）；1440×900 真 Edge 双端实拍了客户表尾（`8,670,000` / `1,206,666.67` 两口井归各自列）与工单表尾（`74.5`）。
 
 ## 首屏骨架、键盘捷径与详情页上下条
 
