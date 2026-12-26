@@ -1963,7 +1963,37 @@ async function batch5Checks(page, label, base) {
     (await page.locator('.tds-notice').count()) === 0,
   );
 
-  // ---------- ④ 共享视图逐条版本校验 ----------
+  // ---------- ④ 共享视图逐条 CAS：撞车时谁输谁看见对方 ----------
+  // 注意：page.evaluate 的函数体在浏览器里跑，Node 侧的变量得一个个传进去
+  const apiBase = 'http://localhost:8099/api';
+  const sharedKey = encodeURIComponent('views:tickets');
+  const readShared = () =>
+    page.evaluate(
+      async (arg) => {
+        const res = await fetch(`${arg.api}/shared-preferences/${arg.key}`, {
+          headers: { Authorization: 'Bearer mock-u-admin' },
+        });
+        return res.ok ? res.json() : null;
+      },
+      { api: apiBase, key: sharedKey },
+    );
+  const viewHintText = async () =>
+    (
+      (await page
+        .locator('.tds-views .tds-hint')
+        .first()
+        .innerText()
+        .catch(() => '')) || ''
+    ).replace(/\s+/g, ' ');
+  const conflictText = async () =>
+    (
+      (await page
+        .locator('.tds-conflict')
+        .first()
+        .innerText()
+        .catch(() => '')) || ''
+    ).replace(/\s+/g, ' ');
+
   await openPage(page, `${base}/tickets?status=open`);
   await page.waitForTimeout(800);
   await page.getByRole('button', { name: '存为视图' }).first().click();
@@ -1973,57 +2003,173 @@ async function batch5Checks(page, label, base) {
   await page.waitForTimeout(1200);
   await page.getByRole('button', { name: '共享给同事' }).first().click();
   await page.waitForTimeout(1600);
-  const sharedKey = encodeURIComponent('views:tickets');
-  const published = await page.evaluate(async (key) => {
-    const res = await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
-      headers: { Authorization: 'Bearer mock-u-admin' },
-    });
-    return res.ok ? res.json() : null;
-  }, sharedKey);
+  const firstShared = await readShared();
+  const sharedEntryId = firstShared?.value?.[0]?.id ?? '';
   check(
-    `${label} 共享视图：发布时带上版本号 rev=1`,
-    published?.value?.[0]?.rev === 1,
-    JSON.stringify(published?.value?.[0] ?? null),
+    `${label} 逐条 CAS：发布按条写，回来 rev=1 并记在我名下`,
+    firstShared?.value?.[0]?.rev === 1 && firstShared?.value?.[0]?.owner === 'u-admin',
+    JSON.stringify(firstShared?.value?.[0] ?? null),
   );
-  // 造「别人重发过一次」：把远端那条的 rev 加一
-  await page.evaluate(async (key) => {
-    const read = await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
-      headers: { Authorization: 'Bearer mock-u-admin' },
-    });
-    const payload = await read.json();
-    const value = (payload.value ?? []).map((view, index) =>
-      index === 0 ? { ...view, rev: (view.rev ?? 0) + 1 } : view,
-    );
-    await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
-      method: 'PUT',
-      headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: payload.version, value }),
-    });
-  }, sharedKey);
+
+  // 接口自己的规矩：不带 If-Match 就不给写，也不提供「谁最后写谁赢」
+  const noMatch = await page.evaluate(
+    async (arg) => {
+      const res = await fetch(`${arg.api}/shared-views/${arg.key}/${arg.id}`, {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer mock-u-editor', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 1, view: { name: '没带版本', search: '', pinned: false } }),
+      });
+      return res.status;
+    },
+    { api: apiBase, key: sharedKey, id: sharedEntryId },
+  );
+  check(`${label} 逐条 CAS：不带 If-Match 直接 428 挡住`, noMatch === 428, `status=${noMatch}`);
+
+  // 同事真的插队：拿着他看到的第 1 版改成了第 2 版
+  const stolen = await page.evaluate(
+    async (arg) => {
+      const res = await fetch(`${arg.api}/shared-views/${arg.key}/${arg.id}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bearer mock-u-editor',
+          'Content-Type': 'application/json',
+          'If-Match': '1',
+        },
+        body: JSON.stringify({
+          version: 1,
+          view: { name: '工单编辑的视图', search: 'status=doing', pinned: false },
+        }),
+      });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    },
+    { api: apiBase, key: sharedKey, id: sharedEntryId },
+  );
+  check(
+    `${label} 逐条 CAS：同事带着他看到的版本把它改成了第 2 版`,
+    stolen.status === 200 && stolen.body?.rev === 2,
+    JSON.stringify(stolen.body ?? null),
+  );
+
+  // 页面还以为自己是第 1 版：点「取消共享」该被 409 挡住
   await page.getByRole('button', { name: '取消共享' }).first().click();
-  await page.waitForTimeout(1800);
-  const conflictHint = (
-    await page
-      .locator('.tds-views .tds-hint')
-      .first()
-      .innerText()
-      .catch(() => '')
-  ).replace(/\s+/g, ' ');
+  await page.waitForTimeout(1600);
+  const conflict = await conflictText();
   check(
-    `${label} 共享视图：别人改过就报冲突，不覆盖`,
-    /刚被别人改过/.test(conflictHint),
-    conflictHint,
+    `${label} 逐条 CAS：撞车时出提示条，说清是谁改的`,
+    /刚被别人改过/.test(conflict) && /工单编辑/.test(conflict),
+    conflict.slice(0, 120),
   );
-  const kept = await page.evaluate(async (key) => {
-    const res = await fetch(`http://localhost:8099/api/shared-preferences/${key}`, {
-      headers: { Authorization: 'Bearer mock-u-admin' },
-    });
-    return res.ok ? res.json() : null;
-  }, sharedKey);
   check(
-    `${label} 共享视图：冲突之后共享区还是他那版`,
-    kept?.value?.[0]?.rev === 2,
+    `${label} 逐条 CAS：撤共享撞车给的是「照样撤掉」，不是「用我这版覆盖」`,
+    /照样撤掉/.test(conflict) && /他刚改过这条/.test(conflict),
+    conflict.slice(0, 120),
+  );
+  const kept = await readShared();
+  check(
+    `${label} 逐条 CAS：我还没点之前一条都没动，共享区还是他那版`,
+    kept?.value?.[0]?.rev === 2 && kept?.value?.[0]?.owner === 'u-editor',
     JSON.stringify(kept?.value?.[0] ?? null),
+  );
+
+  // 点「照样撤掉」：拿 409 给的 rev 再删一次，这次才真撤
+  await page.getByRole('button', { name: '照样撤掉' }).first().click();
+  await page.waitForTimeout(1600);
+  const afterUnshare = await readShared();
+  check(
+    `${label} 逐条 CAS：「照样撤掉」之后共享区真的空了`,
+    afterUnshare === null,
+    JSON.stringify(afterUnshare),
+  );
+  check(
+    `${label} 逐条 CAS：撤完说「已取消共享」，冲突条收掉`,
+    /已取消共享/.test(await viewHintText()) && (await page.locator('.tds-conflict').count()) === 0,
+    await viewHintText(),
+  );
+
+  // 发布撞车：同事趁我还没点就先把同一条建了出来，我这一点就该被挡
+  await page.evaluate(
+    async (arg) => {
+      await fetch(`${arg.api}/shared-views/${arg.key}/${arg.id}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bearer mock-u-editor',
+          'Content-Type': 'application/json',
+          'If-Match': '0',
+        },
+        body: JSON.stringify({
+          version: 1,
+          view: { name: '工单编辑的视图', search: 'status=doing', pinned: false },
+        }),
+      });
+    },
+    { api: apiBase, key: sharedKey, id: sharedEntryId },
+  );
+  await page.getByRole('button', { name: '共享给同事' }).first().click();
+  await page.waitForTimeout(1600);
+  check(
+    `${label} 逐条 CAS：发布撞车时主按钮是「用我这版覆盖」`,
+    /用我这版覆盖/.test(await conflictText()),
+    (await conflictText()).slice(0, 120),
+  );
+  await page.getByRole('button', { name: '用我这版覆盖' }).first().click();
+  await page.waitForTimeout(1600);
+  const overwritten = await readShared();
+  check(
+    `${label} 逐条 CAS：点「用我这版覆盖」才真写，回来后是我名下的第 2 版`,
+    overwritten?.value?.[0]?.owner === 'u-admin' && overwritten?.value?.[0]?.rev === 2,
+    JSON.stringify(overwritten?.value?.[0] ?? null),
+  );
+
+  // 再让同事改成第 3 版，这次选放弃：不写就是不写
+  await page.evaluate(
+    async (arg) => {
+      await fetch(`${arg.api}/shared-views/${arg.key}/${arg.id}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bearer mock-u-editor',
+          'Content-Type': 'application/json',
+          'If-Match': '2',
+        },
+        body: JSON.stringify({
+          version: 1,
+          view: { name: '工单编辑的视图', search: 'status=doing', pinned: false },
+        }),
+      });
+    },
+    { api: apiBase, key: sharedKey, id: sharedEntryId },
+  );
+  await page.getByRole('button', { name: '取消共享' }).first().click();
+  await page.waitForTimeout(1600);
+  check(
+    `${label} 逐条 CAS：又撞一次，提示条还在，说的是同一件事`,
+    /刚被别人改过/.test(await conflictText()),
+    (await conflictText()).slice(0, 120),
+  );
+  await page.getByRole('button', { name: '放弃，看他的' }).first().click();
+  await page.waitForTimeout(1400);
+  const afterDrop = await readShared();
+  check(
+    `${label} 逐条 CAS：放弃就真不写，共享区还是他那版`,
+    afterDrop?.value?.[0]?.owner === 'u-editor' &&
+      afterDrop?.value?.[0]?.rev === 3 &&
+      (await page.locator('.tds-conflict').count()) === 0,
+    JSON.stringify(afterDrop?.value?.[0] ?? null),
+  );
+  check(
+    `${label} 逐条 CAS：放弃之后回一句「已改成他那版」`,
+    /已改成他那版/.test(await viewHintText()),
+    await viewHintText(),
+  );
+
+  // 收尾：把共享区清干净，下一端从空状态开始
+  await page.evaluate(
+    async (arg) => {
+      await fetch(`${arg.api}/shared-preferences/${arg.key}`, {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer mock-u-admin' },
+      });
+    },
+    { api: apiBase, key: sharedKey },
   );
 
   // ---------- ⑤ 客户：合同扫描件 ----------
