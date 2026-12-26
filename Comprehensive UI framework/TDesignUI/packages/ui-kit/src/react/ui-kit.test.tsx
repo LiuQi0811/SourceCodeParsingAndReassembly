@@ -469,6 +469,91 @@ describe('ListPage', () => {
     rowKey: (row: Row) => row.id,
   };
 
+  /** 就地改一格：只给状态列挂上 inlineEdit，别的列照旧 */
+  const editableColumns: ListColumn<Row>[] = columns.map((column) =>
+    column.key === 'status'
+      ? {
+          ...column,
+          inlineEdit: {
+            type: 'select' as const,
+            options: [
+              { value: 'paid', label: '已收' },
+              { value: 'pending', label: '待收' },
+            ],
+            valueOf: (row: Row) => row.status,
+          },
+        }
+      : column,
+  );
+
+  it('可改的那一格渲染成可点按钮，点一下交出这一行与列 key', () => {
+    const onCellEdit = vi.fn();
+    const { container, unmount } = render(
+      <ListPage {...baseProps} columns={editableColumns} onCellEdit={onCellEdit} />,
+    );
+    // 没挂 inlineEdit 的列不长按钮：整张表处处可点，反而没人敢动
+    expect(
+      container
+        .querySelectorAll('tbody tr')[0]!
+        .querySelectorAll('td')[0]!
+        .querySelector('button.tds-cell-editable'),
+    ).toBeNull();
+    const button = container
+      .querySelectorAll('tbody tr')[0]!
+      .querySelectorAll('td')[2]!
+      .querySelector<HTMLButtonElement>('button.tds-cell-editable');
+    expect(button?.title).toBe('点一下就地改这一格');
+    button?.click();
+    expect(onCellEdit).toHaveBeenCalledWith(rows[0], 'status');
+    unmount();
+  });
+
+  it('编辑那一格换成下拉：候选来自列定义，改了值就交 cellCommit', () => {
+    const onCellCommit = vi.fn();
+    const { container, unmount } = render(
+      <ListPage
+        {...baseProps}
+        columns={editableColumns}
+        cellEditing={{ rowKey: 'B-1', key: 'status' }}
+        onCellCommit={onCellCommit}
+      />,
+    );
+    const select = container
+      .querySelectorAll('tbody tr')[0]!
+      .querySelectorAll('td')[2]!
+      .querySelector<HTMLSelectElement>('select.tds-cell-control');
+    expect(select).not.toBeNull();
+    expect([...select!.options].map((option) => option.text)).toEqual(['已收', '待收']);
+    select!.value = 'pending';
+    select!.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onCellCommit).toHaveBeenCalledWith(rows[0], 'status', 'pending');
+    unmount();
+  });
+
+  it('保存中控件禁用，失败的那一格带红边与原因', () => {
+    const { container, unmount } = render(
+      <ListPage
+        {...baseProps}
+        columns={editableColumns}
+        cellEditing={{ rowKey: 'B-1', key: 'status' }}
+        cellSaving
+        // 同一行还挂着行级冲突：格子已经红边说清了，操作列不该再说第二遍
+        conflictKeys={['B-1']}
+        cellError={{ rowKey: 'B-1', key: 'status', message: '别人刚改过这条' }}
+      />,
+    );
+    const holder = container
+      .querySelectorAll('tbody tr')[0]!
+      .querySelectorAll('td')[2]!
+      .querySelector<HTMLElement>('.tds-cell-editing');
+    expect(holder?.className).toContain('is-error');
+    expect(holder?.title).toBe('别人刚改过这条');
+    expect(holder?.querySelector('.tds-cell-dot')).not.toBeNull();
+    expect(holder?.querySelector<HTMLSelectElement>('select')!.disabled).toBe(true);
+    expect(container.querySelector('.tds-row-flag')).toBeNull();
+    unmount();
+  });
+
   it('scope：给了一行上下文才画盘，没给连壳都不留', () => {
     const { container } = render(
       <ListPage {...baseProps} scope={<span className="probe">只看「苏州蓝湾商贸」的工单</span>} />,

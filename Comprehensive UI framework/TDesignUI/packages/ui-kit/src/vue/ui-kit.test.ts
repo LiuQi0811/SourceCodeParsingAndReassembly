@@ -460,6 +460,73 @@ describe('ListPage', () => {
     expect(cells[2]!.find('.t-tag').text()).toBe('已收');
   });
 
+  /** 就地改一格：只给状态列挂上 inlineEdit，别的列照旧 */
+  const editableColumns: ListColumn<Row>[] = columns.map((column) =>
+    column.key === 'status'
+      ? {
+          ...column,
+          inlineEdit: {
+            type: 'select' as const,
+            options: [
+              { value: 'paid', label: '已收' },
+              { value: 'pending', label: '待收' },
+            ],
+            valueOf: (row: Row) => row.status,
+          },
+        }
+      : column,
+  );
+
+  it('可改的那一格渲染成可点按钮，点一下交出这一行与列 key', async () => {
+    const wrapper = mount(ListPage, { props: { ...baseProps, columns: editableColumns } });
+    const cells = wrapper.findAll('tbody tr')[0]!.findAll('td');
+    // 没挂 inlineEdit 的列不长按钮：整张表处处可点，反而没人敢动
+    expect(cells[0]!.find('button.tds-cell-editable').exists()).toBe(false);
+    const button = cells[2]!.find('button.tds-cell-editable');
+    expect(button.exists()).toBe(true);
+    expect(button.attributes('title')).toBe('点一下就地改这一格');
+    await button.trigger('click');
+    expect(wrapper.emitted('cellEdit')?.[0]).toEqual([rows[0], 'status']);
+  });
+
+  it('编辑那一格换成下拉：候选来自列定义，改了值就交 cellCommit', async () => {
+    const wrapper = mount(ListPage, {
+      props: {
+        ...baseProps,
+        columns: editableColumns,
+        cellEditing: { rowKey: 'B-1', key: 'status' },
+      },
+    });
+    const select = wrapper
+      .findAll('tbody tr')[0]!
+      .findAll('td')[2]!
+      .find('select.tds-cell-control');
+    expect(select.exists()).toBe(true);
+    expect(select.findAll('option').map((option) => option.text())).toEqual(['已收', '待收']);
+    await select.setValue('pending');
+    expect(wrapper.emitted('cellCommit')?.[0]).toEqual([rows[0], 'status', 'pending']);
+  });
+
+  it('保存中控件禁用，失败的那一格带红边与原因', () => {
+    const wrapper = mount(ListPage, {
+      props: {
+        ...baseProps,
+        columns: editableColumns,
+        cellEditing: { rowKey: 'B-1', key: 'status' },
+        cellSaving: true,
+        // 同一行还挂着行级冲突：格子已经红边说清了，操作列不该再说第二遍
+        conflictKeys: ['B-1'],
+        cellError: { rowKey: 'B-1', key: 'status', message: '别人刚改过这条' },
+      },
+    });
+    const holder = wrapper.findAll('tbody tr')[0]!.findAll('td')[2]!.find('.tds-cell-editing');
+    expect(holder.classes()).toContain('is-error');
+    expect(holder.attributes('title')).toBe('别人刚改过这条');
+    expect(holder.find('.tds-cell-dot').exists()).toBe(true);
+    expect((holder.find('select').element as HTMLSelectElement).disabled).toBe(true);
+    expect(wrapper.find('.tds-row-flag').exists()).toBe(false);
+  });
+
   it('自带文案可以整包换掉：计数、分页、操作列都按传进来的串填占位', () => {
     const wrapper = mount(ListPage, {
       props: {

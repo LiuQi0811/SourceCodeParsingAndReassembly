@@ -2504,6 +2504,7 @@ async function runVue(browser) {
   await round3Checks(page, 'Vue', VUE);
   await totalChecks(page, 'Vue', VUE);
   await historyChecks(page, 'Vue', VUE);
+  await cellEditChecks(page, 'Vue', VUE);
   await context.close();
 }
 
@@ -2549,6 +2550,7 @@ async function runReact(browser) {
   await round3Checks(page, 'React', REACT);
   await totalChecks(page, 'React', REACT);
   await historyChecks(page, 'React', REACT);
+  await cellEditChecks(page, 'React', REACT);
   await context.close();
 }
 
@@ -3038,6 +3040,232 @@ async function historyChecks(page, label, base) {
   );
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
+}
+
+// ---------- ⑤ 就地改一格：点一下、改完、合计跟着走、撞车不静默 ----------
+async function cellEditChecks(page, label, base) {
+  await fetch(`${API}/_reset`, { method: 'POST' });
+  await openPage(page, `${base}/tickets?pageSize=20`);
+
+  const headers = await page.locator('thead th').allInnerTexts();
+  const at = (text) => headers.findIndex((header) => header.includes(text));
+  const idAt = at('编号');
+  const statusAt = at('状态');
+  const priorityAt = at('优先级');
+  const hoursAt = at('预计工时');
+
+  const firstRow = page.locator('tbody tr').first();
+  const rowId = (await firstRow.locator('td').nth(idAt).innerText()).trim();
+
+  // 三列可改、其余列不长按钮：整张表处处可点，反而没人敢动
+  const editable = await firstRow.locator('button.tds-cell-editable').count();
+  check(
+    `${label} 就地改：状态、优先级、工时三列可改，其余列不长按钮`,
+    editable === 3,
+    `${editable} 个`,
+  );
+
+  const servedOf = (id) =>
+    page.evaluate(
+      async (arg) => {
+        const res = await fetch(`${arg.api}/tickets/${arg.id}`, {
+          headers: { Authorization: 'Bearer mock-u-admin' },
+        });
+        return res.ok ? await res.json() : null;
+      },
+      { api: API, id },
+    );
+
+  // 这一趟动过哪些字段，收尾按它写回去：反向区、详情页的事实卡都还依赖种子那份
+  const before = await servedOf(rowId);
+
+  // 点开状态格：候选与列里同一套文案
+  await firstRow.locator('td').nth(statusAt).locator('button.tds-cell-editable').click();
+  const select = page.locator('tbody tr').first().locator('select.tds-cell-control');
+  await select.waitFor({ state: 'visible', timeout: 8000 });
+  const options = await select.locator('option').allInnerTexts();
+  check(
+    `${label} 就地改：点状态格弹出下拉，三个候选都在`,
+    options.length === 3 && options.includes('处理中'),
+    options.join('/'),
+  );
+
+  // 选「待处理」：回执、行内标签、服务端一起变。种子首行本来就是「处理中」，
+  // 挑一个真不一样的档位，不然这一步什么都没发出去也会「通过」
+  await select.selectOption({ label: '待处理' });
+  await page.waitForTimeout(900);
+  const toast = await page
+    .locator('.tds-toast')
+    .first()
+    .innerText()
+    .catch(() => '');
+  const tagText = await page.locator('tbody tr').first().locator('td').nth(statusAt).innerText();
+  const served = await servedOf(rowId);
+  check(
+    `${label} 就地改：状态改成待处理，回执、标签、服务端一起变`,
+    /改好了|Updated/.test(toast) && /待处理/.test(tagText) && served?.status === 'open',
+    `toast=${toast} 标签=${tagText.replace(/\s+/g, '')} 服务端=${served?.status}`,
+  );
+
+  // 优先级：降一档（种子首行是 P0，再选 P0 等于没动）
+  await page
+    .locator('tbody tr')
+    .first()
+    .locator('td')
+    .nth(priorityAt)
+    .locator('button.tds-cell-editable')
+    .click();
+  const prioritySelect = page.locator('tbody tr').first().locator('select.tds-cell-control');
+  await prioritySelect.waitFor({ state: 'visible', timeout: 8000 });
+  await prioritySelect.selectOption({ label: 'P2 普通' });
+  await page.waitForTimeout(900);
+  const afterPriority = await servedOf(rowId);
+  check(
+    `${label} 就地改：优先级降到 P2，服务端跟着变`,
+    afterPriority?.priority === 'p2',
+    `priority=${afterPriority?.priority}`,
+  );
+
+  // 数字列：工时 +1 后回车，合计那一行一定跟着走（+1 就必然不是原来的数）
+  const totalBefore = (await page.locator('.tds-table-total').first().innerText()).replace(
+    /\s+/g,
+    ' ',
+  );
+  const nextHours = Number(afterPriority?.hours ?? 1) + 1;
+  await page
+    .locator('tbody tr')
+    .first()
+    .locator('td')
+    .nth(hoursAt)
+    .locator('button.tds-cell-editable')
+    .click();
+  const hoursInput = page.locator('tbody tr').first().locator('input.tds-cell-control');
+  await hoursInput.waitFor({ state: 'visible', timeout: 8000 });
+  await hoursInput.fill(String(nextHours));
+  await hoursInput.press('Enter');
+  await page.waitForTimeout(900);
+  const totalAfter = (await page.locator('.tds-table-total').first().innerText()).replace(
+    /\s+/g,
+    ' ',
+  );
+  const afterHours = await servedOf(rowId);
+  check(
+    `${label} 就地改：工时回车就生效，合计那一行跟着变`,
+    afterHours?.hours === nextHours && totalBefore !== totalAfter,
+    `服务端=${afterHours?.hours} 合计 ${totalBefore} → ${totalAfter}`,
+  );
+
+  // Esc：退出编辑，一个请求都不发
+  await page
+    .locator('tbody tr')
+    .first()
+    .locator('td')
+    .nth(hoursAt)
+    .locator('button.tds-cell-editable')
+    .click();
+  const cancelInput = page.locator('tbody tr').first().locator('input.tds-cell-control');
+  await cancelInput.waitFor({ state: 'visible', timeout: 8000 });
+  await cancelInput.press('Escape');
+  await page.waitForTimeout(500);
+  const afterCancel = await servedOf(rowId);
+  check(
+    `${label} 就地改：Esc 退出编辑，一个请求都不发`,
+    afterCancel?.hours === nextHours && (await page.locator('.tds-cell-editing').count()) === 0,
+    `服务端=${afterCancel?.hours}`,
+  );
+
+  // 撞车：别人先改了这条（页面还拿着旧版本），这一次改不进去，红边说清原因
+  await page.evaluate(
+    async (arg) => {
+      await fetch(`${arg.api}/tickets/${arg.id}`, {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'done' }),
+      });
+    },
+    { api: API, id: rowId },
+  );
+  await page
+    .locator('tbody tr')
+    .first()
+    .locator('td')
+    .nth(statusAt)
+    .locator('button.tds-cell-editable')
+    .click();
+  const conflictSelect = page.locator('tbody tr').first().locator('select.tds-cell-control');
+  await conflictSelect.waitFor({ state: 'visible', timeout: 8000 });
+  await conflictSelect.selectOption({ label: '处理中' });
+  await page.waitForTimeout(1200);
+  const errorCell = page.locator('.tds-cell-editing.is-error').first();
+  const errorTitle = await errorCell.getAttribute('title').catch(() => null);
+  check(
+    `${label} 就地改：别人先改了这条，改不进去且红边说清原因`,
+    /别人改过|已被别人改过|回滚/.test(errorTitle ?? ''),
+    errorTitle ?? '没有红边',
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+
+  // 客户表：等级列也是同一套（枚举换一档）
+  await openPage(page, `${base}/customers?pageSize=20`);
+  const customerHeaders = await page.locator('thead th').allInnerTexts();
+  const levelAt = customerHeaders.findIndex((header) => header.includes('等级'));
+  // 客户表也是多选表：第一个 td 是勾选框，编号要按表头文字找列
+  const customerIdAt = customerHeaders.findIndex((header) => header.includes('编号'));
+  const cFirst = page.locator('tbody tr').first();
+  const cId = (await cFirst.locator('td').nth(customerIdAt).innerText()).trim();
+  const customerBeforeLevel = await page.evaluate(
+    async (arg) => {
+      const res = await fetch(`${arg.api}/customers/${arg.id}`, {
+        headers: { Authorization: 'Bearer mock-u-admin' },
+      });
+      return res.ok ? (await res.json()).level : null;
+    },
+    { api: API, id: cId },
+  );
+  await cFirst.locator('td').nth(levelAt).locator('button.tds-cell-editable').click();
+  const levelSelect = page.locator('tbody tr').first().locator('select.tds-cell-control');
+  await levelSelect.waitFor({ state: 'visible', timeout: 8000 });
+  // 首行客户种子就是「战略客户」，换一档才真有点击之外的写请求
+  await levelSelect.selectOption({ label: '重点客户' });
+  await page.waitForTimeout(900);
+  const customerLevel = await page.evaluate(
+    async (arg) => {
+      const res = await fetch(`${arg.api}/customers/${arg.id}`, {
+        headers: { Authorization: 'Bearer mock-u-admin' },
+      });
+      return res.ok ? (await res.json()).level : null;
+    },
+    { api: API, id: cId },
+  );
+  check(
+    `${label} 就地改：客户等级换一档也走同一套`,
+    customerLevel === 'major',
+    `level=${customerLevel}`,
+  );
+
+  // 收尾写回种子：反向区按「C-1001 前两条工单的状态」断言、详情页的事实卡也看这条的完成态，
+  // 这一趟改过的字段留在库上，后面的用例就会莫名其妙地红
+  await page.evaluate(
+    async (arg) => {
+      const headers = { Authorization: 'Bearer mock-u-admin', 'Content-Type': 'application/json' };
+      await fetch(`${arg.api}/tickets/${arg.ticketId}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          status: arg.before.status,
+          priority: arg.before.priority,
+          hours: arg.before.hours,
+        }),
+      });
+      await fetch(`${arg.api}/customers/${arg.customerId}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ level: arg.beforeLevel }),
+      });
+    },
+    { api: API, ticketId: rowId, before, customerId: cId, beforeLevel: customerBeforeLevel },
+  );
 }
 
 async function main() {
